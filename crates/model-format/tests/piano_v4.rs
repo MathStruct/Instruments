@@ -648,6 +648,27 @@ fn expect(what: &str) -> &'static str {
 }
 
 #[test]
+fn rejects_excitation_that_overflows_at_the_soft_endpoint() {
+    let mut fx = Fixture::small();
+    let excitation = fx.manifest["excitation"].as_table_mut().unwrap();
+    excitation.insert(
+        "below_first_layer_tilt_db_per_octave_per_velocity".into(),
+        vec![10.0, 10.0, 10.0].into(),
+    );
+    excitation.insert("below_first_layer_tilt_pivot_octaves".into(), 2.0.into());
+    fx.set_f32("velocity.layers", &[0], 80.0);
+
+    let Err(error) = fx.model() else {
+        panic!("accepted overflowing excitation")
+    };
+    let error = error.to_string();
+    assert!(
+        error.contains("excitation exceeds the f32 amplitude limit"),
+        "{error}"
+    );
+}
+
+#[test]
 fn broken_models_are_refused() {
     for &(what, schema, mutate) in BROKEN {
         let mut fx = Fixture::small();

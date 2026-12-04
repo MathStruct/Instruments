@@ -66,6 +66,11 @@ const BROKEN = [
     ("version 2 (per-decade slope)", "format_version must be 4", (t, m, g) -> m["format_version"] = 2),
     ("version 3 (no tilt)", "format_version must be 4", (t, m, g) -> m["format_version"] = 3),
     ("v3 manifest without the tilt", "missing field `excitation.below_first_layer_tilt_knots`", (t, m, g) -> delete!(m["excitation"], "below_first_layer_tilt_knots")),
+    ("soft excitation overflow", "excitation exceeds the f32 amplitude limit", (t, m, g) -> begin
+        m["excitation"]["below_first_layer_tilt_db_per_octave_per_velocity"] .= 10.0
+        m["excitation"]["below_first_layer_tilt_pivot_octaves"] = 2.0
+        t["velocity.layers"][1] = 80.0
+    end),
     ("negative tilt", "below_first_layer_tilt_db_per_octave_per_velocity", (t, m, g) -> m["excitation"]["below_first_layer_tilt_db_per_octave_per_velocity"][2] = -0.01),
     ("NaN tilt", "below_first_layer_tilt_db_per_octave_per_velocity", (t, m, g) -> m["excitation"]["below_first_layer_tilt_db_per_octave_per_velocity"][1] = NaN),
     ("tilt values not one per knot", "below_first_layer_tilt_db_per_octave_per_velocity", (t, m, g) -> pop!(m["excitation"]["below_first_layer_tilt_db_per_octave_per_velocity"])),

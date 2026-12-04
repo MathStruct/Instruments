@@ -109,10 +109,9 @@ impl PianoModel {
                     .map(|(v, s, q, n)| m.excite_db().at(&[v, k, s, q, n]))
                     .collect();
                 let slope = man.excitation.tilt_at(f64::from(FIRST_MIDI) + k as f64);
-                let pivot = man.excitation.below_first_layer_tilt_pivot_octaves;
                 let tilt_db_per_velocity = index
                     .iter()
-                    .map(|&(_, _, n)| (slope * (((n + 1) as f64).log2() - pivot)) as f32)
+                    .map(|&(_, _, n)| man.excitation.partial_tilt(slope, n + 1))
                     .collect();
                 KeyModel {
                     has_damper: m.has_damper().at(&[k]) == 1,
