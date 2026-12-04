@@ -10,6 +10,8 @@ title: "Status — handover: what was last done and what comes next"
 
 **[[t-047-editor-inspector|T-047]] done**: Edit has an inspector. *Note* scope: six per-note fields (Tune, Level, Brightness, Sustain, Release, Hammer contact) as offsets on the fit that compose with the instrument value, a note list beside the rows (« » when narrow) sharing the selection with the keyboard, resets, a *Modified* filter, typed values with Enter/Escape. *Instrument* scope: *String sustain* and the new *Voicing* parameters (ids 11–13). The coefficient worker applies the edits per key (`CoeffSet::build`); they are kept in state (`NOTE`) and presets (`[notes.C4]`), also across a model change. Microtuning moved under the inspector. Not checked: a real DAW, macOS, Windows.
 
+After it, three fixes from GitHub issues, each with its own task page and PR: **[[t-052-piano-v4-excitation-overflow|T-052]]** (#23): the Julia writer and the Rust reader refuse piano models whose modal excitation overflows `f32`, also at the extrapolated velocity 0; **[[t-053-scala-negative-degrees|T-053]]** (#24): Scala `.kbm` maps accept negative degrees (entries and formal octave, signed 32-bit); **[[t-054-clap-exact-editor-size|T-054]]** (#25): `get_size` returns the host's exact size (odd pixels at 2× no longer come back rounded), and on Windows the window now gets the host's physical size like X11 — not tried on Windows.
+
 ## Next task
 
 **To be chosen by the maintainer.** Unblocked: T-051 (experiment: v1 and v2 as excitation layers, compared with T-035's tilt), T-030 (export/import from the GUI; now also carries note edits through the preset format), T-010 (coupled hammer, pedals, sympathetic resonance; it would bring the String scope).

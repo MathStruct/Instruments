@@ -104,6 +104,7 @@ impl DefaultPluginFactory for PianoPlugin {
             shared,
             gui: RefCell::new(None),
             gui_scale: Cell::new(1.0),
+            gui_host_size: Cell::new(None),
             warned_missing_b: Cell::new(false),
         })
     }
@@ -136,6 +137,8 @@ pub struct PianoMainThread<'a> {
     gui: RefCell<Option<PianoGui<'a>>>,
     /// Scale factor the host gave through `gui.set_scale` (1.0 until then).
     gui_scale: Cell<f64>,
+    /// Exact size in host units for the current resize negotiation or open editor.
+    gui_host_size: Cell<Option<[u32; 2]>>,
     warned_missing_b: Cell<bool>,
 }
 
