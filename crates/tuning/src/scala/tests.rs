@@ -166,3 +166,21 @@ fn bohlen_pierce_repeats_at_the_tritave() {
     assert!((hz(notes[47]) / hz(notes[60]) - 1.0 / 3.0).abs() < 1e-9);
     assert!((hz(notes[60]) - 440.0 * (-9.0_f64 / 12.0).exp2()).abs() < 1e-9);
 }
+
+#[test]
+fn negative_mapping_degrees_repeat_on_both_sides_of_the_middle_note() {
+    let scale = Scale::parse(EQUAL).unwrap();
+    let map = KeyboardMap::parse("2\n0\n127\n60\n60\n440\n-12\n0\n-1\n").unwrap();
+    let notes = note_tunings(&scale, &map).unwrap();
+    for (note, semitones) in [
+        (58, 12.0),
+        (59, 11.0),
+        (60, 0.0),
+        (61, -1.0),
+        (62, -12.0),
+        (63, -13.0),
+    ] {
+        let expected = 440.0 * (semitones / 12.0_f64).exp2();
+        assert!((hz(notes[note]) - expected).abs() < 1e-9, "note {note}");
+    }
+}
