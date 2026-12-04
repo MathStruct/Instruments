@@ -138,6 +138,11 @@ impl Excitation {
         let w = (midi - k[lo]) / (k[upper] - k[lo]);
         (1.0 - w) * v[lo] + w * v[upper]
     }
+
+    /// The tilt of a 1-based partial given the key's slope from [Self::tilt_at].
+    pub fn partial_tilt(&self, slope: f64, partial: usize) -> f32 {
+        (slope * ((partial as f64).log2() - self.below_first_layer_tilt_pivot_octaves)) as f32
+    }
 }
 
 /// `[output]`: channel `c` = Σ over modes of `Re(out_gain[c] · z)`.
@@ -479,8 +484,16 @@ impl PianoModelV4 {
         {
             return invalid!("string.n_partials must be in 1..={np}");
         }
+        let layers = self.velocity_layers.data();
+        let in_range = layers.iter().all(|&l| l > 0.0 && l <= 127.0);
+        if !in_range || layers.windows(2).any(|w| w[1] <= w[0]) {
+            return invalid!("velocity.layers must increase strictly within (0, 127]");
+        }
+        let max_excitation_db = 20.0 * f64::from(f32::MAX).log10();
+        let excitation = &m.excitation;
         let (v, c) = (m.velocity_layers, m.channels);
         for k in 0..KEYS {
+            let slope = excitation.tilt_at(f64::from(FIRST_MIDI) + k as f64);
             for s in 0..ns {
                 let n = usize::from(self.n_partials.at(&[k, s]));
                 for p in 0..np {
@@ -529,6 +542,22 @@ impl PianoModelV4 {
                         if !excite.iter().all(|x| x.is_finite()) {
                             return invalid!("partial.excite_db at {} must be finite", at());
                         }
+                        // Between layers the dB values are linear. The remaining endpoint
+                        // is velocity zero, the limit of arbitrarily soft positive strikes.
+                        let tilt = excitation.partial_tilt(slope, p + 1);
+                        let below =
+                            (excitation.below_first_layer_db_per_velocity + f64::from(tilt)) as f32;
+                        let soft_gain_db = (f64::from(layers[0]) * -f64::from(below)).max(0.0);
+                        if excite.iter().any(|&db| f64::from(db) > max_excitation_db)
+                            || excite[..nq]
+                                .iter()
+                                .any(|&db| f64::from(db) + soft_gain_db > max_excitation_db)
+                        {
+                            return invalid!(
+                                "partial.excite_db at {}: excitation exceeds the f32 amplitude limit",
+                                at()
+                            );
+                        }
                         if !gains.iter().all(|x| x.is_finite()) {
                             return invalid!("partial.out_gain at {} must be finite", at());
                         }
@@ -547,11 +576,6 @@ impl PianoModelV4 {
                     }
                 }
             }
-        }
-        let layers = self.velocity_layers.data();
-        let in_range = layers.iter().all(|&l| l > 0.0 && l <= 127.0);
-        if !in_range || layers.windows(2).any(|w| w[1] <= w[0]) {
-            return invalid!("velocity.layers must increase strictly within (0, 127]");
         }
         if let Some(i) = self
             .contact_s

@@ -8,7 +8,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-046-keys-from-the-editor|T-046]] done**: the editor's keyboard plays. In Play a press strikes the key under the pointer (velocity from where it is hit, MIDI 40 at the back to 120 at the front), a drag glides across keys. In Edit a click selects (outlined) and **Audition** plays it while pressed. A note picker (`C#4` or `61`, Enter) and zoom steps 88 / 4 oct / 2 oct sit on the legend row. Editor notes reach the audio thread through per-key atomics (`crates/piano/src/notes.rs`) and own a slot beside the host's addresses: host note-offs never end them, they never end host notes. The X11 smoke test now clicks a drawn key and hears it. Not checked: a real DAW, the host's wake-up call itself, macOS and Windows.
+**[[t-052-piano-v4-excitation-overflow|T-052]] done.** Reject piano models with overflowing excitation.
 
 ## Next task
 

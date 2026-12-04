@@ -176,6 +176,16 @@ function check_structure(m, tensors)
     tensor_list(tensors) == m["tensors"] || invalid("the manifest's [tensors] table does not match model.safetensors")
 end
 
+# Same interpolation as the Rust model-format reader.
+function tilt_at(key, knots, values)
+    upper = searchsortedlast(knots, key) + 1
+    upper == 1 && return first(values)
+    upper > length(knots) && return last(values)
+    lower = upper - 1
+    w = (key - knots[lower]) / (knots[upper] - knots[lower])
+    return (1 - w) * values[lower] + w * values[upper]
+end
+
 function check_values(m, t)
     S, Q, P = m["max_strings"], m["polarisations"], m["max_partials"]
     nyq = m["reference_rate_hz"] / 2
@@ -184,6 +194,15 @@ function check_values(m, t)
     all(n -> 1 <= n <= P, np) || invalid("string.n_partials must be in 1…$P")
     f, d, dd = t["partial.freq_hz"], t["partial.decay"], t["partial.damped_decay"]
     E, G = t["partial.excite_db"], t["partial.out_gain"]
+    L = t["velocity.layers"]
+    all(v -> 0 < v <= 127, L) && all(diff(L) .> 0) || invalid("velocity.layers must increase strictly within (0, 127]")
+    excitation = m["excitation"]
+    knots = excitation["below_first_layer_tilt_knots"]
+    tilts = excitation["below_first_layer_tilt_db_per_octave_per_velocity"]
+    level = excitation["below_first_layer_db_per_velocity"]
+    pivot = excitation["below_first_layer_tilt_pivot_octaves"]
+    limit_db = 20 * log10(Float64(floatmax(Float32)))
+    slopes = [tilt_at(key, knots, tilts) for key in FIRST_MIDI:(FIRST_MIDI + NKEYS - 1)]
     for k in 1:NKEYS, s in 1:S
         n = np[k, s]
         for p in 1:P
@@ -197,6 +216,13 @@ function check_values(m, t)
                 end
                 isfinite(dd[k, s, p]) || invalid("partial.damped_decay at $where must be finite")
                 all(isfinite, view(E, :, k, s, :, p)) || invalid("partial.excite_db at $where must be finite")
+                # Use the same slope rounding as the engine for the soft endpoint.
+                tilt = Float32(slopes[k] * (log2(Float64(p)) - pivot))
+                below = Float32(level + Float64(tilt))
+                soft_gain_db = max(-Float64(L[1]) * Float64(below), 0.0)
+                all(db -> db <= limit_db, view(E, :, k, s, :, p)) &&
+                    all(db -> db + soft_gain_db <= limit_db, view(E, 1, k, s, :, p)) ||
+                    invalid("partial.excite_db at $where: excitation exceeds the f32 amplitude limit")
                 all(isfinite, view(G, :, k, s, :, p, :)) || invalid("partial.out_gain at $where must be finite")
             else
                 (all(iszero, view(f, k, s, :, p)) && all(iszero, view(d, k, s, :, p)) && iszero(dd[k, s, p]) &&
@@ -205,8 +231,6 @@ function check_values(m, t)
             end
         end
     end
-    L = t["velocity.layers"]
-    all(v -> 0 < v <= 127, L) && all(diff(L) .> 0) || invalid("velocity.layers must increase strictly within (0, 127]")
     all(x -> isfinite(x) && 0 < x <= MAX_CONTACT_S, t["key.contact_s"]) ||
         invalid("key.contact_s must be in (0, $MAX_CONTACT_S] s")
 end
