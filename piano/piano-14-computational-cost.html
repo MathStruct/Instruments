@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><title>Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels</title><meta charset="utf-8"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com"/><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter Tight:wght@400;500;600&amp;family=Inter:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;family=JetBrains Mono:wght@400;500&amp;display=swap"/><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin="anonymous"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="og:site_name" content="Instruments"/><meta property="og:title" content="Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels"/><meta property="og:type" content="website"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels"/><meta name="twitter:description" content="Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels What this page is for A living cost model of the physical piano: which parts cost CPU, which savings cost little quality, and the quality levels (Ultra, High, Medium, Low) built from them."/><meta property="og:description" content="Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels What this page is for A living cost model of the physical piano: which parts cost CPU, which savings cost little quality, and the quality levels (Ultra, High, Medium, Low) built from them."/><meta property="og:image:alt" content="Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels What this page is for A living cost model of the physical piano: which parts cost CPU, which savings cost little quality, and the quality levels (Ultra, High, Medium, Low) built from them."/><meta property="og:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:url" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta name="twitter:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:type" content="image/.png"/><meta property="twitter:domain" content="danielboigk.github.io/Instruments"/><meta property="og:url" content="https://danielboigk.github.io/Instruments/piano/piano-14-computational-cost"/><meta property="twitter:url" content="https://danielboigk.github.io/Instruments/piano/piano-14-computational-cost"/><link rel="icon" href="../static/icon.png"/><meta name="description" content="Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels What this page is for A living cost model of the physical piano: which parts cost CPU, which savings cost little quality, and the quality levels (Ultra, High, Medium, Low) built from them."/><meta name="generator" content="Quartz"/><link href="../index.css" rel="stylesheet" type="text/css" data-persist="true"/><link href="https://cdn.jsdelivr.net/npm/node-tikzjax@1.0.5/css/fonts.css" rel="stylesheet" type="text/css" data-persist="true"/><style>.expand-button {
+  position: absolute;
+  display: flex;
+  float: right;
+  padding: 0.4rem;
+  margin: 0.3rem;
+  right: 0;
+  color: var(--gray);
+  border-color: var(--dark);
+  background-color: var(--light);
+  border: 1px solid;
+  border-radius: 5px;
+  opacity: 0;
+  transition: 0.2s;
+}
+.expand-button > svg {
+  fill: var(--light);
+  filter: contrast(0.3);
+}
+.expand-button:hover {
+  cursor: pointer;
+  border-color: var(--secondary);
+}
+.expand-button:focus {
+  outline: 0;
+}
+
+pre:hover > .expand-button {
+  opacity: 1;
+  transition: 0.2s;
+}
+
+#mermaid-container {
+  position: fixed;
+  contain: layout;
+  z-index: 999;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: none;
+  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.5);
+}
+#mermaid-container.active {
+  display: inline-block;
+}
+#mermaid-container > #mermaid-space {
+  border: 1px solid var(--lightgray);
+  background-color: var(--light);
+  border-radius: 5px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: 80vh;
+  width: 80vw;
+  overflow: hidden;
+}
+#mermaid-container > #mermaid-space > .mermaid-content {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 0.1s ease;
+  overflow: visible;
+  min-height: 200px;
+  min-width: 200px;
+}
+#mermaid-container > #mermaid-space > .mermaid-content pre {
+  margin: 0;
+  border: none;
+}
+#mermaid-container > #mermaid-space > .mermaid-content svg {
+  max-width: none;
+  height: auto;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--light);
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 2;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--lightgray);
+  background: var(--light);
+  color: var(--dark);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  font-family: var(--bodyFont);
+  transition: all 0.2s ease;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:hover {
+  background: var(--lightgray);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:active {
+  transform: translateY(1px);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:nth-child(2) {
+  width: auto;
+  padding: 0 12px;
+  font-size: 14px;
+}
+/*# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VSb290IjoiL2hvbWUvcnVubmVyL3dvcmsvSW5zdHJ1bWVudHMvSW5zdHJ1bWVudHMvc2l0ZS8ucXVhcnR6L3F1YXJ0ei9jb21wb25lbnRzL3N0eWxlcyIsInNvdXJjZXMiOlsibWVybWFpZC5pbmxpbmUuc2NzcyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUFBQTtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBR0Y7RUFDRTs7O0FBS0Y7RUFDRTtFQUNBOzs7QUFJSjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7O0FBRUE7RUFDRTs7QUFHRjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBSUo7RUFDRTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTs7QUFFQTtFQUNFOztBQUdGO0VBQ0U7O0FBSUY7RUFDRTtFQUNBO0VBQ0EiLCJzb3VyY2VzQ29udGVudCI6WyIuZXhwYW5kLWJ1dHRvbiB7XG4gIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgZGlzcGxheTogZmxleDtcbiAgZmxvYXQ6IHJpZ2h0O1xuICBwYWRkaW5nOiAwLjRyZW07XG4gIG1hcmdpbjogMC4zcmVtO1xuICByaWdodDogMDsgLy8gTk9URTogcmlnaHQgd2lsbCBiZSBzZXQgaW4gbWVybWFpZC5pbmxpbmUudHNcbiAgY29sb3I6IHZhcigtLWdyYXkpO1xuICBib3JkZXItY29sb3I6IHZhcigtLWRhcmspO1xuICBiYWNrZ3JvdW5kLWNvbG9yOiB2YXIoLS1saWdodCk7XG4gIGJvcmRlcjogMXB4IHNvbGlkO1xuICBib3JkZXItcmFkaXVzOiA1cHg7XG4gIG9wYWNpdHk6IDA7XG4gIHRyYW5zaXRpb246IDAuMnM7XG5cbiAgJiA+IHN2ZyB7XG4gICAgZmlsbDogdmFyKC0tbGlnaHQpO1xuICAgIGZpbHRlcjogY29udHJhc3QoMC4zKTtcbiAgfVxuXG4gICY6aG92ZXIge1xuICAgIGN1cnNvcjogcG9pbnRlcjtcbiAgICBib3JkZXItY29sb3I6IHZhcigtLXNlY29uZGFyeSk7XG4gIH1cblxuICAmOmZvY3VzIHtcbiAgICBvdXRsaW5lOiAwO1xuICB9XG59XG5cbnByZSB7XG4gICY6aG92ZXIgPiAuZXhwYW5kLWJ1dHRvbiB7XG4gICAgb3BhY2l0eTogMTtcbiAgICB0cmFuc2l0aW9uOiAwLjJzO1xuICB9XG59XG5cbiNtZXJtYWlkLWNvbnRhaW5lciB7XG4gIHBvc2l0aW9uOiBmaXhlZDtcbiAgY29udGFpbjogbGF5b3V0O1xuICB6LWluZGV4OiA5OTk7XG4gIGxlZnQ6IDA7XG4gIHRvcDogMDtcbiAgd2lkdGg6IDEwMHZ3O1xuICBoZWlnaHQ6IDEwMHZoO1xuICBvdmVyZmxvdzogaGlkZGVuO1xuICBkaXNwbGF5OiBub25lO1xuICBiYWNrZHJvcC1maWx0ZXI6IGJsdXIoNHB4KTtcbiAgYmFja2dyb3VuZDogcmdiYSgwLCAwLCAwLCAwLjUpO1xuXG4gICYuYWN0aXZlIHtcbiAgICBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7XG4gIH1cblxuICAmID4gI21lcm1haWQtc3BhY2Uge1xuICAgIGJvcmRlcjogMXB4IHNvbGlkIHZhcigtLWxpZ2h0Z3JheSk7XG4gICAgYmFja2dyb3VuZC1jb2xvcjogdmFyKC0tbGlnaHQpO1xuICAgIGJvcmRlci1yYWRpdXM6IDVweDtcbiAgICBwb3NpdGlvbjogZml4ZWQ7XG4gICAgdG9wOiA1MCU7XG4gICAgbGVmdDogNTAlO1xuICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlKC01MCUsIC01MCUpO1xuICAgIGhlaWdodDogODB2aDtcbiAgICB3aWR0aDogODB2dztcbiAgICBvdmVyZmxvdzogaGlkZGVuO1xuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRlbnQge1xuICAgICAgcG9zaXRpb246IHJlbGF0aXZlO1xuICAgICAgdHJhbnNmb3JtLW9yaWdpbjogMCAwO1xuICAgICAgdHJhbnNpdGlvbjogdHJhbnNmb3JtIDAuMXMgZWFzZTtcbiAgICAgIG92ZXJmbG93OiB2aXNpYmxlO1xuICAgICAgbWluLWhlaWdodDogMjAwcHg7XG4gICAgICBtaW4td2lkdGg6IDIwMHB4O1xuXG4gICAgICBwcmUge1xuICAgICAgICBtYXJnaW46IDA7XG4gICAgICAgIGJvcmRlcjogbm9uZTtcbiAgICAgIH1cblxuICAgICAgc3ZnIHtcbiAgICAgICAgbWF4LXdpZHRoOiBub25lO1xuICAgICAgICBoZWlnaHQ6IGF1dG87XG4gICAgICB9XG4gICAgfVxuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRyb2xzIHtcbiAgICAgIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgICAgIGJvdHRvbTogMjBweDtcbiAgICAgIHJpZ2h0OiAyMHB4O1xuICAgICAgZGlzcGxheTogZmxleDtcbiAgICAgIGdhcDogOHB4O1xuICAgICAgcGFkZGluZzogOHB4O1xuICAgICAgYmFja2dyb3VuZDogdmFyKC0tbGlnaHQpO1xuICAgICAgYm9yZGVyOiAxcHggc29saWQgdmFyKC0tbGlnaHRncmF5KTtcbiAgICAgIGJvcmRlci1yYWRpdXM6IDZweDtcbiAgICAgIGJveC1zaGFkb3c6IDAgMnB4IDRweCByZ2JhKDAsIDAsIDAsIDAuMSk7XG4gICAgICB6LWluZGV4OiAyO1xuXG4gICAgICAubWVybWFpZC1jb250cm9sLWJ1dHRvbiB7XG4gICAgICAgIGRpc3BsYXk6IGZsZXg7XG4gICAgICAgIGFsaWduLWl0ZW1zOiBjZW50ZXI7XG4gICAgICAgIGp1c3RpZnktY29udGVudDogY2VudGVyO1xuICAgICAgICB3aWR0aDogMzJweDtcbiAgICAgICAgaGVpZ2h0OiAzMnB4O1xuICAgICAgICBwYWRkaW5nOiAwO1xuICAgICAgICBib3JkZXI6IDFweCBzb2xpZCB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodCk7XG4gICAgICAgIGNvbG9yOiB2YXIoLS1kYXJrKTtcbiAgICAgICAgYm9yZGVyLXJhZGl1czogNHB4O1xuICAgICAgICBjdXJzb3I6IHBvaW50ZXI7XG4gICAgICAgIGZvbnQtc2l6ZTogMTZweDtcbiAgICAgICAgZm9udC1mYW1pbHk6IHZhcigtLWJvZHlGb250KTtcbiAgICAgICAgdHJhbnNpdGlvbjogYWxsIDAuMnMgZWFzZTtcblxuICAgICAgICAmOmhvdmVyIHtcbiAgICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICB9XG5cbiAgICAgICAgJjphY3RpdmUge1xuICAgICAgICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlWSgxcHgpO1xuICAgICAgICB9XG5cbiAgICAgICAgLy8gU3R5bGUgdGhlIHJlc2V0IGJ1dHRvbiBkaWZmZXJlbnRseVxuICAgICAgICAmOm50aC1jaGlsZCgyKSB7XG4gICAgICAgICAgd2lkdGg6IGF1dG87XG4gICAgICAgICAgcGFkZGluZzogMCAxMnB4O1xuICAgICAgICAgIGZvbnQtc2l6ZTogMTRweDtcbiAgICAgICAgfVxuICAgICAgfVxuICAgIH1cbiAgfVxufVxuIl19 */</style><link href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" rel="stylesheet" type="text/css" data-persist="true"/><script src="../prescript.js" type="application/javascript" data-persist="true"></script><script type="application/javascript" data-persist="true">const fetchData = fetch("../static/contentIndex.json").then(data => data.json())</script><link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://danielboigk.github.io/Instruments/index.xml"/></head><body data-slug="piano/piano-14-computational-cost"><div id="quartz-root" class="page"><div id="quartz-body"><div class="left sidebar"><div class="page-title-block"><a class="page-title-org" href="https://mathstruct.org/" aria-label="MathStruct"><svg class="ms-wordmark" viewBox="0 0 407.9 98.2" width="71" height="17" role="img" aria-label="MathStruct"><path fill="currentColor" d="M13.8 29.2Q17.5 27.1 21.6 25.7Q25.7 24.3 28.8 24.3Q32.2 24.3 35 25.5Q37.9 26.8 39.3 29.6Q43.1 27.5 48.1 25.9Q53.2 24.3 56.5 24.3Q68.2 24.3 68.2 37.8V68L74.1 69.2V71.4H53.3V69.2L60.1 68V38.7Q60.1 30.3 52.3 30.3Q51 30.3 49.3 30.5Q47.7 30.7 46 30.9Q44.3 31.2 42.7 31.5Q41.2 31.8 40.2 32Q41 34.6 41 37.8V68L47.9 69.2V71.4H26.1V69.2L32.9 68V38.7Q32.9 34.6 30.8 32.4Q28.8 30.3 24.6 30.3Q20.3 30.3 13.9 31.7V68L20.8 69.2V71.4H0V69.2L5.8 68V28.9L0 27.7V25.5H13.4ZM98.4 24.5Q105.9 24.5 109.4 27.5Q113 30.6 113 37V68L118.7 69.2V71.4H106.1L105.2 66.8Q99.6 72.4 91 72.4Q79.2 72.4 79.2 58.7Q79.2 54.1 81 51.1Q82.8 48.1 86.7 46.5Q90.6 44.9 98 44.8L104.9 44.6V37.4Q104.9 32.7 103.1 30.4Q101.4 28.2 97.8 28.2Q92.9 28.2 88.9 30.5L87.2 36.2H84.5V26.2Q92.4 24.5 98.4 24.5ZM104.9 48 98.5 48.2Q91.9 48.4 89.6 50.7Q87.3 53 87.3 58.4Q87.3 67 94.3 67Q97.6 67 100 66.2Q102.4 65.5 104.9 64.3ZM136.4 72.4Q131.7 72.4 129.4 69.6Q127.1 66.8 127.1 61.8V29.6H121V27.4L127.1 25.5L132.1 15.1H135.2V25.5H145.7V29.6H135.2V60.9Q135.2 64.1 136.6 65.7Q138 67.3 140.4 67.3Q143.2 67.3 147.3 66.5V69.7Q145.6 70.8 142.3 71.6Q139.1 72.4 136.4 72.4ZM163.8 21.9Q163.8 27 163.4 29.2Q166.9 27.2 171.4 25.7Q175.9 24.3 179 24.3Q184.9 24.3 187.9 27.7Q191 31.2 191 37.8V68L196.5 69.2V71.4H176.8V69.2L182.9 68V38.4Q182.9 30 174.8 30Q170.2 30 163.8 31.4V68L170 69.2V71.4H149.9V69.2L155.7 68V5.4L148.8 4.2V2H163.8ZM198.6 98.2Q197.2 98.2 195.2 97.6Q193.2 97.1 192.6 96.6V96.2Q192.8 95.6 193.3 93.2Q193.8 90.9 194 89.8H195Q198.4 93.2 201.2 93.2Q203.8 93.2 205.5 89.3Q207.2 85.5 207.2 79.5L206.9 46.7Q206.9 33.6 207.6 20.3Q208 15.1 210.4 10.5Q212.8 5.9 216.7 2.9Q220.6 0 224 0Q225.2 0 227.4 0.5Q229.6 1 230.3 1.6V2L229.4 5.2L228.7 8.4H227.6Q224.2 5 221.4 5Q218.8 5 217.1 8.8Q215.4 12.6 215.4 18.7L215.6 45Q215.6 48.5 215.5 56.4Q215.3 64.3 214.8 78.1Q214.6 83.4 212.1 88Q209.6 92.6 205.8 95.4Q202.1 98.2 198.6 98.2ZM241.6 72.4Q236.9 72.4 234.5 69.6Q232.2 66.8 232.2 61.8V29.6H226.2V27.4L232.3 25.5L237.3 15.1H240.3V25.5H250.8V29.6H240.3V60.9Q240.3 64.1 241.8 65.7Q243.2 67.3 245.6 67.3Q248.4 67.3 252.4 66.5V69.7Q250.7 70.8 247.5 71.6Q244.3 72.4 241.6 72.4ZM285.4 24.3V36.7H283.3L280.5 31.3Q278.1 31.3 274.7 32Q271.4 32.6 268.9 33.7V68L276.8 69.2V71.4H255V69.2L260.8 68V28.9L255 27.7V25.5H268.4L268.8 31.2Q271.8 28.8 276.8 26.5Q281.8 24.3 284.7 24.3ZM301.6 58.3Q301.6 66.7 309.4 66.7Q315.5 66.7 320.8 65.2V28.9L313.8 27.7V25.5H328.8V68L334.6 69.2V71.4H321.2L320.8 67.7Q317.4 69.6 312.8 71Q308.3 72.4 305.2 72.4Q293.5 72.4 293.5 58.9V28.9L287.6 27.7V25.5H301.6ZM377.6 68.6Q375.2 70.4 371 71.4Q366.8 72.4 362.5 72.4Q340.1 72.4 340.1 48.1Q340.1 36.6 345.8 30.4Q351.5 24.3 362.1 24.3Q368.7 24.3 376.5 25.8V38.6H373.8L371.7 30.5Q367.7 28.2 362 28.2Q348.9 28.2 348.9 48.1Q348.9 58.4 352.9 62.9Q356.9 67.3 365.2 67.3Q372.4 67.3 377.6 65.7ZM397 72.4Q392.3 72.4 390 69.6Q387.7 66.8 387.7 61.8V29.6H381.7V27.4L387.8 25.5L392.7 15.1H395.8V25.5H406.3V29.6H395.8V60.9Q395.8 64.1 397.2 65.7Q398.7 67.3 401 67.3Q403.9 67.3 407.9 66.5V69.7Q406.2 70.8 403 71.6Q399.8 72.4 397 72.4Z"></path></svg></a><h2 class="page-title"><a href="..">Instruments</a></h2></div><div class="spacer mobile-only"></div><div class="flex-component" style="flex-direction: row; flex-wrap: nowrap; gap: 1rem;"><div style="flex-grow: 1; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><div class="search"><button class="search-button"><svg role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19.9 19.7"><title>Search</title><g class="search-path" fill="none"><path stroke-linecap="square" d="M18.5 18.3l-5.4-5.4"></path><circle cx="8" cy="8" r="7"></circle></g></svg><p>Search</p></button><div class="search-container"><div class="search-space"><input autocomplete="off" class="search-bar" name="search" type="text" aria-label="Search for something" placeholder="Search for something"/><div class="search-layout" data-preview="true" data-sites="[]"></div></div></div></div></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="darkmode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="dayIcon" x="0px" y="0px" viewBox="0 0 35 35" style="enable-background:new 0 0 35 35" xml:space="preserve" aria-label="Dark mode"><title>Dark mode</title><path d="M6,17.5C6,16.672,5.328,16,4.5,16h-3C0.672,16,0,16.672,0,17.5    S0.672,19,1.5,19h3C5.328,19,6,18.328,6,17.5z M7.5,26c-0.414,0-0.789,0.168-1.061,0.439l-2,2C4.168,28.711,4,29.086,4,29.5    C4,30.328,4.671,31,5.5,31c0.414,0,0.789-0.168,1.06-0.44l2-2C8.832,28.289,9,27.914,9,27.5C9,26.672,8.329,26,7.5,26z M17.5,6    C18.329,6,19,5.328,19,4.5v-3C19,0.672,18.329,0,17.5,0S16,0.672,16,1.5v3C16,5.328,16.671,6,17.5,6z M27.5,9    c0.414,0,0.789-0.168,1.06-0.439l2-2C30.832,6.289,31,5.914,31,5.5C31,4.672,30.329,4,29.5,4c-0.414,0-0.789,0.168-1.061,0.44    l-2,2C26.168,6.711,26,7.086,26,7.5C26,8.328,26.671,9,27.5,9z M6.439,8.561C6.711,8.832,7.086,9,7.5,9C8.328,9,9,8.328,9,7.5    c0-0.414-0.168-0.789-0.439-1.061l-2-2C6.289,4.168,5.914,4,5.5,4C4.672,4,4,4.672,4,5.5c0,0.414,0.168,0.789,0.439,1.06    L6.439,8.561z M33.5,16h-3c-0.828,0-1.5,0.672-1.5,1.5s0.672,1.5,1.5,1.5h3c0.828,0,1.5-0.672,1.5-1.5S34.328,16,33.5,16z     M28.561,26.439C28.289,26.168,27.914,26,27.5,26c-0.828,0-1.5,0.672-1.5,1.5c0,0.414,0.168,0.789,0.439,1.06l2,2    C28.711,30.832,29.086,31,29.5,31c0.828,0,1.5-0.672,1.5-1.5c0-0.414-0.168-0.789-0.439-1.061L28.561,26.439z M17.5,29    c-0.829,0-1.5,0.672-1.5,1.5v3c0,0.828,0.671,1.5,1.5,1.5s1.5-0.672,1.5-1.5v-3C19,29.672,18.329,29,17.5,29z M17.5,7    C11.71,7,7,11.71,7,17.5S11.71,28,17.5,28S28,23.29,28,17.5S23.29,7,17.5,7z M17.5,25c-4.136,0-7.5-3.364-7.5-7.5    c0-4.136,3.364-7.5,7.5-7.5c4.136,0,7.5,3.364,7.5,7.5C25,21.636,21.636,25,17.5,25z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="nightIcon" x="0px" y="0px" viewBox="0 0 100 100" style="enable-background:new 0 0 100 100" xml:space="preserve" aria-label="Light mode"><title>Light mode</title><path d="M96.76,66.458c-0.853-0.852-2.15-1.064-3.23-0.534c-6.063,2.991-12.858,4.571-19.655,4.571  C62.022,70.495,50.88,65.88,42.5,57.5C29.043,44.043,25.658,23.536,34.076,6.47c0.532-1.08,0.318-2.379-0.534-3.23  c-0.851-0.852-2.15-1.064-3.23-0.534c-4.918,2.427-9.375,5.619-13.246,9.491c-9.447,9.447-14.65,22.008-14.65,35.369  c0,13.36,5.203,25.921,14.65,35.368s22.008,14.65,35.368,14.65c13.361,0,25.921-5.203,35.369-14.65  c3.872-3.871,7.064-8.328,9.491-13.246C97.826,68.608,97.611,67.309,96.76,66.458z"></path></svg></button></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="readermode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="readerIcon" fill="currentColor" stroke="currentColor" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round" width="64px" height="64px" viewBox="0 0 24 24" aria-label="Reader mode"><title>Reader mode</title><g transform="translate(-1.8, -1.8) scale(1.15, 1.2)"><path d="M8.9891247,2.5 C10.1384702,2.5 11.2209868,2.96705384 12.0049645,3.76669482 C12.7883914,2.96705384 13.8709081,2.5 15.0202536,2.5 L18.7549359,2.5 C19.1691495,2.5 19.5049359,2.83578644 19.5049359,3.25 L19.5046891,4.004 L21.2546891,4.00457396 C21.6343849,4.00457396 21.9481801,4.28672784 21.9978425,4.6528034 L22.0046891,4.75457396 L22.0046891,20.25 C22.0046891,20.6296958 21.7225353,20.943491 21.3564597,20.9931534 L21.2546891,21 L2.75468914,21 C2.37499337,21 2.06119817,20.7178461 2.01153575,20.3517706 L2.00468914,20.25 L2.00468914,4.75457396 C2.00468914,4.37487819 2.28684302,4.061083 2.65291858,4.01142057 L2.75468914,4.00457396 L4.50368914,4.004 L4.50444233,3.25 C4.50444233,2.87030423 4.78659621,2.55650904 5.15267177,2.50684662 L5.25444233,2.5 L8.9891247,2.5 Z M4.50368914,5.504 L3.50468914,5.504 L3.50468914,19.5 L10.9478955,19.4998273 C10.4513189,18.9207296 9.73864328,18.5588115 8.96709342,18.5065584 L8.77307039,18.5 L5.25444233,18.5 C4.87474657,18.5 4.56095137,18.2178461 4.51128895,17.8517706 L4.50444233,17.75 L4.50368914,5.504 Z M19.5049359,17.75 C19.5049359,18.1642136 19.1691495,18.5 18.7549359,18.5 L15.2363079,18.5 C14.3910149,18.5 13.5994408,18.8724714 13.0614828,19.4998273 L20.5046891,19.5 L20.5046891,5.504 L19.5046891,5.504 L19.5049359,17.75 Z M18.0059359,3.999 L15.0202536,4 L14.8259077,4.00692283 C13.9889509,4.06666544 13.2254227,4.50975805 12.7549359,5.212 L12.7549359,17.777 L12.7782651,17.7601316 C13.4923805,17.2719483 14.3447024,17 15.2363079,17 L18.0059359,16.999 L18.0056891,4.798 L18.0033792,4.75457396 L18.0056891,4.71 L18.0059359,3.999 Z M8.9891247,4 L6.00368914,3.999 L6.00599909,4.75457396 L6.00599909,4.75457396 L6.00368914,4.783 L6.00368914,16.999 L8.77307039,17 C9.57551536,17 10.3461406,17.2202781 11.0128313,17.6202194 L11.2536891,17.776 L11.2536891,5.211 C10.8200889,4.56369974 10.1361548,4.13636104 9.37521067,4.02745763 L9.18347055,4.00692283 L8.9891247,4 Z"></path></g></svg></button></div></div><div class="explorer" data-behavior="link" data-collapsed="collapsed" data-savestate="true" data-data-fns="{&quot;order&quot;:[&quot;filter&quot;,&quot;map&quot;,&quot;sort&quot;],&quot;sortFn&quot;:&quot;(a,b)=>!a.isFolder&amp;&amp;!b.isFolder||a.isFolder&amp;&amp;b.isFolder?a.displayName.localeCompare(b.displayName,void 0,{numeric:!0,sensitivity:\&quot;base\&quot;}):!a.isFolder&amp;&amp;b.isFolder?1:-1&quot;,&quot;filterFn&quot;:&quot;node=>node.slugSegment!==\&quot;tags\&quot;&quot;,&quot;mapFn&quot;:&quot;node=>node&quot;}"><button type="button" class="explorer-toggle mobile-explorer hide-until-loaded" data-mobile="true" aria-controls="explorer-93"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-menu"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></button><button type="button" class="title-button explorer-toggle desktop-explorer" data-mobile="false" aria-expanded="true"><h2>Explorer</h2><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><div id="explorer-93" class="explorer-content" aria-expanded="false" role="group"><ul class="explorer-ul overflow" id="list-0"><li class="overflow-end"></li></ul></div><template id="template-file"><li><a href="#"></a></li></template><template id="template-folder"><li><div class="folder-container"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="folder-icon"><polyline points="6 9 12 15 18 9"></polyline></svg><div><button class="folder-button"><span class="folder-title"></span></button></div></div><div class="folder-outer"><ul class="content"></ul></div></li></template></div></div><div class="center"><div class="page-header"><div class="popover-hint"><nav class="breadcrumb-container" aria-label="breadcrumbs"><div class="breadcrumb-element"><a href="../">Home</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../piano/">piano</a><p> ❯ </p></div><div class="breadcrumb-element"><a href>Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels</a></div></nav><h1 class="article-title">Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels</h1><p show-comma="true" class="content-meta"><time datetime="2026-12-05T22:41:32.000Z">Dec 05, 2026</time><span>9 min read</span></p></div></div><article class="popover-hint"><h1 id="piano-14--computational-cost-where-the-effort-lies-where-it-can-be-saved-and-quality-levels">Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#piano-14--computational-cost-where-the-effort-lies-where-it-can-be-saved-and-quality-levels" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h1>
+<blockquote class="callout tip" data-callout="tip">
+<div class="callout-title">
+                  <div class="callout-icon"></div>
+                  <div class="callout-title-inner"><p>What this page is for </p></div>
+                  
+                </div>
+<div class="callout-content">
+<p>A <strong>living cost model</strong> of the physical piano: which parts cost CPU, which savings cost little quality, and the <strong>quality levels</strong> (Ultra, High, Medium, Low) built from them. The resonator counts come from <code>tools/piano_cost_model.py</code> (assumptions stated there); the time per resonator was <strong>measured by the CPU spike <a href="../backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings" class="internal alias" data-slug="backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings">T-011</a></strong> on a desktop-class x86 core and on a Raspberry Pi 3 (strings only; the whole engine on the Pi is <a href="../backlog/platform/t-055-profiling-on-the-raspberry-pi-3" class="internal alias" data-slug="backlog/platform/t-055-profiling-on-the-raspberry-pi-3">T-055</a>). Whoever measures again replaces the numbers here and keeps the script in step.</p>
+</div>
+</blockquote>
+<p>Builds on <a href="../piano/piano-13-real-time-implementation" class="internal alias" data-slug="piano/piano-13-real-time-implementation">Piano 13</a> (modal strings, complex one-poles, 88 key states). Relevant for the Raspberry Pi target (<a href="../architecture/standalone-and-remote-control" class="internal alias" data-slug="architecture/standalone-and-remote-control">Standalone and remote</a>).</p>
+<h2 id="where-the-effort-lies">Where the effort lies<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#where-the-effort-lies" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<p>The unit of cost is the <strong>resonator-sample</strong>: one complex one-pole (one partial of one string in one polarisation) advanced by one sample, ≈ 10 flops including the output sum. At 48 kHz, <strong>1,000 resonators ≈ 0.5 GFLOP/s</strong>. Measured in the per-key engine of T-011 (pulp kernel, <code>f32</code> delta form): <strong>~0.1 ns per resonator-sample on an AVX-512 core, ~0.14 ns with AVX2</strong> at large loads, up to ~2× that at small loads (padding of short banks, per-key overhead) — so 1,000 resonators take ~0.5 % of one core.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Part</th><th>Cost driver</th><th>Share (typical, pedalled music)</th><th>Note</th></tr></thead><tbody><tr><td><strong>String partials</strong></td><td>sounding keys × strings × polarisations × partials below <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord text mtight"><span class="mord mtight">max</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></td><td><strong>dominant: 70–95 %</strong></td><td>low keys have many partials (A0 ≈ 150 below 10 kHz), high keys few (C7 ≈ 4); see the table below</td></tr><tr><td><strong>Sympathetic resonance</strong></td><td>undamped keys × strings × partials they keep, while the pedal is down</td><td>5–25 % with pedal, 0 without</td><td>can run at reduced rate: low partials only</td></tr><tr><td><strong>Soundboard convolution</strong></td><td>IR length × output channels</td><td>small: ~0.05–0.2 GFLOP/s</td><td>non-uniform partitioned FFT; mono + decorrelation halves it</td></tr><tr><td><strong>Coupled hammer</strong></td><td>only during contact (1–4 ms per strike): sum over the key’s partials at <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> + 1–3 Newton steps</td><td>negligible on average; short spikes in fast repeated chords</td><td>precomputed pulses cost ~0</td></tr><tr><td><strong>Phantom partials</strong></td><td>bass keys only: slope sum over partials, squaring, ~10 longitudinal resonators</td><td>+20–30 % on the bass keys that use it</td><td>off above a key and below a velocity</td></tr><tr><td><strong>Dampers, pedals, gain</strong></td><td>per key per block</td><td>negligible</td><td>block-rate, not sample-rate</td></tr><tr><td><strong>Noises</strong></td><td>short excitations through the soundboard</td><td>negligible</td><td></td></tr><tr><td><strong>Coefficient recompute</strong></td><td>tuning, quality or model changes</td><td>off the audio thread</td><td><a href="../piano/piano-13-real-time-implementation" class="internal alias" data-slug="piano/piano-13-real-time-implementation">Piano 13</a>, “Changing parameters while playing”</td></tr></tbody></table></div>
+<p>Partials below 10 kHz per string (inharmonicity included, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> and tuning from the curves fitted to Salamander in <a href="../backlog/piano/t-006-per-note-analysis-of-salamander" class="internal alias" data-slug="backlog/piano/t-006-per-note-analysis-of-salamander">T-006</a>):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Key</th><th>A0</th><th>A1</th><th>A2</th><th>C4</th><th>C5</th><th>C6</th><th>C7</th><th>C8</th></tr></thead><tbody><tr><td><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> (Hz)</td><td>27.2</td><td>54.8</td><td>110</td><td>261</td><td>523</td><td>1049</td><td>2111</td><td>4264</td></tr><tr><td>strings</td><td>1</td><td>2</td><td>2</td><td>3</td><td>3</td><td>3</td><td>3</td><td>3</td></tr><tr><td>partials &lt; 10 kHz</td><td>150</td><td>120</td><td>75</td><td>33</td><td>17</td><td>8</td><td>4</td><td>2</td></tr></tbody></table></div>
+<p>So the <strong>bass is where the effort is</strong>: one A1 key at full detail (2 strings × 2 polarisations × 120 partials ≈ 480 resonators) costs as much as a dozen treble keys. A pedalled bass line is the worst realistic case.</p>
+<h2 id="the-savings-ranked-by-quality-lost-per-cpu-saved">The savings, ranked by quality lost per CPU saved<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#the-savings-ranked-by-quality-lost-per-cpu-saved" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<ol>
+<li><strong>Cull inaudible partials (almost free in quality).</strong> A partial whose envelope falls a set level below the key’s peak (e.g. −90 dB) stops being computed. High partials decay in fractions of a second, so a note that rings for 10 s spends most of its life with a handful of low partials. Over a note’s life this removes <strong>50–70 %</strong> of the work; the threshold is a quality knob (−100 … −60 dB).</li>
+<li><strong>Keep strings and polarisations separate only for the low partials.</strong> Beating and the two-stage decay (<a href="../piano/piano-07-unisons-and-coupled-strings" class="internal alias" data-slug="piano/piano-07-unisons-and-coupled-strings">Piano 07</a>) are audible mainly in the lowest ~10–20 partials. Above that, one resonator per partial with the fitted <em>average</em> decay is nearly indistinguishable. Saves up to <strong>4–6×</strong> on triple-strung keys.</li>
+<li><strong>Cap the partial frequency (<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord text mtight"><span class="mord mtight">max</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>).</strong> 16 → 10 → 6 → 4 kHz. Bass partials above 5–6 kHz are weak but form the “zing” of a hard attack; the cap can depend on velocity (soft notes have little high content anyway — <a href="../piano/piano-05-the-hammer" class="internal alias" data-slug="piano/piano-05-the-hammer">Piano 05</a>).</li>
+<li><strong>Reduce sympathetic resonance.</strong> Only the lowest few partials of each undamped string matter, and those are low in frequency, so the bank can run at <strong>¼ or ⅛ of the sample rate</strong> (multirate) with a cheap interpolator into the output. Off entirely on Low.</li>
+<li><strong>Multirate for the bass partials in general</strong> (an engineering step, stage 3). Partials below 3 kHz don’t need 48 kHz: computing them at 12 kHz in a band-limited branch and upsampling once per key costs roughly <strong>¼</strong>. Large gain exactly where the cost is (the bass), at the price of resampling filters and more code.</li>
+<li><strong>Cap the engine rate.</strong> At a 96 kHz host, run the engine at 48 kHz and upsample the output once: <strong>½</strong> at high host rates, inaudible for a piano.</li>
+<li><strong>Shorter or mono soundboard response.</strong> 1.0 s stereo → 0.3 s stereo → 0.2 s mono with a decorrelating stereo stage. Small CPU, but large latency and memory implications for zero-latency convolution.</li>
+<li><strong>Precomputed hammer pulses</strong> instead of the coupled hammer: saves the contact-time spikes, loses the treble re-contact effects and some velocity nuance.</li>
+<li><strong>Phantom partials only in the low bass</strong> and above a velocity.</li>
+<li><strong>Adaptive quality (safety net).</strong> The engine measures its time per block; under pressure (e.g. dense chords at attack) it raises the cull threshold temporarily, with hysteresis so it doesn’t pump. Prevents dropouts on weak machines; not a substitute for choosing the right level.</li>
+</ol>
+<p><strong>Not worth saving</strong> (cheap, and their loss is obvious): inharmonicity and stretched tuning (free in a modal model), detune of the low partials, the velocity-dependent hammer spectrum, dampers and release, the soundboard itself.</p>
+<h2 id="quality-levels">Quality levels<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#quality-levels" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Setting</th><th>Ultra</th><th>High</th><th>Medium</th><th>Low</th></tr></thead><tbody><tr><td>Partial cap <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord text mtight"><span class="mord mtight">max</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></td><td>16 kHz</td><td>10 kHz</td><td>6 kHz</td><td>4 kHz</td></tr><tr><td>Cull threshold</td><td>−100 dB</td><td>−90 dB</td><td>−75 dB</td><td>−60 dB</td></tr><tr><td>Strings separate for the first … partials</td><td>all</td><td>24</td><td>12</td><td>4</td></tr><tr><td>Second polarisation for the first … partials</td><td>all</td><td>16</td><td>8</td><td>none</td></tr><tr><td>Sympathetic resonance</td><td>16 partials &lt; 4 kHz per string, full rate</td><td>8 partials &lt; 2 kHz, full rate</td><td>4 partials &lt; 1 kHz, ¼ rate</td><td>off</td></tr><tr><td>Soundboard</td><td>stereo, 1.0 s</td><td>stereo, 0.5 s</td><td>stereo, 0.3 s</td><td>mono 0.2 s + decorrelation</td></tr><tr><td>Hammer</td><td>coupled</td><td>coupled</td><td>precomputed</td><td>precomputed</td></tr><tr><td>Phantom partials</td><td>keys ≤ C4</td><td>keys ≤ C3</td><td>keys ≤ A1</td><td>off</td></tr><tr><td>Engine rate cap</td><td>none</td><td>96 kHz</td><td>48 kHz</td><td>48 kHz</td></tr><tr><td>Adaptive quality</td><td>off</td><td>on</td><td>on</td><td>on</td></tr></tbody></table></div>
+<p><strong>Load</strong> in a dense pedalled passage (40 keys over C2–C6 struck, sustain pedal down, all other keys resonating; counts from <code>tools/piano_cost_model.py</code>, GFLOP/s at 10 flops per resonator-sample):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Level</th><th>Resonators at attack</th><th>Average over the notes’ life</th><th>Sympathetic</th><th>GFLOP/s peak</th><th>GFLOP/s average</th></tr></thead><tbody><tr><td>Ultra</td><td>~11,100</td><td>~5,600</td><td>~700</td><td>~5.7</td><td>~3.0</td></tr><tr><td>High</td><td>~4,600</td><td>~1,800</td><td>~340</td><td>~2.4</td><td>~1.0</td></tr><tr><td>Medium</td><td>~2,600</td><td>~900</td><td>~40 (¼ rate)</td><td>~1.3</td><td>~0.5</td></tr><tr><td>Low</td><td>~1,000</td><td>~300</td><td>0</td><td>~0.5</td><td>~0.15</td></tr></tbody></table></div>
+<p><strong>Measured</strong> share of one core for the same passage (T-011; strings and sympathetic banks only, pulp kernel, <code>f32</code> delta form, 48 kHz, block 64; cloud VM for the desktop columns, ±20 % between runs; Pi 3 Model B, idle, for its column):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Level</th><th>AVX-512, peak / average</th><th>AVX2, peak / average</th><th>Raspberry Pi 3 (measured, bare banks), peak / average</th></tr></thead><tbody><tr><td>Ultra</td><td>6 % / 4 %</td><td>8 % / 4 %</td><td>143 % / 80 %</td></tr><tr><td>High</td><td>2–3 % / 2 %</td><td>4–6 % / 3 %</td><td>65 % / 34 %</td></tr><tr><td>Medium</td><td>2 % / 2 %</td><td>2 % / 1 %</td><td>37 % / 17 %</td></tr><tr><td>Low</td><td>1 % / 1 %</td><td>1 % / 1 %</td><td>16 % / 9 %</td></tr></tbody></table></div>
+<p>“Peak” assumes all 40 keys at their attack at once (a worst case, e.g. two-handed pedalled chords); “average” uses the fraction of partials still above the cull level over a note’s life. Not included: soundboard (+0.05–0.2), phantom partials (+20–30 % on bass keys), hammer spikes; and none of the multirate gains (savings 5–6), which would lower Ultra and High most.</p>
+<p><strong>The whole engine on the Pi 3</strong> (T-055 part A, 2026-12-05; the committed <code>salamander-c5</code> model through <code>PianoEngine</code> — per-key overhead, contact kernel, activity tracking, two channels — not the bare banks): the same dense passage (40 keys struck together, pedal down) costs <strong>~5.35 ns per resonator-sample, RTF 0.887 on one core</strong>, i.e. ~2× the bare-bank number — the engine’s per-key overhead roughly doubles the per-resonator cost at these loads. And the <strong>slowest block</strong> at such a peak attack is a warm-measured <strong>178–199 % of the 64-frame budget on one core</strong> (block 0 of the passage, every key in hammer contact — per run in <a href="../backlog/platform/t-055-profiling-on-the-raspberry-pi-3" class="internal alias" data-slug="backlog/platform/t-055-profiling-on-the-raspberry-pi-3">T-055</a> §2b; the first run’s single maximum was 208 %), while the 10-note chord attack runs at 32 % of real time: the mean fits, the peak does not — the attack spikes are what T-024 (threads) or adaptive quality (saving 10) must absorb on the Pi. Through the cost model at 5.35 ns (the script’s last row) the levels cost, peak / average of one core: Ultra 304 / 161 %, <strong>High 126 / 56 %</strong>, <strong>Medium 69 / 25 %</strong>, Low 26 / 8 % — on one thread <strong>Medium is the Pi’s highest level</strong> (<a href="../backlog/platform/t-055-profiling-on-the-raspberry-pi-3" class="internal alias" data-slug="backlog/platform/t-055-profiling-on-the-raspberry-pi-3">T-055</a> <em>Review</em>). The stage-1 engine has no sympathetic banks, soundboard or phantom partials yet, so these numbers grow with those stages.</p>
+<p><strong>Targets after T-011:</strong> a desktop core runs <strong>Ultra</strong> with room to spare — the strings are no longer what limits the instrument there, so the levels matter for the Pi and for what is still unmeasured (soundboard convolution, coupled hammer, phantom partials). On the <strong>Raspberry Pi 3</strong> the measurement (~2.25 ns per resonator-sample, ~33× the AVX-512 core — the old 5× projection came from the Pi 5’s A76) makes the levels a CPU necessity: for the bare banks High fits one core at peak (65 %), Ultra needs 1.4 cores or four threads (peak RTF 0.40); with the whole engine’s cost (below) only <strong>Medium</strong> fits one core — T-024 decides (<a href="../problems/problem-log" class="internal alias" data-slug="problems/problem-log">P-004</a>). The earlier “~8 GFLOP/s” in <a href="../piano/piano-13-real-time-implementation" class="internal alias" data-slug="piano/piano-13-real-time-implementation">Piano 13</a> is the upper bound without savings 1–3; the measured core does roughly 100 GFLOP/s on this kernel.</p>
+<h2 id="as-parameters">As parameters<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#as-parameters" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<p>The level is a preset over individual settings, all in <code>crates/params</code> (T-025) and all in the <strong>recompute</strong> class (they change which resonators exist; applied off the audio thread):</p>
+<p><code>quality</code> (Ultra/High/Medium/Low/Custom) · <code>partial_fmax_hz</code> · <code>cull_db</code> · <code>separate_string_partials</code> · <code>second_polarisation_partials</code> · <code>sympathetic_partials</code>, <code>sympathetic_fmax_hz</code>, <code>sympathetic_rate_div</code> · <code>soundboard_length_s</code>, <code>soundboard_stereo</code> · <code>hammer_mode</code> · <code>phantom_max_key</code> · <code>engine_rate_cap_hz</code> · <code>adaptive_quality</code>.</p>
+<p>Offline rendering (a DAW’s bounce) can switch to Ultra automatically: CLAP tells the plugin when it renders offline (<code>render</code> extension).</p>
+<h2 id="how-to-keep-this-page-true">How to keep this page true<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#how-to-keep-this-page-true" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<ul>
+<li>Pi 3: done — the measured column (2026-12-05) and <code>NS_PER_RES_SAMPLE</code> for the Pi in the script replaced the projection; desktop: done. Re-measure after the fit on real notes (T-036) changes the partial counts.</li>
+<li><span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> and tuning: fitted (<a href="../backlog/piano/t-006-per-note-analysis-of-salamander" class="internal alias" data-slug="backlog/piano/t-006-per-note-analysis-of-salamander">T-006</a>). After the fit on real notes (T-036): replace the assumed decay fractions with fitted ones.</li>
+<li>After listening tests (<a href="../architecture/testing-and-evaluation" class="internal alias" data-slug="architecture/testing-and-evaluation">Testing and evaluation</a>): check that High is indistinguishable from Ultra and Medium only slightly worse in ABX; adjust the table if not.</li>
+</ul></article><hr/><div class="page-footer"></div></div><div class="right sidebar"><div class="graph"><h3>Graph View</h3><div class="graph-outer"><div class="graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:1,&quot;scale&quot;:1.1,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.3,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:false,&quot;enableRadial&quot;:false}"></div><button class="global-graph-icon" aria-label="Global Graph"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 55 55" fill="currentColor" xml:space="preserve"><path d="M49,0c-3.309,0-6,2.691-6,6c0,1.035,0.263,2.009,0.726,2.86l-9.829,9.829C32.542,17.634,30.846,17,29,17
+                s-3.542,0.634-4.898,1.688l-7.669-7.669C16.785,10.424,17,9.74,17,9c0-2.206-1.794-4-4-4S9,6.794,9,9s1.794,4,4,4
+                c0.74,0,1.424-0.215,2.019-0.567l7.669,7.669C21.634,21.458,21,23.154,21,25s0.634,3.542,1.688,4.897L10.024,42.562
+                C8.958,41.595,7.549,41,6,41c-3.309,0-6,2.691-6,6s2.691,6,6,6s6-2.691,6-6c0-1.035-0.263-2.009-0.726-2.86l12.829-12.829
+                c1.106,0.86,2.44,1.436,3.898,1.619v10.16c-2.833,0.478-5,2.942-5,5.91c0,3.309,2.691,6,6,6s6-2.691,6-6c0-2.967-2.167-5.431-5-5.91
+                v-10.16c1.458-0.183,2.792-0.759,3.898-1.619l7.669,7.669C41.215,39.576,41,40.26,41,41c0,2.206,1.794,4,4,4s4-1.794,4-4
+                s-1.794-4-4-4c-0.74,0-1.424,0.215-2.019,0.567l-7.669-7.669C36.366,28.542,37,26.846,37,25s-0.634-3.542-1.688-4.897l9.665-9.665
+                C46.042,11.405,47.451,12,49,12c3.309,0,6-2.691,6-6S52.309,0,49,0z M11,9c0-1.103,0.897-2,2-2s2,0.897,2,2s-0.897,2-2,2
+                S11,10.103,11,9z M6,51c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S8.206,51,6,51z M33,49c0,2.206-1.794,4-4,4s-4-1.794-4-4
+                s1.794-4,4-4S33,46.794,33,49z M29,31c-3.309,0-6-2.691-6-6s2.691-6,6-6s6,2.691,6,6S32.309,31,29,31z M47,41c0,1.103-0.897,2-2,2
+                s-2-0.897-2-2s0.897-2,2-2S47,39.897,47,41z M49,10c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S51.206,10,49,10z"></path></svg></button></div><div class="global-graph-outer"><div class="global-graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:-1,&quot;scale&quot;:0.9,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.2,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:true,&quot;enableRadial&quot;:true}"></div></div></div><div class="toc desktop-only"><button type="button" class="toc-header" aria-controls="toc-60" aria-expanded="true"><h3>Table of Contents</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><ul id="list-1" class="toc-content overflow"><li class="depth-0"><a href="#piano-14--computational-cost-where-the-effort-lies-where-it-can-be-saved-and-quality-levels" data-for="piano-14--computational-cost-where-the-effort-lies-where-it-can-be-saved-and-quality-levels">Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels</a></li><li class="depth-1"><a href="#where-the-effort-lies" data-for="where-the-effort-lies">Where the effort lies</a></li><li class="depth-1"><a href="#the-savings-ranked-by-quality-lost-per-cpu-saved" data-for="the-savings-ranked-by-quality-lost-per-cpu-saved">The savings, ranked by quality lost per CPU saved</a></li><li class="depth-1"><a href="#quality-levels" data-for="quality-levels">Quality levels</a></li><li class="depth-1"><a href="#as-parameters" data-for="as-parameters">As parameters</a></li><li class="depth-1"><a href="#how-to-keep-this-page-true" data-for="how-to-keep-this-page-true">How to keep this page true</a></li><li class="overflow-end"></li></ul></div><div class="backlinks"><h3>Backlinks</h3><ul id="list-2" class="overflow"><li><a href="../backlog/piano/backlog-piano" class="internal">Piano — open tasks</a></li><li><a href="../backlog/piano/t-006-per-note-analysis-of-salamander" class="internal">T-006 — Per-note analysis of Salamander: f0, B and two-slope decays per partial, smoothed over the keyboard</a></li><li><a href="../backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings" class="internal">T-011 — Spike: can the modal strings run in real time, and with which precision and SIMD?</a></li><li><a href="../backlog/piano/t-036-differentiable-fit-on-real-notes" class="internal">T-036 — The differentiable fit on real notes: Salamander C4 with beating mode pairs, onset and noise floor</a></li><li><a href="../backlog/piano/t-038-slow-tail-beyond-six-seconds" class="internal">T-038 — The slow tail beyond 6 s: which slow decay the curves carry</a></li><li><a href="../backlog/platform/t-028-raspberry-pi-3" class="internal">T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency, quality levels, Wi-Fi hotspot, Bluetooth LE MIDI</a></li><li><a href="../backlog/platform/t-055-profiling-on-the-raspberry-pi-3" class="internal">T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock</a></li><li><a href="../" class="internal">Instruments</a></li><li><a href="../piano/piano-00-overview" class="internal">Piano 00 — How a piano makes sound, and the order in which we model it</a></li><li><a href="../piano/piano-13-real-time-implementation" class="internal">Piano 13 — Real-time implementation: from equations to a CLAP plugin</a></li><li><a href="../specifications/spec-001-physical-piano" class="internal">Spec 001 — A piano made purely by physical modelling</a></li><li class="overflow-end"></li></ul></div></div><footer class><p>Created with <a href="https://quartz.jzhao.xyz/">Quartz v4.5.2</a> © 2026</p><ul><li><a href="https://github.com/DanielBoigk/Instruments">GitHub</a></li></ul></footer></div></div></body><script type="application/javascript" data-persist="true">document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".obsidian-tabs .tab-button"); if (!btn) return;
+  const root = btn.closest(".obsidian-tabs"); const id = btn.dataset.tab;
+  root.querySelectorAll(":scope > .tab-nav > .tab-button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  root.querySelectorAll(":scope > .tab-panel").forEach(p => p.classList.toggle("active", p.dataset.tab === id));
+});</script><script type="application/javascript" data-persist="true">function n(){let t=this.parentElement;t.classList.toggle("is-collapsed");let e=t.getElementsByClassName("callout-content")[0];if(!e)return;let l=t.classList.contains("is-collapsed");e.style.gridTemplateRows=l?"0fr":"1fr"}function c(){let t=document.getElementsByClassName("callout is-collapsible");for(let e of t){let l=e.getElementsByClassName("callout-title")[0],s=e.getElementsByClassName("callout-content")[0];if(!l||!s)continue;l.addEventListener("click",n),window.addCleanup(()=>l.removeEventListener("click",n));let o=e.classList.contains("is-collapsed");s.style.gridTemplateRows=o?"0fr":"1fr"}}document.addEventListener("nav",c);
+</script><script type="module" data-persist="true">function E(a,e){if(!a)return;function t(o){o.target===this&&(o.preventDefault(),o.stopPropagation(),e())}function n(o){o.key.startsWith("Esc")&&(o.preventDefault(),e())}a?.addEventListener("click",t),window.addCleanup(()=>a?.removeEventListener("click",t)),document.addEventListener("keydown",n),window.addCleanup(()=>document.removeEventListener("keydown",n))}function f(a){for(;a.firstChild;)a.removeChild(a.firstChild)}var m=class{constructor(e,t){this.container=e;this.content=t;this.setupEventListeners(),this.setupNavigationControls(),this.resetTransform()}isDragging=!1;startPan={x:0,y:0};currentPan={x:0,y:0};scale=1;MIN_SCALE=.5;MAX_SCALE=3;cleanups=[];setupEventListeners(){let e=this.onMouseDown.bind(this),t=this.onMouseMove.bind(this),n=this.onMouseUp.bind(this),o=this.onTouchStart.bind(this),r=this.onTouchMove.bind(this),i=this.onTouchEnd.bind(this),s=this.resetTransform.bind(this);this.container.addEventListener("mousedown",e),document.addEventListener("mousemove",t),document.addEventListener("mouseup",n),this.container.addEventListener("touchstart",o,{passive:!1}),document.addEventListener("touchmove",r,{passive:!1}),document.addEventListener("touchend",i),window.addEventListener("resize",s),this.cleanups.push(()=>this.container.removeEventListener("mousedown",e),()=>document.removeEventListener("mousemove",t),()=>document.removeEventListener("mouseup",n),()=>this.container.removeEventListener("touchstart",o),()=>document.removeEventListener("touchmove",r),()=>document.removeEventListener("touchend",i),()=>window.removeEventListener("resize",s))}cleanup(){for(let e of this.cleanups)e()}setupNavigationControls(){let e=document.createElement("div");e.className="mermaid-controls";let t=this.createButton("+",()=>this.zoom(.1)),n=this.createButton("-",()=>this.zoom(-.1)),o=this.createButton("Reset",()=>this.resetTransform());e.appendChild(n),e.appendChild(o),e.appendChild(t),this.container.appendChild(e)}createButton(e,t){let n=document.createElement("button");return n.textContent=e,n.className="mermaid-control-button",n.addEventListener("click",t),window.addCleanup(()=>n.removeEventListener("click",t)),n}onMouseDown(e){e.button===0&&(this.isDragging=!0,this.startPan={x:e.clientX-this.currentPan.x,y:e.clientY-this.currentPan.y},this.container.style.cursor="grabbing")}onMouseMove(e){this.isDragging&&(e.preventDefault(),this.currentPan={x:e.clientX-this.startPan.x,y:e.clientY-this.startPan.y},this.updateTransform())}onMouseUp(){this.isDragging=!1,this.container.style.cursor="grab"}onTouchStart(e){if(e.touches.length!==1)return;this.isDragging=!0;let t=e.touches[0];this.startPan={x:t.clientX-this.currentPan.x,y:t.clientY-this.currentPan.y}}onTouchMove(e){if(!this.isDragging||e.touches.length!==1)return;e.preventDefault();let t=e.touches[0];this.currentPan={x:t.clientX-this.startPan.x,y:t.clientY-this.startPan.y},this.updateTransform()}onTouchEnd(){this.isDragging=!1}zoom(e){let t=Math.min(Math.max(this.scale+e,this.MIN_SCALE),this.MAX_SCALE),n=this.content.getBoundingClientRect(),o=n.width/2,r=n.height/2,i=t-this.scale;this.currentPan.x-=o*i,this.currentPan.y-=r*i,this.scale=t,this.updateTransform()}updateTransform(){this.content.style.transform=`translate(${this.currentPan.x}px, ${this.currentPan.y}px) scale(${this.scale})`}resetTransform(){let t=this.content.querySelector("svg").getBoundingClientRect(),n=t.width/this.scale,o=t.height/this.scale;this.scale=1,this.currentPan={x:(this.container.clientWidth-n)/2,y:(this.container.clientHeight-o)/2},this.updateTransform()}},T=["--secondary","--tertiary","--gray","--light","--lightgray","--highlight","--dark","--darkgray","--codeFont"],y;document.addEventListener("nav",async()=>{let e=document.querySelector(".center").querySelectorAll("code.mermaid");if(e.length===0)return;y||=await import("https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.esm.min.mjs");let t=y.default,n=new WeakMap;for(let r of e)n.set(r,r.innerText);async function o(){for(let s of e){s.removeAttribute("data-processed");let c=n.get(s);c&&(s.textContent=c)}let r=T.reduce((s,c)=>(s[c]=window.getComputedStyle(document.documentElement).getPropertyValue(c),s),{}),i=document.documentElement.getAttribute("saved-theme")==="dark";t.initialize({startOnLoad:!1,securityLevel:"loose",theme:i?"dark":"base",themeVariables:{fontFamily:r["--codeFont"],primaryColor:r["--light"],primaryTextColor:r["--darkgray"],primaryBorderColor:r["--tertiary"],lineColor:r["--darkgray"],secondaryColor:r["--secondary"],tertiaryColor:r["--tertiary"],clusterBkg:r["--light"],edgeLabelBackground:r["--highlight"]}}),await t.run({nodes:e})}await o(),document.addEventListener("themechange",o),window.addCleanup(()=>document.removeEventListener("themechange",o));for(let r=0;r<e.length;r++){let v=function(){let g=l.querySelector("#mermaid-space"),h=l.querySelector(".mermaid-content");if(!h)return;f(h);let w=i.querySelector("svg").cloneNode(!0);h.appendChild(w),l.classList.add("active"),g.style.cursor="grab",u=new m(g,h)},M=function(){l.classList.remove("active"),u?.cleanup(),u=null},i=e[r],s=i.parentElement,c=s.querySelector(".clipboard-button"),d=s.querySelector(".expand-button"),p=window.getComputedStyle(c),L=c.offsetWidth+parseFloat(p.marginLeft||"0")+parseFloat(p.marginRight||"0");d.style.right=`calc(${L}px + 0.3rem)`,s.prepend(d);let l=s.querySelector("#mermaid-container");if(!l)return;let u=null;d.addEventListener("click",v),E(l,M),window.addCleanup(()=>{u?.cleanup(),d.removeEventListener("click",v)})}});
+</script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.js" type="application/javascript" data-persist="true"></script><script src="../postscript.js" type="module" data-persist="true"></script></html>

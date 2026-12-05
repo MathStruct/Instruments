@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><title>T-038 — The slow tail beyond 6 s: which slow decay the curves carry</title><meta charset="utf-8"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com"/><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter Tight:wght@400;500;600&amp;family=Inter:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;family=JetBrains Mono:wght@400;500&amp;display=swap"/><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin="anonymous"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="og:site_name" content="Instruments"/><meta property="og:title" content="T-038 — The slow tail beyond 6 s: which slow decay the curves carry"/><meta property="og:type" content="website"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="T-038 — The slow tail beyond 6 s: which slow decay the curves carry"/><meta name="twitter:description" content="T-038 — The slow tail beyond 6 s: which slow decay the curves carry Status: done — curves with per-partial deviations (G5) and fade-aware windows (G7); G1 check passed (G6: 0.94–1.09 on 7 samples)."/><meta property="og:description" content="T-038 — The slow tail beyond 6 s: which slow decay the curves carry Status: done — curves with per-partial deviations (G5) and fade-aware windows (G7); G1 check passed (G6: 0.94–1.09 on 7 samples)."/><meta property="og:image:alt" content="T-038 — The slow tail beyond 6 s: which slow decay the curves carry Status: done — curves with per-partial deviations (G5) and fade-aware windows (G7); G1 check passed (G6: 0.94–1.09 on 7 samples)."/><meta property="og:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:url" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta name="twitter:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:type" content="image/.png"/><meta property="twitter:domain" content="danielboigk.github.io/Instruments"/><meta property="og:url" content="https://danielboigk.github.io/Instruments/backlog/piano/t-038-slow-tail-beyond-six-seconds"/><meta property="twitter:url" content="https://danielboigk.github.io/Instruments/backlog/piano/t-038-slow-tail-beyond-six-seconds"/><link rel="icon" href="../../static/icon.png"/><meta name="description" content="T-038 — The slow tail beyond 6 s: which slow decay the curves carry Status: done — curves with per-partial deviations (G5) and fade-aware windows (G7); G1 check passed (G6: 0.94–1.09 on 7 samples)."/><meta name="generator" content="Quartz"/><link href="../../index.css" rel="stylesheet" type="text/css" data-persist="true"/><link href="https://cdn.jsdelivr.net/npm/node-tikzjax@1.0.5/css/fonts.css" rel="stylesheet" type="text/css" data-persist="true"/><style>.expand-button {
+  position: absolute;
+  display: flex;
+  float: right;
+  padding: 0.4rem;
+  margin: 0.3rem;
+  right: 0;
+  color: var(--gray);
+  border-color: var(--dark);
+  background-color: var(--light);
+  border: 1px solid;
+  border-radius: 5px;
+  opacity: 0;
+  transition: 0.2s;
+}
+.expand-button > svg {
+  fill: var(--light);
+  filter: contrast(0.3);
+}
+.expand-button:hover {
+  cursor: pointer;
+  border-color: var(--secondary);
+}
+.expand-button:focus {
+  outline: 0;
+}
+
+pre:hover > .expand-button {
+  opacity: 1;
+  transition: 0.2s;
+}
+
+#mermaid-container {
+  position: fixed;
+  contain: layout;
+  z-index: 999;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: none;
+  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.5);
+}
+#mermaid-container.active {
+  display: inline-block;
+}
+#mermaid-container > #mermaid-space {
+  border: 1px solid var(--lightgray);
+  background-color: var(--light);
+  border-radius: 5px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: 80vh;
+  width: 80vw;
+  overflow: hidden;
+}
+#mermaid-container > #mermaid-space > .mermaid-content {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 0.1s ease;
+  overflow: visible;
+  min-height: 200px;
+  min-width: 200px;
+}
+#mermaid-container > #mermaid-space > .mermaid-content pre {
+  margin: 0;
+  border: none;
+}
+#mermaid-container > #mermaid-space > .mermaid-content svg {
+  max-width: none;
+  height: auto;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--light);
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 2;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--lightgray);
+  background: var(--light);
+  color: var(--dark);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  font-family: var(--bodyFont);
+  transition: all 0.2s ease;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:hover {
+  background: var(--lightgray);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:active {
+  transform: translateY(1px);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:nth-child(2) {
+  width: auto;
+  padding: 0 12px;
+  font-size: 14px;
+}
+/*# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VSb290IjoiL2hvbWUvcnVubmVyL3dvcmsvSW5zdHJ1bWVudHMvSW5zdHJ1bWVudHMvc2l0ZS8ucXVhcnR6L3F1YXJ0ei9jb21wb25lbnRzL3N0eWxlcyIsInNvdXJjZXMiOlsibWVybWFpZC5pbmxpbmUuc2NzcyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUFBQTtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBR0Y7RUFDRTs7O0FBS0Y7RUFDRTtFQUNBOzs7QUFJSjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7O0FBRUE7RUFDRTs7QUFHRjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBSUo7RUFDRTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTs7QUFFQTtFQUNFOztBQUdGO0VBQ0U7O0FBSUY7RUFDRTtFQUNBO0VBQ0EiLCJzb3VyY2VzQ29udGVudCI6WyIuZXhwYW5kLWJ1dHRvbiB7XG4gIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgZGlzcGxheTogZmxleDtcbiAgZmxvYXQ6IHJpZ2h0O1xuICBwYWRkaW5nOiAwLjRyZW07XG4gIG1hcmdpbjogMC4zcmVtO1xuICByaWdodDogMDsgLy8gTk9URTogcmlnaHQgd2lsbCBiZSBzZXQgaW4gbWVybWFpZC5pbmxpbmUudHNcbiAgY29sb3I6IHZhcigtLWdyYXkpO1xuICBib3JkZXItY29sb3I6IHZhcigtLWRhcmspO1xuICBiYWNrZ3JvdW5kLWNvbG9yOiB2YXIoLS1saWdodCk7XG4gIGJvcmRlcjogMXB4IHNvbGlkO1xuICBib3JkZXItcmFkaXVzOiA1cHg7XG4gIG9wYWNpdHk6IDA7XG4gIHRyYW5zaXRpb246IDAuMnM7XG5cbiAgJiA+IHN2ZyB7XG4gICAgZmlsbDogdmFyKC0tbGlnaHQpO1xuICAgIGZpbHRlcjogY29udHJhc3QoMC4zKTtcbiAgfVxuXG4gICY6aG92ZXIge1xuICAgIGN1cnNvcjogcG9pbnRlcjtcbiAgICBib3JkZXItY29sb3I6IHZhcigtLXNlY29uZGFyeSk7XG4gIH1cblxuICAmOmZvY3VzIHtcbiAgICBvdXRsaW5lOiAwO1xuICB9XG59XG5cbnByZSB7XG4gICY6aG92ZXIgPiAuZXhwYW5kLWJ1dHRvbiB7XG4gICAgb3BhY2l0eTogMTtcbiAgICB0cmFuc2l0aW9uOiAwLjJzO1xuICB9XG59XG5cbiNtZXJtYWlkLWNvbnRhaW5lciB7XG4gIHBvc2l0aW9uOiBmaXhlZDtcbiAgY29udGFpbjogbGF5b3V0O1xuICB6LWluZGV4OiA5OTk7XG4gIGxlZnQ6IDA7XG4gIHRvcDogMDtcbiAgd2lkdGg6IDEwMHZ3O1xuICBoZWlnaHQ6IDEwMHZoO1xuICBvdmVyZmxvdzogaGlkZGVuO1xuICBkaXNwbGF5OiBub25lO1xuICBiYWNrZHJvcC1maWx0ZXI6IGJsdXIoNHB4KTtcbiAgYmFja2dyb3VuZDogcmdiYSgwLCAwLCAwLCAwLjUpO1xuXG4gICYuYWN0aXZlIHtcbiAgICBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7XG4gIH1cblxuICAmID4gI21lcm1haWQtc3BhY2Uge1xuICAgIGJvcmRlcjogMXB4IHNvbGlkIHZhcigtLWxpZ2h0Z3JheSk7XG4gICAgYmFja2dyb3VuZC1jb2xvcjogdmFyKC0tbGlnaHQpO1xuICAgIGJvcmRlci1yYWRpdXM6IDVweDtcbiAgICBwb3NpdGlvbjogZml4ZWQ7XG4gICAgdG9wOiA1MCU7XG4gICAgbGVmdDogNTAlO1xuICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlKC01MCUsIC01MCUpO1xuICAgIGhlaWdodDogODB2aDtcbiAgICB3aWR0aDogODB2dztcbiAgICBvdmVyZmxvdzogaGlkZGVuO1xuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRlbnQge1xuICAgICAgcG9zaXRpb246IHJlbGF0aXZlO1xuICAgICAgdHJhbnNmb3JtLW9yaWdpbjogMCAwO1xuICAgICAgdHJhbnNpdGlvbjogdHJhbnNmb3JtIDAuMXMgZWFzZTtcbiAgICAgIG92ZXJmbG93OiB2aXNpYmxlO1xuICAgICAgbWluLWhlaWdodDogMjAwcHg7XG4gICAgICBtaW4td2lkdGg6IDIwMHB4O1xuXG4gICAgICBwcmUge1xuICAgICAgICBtYXJnaW46IDA7XG4gICAgICAgIGJvcmRlcjogbm9uZTtcbiAgICAgIH1cblxuICAgICAgc3ZnIHtcbiAgICAgICAgbWF4LXdpZHRoOiBub25lO1xuICAgICAgICBoZWlnaHQ6IGF1dG87XG4gICAgICB9XG4gICAgfVxuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRyb2xzIHtcbiAgICAgIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgICAgIGJvdHRvbTogMjBweDtcbiAgICAgIHJpZ2h0OiAyMHB4O1xuICAgICAgZGlzcGxheTogZmxleDtcbiAgICAgIGdhcDogOHB4O1xuICAgICAgcGFkZGluZzogOHB4O1xuICAgICAgYmFja2dyb3VuZDogdmFyKC0tbGlnaHQpO1xuICAgICAgYm9yZGVyOiAxcHggc29saWQgdmFyKC0tbGlnaHRncmF5KTtcbiAgICAgIGJvcmRlci1yYWRpdXM6IDZweDtcbiAgICAgIGJveC1zaGFkb3c6IDAgMnB4IDRweCByZ2JhKDAsIDAsIDAsIDAuMSk7XG4gICAgICB6LWluZGV4OiAyO1xuXG4gICAgICAubWVybWFpZC1jb250cm9sLWJ1dHRvbiB7XG4gICAgICAgIGRpc3BsYXk6IGZsZXg7XG4gICAgICAgIGFsaWduLWl0ZW1zOiBjZW50ZXI7XG4gICAgICAgIGp1c3RpZnktY29udGVudDogY2VudGVyO1xuICAgICAgICB3aWR0aDogMzJweDtcbiAgICAgICAgaGVpZ2h0OiAzMnB4O1xuICAgICAgICBwYWRkaW5nOiAwO1xuICAgICAgICBib3JkZXI6IDFweCBzb2xpZCB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodCk7XG4gICAgICAgIGNvbG9yOiB2YXIoLS1kYXJrKTtcbiAgICAgICAgYm9yZGVyLXJhZGl1czogNHB4O1xuICAgICAgICBjdXJzb3I6IHBvaW50ZXI7XG4gICAgICAgIGZvbnQtc2l6ZTogMTZweDtcbiAgICAgICAgZm9udC1mYW1pbHk6IHZhcigtLWJvZHlGb250KTtcbiAgICAgICAgdHJhbnNpdGlvbjogYWxsIDAuMnMgZWFzZTtcblxuICAgICAgICAmOmhvdmVyIHtcbiAgICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICB9XG5cbiAgICAgICAgJjphY3RpdmUge1xuICAgICAgICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlWSgxcHgpO1xuICAgICAgICB9XG5cbiAgICAgICAgLy8gU3R5bGUgdGhlIHJlc2V0IGJ1dHRvbiBkaWZmZXJlbnRseVxuICAgICAgICAmOm50aC1jaGlsZCgyKSB7XG4gICAgICAgICAgd2lkdGg6IGF1dG87XG4gICAgICAgICAgcGFkZGluZzogMCAxMnB4O1xuICAgICAgICAgIGZvbnQtc2l6ZTogMTRweDtcbiAgICAgICAgfVxuICAgICAgfVxuICAgIH1cbiAgfVxufVxuIl19 */</style><link href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" rel="stylesheet" type="text/css" data-persist="true"/><script src="../../prescript.js" type="application/javascript" data-persist="true"></script><script type="application/javascript" data-persist="true">const fetchData = fetch("../../static/contentIndex.json").then(data => data.json())</script><link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://danielboigk.github.io/Instruments/index.xml"/></head><body data-slug="backlog/piano/t-038-slow-tail-beyond-six-seconds"><div id="quartz-root" class="page"><div id="quartz-body"><div class="left sidebar"><div class="page-title-block"><a class="page-title-org" href="https://mathstruct.org/" aria-label="MathStruct"><svg class="ms-wordmark" viewBox="0 0 407.9 98.2" width="71" height="17" role="img" aria-label="MathStruct"><path fill="currentColor" d="M13.8 29.2Q17.5 27.1 21.6 25.7Q25.7 24.3 28.8 24.3Q32.2 24.3 35 25.5Q37.9 26.8 39.3 29.6Q43.1 27.5 48.1 25.9Q53.2 24.3 56.5 24.3Q68.2 24.3 68.2 37.8V68L74.1 69.2V71.4H53.3V69.2L60.1 68V38.7Q60.1 30.3 52.3 30.3Q51 30.3 49.3 30.5Q47.7 30.7 46 30.9Q44.3 31.2 42.7 31.5Q41.2 31.8 40.2 32Q41 34.6 41 37.8V68L47.9 69.2V71.4H26.1V69.2L32.9 68V38.7Q32.9 34.6 30.8 32.4Q28.8 30.3 24.6 30.3Q20.3 30.3 13.9 31.7V68L20.8 69.2V71.4H0V69.2L5.8 68V28.9L0 27.7V25.5H13.4ZM98.4 24.5Q105.9 24.5 109.4 27.5Q113 30.6 113 37V68L118.7 69.2V71.4H106.1L105.2 66.8Q99.6 72.4 91 72.4Q79.2 72.4 79.2 58.7Q79.2 54.1 81 51.1Q82.8 48.1 86.7 46.5Q90.6 44.9 98 44.8L104.9 44.6V37.4Q104.9 32.7 103.1 30.4Q101.4 28.2 97.8 28.2Q92.9 28.2 88.9 30.5L87.2 36.2H84.5V26.2Q92.4 24.5 98.4 24.5ZM104.9 48 98.5 48.2Q91.9 48.4 89.6 50.7Q87.3 53 87.3 58.4Q87.3 67 94.3 67Q97.6 67 100 66.2Q102.4 65.5 104.9 64.3ZM136.4 72.4Q131.7 72.4 129.4 69.6Q127.1 66.8 127.1 61.8V29.6H121V27.4L127.1 25.5L132.1 15.1H135.2V25.5H145.7V29.6H135.2V60.9Q135.2 64.1 136.6 65.7Q138 67.3 140.4 67.3Q143.2 67.3 147.3 66.5V69.7Q145.6 70.8 142.3 71.6Q139.1 72.4 136.4 72.4ZM163.8 21.9Q163.8 27 163.4 29.2Q166.9 27.2 171.4 25.7Q175.9 24.3 179 24.3Q184.9 24.3 187.9 27.7Q191 31.2 191 37.8V68L196.5 69.2V71.4H176.8V69.2L182.9 68V38.4Q182.9 30 174.8 30Q170.2 30 163.8 31.4V68L170 69.2V71.4H149.9V69.2L155.7 68V5.4L148.8 4.2V2H163.8ZM198.6 98.2Q197.2 98.2 195.2 97.6Q193.2 97.1 192.6 96.6V96.2Q192.8 95.6 193.3 93.2Q193.8 90.9 194 89.8H195Q198.4 93.2 201.2 93.2Q203.8 93.2 205.5 89.3Q207.2 85.5 207.2 79.5L206.9 46.7Q206.9 33.6 207.6 20.3Q208 15.1 210.4 10.5Q212.8 5.9 216.7 2.9Q220.6 0 224 0Q225.2 0 227.4 0.5Q229.6 1 230.3 1.6V2L229.4 5.2L228.7 8.4H227.6Q224.2 5 221.4 5Q218.8 5 217.1 8.8Q215.4 12.6 215.4 18.7L215.6 45Q215.6 48.5 215.5 56.4Q215.3 64.3 214.8 78.1Q214.6 83.4 212.1 88Q209.6 92.6 205.8 95.4Q202.1 98.2 198.6 98.2ZM241.6 72.4Q236.9 72.4 234.5 69.6Q232.2 66.8 232.2 61.8V29.6H226.2V27.4L232.3 25.5L237.3 15.1H240.3V25.5H250.8V29.6H240.3V60.9Q240.3 64.1 241.8 65.7Q243.2 67.3 245.6 67.3Q248.4 67.3 252.4 66.5V69.7Q250.7 70.8 247.5 71.6Q244.3 72.4 241.6 72.4ZM285.4 24.3V36.7H283.3L280.5 31.3Q278.1 31.3 274.7 32Q271.4 32.6 268.9 33.7V68L276.8 69.2V71.4H255V69.2L260.8 68V28.9L255 27.7V25.5H268.4L268.8 31.2Q271.8 28.8 276.8 26.5Q281.8 24.3 284.7 24.3ZM301.6 58.3Q301.6 66.7 309.4 66.7Q315.5 66.7 320.8 65.2V28.9L313.8 27.7V25.5H328.8V68L334.6 69.2V71.4H321.2L320.8 67.7Q317.4 69.6 312.8 71Q308.3 72.4 305.2 72.4Q293.5 72.4 293.5 58.9V28.9L287.6 27.7V25.5H301.6ZM377.6 68.6Q375.2 70.4 371 71.4Q366.8 72.4 362.5 72.4Q340.1 72.4 340.1 48.1Q340.1 36.6 345.8 30.4Q351.5 24.3 362.1 24.3Q368.7 24.3 376.5 25.8V38.6H373.8L371.7 30.5Q367.7 28.2 362 28.2Q348.9 28.2 348.9 48.1Q348.9 58.4 352.9 62.9Q356.9 67.3 365.2 67.3Q372.4 67.3 377.6 65.7ZM397 72.4Q392.3 72.4 390 69.6Q387.7 66.8 387.7 61.8V29.6H381.7V27.4L387.8 25.5L392.7 15.1H395.8V25.5H406.3V29.6H395.8V60.9Q395.8 64.1 397.2 65.7Q398.7 67.3 401 67.3Q403.9 67.3 407.9 66.5V69.7Q406.2 70.8 403 71.6Q399.8 72.4 397 72.4Z"></path></svg></a><h2 class="page-title"><a href="../..">Instruments</a></h2></div><div class="spacer mobile-only"></div><div class="flex-component" style="flex-direction: row; flex-wrap: nowrap; gap: 1rem;"><div style="flex-grow: 1; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><div class="search"><button class="search-button"><svg role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19.9 19.7"><title>Search</title><g class="search-path" fill="none"><path stroke-linecap="square" d="M18.5 18.3l-5.4-5.4"></path><circle cx="8" cy="8" r="7"></circle></g></svg><p>Search</p></button><div class="search-container"><div class="search-space"><input autocomplete="off" class="search-bar" name="search" type="text" aria-label="Search for something" placeholder="Search for something"/><div class="search-layout" data-preview="true" data-sites="[]"></div></div></div></div></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="darkmode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="dayIcon" x="0px" y="0px" viewBox="0 0 35 35" style="enable-background:new 0 0 35 35" xml:space="preserve" aria-label="Dark mode"><title>Dark mode</title><path d="M6,17.5C6,16.672,5.328,16,4.5,16h-3C0.672,16,0,16.672,0,17.5    S0.672,19,1.5,19h3C5.328,19,6,18.328,6,17.5z M7.5,26c-0.414,0-0.789,0.168-1.061,0.439l-2,2C4.168,28.711,4,29.086,4,29.5    C4,30.328,4.671,31,5.5,31c0.414,0,0.789-0.168,1.06-0.44l2-2C8.832,28.289,9,27.914,9,27.5C9,26.672,8.329,26,7.5,26z M17.5,6    C18.329,6,19,5.328,19,4.5v-3C19,0.672,18.329,0,17.5,0S16,0.672,16,1.5v3C16,5.328,16.671,6,17.5,6z M27.5,9    c0.414,0,0.789-0.168,1.06-0.439l2-2C30.832,6.289,31,5.914,31,5.5C31,4.672,30.329,4,29.5,4c-0.414,0-0.789,0.168-1.061,0.44    l-2,2C26.168,6.711,26,7.086,26,7.5C26,8.328,26.671,9,27.5,9z M6.439,8.561C6.711,8.832,7.086,9,7.5,9C8.328,9,9,8.328,9,7.5    c0-0.414-0.168-0.789-0.439-1.061l-2-2C6.289,4.168,5.914,4,5.5,4C4.672,4,4,4.672,4,5.5c0,0.414,0.168,0.789,0.439,1.06    L6.439,8.561z M33.5,16h-3c-0.828,0-1.5,0.672-1.5,1.5s0.672,1.5,1.5,1.5h3c0.828,0,1.5-0.672,1.5-1.5S34.328,16,33.5,16z     M28.561,26.439C28.289,26.168,27.914,26,27.5,26c-0.828,0-1.5,0.672-1.5,1.5c0,0.414,0.168,0.789,0.439,1.06l2,2    C28.711,30.832,29.086,31,29.5,31c0.828,0,1.5-0.672,1.5-1.5c0-0.414-0.168-0.789-0.439-1.061L28.561,26.439z M17.5,29    c-0.829,0-1.5,0.672-1.5,1.5v3c0,0.828,0.671,1.5,1.5,1.5s1.5-0.672,1.5-1.5v-3C19,29.672,18.329,29,17.5,29z M17.5,7    C11.71,7,7,11.71,7,17.5S11.71,28,17.5,28S28,23.29,28,17.5S23.29,7,17.5,7z M17.5,25c-4.136,0-7.5-3.364-7.5-7.5    c0-4.136,3.364-7.5,7.5-7.5c4.136,0,7.5,3.364,7.5,7.5C25,21.636,21.636,25,17.5,25z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="nightIcon" x="0px" y="0px" viewBox="0 0 100 100" style="enable-background:new 0 0 100 100" xml:space="preserve" aria-label="Light mode"><title>Light mode</title><path d="M96.76,66.458c-0.853-0.852-2.15-1.064-3.23-0.534c-6.063,2.991-12.858,4.571-19.655,4.571  C62.022,70.495,50.88,65.88,42.5,57.5C29.043,44.043,25.658,23.536,34.076,6.47c0.532-1.08,0.318-2.379-0.534-3.23  c-0.851-0.852-2.15-1.064-3.23-0.534c-4.918,2.427-9.375,5.619-13.246,9.491c-9.447,9.447-14.65,22.008-14.65,35.369  c0,13.36,5.203,25.921,14.65,35.368s22.008,14.65,35.368,14.65c13.361,0,25.921-5.203,35.369-14.65  c3.872-3.871,7.064-8.328,9.491-13.246C97.826,68.608,97.611,67.309,96.76,66.458z"></path></svg></button></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="readermode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="readerIcon" fill="currentColor" stroke="currentColor" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round" width="64px" height="64px" viewBox="0 0 24 24" aria-label="Reader mode"><title>Reader mode</title><g transform="translate(-1.8, -1.8) scale(1.15, 1.2)"><path d="M8.9891247,2.5 C10.1384702,2.5 11.2209868,2.96705384 12.0049645,3.76669482 C12.7883914,2.96705384 13.8709081,2.5 15.0202536,2.5 L18.7549359,2.5 C19.1691495,2.5 19.5049359,2.83578644 19.5049359,3.25 L19.5046891,4.004 L21.2546891,4.00457396 C21.6343849,4.00457396 21.9481801,4.28672784 21.9978425,4.6528034 L22.0046891,4.75457396 L22.0046891,20.25 C22.0046891,20.6296958 21.7225353,20.943491 21.3564597,20.9931534 L21.2546891,21 L2.75468914,21 C2.37499337,21 2.06119817,20.7178461 2.01153575,20.3517706 L2.00468914,20.25 L2.00468914,4.75457396 C2.00468914,4.37487819 2.28684302,4.061083 2.65291858,4.01142057 L2.75468914,4.00457396 L4.50368914,4.004 L4.50444233,3.25 C4.50444233,2.87030423 4.78659621,2.55650904 5.15267177,2.50684662 L5.25444233,2.5 L8.9891247,2.5 Z M4.50368914,5.504 L3.50468914,5.504 L3.50468914,19.5 L10.9478955,19.4998273 C10.4513189,18.9207296 9.73864328,18.5588115 8.96709342,18.5065584 L8.77307039,18.5 L5.25444233,18.5 C4.87474657,18.5 4.56095137,18.2178461 4.51128895,17.8517706 L4.50444233,17.75 L4.50368914,5.504 Z M19.5049359,17.75 C19.5049359,18.1642136 19.1691495,18.5 18.7549359,18.5 L15.2363079,18.5 C14.3910149,18.5 13.5994408,18.8724714 13.0614828,19.4998273 L20.5046891,19.5 L20.5046891,5.504 L19.5046891,5.504 L19.5049359,17.75 Z M18.0059359,3.999 L15.0202536,4 L14.8259077,4.00692283 C13.9889509,4.06666544 13.2254227,4.50975805 12.7549359,5.212 L12.7549359,17.777 L12.7782651,17.7601316 C13.4923805,17.2719483 14.3447024,17 15.2363079,17 L18.0059359,16.999 L18.0056891,4.798 L18.0033792,4.75457396 L18.0056891,4.71 L18.0059359,3.999 Z M8.9891247,4 L6.00368914,3.999 L6.00599909,4.75457396 L6.00599909,4.75457396 L6.00368914,4.783 L6.00368914,16.999 L8.77307039,17 C9.57551536,17 10.3461406,17.2202781 11.0128313,17.6202194 L11.2536891,17.776 L11.2536891,5.211 C10.8200889,4.56369974 10.1361548,4.13636104 9.37521067,4.02745763 L9.18347055,4.00692283 L8.9891247,4 Z"></path></g></svg></button></div></div><div class="explorer" data-behavior="link" data-collapsed="collapsed" data-savestate="true" data-data-fns="{&quot;order&quot;:[&quot;filter&quot;,&quot;map&quot;,&quot;sort&quot;],&quot;sortFn&quot;:&quot;(a,b)=>!a.isFolder&amp;&amp;!b.isFolder||a.isFolder&amp;&amp;b.isFolder?a.displayName.localeCompare(b.displayName,void 0,{numeric:!0,sensitivity:\&quot;base\&quot;}):!a.isFolder&amp;&amp;b.isFolder?1:-1&quot;,&quot;filterFn&quot;:&quot;node=>node.slugSegment!==\&quot;tags\&quot;&quot;,&quot;mapFn&quot;:&quot;node=>node&quot;}"><button type="button" class="explorer-toggle mobile-explorer hide-until-loaded" data-mobile="true" aria-controls="explorer-42"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-menu"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></button><button type="button" class="title-button explorer-toggle desktop-explorer" data-mobile="false" aria-expanded="true"><h2>Explorer</h2><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><div id="explorer-42" class="explorer-content" aria-expanded="false" role="group"><ul class="explorer-ul overflow" id="list-0"><li class="overflow-end"></li></ul></div><template id="template-file"><li><a href="#"></a></li></template><template id="template-folder"><li><div class="folder-container"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="folder-icon"><polyline points="6 9 12 15 18 9"></polyline></svg><div><button class="folder-button"><span class="folder-title"></span></button></div></div><div class="folder-outer"><ul class="content"></ul></div></li></template></div></div><div class="center"><div class="page-header"><div class="popover-hint"><nav class="breadcrumb-container" aria-label="breadcrumbs"><div class="breadcrumb-element"><a href="../../">Home</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../../backlog/">backlog</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../../backlog/piano/">piano</a><p> ❯ </p></div><div class="breadcrumb-element"><a href>T 038 — The slow tail beyond 6 s: which slow decay the curves carry</a></div></nav><h1 class="article-title">T-038 — The slow tail beyond 6 s: which slow decay the curves carry</h1><p show-comma="true" class="content-meta"><time datetime="2026-12-03T20:03:19.000Z">Dec 03, 2026</time><span>20 min read</span></p></div></div><article class="popover-hint"><h1 id="t-038--the-slow-tail-beyond-6-s-which-slow-decay-the-curves-carry">T-038 — The slow tail beyond 6 s: which slow decay the curves carry<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#t-038--the-slow-tail-beyond-6-s-which-slow-decay-the-curves-carry" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h1>
+<p><strong>Status:</strong> done — curves with per-partial deviations (G5) and fade-aware windows (G7); G1 check passed (G6: 0.94–1.09 on 7 samples). <strong>Rerun by <a href="../../backlog/piano/t-007-modal-reference-piano" class="internal alias" data-slug="backlog/piano/t-007-modal-reference-piano">T-007</a> (H8, H9):</strong> the committed <code>t038_*</code> tables now come from the fit with an attack span (0–0.5 s) and levelled treble starts; slow T60 in the middle 6–8 % shorter, prompt curve faster (C4 4.1 s); the tables below are the G5–G7 run (<code>data/t038/v2/</code>) · <strong>Area:</strong> julia, piano · <strong>Depends on:</strong> T-037</p>
+<p><strong>Read for that:</strong> the <a href="../../backlog/piano/t-037-keyboard-wide-differentiable-fit" class="internal alias" data-slug="backlog/piano/t-037-keyboard-wide-differentiable-fit">T-037 page</a> (model, curves, results), the <a href="../../backlog/piano/t-006-per-note-analysis-of-salamander" class="internal alias" data-slug="backlog/piano/t-006-per-note-analysis-of-salamander">T-006 page</a> (decay model, envelopes, known issues), <a href="../../piano/piano-12-fitting-to-recordings" class="internal alias" data-slug="piano/piano-12-fitting-to-recordings">Piano 12</a> step 3, <a href="../../piano/piano-07-unisons-and-coupled-strings" class="internal alias" data-slug="piano/piano-07-unisons-and-coupled-strings">Piano 07</a>.</p>
+<p><strong>Why:</strong> T-037’s curves give a slow T60 at <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> of about 18–26 s from A0 to C3 and 15–17 s from C4 to A4; T-006’s laws say 30–45 s and about 25–30 s. T-037 sees 6 s of each note, T-006 up to 14 s of envelope. The slow decay is the tail the player hears longest, so the reference piano (T-007) and the engine need the right one. Two explanations, with different consequences:</p>
+<ol>
+<li><strong>The tail really decays more slowly than the first 6 s show</strong> (more than one slow mode per partial: the slow decay rate falls over time). Then T-037 is too short-sighted, and the question is whether the three components per partial can follow the whole tail or a fourth is needed.</li>
+<li><strong>T-006’s long windows picked up what is not the string:</strong> the floor, the room, and the strings above about F6 that have no dampers and ring along with every note (T-006 found 430 slow components that do not decay at all). Then T-037 is right and T-006’s laws are biased.</li>
+</ol>
+<p>The samples allow the test: before the fade-out there are 18–24 s from A0 to C2, 11–14 s from A2 to C5, about 10 s at F#5; from C6 up the 6 s window already covers everything (2.8–4.4 s), so T-038 concerns 19 keys.</p>
+<h2 id="what">What<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#what" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<ol>
+<li><strong>Diagnose first (no fitting, minutes):</strong>
+<ul>
+<li>render T-037’s stage B fit of each sample over the whole usable length and compare its per-partial envelopes with the recording’s after 6 s: is the recording above the model’s extrapolation (explanation 1), and by how much per register?</li>
+<li>run T-006’s decay fit on the same envelopes <strong>cut at 6 s</strong>: if its slow rates move to T-037’s, the window alone explains the difference;</li>
+<li>look at the spectrum between partials in the tail for lines that do not belong to the note (undamped strings, explanation 2).</li>
+</ul>
+</li>
+<li><strong>Fit the tail</strong> by the method of G1, with the time weighting of G2 and the floor of G4, starting from T-037 (<code>data/t037/</code> checkpoints and <code>t037_*</code> tables).</li>
+<li><strong>Decide what the curves carry</strong> per register (G3), and write them as <code>training/results/salamander/t038_curves.toml</code> (CC BY 4.0, same format as <code>t037_curves.toml</code>, which stays as it is), with per-key slow and prompt T60 at <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> for 6 s and full windows side by side.</li>
+<li><strong>Report:</strong> the diagnosis, the fitted tail against T-006 and T-037 per key, the envelope error after 6 s, timings; T-007 then knows which curves to use.</li>
+</ol>
+<h2 id="decisions">Decisions<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#decisions" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<p>All four proposals accepted by the maintainer (Dec 2026).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th></th><th>Question</th><th>Options</th><th>Proposal</th></tr></thead><tbody><tr><td><strong>G1</strong></td><td>How to fit the long tail</td><td>(a) T-037’s stage B again (audio, STFT loss) with full windows, warm-started from T-037: windows 2–4× longer in the bass and middle, about 2.7× the cost, ~5–6 h for 250 steps on the VM (half with layers 8 and 16 only); (b) in the <strong>envelope domain</strong>: the decay-law curves fitted to the measured per-partial envelopes over the whole length (T-006’s <code>partial_envelopes</code>), with T-037’s amplitudes, phases and beat rates as the start and the model’s envelope in closed form (as T-006’s <code>DecayFit</code>, but with the shared curves): minutes for the whole keyboard; (c) (b) for the keyboard, (a) on three keys (C2, C4, A4, v8) as the check that both domains agree</td><td><strong>(c)</strong>: the tail is a question about envelopes, and (b) sees all of it at almost no cost; the audio-domain check on three keys keeps it honest (phases and beating between components are seen there, not in envelopes). If (b) and (a) disagree by more than 10 % in slow T60 on the check keys, stop and report</td></tr><tr><td><strong>G2</strong></td><td>Weight of the tail against the attack</td><td>(a) every frame alike (in 20 s of A0, 70 % of the frames are after 6 s, and the attack that T-037 fits well would hardly count); (b) the spans 0–2 s, 2–6 s and 6 s–end count a third each</td><td><strong>(b)</strong>: the tail gets its say without the attack being given up</td></tr><tr><td><strong>G3</strong></td><td>If three components per partial cannot follow the whole tail</td><td>(a) keep three; per register, the curves carry the slow rate that fits the tail (the attack’s slow rate then comes out a little long); (b) add a <strong>fourth, slower component</strong> per partial (a third decay stage) where needed: up to 33 % more resonators in the engine for those partials (<a href="../../piano/piano-14-computational-cost" class="internal alias" data-slug="piano/piano-14-computational-cost">Piano 14</a>); (c) decide from the diagnosis</td><td><strong>(c) with a rule agreed now</strong>: keep three (a) unless, after the refit, more than a third of the partials of a register still leave the recording more than 3 dB above the model over the tail; in that case stop and bring the numbers before adding a component</td></tr><tr><td><strong>G4</strong></td><td>Floor and sympathetic ringing in the tail</td><td>(a) the measured floor, as T-037, and envelope errors only where a partial is 10 dB above it (instead of 6 dB) in the tail; lines that are not the note’s are reported, not modelled; (b) model the undamped strings’ sympathetic lines now</td><td><strong>(a)</strong>: sympathetic resonance belongs to T-010 (pedals, sympathetic strings); here it only must not bias the slow rates, which a stricter floor margin and the diagnosis of step 1 take care of</td></tr></tbody></table></div>
+<p>Three more, after the G1 check failed (maintainer, Dec 2026):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th></th><th>Question</th><th>Decision</th></tr></thead><tbody><tr><td><strong>G5</strong></td><td>The per-partial slow rates scatter ±30 % around the law (fundamental and 3rd slow, 2nd fast)</td><td><strong>Per-partial deviations as curves:</strong> for partials n = 1–8, log factors on σ_s and on the prompt difference (T-037’s δ_s, δ_p), each a quadratic curve over the key with the laws’ segments (<code>CurveProblem(...; ndev = 8)</code>, 96 coefficients); partials above 8 follow the law. A penalty λ Σ δ² pulls them towards the law, λ = 0.1 × (the sample’s loss at the start) / (number of δ). No cost in the engine (rates are precomputed).</td></tr><tr><td><strong>G6</strong></td><td>How to judge G1 with deviations</td><td>Both domains fit the deviations of n = 1–8 freely per sample (same penalty); compare the <strong>level-weighted slow T60 over n = 1–8</strong> (weights: the recording’s peak partial amplitudes); rule stays 10 %.</td></tr><tr><td><strong>G7</strong></td><td>39 of 119 samples fade out earlier than the 2 s cut assumes (all of A0–D#2 by 1.5–2.5 s, A2, C4 v4, A4 v4/8/16, F#5 by ~0.5 s)</td><td>Every window stops where the sample’s <strong>measured fade-out</strong> begins (<code>TailFit.fade_start</code>: the background noise at 6–16 kHz falls 1.5 dB below its level 10–6 s before the end; one block of 0.25 s earlier).</td></tr></tbody></table></div>
+<h2 id="done-when">Done when<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#done-when" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<p>Tests: the envelope-domain fit recovers known curves from synthetic envelopes with a beating slow pair, a noise floor and a non-decaying line; the time weighting is tested on a case where an unweighted fit would favour the tail. A results section here: the diagnosis (extrapolation vs recording after 6 s, T-006 cut at 6 s), the refitted curves against T-006’s and T-037’s per key, the audio-domain check on three keys, the G3 outcome, timings; <code>t038_curves.toml</code> with README; Piano 12 step 3 updated; follow-ups in the backlog.</p>
+<h2 id="results-so-far-interim-stopped-by-g1s-rule">Results so far (interim: stopped by G1’s rule)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#results-so-far-interim-stopped-by-g1s-rule" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<p>Code: <code>training/src/TailFit.jl</code> (submodule <code>InstrumentsTraining.TailFit</code>, tested in <code>training/test/tailfit.jl</code>): T-037’s joint model seen through per-partial envelopes in closed form, with the measured floor added in power, G2’s span weights and G4’s margins (6 dB before 6 s, 10 dB after); same θ layout as T-037, so <code>KeyboardFit.CurveProblem</code> fits the curves unchanged. <code>NoteFit.STFTLoss</code> gained <code>span_edges</code> (G2 in the audio domain); <code>t037_fit_keyboard.jl</code>’s <code>prepare</code> takes <code>maxdur</code> and <code>span_edges</code>. Driver <code>training/scripts/t038_slow_tail.jl</code> (modes <code>diag</code>, <code>fit</code>, <code>audio</code>, <code>report</code>; checkpoints and the provisional <code>t038_curves.toml</code>, <code>t038_keys.csv</code> in <code>data/t038/</code>, <strong>not</strong> committed to <code>results/</code> until the check is resolved).</p>
+<p>Costs on the 4-vCPU VM: envelopes of 119 samples 30 s; envelope fit stage EA (each sample, own laws, 300 steps) 4 min, EB (B0-like 150 steps, then curves + all samples, 300 steps) 6 min; audio check 250 steps: C2 (20 s at 12 kHz) 23 min, C4 (14 s at 16 kHz) 13 min, A4 (11 s at 24 kHz) 11 min; diagnosis 34 min (T-006’s decay fit on 83 samples twice).</p>
+<h3 id="step-1-diagnosis">Step 1: diagnosis<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#step-1-diagnosis" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p><strong>T-037 extrapolated past 6 s</strong> (stage B, medians over layers, mics and partials with tail frames): the recording is <strong>above the model after 6 s at every key</strong>, median +0.3 … +6.8 dB, and 19–100 % of the partials are more than 3 dB above (bass 28–62 %, middle 37–77 %). Envelope RMS error 1–4 dB before 6 s, 5–8 dB after.</p>
+<p><strong>T-006’s decay fit cut at 6 s</strong> (same 4 layers × 2 mics, T60 at f0, slow / prompt in s):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>key</th><th>whole length</th><th>cut at 6 s</th><th>T-037 curves</th></tr></thead><tbody><tr><td>A0</td><td>39.5 / 14.4</td><td>47.6 / 8.9</td><td>20.6 / 13.1</td></tr><tr><td>C2</td><td>59.9 / 6.8</td><td>37.3 / 5.0</td><td>26.5 / 15.0</td></tr><tr><td>A2</td><td>35.4 / 7.5</td><td>49.9 / 7.1</td><td>18.9 / 8.5</td></tr><tr><td>C3</td><td>24.7 / 9.3</td><td>16.6 / 6.1</td><td>18.9 / 7.5</td></tr><tr><td>F#3</td><td>34.7 / 6.1</td><td>16.2 / 3.9</td><td>18.4 / 5.7</td></tr><tr><td>C4</td><td>26.0 / 5.1</td><td>18.6 / 3.7</td><td>17.4 / 4.2</td></tr><tr><td>A4</td><td>44.4 / 5.1</td><td>12.7 / 2.9</td><td>15.0 / 2.6</td></tr><tr><td>C5</td><td>24.0 / 4.3</td><td>13.8 / 2.9</td><td>14.0 / 2.2</td></tr><tr><td>F#5</td><td>19.0 / 2.8</td><td>15.9 / 2.2</td><td>11.8 / 1.6</td></tr></tbody></table></div>
+<p>From C3 up, <strong>cut at 6 s T-006 lands on T-037</strong> (within ~15 %): the window alone explains the difference there. In the bass, T-006’s cut fits scatter (24–50 s; the slow pair’s beats of 0.1–1 Hz are barely sampled in 6 s, and up to 30 non-decaying components per key appear in the cut fits).</p>
+<p><strong>Foreign lines in the tail</strong> (v8, 6 s to the fade, 15 dB above the local median, away from the partials): 56–241 per key, almost none at the undamped strings’ partials (0–6 within 3 cent); the strongest are <strong>mains hum at 50/100 Hz</strong> (in the bass up to +6 dB above the strongest partial in the tail) and lines at 145, 300, 434, 500 Hz, 12–33 dB below in the middle. They do not sit on the partials, so they enter the fits only through the floor estimate.</p>
+<p><strong>Diagnosis: explanation 1.</strong> The tail really decays more slowly than the first 6 s show; T-006’s long windows were closer to the truth than T-037, though (see below) still too long.</p>
+<h3 id="step-2-the-envelope-domain-fit-provisional">Step 2: the envelope-domain fit (provisional)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#step-2-the-envelope-domain-fit-provisional" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p>Slow / prompt T60 at f0 (s), and the median tail excess (recording − model after 6 s, dB):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>key</th><th>T-006</th><th>T-037 (6 s)</th><th>T-038 per sample (EA)</th><th>T-038 curves</th><th>tail excess T-037 / T-038</th></tr></thead><tbody><tr><td>A0</td><td>46.1 / 16.5</td><td>20.6 / 13.1</td><td>33.6 / 16.7</td><td>33.4 / 15.1</td><td>+4.6 / +0.0</td></tr><tr><td>C1</td><td>36.1 / 18.8</td><td>22.5 / 14.4</td><td>29.6 / 17.7</td><td>32.5 / 16.6</td><td>+3.2 / −0.1</td></tr><tr><td>F#1</td><td>59.8 / 15.4</td><td>25.4 / 15.7</td><td>30.7 / 19.7</td><td>31.0 / 17.6</td><td>+2.3 / −0.0</td></tr><tr><td>C2</td><td>47.9 / 6.9</td><td>26.5 / 15.0</td><td>28.8 / 17.5</td><td>29.9 / 16.5</td><td>+1.5 / −0.1</td></tr><tr><td>A2</td><td>35.1 / 7.4</td><td>18.9 / 8.5</td><td>25.4 / 9.9</td><td>24.5 / 7.0</td><td>+2.9 / +0.5</td></tr><tr><td>C3</td><td>25.0 / 7.4</td><td>18.9 / 7.5</td><td>23.1 / 8.8</td><td>25.1 / 7.2</td><td>+1.7 / −0.4</td></tr><tr><td>F#3</td><td>34.6 / 6.2</td><td>18.4 / 5.7</td><td>25.2 / 6.5</td><td>25.2 / 7.1</td><td>+2.5 / −0.1</td></tr><tr><td>C4</td><td>26.9 / 4.8</td><td>17.4 / 4.2</td><td>23.4 / 4.0</td><td>23.9 / 6.5</td><td>+5.0 / +0.7</td></tr><tr><td>A4</td><td>39.1 / 5.3</td><td>15.0 / 2.6</td><td>19.8 / 3.5</td><td>19.7 / 5.0</td><td>+4.8 / +0.7</td></tr><tr><td>C5</td><td>24.0 / 4.3</td><td>14.0 / 2.2</td><td>19.3 / 3.5</td><td>17.9 / 4.4</td><td>+4.0 / +0.4</td></tr><tr><td>F#5</td><td>18.2 / 2.5</td><td>11.8 / 1.6</td><td>17.1 / 2.1</td><td>14.0 / 3.3</td><td>+6.8 / +2.0</td></tr><tr><td>C6</td><td>12.9 / 2.1</td><td>9.3 / 1.1</td><td>10.5 / 1.9</td><td>10.3 / 2.3</td><td>–</td></tr><tr><td>C7</td><td>5.0 / 1.3</td><td>4.6 / 0.6</td><td>3.6 / 0.4</td><td>4.5 / 0.9</td><td>–</td></tr></tbody></table></div>
+<p>Slow T60 comes out <strong>~30–33 s in the bass and 20–25 s in the middle</strong>, between T-037 and T-006. Envelope RMS after 6 s falls from 5–8 dB to 2–4 dB, and before 6 s it does not get worse (1–4 dB). Curves and per-sample laws agree to ~10 %.</p>
+<p><strong>G3:</strong> the share of partials still more than 3 dB above the model after 6 s is 5 % (A0–G#2), 4 % (A2–B3), 7 % (C4–F#5) and 0 % (G5–C8) with the curves (T-037: 44–65 %). Three components are enough, so no fourth one.</p>
+<p><strong>G1 check</strong> (own laws, whole window, G2 weighting, started from T-037; slow / prompt T60 at f0, s):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>sample</th><th>audio</th><th>envelope</th><th>slow: envelope / audio</th></tr></thead><tbody><tr><td>C2 v8</td><td>29.6 / 17.7</td><td>29.0 / 16.7</td><td>0.98</td></tr><tr><td>C4 v8</td><td>20.7 / 3.3</td><td>24.1 / 4.0</td><td><strong>1.16</strong></td></tr><tr><td>A4 v8</td><td>19.6 / 2.7</td><td>20.0 / 3.5</td><td>1.02</td></tr></tbody></table></div>
+<p>C4 exceeds the 10 % rule, so the fit stops here. Both domains confirm that the slow decay is longer than T-037’s 17.4 s at C4. Open points for the maintainer: the audio fit started at T-037’s laws, and its loss had flattened by step 250 (0.1427 at step 100, 0.1420 at step 250). Possible next steps: (a) rerun the C4 audio check from the envelope solution and from T-037, to see whether the gap is a basin or a real difference between the domains (≈ 30 min); (b) add check samples (C4 v4/v12/v16, D#4) to see whether C4 v8 is an outlier; (c) accept the envelope curves with the C4 deviation noted.</p>
+<h3 id="more-check-samples-maintainer-option-b-dec-2026">More check samples (maintainer: option (b), Dec 2026)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#more-check-samples-maintainer-option-b-dec-2026" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p>The same audio check on C4 v4, v12, v16 and D#4 v8 (<code>t038_slow_tail.jl audio C4v4 C4v12 C4v16 D#4v8</code>, 4 threads, 6–17 min each):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>sample</th><th>audio: slow / prompt (s)</th><th>envelope: slow / prompt (s)</th><th>slow: envelope / audio</th></tr></thead><tbody><tr><td>C2 v8</td><td>29.6 / 17.7</td><td>29.0 / 16.7</td><td>0.98</td></tr><tr><td>A4 v8</td><td>19.6 / 2.7</td><td>20.0 / 3.5</td><td>1.02</td></tr><tr><td>C4 v4</td><td>18.5 / 3.6</td><td>20.4 / 4.4</td><td><strong>1.11</strong></td></tr><tr><td>C4 v8</td><td>20.7 / 3.3</td><td>24.1 / 4.0</td><td><strong>1.16</strong></td></tr><tr><td>C4 v12</td><td>24.7 / 3.2</td><td>24.5 / 3.9</td><td>0.99</td></tr><tr><td>C4 v16</td><td>20.1 / 3.2</td><td>22.6 / 3.6</td><td><strong>1.13</strong></td></tr><tr><td>D#4 v8</td><td>15.9 / 2.8</td><td>21.1 / 4.7</td><td><strong>1.33</strong></td></tr></tbody></table></div>
+<p><strong>C4 v8 is not an outlier.</strong> Around C4–D#4 the envelope domain gives a slow decay longer than the audio domain on 4 of 5 samples (+11 … +33 %), and its prompt decay is always longer too (+15 … +66 %). At C2 and A4 the two agree. Across C4’s layers the audio fit’s slow T60 spreads from 18.5 to 24.7 s, which is wider than the gap at C4 itself. At D#4 the audio fit hardly moves from T-037 (15.9 s against 16.7 s). The disagreement is therefore systematic in the middle register: the rule is exceeded, and the curves stay provisional.</p>
+<p>Candidate causes, not yet examined: (1) the STFT envelope (12-period window, peak within ± f0/4) merges the beating slow pair with the prompt component differently from the audio loss’s log-spectrum; (2) the audio loss gives the tail less weight per frame in practice (its ε floor 80 dB below the loudest bin flattens the quiet tail); (3) both fits have flat directions between the prompt and slow rates (T-006 saw prompt rates 20 % off with a beating pair).</p>
+<h3 id="cause-of-the-gap-maintainer-option-a-dec-2026">Cause of the gap (maintainer: option (a), Dec 2026)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#cause-of-the-gap-maintainer-option-a-dec-2026" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p>Both fits of C4 v8 and D#4 v8 compared partial by partial: each θ scored in both domains, the audio loss split by partial and span, envelope-domain refits with other choices, and the audio fit restarted from the envelope solution (ad-hoc scripts, not committed; ~25 min in all).</p>
+<p><strong>1. Each fit wins in its own domain and loses in the other.</strong> In the audio loss, the envelope θ fits the <strong>tail after 6 s better</strong> than the audio θ (−0.0034 at C4, −0.0044 at D#4, mostly partials 2, 3, 5, 7) but loses more in 0–2 s (+0.0096, +0.0137) and 2–6 s. In the envelope domain the audio θ fits 0.3–6 s better on the same partials (e.g. D#4 n = 2: 0.9 against 4.4 dB RMS) and leaves the tail 3–7 dB above the model on n = 3–8. Both domains see <strong>the same conflict between the attack and the tail</strong>, and settle it differently.</p>
+<p><strong>2. The conflict comes from the law, not from the windows or the ε floor.</strong> With free per-partial rates (δ unmasked, envelope domain), the slow T60 is far from smooth in n: C4 26.5 / 16.5 / 28.5 / 18.2 / 21.7 s for n = 1…5, D#4 21.2 / 14.8 / 25.9 / 21.4 / 16.6 s. T-006’s per-partial fits (16 layers × 2 mics) show the same from A3 to A4: the fundamental 30–60 s, the 2nd partial 17–20 s, the 3rd longer again. A law σ_s = α_s + β_s f² cannot follow that, so its value at f0 (an intercept, set mostly by n = 1–3) depends on <strong>how each loss weighs the partials</strong>. In the envelope domain the same data give 24.1 (equal per partial, as T-038), 22.9 (L1), 24.5 (no span weights), 24.5 / 23.4 (partials weighted like the audio loss, L2 / L1), <strong>27.6 and 16.8</strong> (weighted by amplitude, C4 / D#4). The audio loss is dominated by the loud partials (D#4: n = 2 carries the most), so it is pulled towards the fast 2nd partial. The window and ε are not the cause: ε sits at −95 … −101 dB (amplitude), close to the envelope fit’s floor + 10 dB, and the audio loss still prefers the envelope θ in the tail.</p>
+<p><strong>3. Both landscapes are flat along the slow rate.</strong> The envelope fit started from the audio θ ends <strong>lower</strong> (8.41 against 8.60 at C4, 10.86 against 11.10 at D#4) at 22.4 s and 18.8 s: the 300-step EA fit from T-037 had stopped in a shallow region. The audio fit started from the envelope θ returns to 21.7 s at C4 (loss 0.14232 against 0.14198 at 20.7 s) and to 16.3 s at D#4 (0.15097 against 0.14990 at 15.9 s).</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>sample</th><th>audio (from T-037 / from envelope θ)</th><th>envelope (from T-037 / from audio θ)</th><th>best of each: envelope / audio</th></tr></thead><tbody><tr><td>C4 v8</td><td>20.7 / 21.7</td><td>24.1 / 22.4</td><td>1.08</td></tr><tr><td>D#4 v8</td><td>15.9 / 16.3</td><td>21.1 / 18.8</td><td>1.18</td></tr></tbody></table></div>
+<p><strong>Conclusion.</strong> Part of the gap is convergence and flatness (C4: 16 % → 8 % with the better minima). The rest is real and has one cause: <strong>the per-partial slow rates around C4–D#4 scatter ±30 % around any smooth law (fast even partials, slow 1st and 3rd), and the two losses weigh the partials differently</strong>: equal per partial in the envelope domain, by loudness in the audio domain. Neither domain is “wrong”. (The guess that the gap sits mainly in the law’s value at f0 did not hold up; see <em>Level-weighted comparison</em> below.) Ways forward for the maintainer: (i) compare the two domains by the law over the partials that carry the sound (e.g. the level-weighted mean T60 of n = 1–8) instead of the intercept; (ii) let the curves carry per-partial deviations (T-037 holds δ at 0; a δ per partial number, shared over a register, would take the even/odd pattern); (iii) choose a partial weighting for the envelope fit on purpose (equal or by loudness) and refit; (iv) run EA longer or from several starts, since its slow T60 moved by 7–11 % with the start.</p>
+<h3 id="level-weighted-comparison-maintainer-option-i-dec-2026">Level-weighted comparison (maintainer: option (i), Dec 2026)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#level-weighted-comparison-maintainer-option-i-dec-2026" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p>The G1 check now also compares the laws over the partials that carry the sound: the mean slow T60 of partials n = 1–8 under each fit’s law, weighted by the partial’s peak measured envelope amplitude (linear, mean over mics). The weights come from the recording, so both fits get the same ones. Function <code>weighted_slow_t60</code>; <code>audio_table</code> in <code>t038_slow_tail.jl</code> prints it next to the value at f0.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>sample</th><th>slow at f0: envelope / audio</th><th>level-weighted slow T60 n = 1–8: audio / envelope (s)</th><th>ratio</th></tr></thead><tbody><tr><td>C2 v8</td><td>0.98</td><td>29.2 / 28.7</td><td>0.98</td></tr><tr><td>A4 v8</td><td>1.02</td><td>17.6 / 18.3</td><td>1.04</td></tr><tr><td>C4 v4</td><td>1.11</td><td>17.8 / 19.6</td><td><strong>1.10</strong></td></tr><tr><td>C4 v8</td><td>1.16</td><td>19.3 / 22.4</td><td><strong>1.16</strong></td></tr><tr><td>C4 v12</td><td>0.99</td><td>22.4 / 22.5</td><td>1.01</td></tr><tr><td>C4 v16</td><td>1.13</td><td>18.6 / 20.9</td><td><strong>1.12</strong></td></tr><tr><td>D#4 v8</td><td>1.33</td><td>14.9 / 19.4</td><td><strong>1.29</strong></td></tr></tbody></table></div>
+<p>With the better minima of the restarts (C4 v8, D#4 v8): audio 19.3 (from T-037) / 20.2 (from the envelope θ), envelope 22.4 (EA) / 20.9 (from the audio θ); D#4 audio 14.9 / 15.3, envelope 19.4 / 17.5. Best against best: <strong>1.03 at C4 v8, 1.14 at D#4 v8</strong>.</p>
+<p><strong>Outcome:</strong> the ratios hardly change (largest change 0.04). The two laws differ by <strong>nearly the same factor at every partial from 1 to 8</strong>, so the gap is not an artefact of reading the law at f0. Per the rule, the check still fails on 4 of 7 samples (and on D#4 v8 even with the better minima). What remains is what <em>Cause of the gap</em> found: the domains weigh partials whose own rates scatter ±30 % differently (the audio loss is pulled by the loud, fast 2nd partial), on top of flat landscapes. Options left: (ii) per-partial deviations in the curves, (iii) a chosen partial weighting for the envelope fit, (iv) a longer EA or several starts (closes C4 v8 to within 3–8 %, not D#4 v8), or (b)/(c) from the status page (audio as the middle-register reference; accept the envelope curves with the deviation noted).</p>
+<h3 id="final-fit-per-partial-deviations-and-fade-aware-windows-g5g7">Final fit: per-partial deviations and fade-aware windows (G5–G7)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#final-fit-per-partial-deviations-and-fade-aware-windows-g5g7" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p>Code: <code>KeyboardFit.CurveProblem(...; ndev)</code> carries deviation curves for partials 1–<code>ndev</code> (<code>dev_index</code>, <code>curve_devs</code>); <code>KeyboardFit.Penalised</code> adds λ Σ δ² to any problem and opens its mask for δ; <code>TailFit.fade_start</code> measures where a sample’s fade-out begins; T-037’s <code>prepare(...; fade = true)</code> uses it. Tests: fade detection (fades of 2–4.5 s, none), the penalty’s value and gradient, and recovery of known deviation curves (fundamental and 3rd partial slow, 2nd fast) to within 5 % per partial. The earlier provisional checkpoints are in <code>data/t038/v1/</code>.</p>
+<p>Costs (4-vCPU VM): stage EA 114 s, EB 180 s; audio check 4–20 min per sample (an hour for 7).</p>
+<p><strong>G1 check (G6)</strong>: deviations of partials 1–8 free per sample in both domains, level-weighted slow T60 over n = 1–8:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>sample</th><th>slow at f0 (laws): audio / envelope (s)</th><th>level-weighted n = 1–8: audio / envelope (s)</th><th>ratio</th></tr></thead><tbody><tr><td>C2 v8</td><td>28.5 / 28.1</td><td>29.1 / 27.3</td><td>0.94</td></tr><tr><td>C4 v4</td><td>20.6 / 19.9</td><td>18.6 / 18.0</td><td>0.97</td></tr><tr><td>C4 v8</td><td>21.8 / 20.2</td><td>20.6 / 19.9</td><td>0.97</td></tr><tr><td>C4 v12</td><td>20.6 / 18.7</td><td>22.0 / 22.0</td><td>1.00</td></tr><tr><td>C4 v16</td><td>17.6 / 17.7</td><td>18.5 / 19.2</td><td>1.04</td></tr><tr><td>D#4 v8</td><td>19.6 / 20.0</td><td>16.7 / 18.3</td><td>1.09</td></tr><tr><td>A4 v8</td><td>19.5 / 18.4</td><td>21.9 / 22.9</td><td>1.04</td></tr></tbody></table></div>
+<p><strong>All 7 within 10 %: the check passes.</strong> With the deviations the law no longer has to compromise between partials, so the way each loss weighs them stops mattering. (C4 v4’s window is now 9.7 s: its fade-out starts 4 s before the end.)</p>
+<p><strong>The curves</strong> (slow T60, s; T-006 and T-037 at f0 for comparison; T-038’s law alone at f0 and its fundamental with the deviation; tail excess after 6 s, T-037 / T-038):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>key</th><th>T-006</th><th>T-037 (6 s)</th><th>T-038 law at f0</th><th>T-038 fundamental (n = 1)</th><th>tail excess (dB)</th></tr></thead><tbody><tr><td>A0</td><td>46.1</td><td>20.6</td><td>36.0</td><td>40.1</td><td>+4.0 / −0.0</td></tr><tr><td>C1</td><td>36.1</td><td>22.5</td><td>34.7</td><td>46.7</td><td>+3.0 / −0.0</td></tr><tr><td>F#1</td><td>59.8</td><td>25.4</td><td>32.2</td><td>52.3</td><td>+2.3 / +0.0</td></tr><tr><td>C2</td><td>47.9</td><td>26.5</td><td>29.7</td><td>45.4</td><td>+1.3 / −0.1</td></tr><tr><td>A2</td><td>35.1</td><td>18.9</td><td>22.0</td><td>28.6</td><td>+2.9 / +0.4</td></tr><tr><td>C3</td><td>25.0</td><td>18.9</td><td>22.2</td><td>28.8</td><td>+1.6 / −0.2</td></tr><tr><td>F#3</td><td>34.6</td><td>18.4</td><td>22.0</td><td>28.0</td><td>+2.5 / −0.3</td></tr><tr><td>C4</td><td>26.9</td><td>17.4</td><td>20.8</td><td>25.9</td><td>+4.9 / +0.5</td></tr><tr><td>D#4</td><td>35.1</td><td>16.7</td><td>19.9</td><td>24.5</td><td>+5.8 / +0.6</td></tr><tr><td>A4</td><td>39.1</td><td>15.0</td><td>17.5</td><td>20.9</td><td>+4.8 / +0.9</td></tr><tr><td>C5</td><td>24.0</td><td>14.0</td><td>16.1</td><td>19.0</td><td>+3.8 / +0.3</td></tr><tr><td>F#5</td><td>18.2</td><td>11.8</td><td>13.1</td><td>14.8</td><td>+6.8 / +1.9</td></tr><tr><td>C6</td><td>12.9</td><td>9.3</td><td>10.0</td><td>10.8</td><td>–</td></tr><tr><td>C7</td><td>5.0</td><td>4.6</td><td>4.7</td><td>4.6</td><td>–</td></tr></tbody></table></div>
+<p>The <strong>fundamental</strong> decays much more slowly than the law says: 40–52 s in the low bass, ~29 s at A2–F#3, 25 s at C4, closer to T-006’s per-partial values than any law. In the bass, partials 3–5 come out 20–30 % below the law, partial 2 above it up to A1. Envelope RMS after 6 s is 1.5–4 dB (T-037 extrapolated: 4.4–8.5 dB), and before 6 s it does not get worse. <strong>G3</strong>: 3 % (A0–G#2), 3 % (A2–B3), 5 % (C4–F#5) and 17 % (G5–C8, 12 partials) of the partials stay more than 3 dB above the model after 6 s: three components are enough.</p>
+<p>What the deviation curves do <em>not</em> take: the sharp step from one partial to the next around C4 (2nd partial fast, 3rd slow) is only partly kept (C4: n = 1–3 at 25.9 / 21.3 / 21.1 s; free per-sample fits: 26.5 / 16.5 / 28.5 s), because a quadratic over the key and the penalty smooth it. It no longer biases the laws (G1 passes), but the engine renders partials 2 and 3 alike there.</p>
+<p><strong>Follow-ups:</strong> T-007 uses <code>t038_curves.toml</code> (laws + deviations), not <code>t037_curves.toml</code>. Open, not scheduled: deviation curves with more freedom in the middle register (per-key or a smaller penalty) if listening tests (T-022) hear the 2nd/3rd partial difference.</p></article><hr/><div class="page-footer"></div></div><div class="right sidebar"><div class="graph"><h3>Graph View</h3><div class="graph-outer"><div class="graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:1,&quot;scale&quot;:1.1,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.3,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:false,&quot;enableRadial&quot;:false}"></div><button class="global-graph-icon" aria-label="Global Graph"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 55 55" fill="currentColor" xml:space="preserve"><path d="M49,0c-3.309,0-6,2.691-6,6c0,1.035,0.263,2.009,0.726,2.86l-9.829,9.829C32.542,17.634,30.846,17,29,17
+                s-3.542,0.634-4.898,1.688l-7.669-7.669C16.785,10.424,17,9.74,17,9c0-2.206-1.794-4-4-4S9,6.794,9,9s1.794,4,4,4
+                c0.74,0,1.424-0.215,2.019-0.567l7.669,7.669C21.634,21.458,21,23.154,21,25s0.634,3.542,1.688,4.897L10.024,42.562
+                C8.958,41.595,7.549,41,6,41c-3.309,0-6,2.691-6,6s2.691,6,6,6s6-2.691,6-6c0-1.035-0.263-2.009-0.726-2.86l12.829-12.829
+                c1.106,0.86,2.44,1.436,3.898,1.619v10.16c-2.833,0.478-5,2.942-5,5.91c0,3.309,2.691,6,6,6s6-2.691,6-6c0-2.967-2.167-5.431-5-5.91
+                v-10.16c1.458-0.183,2.792-0.759,3.898-1.619l7.669,7.669C41.215,39.576,41,40.26,41,41c0,2.206,1.794,4,4,4s4-1.794,4-4
+                s-1.794-4-4-4c-0.74,0-1.424,0.215-2.019,0.567l-7.669-7.669C36.366,28.542,37,26.846,37,25s-0.634-3.542-1.688-4.897l9.665-9.665
+                C46.042,11.405,47.451,12,49,12c3.309,0,6-2.691,6-6S52.309,0,49,0z M11,9c0-1.103,0.897-2,2-2s2,0.897,2,2s-0.897,2-2,2
+                S11,10.103,11,9z M6,51c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S8.206,51,6,51z M33,49c0,2.206-1.794,4-4,4s-4-1.794-4-4
+                s1.794-4,4-4S33,46.794,33,49z M29,31c-3.309,0-6-2.691-6-6s2.691-6,6-6s6,2.691,6,6S32.309,31,29,31z M47,41c0,1.103-0.897,2-2,2
+                s-2-0.897-2-2s0.897-2,2-2S47,39.897,47,41z M49,10c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S51.206,10,49,10z"></path></svg></button></div><div class="global-graph-outer"><div class="global-graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:-1,&quot;scale&quot;:0.9,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.2,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:true,&quot;enableRadial&quot;:true}"></div></div></div><div class="toc desktop-only"><button type="button" class="toc-header" aria-controls="toc-23" aria-expanded="true"><h3>Table of Contents</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><ul id="list-1" class="toc-content overflow"><li class="depth-0"><a href="#t-038--the-slow-tail-beyond-6-s-which-slow-decay-the-curves-carry" data-for="t-038--the-slow-tail-beyond-6-s-which-slow-decay-the-curves-carry">T-038 — The slow tail beyond 6 s: which slow decay the curves carry</a></li><li class="depth-1"><a href="#what" data-for="what">What</a></li><li class="depth-1"><a href="#decisions" data-for="decisions">Decisions</a></li><li class="depth-1"><a href="#done-when" data-for="done-when">Done when</a></li><li class="depth-1"><a href="#results-so-far-interim-stopped-by-g1s-rule" data-for="results-so-far-interim-stopped-by-g1s-rule">Results so far (interim: stopped by G1’s rule)</a></li><li class="depth-2"><a href="#step-1-diagnosis" data-for="step-1-diagnosis">Step 1: diagnosis</a></li><li class="depth-2"><a href="#step-2-the-envelope-domain-fit-provisional" data-for="step-2-the-envelope-domain-fit-provisional">Step 2: the envelope-domain fit (provisional)</a></li><li class="depth-2"><a href="#more-check-samples-maintainer-option-b-dec-2026" data-for="more-check-samples-maintainer-option-b-dec-2026">More check samples (maintainer: option (b), Dec 2026)</a></li><li class="depth-2"><a href="#cause-of-the-gap-maintainer-option-a-dec-2026" data-for="cause-of-the-gap-maintainer-option-a-dec-2026">Cause of the gap (maintainer: option (a), Dec 2026)</a></li><li class="depth-2"><a href="#level-weighted-comparison-maintainer-option-i-dec-2026" data-for="level-weighted-comparison-maintainer-option-i-dec-2026">Level-weighted comparison (maintainer: option (i), Dec 2026)</a></li><li class="depth-2"><a href="#final-fit-per-partial-deviations-and-fade-aware-windows-g5g7" data-for="final-fit-per-partial-deviations-and-fade-aware-windows-g5g7">Final fit: per-partial deviations and fade-aware windows (G5–G7)</a></li><li class="overflow-end"></li></ul></div><div class="backlinks"><h3>Backlinks</h3><ul id="list-2" class="overflow"><li><a href="../../backlog/done" class="internal">Done — finished tasks</a></li><li><a href="../../backlog/piano/t-007-modal-reference-piano" class="internal">T-007 — Modal reference piano: the fitted piano rendered offline in Julia, with golden vectors</a></li><li><a href="../../backlog/piano/t-039-release-fit" class="internal">T-039 — Release fit: damped decay rates from Salamander's release samples replace the placeholder dampers</a></li><li><a href="../../backlog/piano/t-051-soft-layers-refit-experiment" class="internal">T-051 — Experiment: Salamander's v1 and v2 as excitation layers of their own, compared with T-035's tilt law</a></li><li><a href="../../piano/piano-12-fitting-to-recordings" class="internal">Piano 12 — Fitting to recordings: from MIDI and audio to model parameters</a></li><li class="overflow-end"></li></ul></div></div><footer class><p>Created with <a href="https://quartz.jzhao.xyz/">Quartz v4.5.2</a> © 2026</p><ul><li><a href="https://github.com/DanielBoigk/Instruments">GitHub</a></li></ul></footer></div></div></body><script type="application/javascript" data-persist="true">document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".obsidian-tabs .tab-button"); if (!btn) return;
+  const root = btn.closest(".obsidian-tabs"); const id = btn.dataset.tab;
+  root.querySelectorAll(":scope > .tab-nav > .tab-button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  root.querySelectorAll(":scope > .tab-panel").forEach(p => p.classList.toggle("active", p.dataset.tab === id));
+});</script><script type="application/javascript" data-persist="true">function n(){let t=this.parentElement;t.classList.toggle("is-collapsed");let e=t.getElementsByClassName("callout-content")[0];if(!e)return;let l=t.classList.contains("is-collapsed");e.style.gridTemplateRows=l?"0fr":"1fr"}function c(){let t=document.getElementsByClassName("callout is-collapsible");for(let e of t){let l=e.getElementsByClassName("callout-title")[0],s=e.getElementsByClassName("callout-content")[0];if(!l||!s)continue;l.addEventListener("click",n),window.addCleanup(()=>l.removeEventListener("click",n));let o=e.classList.contains("is-collapsed");s.style.gridTemplateRows=o?"0fr":"1fr"}}document.addEventListener("nav",c);
+</script><script type="module" data-persist="true">function E(a,e){if(!a)return;function t(o){o.target===this&&(o.preventDefault(),o.stopPropagation(),e())}function n(o){o.key.startsWith("Esc")&&(o.preventDefault(),e())}a?.addEventListener("click",t),window.addCleanup(()=>a?.removeEventListener("click",t)),document.addEventListener("keydown",n),window.addCleanup(()=>document.removeEventListener("keydown",n))}function f(a){for(;a.firstChild;)a.removeChild(a.firstChild)}var m=class{constructor(e,t){this.container=e;this.content=t;this.setupEventListeners(),this.setupNavigationControls(),this.resetTransform()}isDragging=!1;startPan={x:0,y:0};currentPan={x:0,y:0};scale=1;MIN_SCALE=.5;MAX_SCALE=3;cleanups=[];setupEventListeners(){let e=this.onMouseDown.bind(this),t=this.onMouseMove.bind(this),n=this.onMouseUp.bind(this),o=this.onTouchStart.bind(this),r=this.onTouchMove.bind(this),i=this.onTouchEnd.bind(this),s=this.resetTransform.bind(this);this.container.addEventListener("mousedown",e),document.addEventListener("mousemove",t),document.addEventListener("mouseup",n),this.container.addEventListener("touchstart",o,{passive:!1}),document.addEventListener("touchmove",r,{passive:!1}),document.addEventListener("touchend",i),window.addEventListener("resize",s),this.cleanups.push(()=>this.container.removeEventListener("mousedown",e),()=>document.removeEventListener("mousemove",t),()=>document.removeEventListener("mouseup",n),()=>this.container.removeEventListener("touchstart",o),()=>document.removeEventListener("touchmove",r),()=>document.removeEventListener("touchend",i),()=>window.removeEventListener("resize",s))}cleanup(){for(let e of this.cleanups)e()}setupNavigationControls(){let e=document.createElement("div");e.className="mermaid-controls";let t=this.createButton("+",()=>this.zoom(.1)),n=this.createButton("-",()=>this.zoom(-.1)),o=this.createButton("Reset",()=>this.resetTransform());e.appendChild(n),e.appendChild(o),e.appendChild(t),this.container.appendChild(e)}createButton(e,t){let n=document.createElement("button");return n.textContent=e,n.className="mermaid-control-button",n.addEventListener("click",t),window.addCleanup(()=>n.removeEventListener("click",t)),n}onMouseDown(e){e.button===0&&(this.isDragging=!0,this.startPan={x:e.clientX-this.currentPan.x,y:e.clientY-this.currentPan.y},this.container.style.cursor="grabbing")}onMouseMove(e){this.isDragging&&(e.preventDefault(),this.currentPan={x:e.clientX-this.startPan.x,y:e.clientY-this.startPan.y},this.updateTransform())}onMouseUp(){this.isDragging=!1,this.container.style.cursor="grab"}onTouchStart(e){if(e.touches.length!==1)return;this.isDragging=!0;let t=e.touches[0];this.startPan={x:t.clientX-this.currentPan.x,y:t.clientY-this.currentPan.y}}onTouchMove(e){if(!this.isDragging||e.touches.length!==1)return;e.preventDefault();let t=e.touches[0];this.currentPan={x:t.clientX-this.startPan.x,y:t.clientY-this.startPan.y},this.updateTransform()}onTouchEnd(){this.isDragging=!1}zoom(e){let t=Math.min(Math.max(this.scale+e,this.MIN_SCALE),this.MAX_SCALE),n=this.content.getBoundingClientRect(),o=n.width/2,r=n.height/2,i=t-this.scale;this.currentPan.x-=o*i,this.currentPan.y-=r*i,this.scale=t,this.updateTransform()}updateTransform(){this.content.style.transform=`translate(${this.currentPan.x}px, ${this.currentPan.y}px) scale(${this.scale})`}resetTransform(){let t=this.content.querySelector("svg").getBoundingClientRect(),n=t.width/this.scale,o=t.height/this.scale;this.scale=1,this.currentPan={x:(this.container.clientWidth-n)/2,y:(this.container.clientHeight-o)/2},this.updateTransform()}},T=["--secondary","--tertiary","--gray","--light","--lightgray","--highlight","--dark","--darkgray","--codeFont"],y;document.addEventListener("nav",async()=>{let e=document.querySelector(".center").querySelectorAll("code.mermaid");if(e.length===0)return;y||=await import("https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.esm.min.mjs");let t=y.default,n=new WeakMap;for(let r of e)n.set(r,r.innerText);async function o(){for(let s of e){s.removeAttribute("data-processed");let c=n.get(s);c&&(s.textContent=c)}let r=T.reduce((s,c)=>(s[c]=window.getComputedStyle(document.documentElement).getPropertyValue(c),s),{}),i=document.documentElement.getAttribute("saved-theme")==="dark";t.initialize({startOnLoad:!1,securityLevel:"loose",theme:i?"dark":"base",themeVariables:{fontFamily:r["--codeFont"],primaryColor:r["--light"],primaryTextColor:r["--darkgray"],primaryBorderColor:r["--tertiary"],lineColor:r["--darkgray"],secondaryColor:r["--secondary"],tertiaryColor:r["--tertiary"],clusterBkg:r["--light"],edgeLabelBackground:r["--highlight"]}}),await t.run({nodes:e})}await o(),document.addEventListener("themechange",o),window.addCleanup(()=>document.removeEventListener("themechange",o));for(let r=0;r<e.length;r++){let v=function(){let g=l.querySelector("#mermaid-space"),h=l.querySelector(".mermaid-content");if(!h)return;f(h);let w=i.querySelector("svg").cloneNode(!0);h.appendChild(w),l.classList.add("active"),g.style.cursor="grab",u=new m(g,h)},M=function(){l.classList.remove("active"),u?.cleanup(),u=null},i=e[r],s=i.parentElement,c=s.querySelector(".clipboard-button"),d=s.querySelector(".expand-button"),p=window.getComputedStyle(c),L=c.offsetWidth+parseFloat(p.marginLeft||"0")+parseFloat(p.marginRight||"0");d.style.right=`calc(${L}px + 0.3rem)`,s.prepend(d);let l=s.querySelector("#mermaid-container");if(!l)return;let u=null;d.addEventListener("click",v),E(l,M),window.addCleanup(()=>{u?.cleanup(),d.removeEventListener("click",v)})}});
+</script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.js" type="application/javascript" data-persist="true"></script><script src="../../postscript.js" type="module" data-persist="true"></script></html>

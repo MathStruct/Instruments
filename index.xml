@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0">
+    <channel>
+      <title>Instruments</title>
+      <link>https://danielboigk.github.io/Instruments</link>
+      <description>Last 10 notes on Instruments</description>
+      <generator>Quartz -- quartz.jzhao.xyz</generator>
+      <item>
+    <title>T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/platform/t-055-profiling-on-the-raspberry-pi-3</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/platform/t-055-profiling-on-the-raspberry-pi-3</guid>
+    <description><![CDATA[ T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock Status: in progress — part A done (steps 1–4, on the maintainer’s Pi 3); part B waits for T-026 · Area: rust, piano · Depends on: T-028 (steps 1–2), T-008; part B also T-026 Read for that: T-011 §... ]]></description>
+    <pubDate>Sat, 05 Dec 2026 23:55:21 GMT</pubDate>
+  </item><item>
+    <title>T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency, quality levels, Wi-Fi hotspot, Bluetooth LE MIDI</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/platform/t-028-raspberry-pi-3</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/platform/t-028-raspberry-pi-3</guid>
+    <description><![CDATA[ T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency, quality levels, Wi-Fi hotspot, Bluetooth LE MIDI Status: in progress — steps 1–2 done (aarch64 build; benchmark run on the maintainer’s Pi 3, tables on the T-011 page); steps 3–6 wait for T-026 · Area: rust, ops, nix · Depends o... ]]></description>
+    <pubDate>Sat, 05 Dec 2026 23:55:11 GMT</pubDate>
+  </item><item>
+    <title>Status — handover: what was last done and what comes next</title>
+    <link>https://danielboigk.github.io/Instruments/status</link>
+    <guid>https://danielboigk.github.io/Instruments/status</guid>
+    <description><![CDATA[ Status — handover: what was last done and what comes next What this page is for The handover from one session to the next. ]]></description>
+    <pubDate>Sat, 05 Dec 2026 23:09:02 GMT</pubDate>
+  </item><item>
+    <title>Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels</title>
+    <link>https://danielboigk.github.io/Instruments/piano/piano-14-computational-cost</link>
+    <guid>https://danielboigk.github.io/Instruments/piano/piano-14-computational-cost</guid>
+    <description><![CDATA[ Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels What this page is for A living cost model of the physical piano: which parts cost CPU, which savings cost little quality, and the quality levels (Ultra, High, Medium, Low) built from them. ]]></description>
+    <pubDate>Sat, 05 Dec 2026 22:41:32 GMT</pubDate>
+  </item><item>
+    <title>Problem log — open questions and their next steps</title>
+    <link>https://danielboigk.github.io/Instruments/problems/problem-log</link>
+    <guid>https://danielboigk.github.io/Instruments/problems/problem-log</guid>
+    <description><![CDATA[ Problem log — open questions and their next steps One row per problem; the next free number is P-008. ]]></description>
+    <pubDate>Sat, 05 Dec 2026 22:41:32 GMT</pubDate>
+  </item><item>
+    <title>Standalone and remote control — the instrument without a DAW, adjusted from a phone</title>
+    <link>https://danielboigk.github.io/Instruments/architecture/standalone-and-remote-control</link>
+    <guid>https://danielboigk.github.io/Instruments/architecture/standalone-and-remote-control</guid>
+    <description><![CDATA[ Standalone and remote control — the instrument without a DAW, adjusted from a phone Status Planned, ADR-0008 (proposed). ]]></description>
+    <pubDate>Sat, 05 Dec 2026 22:31:56 GMT</pubDate>
+  </item><item>
+    <title>T-011 — Spike: can the modal strings run in real time, and with which precision and SIMD?</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings</guid>
+    <description><![CDATA[ T-011 — Spike: can the modal strings run in real time, and with which precision and SIMD? Status: done · Area: rust, piano · Depends on: T-003 Read for that: Piano 13 (key states, complex one-pole, cost estimate, SIMD options), P-004. ]]></description>
+    <pubDate>Sat, 05 Dec 2026 22:31:56 GMT</pubDate>
+  </item><item>
+    <title>Backlog — the open tasks, and the flow per task</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/backlog</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/backlog</guid>
+    <description><![CDATA[ Backlog — the open tasks, and the flow per task The tasks still to do, by category. ]]></description>
+    <pubDate>Sat, 05 Dec 2026 21:55:01 GMT</pubDate>
+  </item><item>
+    <title>Platform (shared by all instruments) — open tasks</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/platform/backlog-platform</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/platform/backlog-platform</guid>
+    <description><![CDATA[ Platform (shared by all instruments) — open tasks Workspace, crates/params, model-file tooling, CI, packaging, standalone app. ]]></description>
+    <pubDate>Sat, 05 Dec 2026 21:55:01 GMT</pubDate>
+  </item><item>
+    <title>Done — finished tasks</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/done</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/done</guid>
+    <description><![CDATA[ Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog. ]]></description>
+    <pubDate>Sat, 05 Dec 2026 21:16:06 GMT</pubDate>
+  </item>
+    </channel>
+  </rss>
