@@ -3,7 +3,7 @@ title: "T-052 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kern
 ---
 # T-052 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock
 
-**Status:** open · **Area:** rust, piano · **Depends on:** T-028 (steps 1–2), T-008; part B also T-026
+**Status:** in progress — part A done (steps 1–4, on the maintainer's Pi 3); part B waits for T-026 · **Area:** rust, piano · **Depends on:** T-028 (steps 1–2), T-008; part B also T-026
 
 **Read for that:** [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] §4 (the Pi run, its tables) and *Decision*, [[t-028-raspberry-pi-3|T-028]] (build route D1, *Outcome*), [[piano-13-real-time-implementation|Piano 13]] (*SIMD on stable Rust*, *Threads*), [[piano-14-computational-cost|Piano 14]] (quality levels), [[problem-log|P-004]].
 
@@ -26,4 +26,40 @@ Results go into a table here and, where they change a number, into T-011 §4, Pi
 
 ## Outcome
 
-—
+Part A, measured **2026-12-05 on the maintainer's Pi 3 Model B Rev 1.2** (4 × Cortex-A53 @ 1.2 GHz, 1 GB RAM, Raspberry Pi OS aarch64, idle; rustc 1.100.1; the binaries built on the Pi itself, baseline aarch64 target, pulp dispatches to NEON). The governor could not be set to `performance` (no sudo on the machine); it stayed `ondemand`, but the new `scripts/pi-clock-log.sh` (clock/temp/`get_throttled` before, every 30 s during, after) shows every run stayed at **1.2 GHz** (lowest sample 1,199,998,000 Hz — measurement jitter, not a drop) with `get_throttled = 0x0` throughout and a peak temperature of **62.3 °C**. `perf` is not installed on this system — **step 4 skipped** ("perf not available"); raw outputs and clock logs are in `spikes/modal-bench/results/2026-12-05-pi3-*`.
+
+### 1. Clock and throttling — T-011 §4 confirmed
+
+The whole `scenario` binary re-run (11 min) under the clock log: clock 1.2 GHz, unthrottled, ≤ 62.3 °C. **No T-011 §4 number needed correcting**; the re-measured levels match within run-to-run variation (Ultra peak 1.40–1.43, High peak 0.63–0.65, both pulp and delta form; 50-key case 1.02–1.05). The "not logged" caveat on T-011 §4 is resolved.
+
+### 2. The whole engine (committed model, `PianoEngine`, 48 kHz, block 64, one core)
+
+New example `crates/dsp/examples/pi_passage.rs` (structure of `chord_attack.rs`): the committed model `salamander-c5/2026-12-04` through the whole engine (bank: 7,904 modes; the model has 1 polarisation) — hammer contact, dampers, pedal, activity tracking and per-key overhead included, resonator counts mirrored from `CoeffSet`'s layout (modes below fs/2, spans padded to 16).
+
+| Case | Resonators (real / padded) | RTF one core | ns per resonator-sample | Slowest block |
+| --- | --- | --- | --- | --- |
+| Dense pedalled passage (40 keys C2..C6 struck together, pedal down, 10 s) | 3,453 / 3,744 | **0.887** (best of 3) | **5.35** (real) | **2,777 µs = 208 %** of the 1.333 ms budget (block 0: all 40 keys in hammer contact) |
+| 10-note chord attack (first 5 ms, in contact), median of 1,000 | 831 / 912 | 0.32 (attack) / 0.21 (after contact) | 7.92 (attack) / 5.33 (after) | 734 µs = 55 % of budget |
+| same chord, 5 ms after contact | 831 / 912 | 0.212 | 5.33 | — |
+
+- All 40 passage keys were still sounding after 10 s (pedal down, no culling); the numbers are the sustained load, not a peak that decays away.
+- **What the engine adds over the bare banks**: ~5.3 ns per resonator-sample vs modal-bench's 2.6–2.7 at comparable loads — **~2×**: per-key block overhead (40 spans per block instead of one big bank), two output channels with four gains per mode, the contact kernel during the attack (chord ratio 1.49), and activity checks.
+- **The worst block, not the mean, is the Pi's problem**: a 40-key peak attack (both hands, dense chord, pedal) takes 2.08× the 64-frame deadline on one core even though the mean RTF (0.887) fits. A single audio thread will drop out on such peaks; either T-024's threads or the adaptive-quality safety net (Piano 14, saving 10) must cover the attack spikes.
+- Caveat: stage-1 engine — no sympathetic banks, soundboard or phantom partials yet, and the committed model has fewer resonators than the synthetic levels below. These numbers are the *engine's* cost, not directly comparable to the level table's bank counts.
+
+### 3. A53 kernels: K = 6 and 8 (delta form) — K = 4 stays
+
+Added `DeltaPulp6`/`DeltaPulp8` to `modal-bench` (the same generic kernel, more vectors in flight); the kernel-correctness tests iterate `Kernel::ALL`, and the engine test list. Measured on the Pi (bank throughput, N = 10k, one core; and the 50-key scenario):
+
+| Kernel | ns/res-sample (N = 10k) | 50-key RTF 1 core |
+| --- | --- | --- |
+| pulp K=4 (pole form) | 2.257 | 1.021 |
+| delta pulp K=4 | 2.313 | 1.048 |
+| **delta pulp K=6** | **4.020** | 1.795 |
+| **delta pulp K=8** | **4.394** | 1.953 |
+
+**Recommendation: keep K = 4; do not change `crates/dsp`.** More vectors in flight do not fill pipelines on the in-order A53 — they spill: K = 4 already keeps ~20 vectors (states, coefficients, accumulators) live against the A53's 16 128-bit NEON registers, and K = 6/8 nearly double that (−74 %). The desktop comparison was not measured (this session ran on the Pi), but it cannot rescue the proposal: the premise was "faster *on the A53* without costing the desktop", and on the A53 K = 6/8 lose by 1.7–1.9×. Pulp K = 4 (delta form in the engine) remains the choice everywhere.
+
+### Part B
+
+Waits for T-026 (standalone) and T-028 step 3 (USB audio).

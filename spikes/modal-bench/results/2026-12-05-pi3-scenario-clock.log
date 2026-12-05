@@ -1,0 +1,27 @@
+# pi-clock-log start 2026-12-05T22:38:42+01:00 governor=ondemand cmd=[bash -c target/release/scenario > spikes/modal-bench/results/2026-12-05-pi3-scenario-output.md]
+2026-12-05T22:38:42+01:00 clock=1200000000 temp=52.6'C throttled=0x0
+2026-12-05T22:39:12+01:00 clock=1200000000 temp=54.2'C throttled=0x0
+2026-12-05T22:39:42+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-05T22:40:12+01:00 clock=1199998000 temp=54.8'C throttled=0x0
+2026-12-05T22:40:42+01:00 clock=1200002000 temp=55.8'C throttled=0x0
+2026-12-05T22:41:12+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-05T22:41:42+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-05T22:42:12+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-05T22:42:42+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-05T22:43:12+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-05T22:43:42+01:00 clock=1200000000 temp=54.2'C throttled=0x0
+2026-12-05T22:44:12+01:00 clock=1199998000 temp=53.7'C throttled=0x0
+2026-12-05T22:44:43+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-05T22:45:13+01:00 clock=1200000000 temp=54.2'C throttled=0x0
+2026-12-05T22:45:43+01:00 clock=1200000000 temp=56.4'C throttled=0x0
+2026-12-05T22:46:13+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-05T22:46:43+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+2026-12-05T22:47:13+01:00 clock=1200000000 temp=56.4'C throttled=0x0
+2026-12-05T22:47:43+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-05T22:48:13+01:00 clock=1200000000 temp=59.1'C throttled=0x0
+2026-12-05T22:48:43+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-05T22:49:13+01:00 clock=1200000000 temp=59.6'C throttled=0x0
+2026-12-05T22:49:43+01:00 clock=1199998000 temp=61.2'C throttled=0x0
+2026-12-05T22:49:56+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+# pi-clock-log end 2026-12-05T22:49:56+01:00 exit=0
+# summary min_clock=1199998000 throttled_nonzero=none

@@ -477,10 +477,12 @@ pub enum Kernel {
     DeltaDispatch16,
     DeltaPulp2,
     DeltaPulp4,
+    DeltaPulp6,
+    DeltaPulp8,
 }
 
 impl Kernel {
-    pub const ALL: [Kernel; 14] = [
+    pub const ALL: [Kernel; 16] = [
         Kernel::Plain8,
         Kernel::Plain16,
         Kernel::Plain32,
@@ -495,11 +497,17 @@ impl Kernel {
         Kernel::DeltaDispatch16,
         Kernel::DeltaPulp2,
         Kernel::DeltaPulp4,
+        Kernel::DeltaPulp6,
+        Kernel::DeltaPulp8,
     ];
 
     pub fn form(self) -> Form {
         match self {
-            Kernel::DeltaDispatch16 | Kernel::DeltaPulp2 | Kernel::DeltaPulp4 => Form::Delta,
+            Kernel::DeltaDispatch16
+            | Kernel::DeltaPulp2
+            | Kernel::DeltaPulp4
+            | Kernel::DeltaPulp6
+            | Kernel::DeltaPulp8 => Form::Delta,
             _ => Form::Pole,
         }
     }
@@ -520,6 +528,8 @@ impl Kernel {
             Kernel::DeltaDispatch16 => "delta, plain+dispatch L=16",
             Kernel::DeltaPulp2 => "delta, pulp K=2",
             Kernel::DeltaPulp4 => "delta, pulp K=4",
+            Kernel::DeltaPulp6 => "delta, pulp K=6",
+            Kernel::DeltaPulp8 => "delta, pulp K=8",
         }
     }
 
@@ -560,6 +570,8 @@ impl Kernel {
             Kernel::DeltaDispatch16 => go!(arch plain_dispatch::<f32, 16, true>),
             Kernel::DeltaPulp2 => go!(arch pulp_f32::<2, true>),
             Kernel::DeltaPulp4 => go!(arch pulp_f32::<4, true>),
+            Kernel::DeltaPulp6 => go!(arch pulp_f32::<6, true>),
+            Kernel::DeltaPulp8 => go!(arch pulp_f32::<8, true>),
         }
     }
 }

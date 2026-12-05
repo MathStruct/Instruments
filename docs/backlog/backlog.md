@@ -20,7 +20,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-026** Standalone app (`cpal`, `midir`) — after T-025, T-008
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)
-- **T-052** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026
+- **T-052** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)
 
 ## [[backlog-piano|Piano]]
 

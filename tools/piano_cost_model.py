@@ -22,6 +22,12 @@ NS_PER_RES_SAMPLE = {
     # pulp K=4 kernel in the dense passage at Ultra's peak (per-key overhead included;
     # large synthetic banks reach 2.25, small loads cost up to ~2x more per resonator).
     "Raspberry Pi 3 Model B (Cortex-A53 @ 1.2 GHz, NEON) - measured": 2.5,
+    # Whole PianoEngine (committed salamander-c5 model) on the same Pi (T-052 part A,
+    # 2026-12-05): per-key block overhead, two output channels, contact and activity
+    # tracking included -- ~2x the bare banks. The engine's own dense passage (40 keys
+    # struck together, 3,453 real resonators) measured RTF 0.887 on one core; the slowest
+    # block at that peak attack was 208 % of the 64-frame budget.
+    "Raspberry Pi 3 - whole engine (measured)": 5.35,
 }
 KEYS = range(21, 109)  # A0..C8
 
