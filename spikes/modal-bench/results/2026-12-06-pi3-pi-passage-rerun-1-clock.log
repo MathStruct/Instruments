@@ -1,0 +1,6 @@
+# pi-clock-log start 2026-12-05T23:36:12+01:00 governor=ondemand cmd=[taskset -c 3 target/release/examples/pi_passage]
+2026-12-05T23:36:12+01:00 clock=1200000000 temp=45.6'C throttled=0x0
+2026-12-05T23:36:42+01:00 clock=1200000000 temp=49.4'C throttled=0x0
+2026-12-05T23:36:50+01:00 clock=1200000000 temp=49.4'C throttled=0x0
+# pi-clock-log end 2026-12-05T23:36:50+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none

@@ -4,7 +4,7 @@ title: "Piano 14 — Computational cost: where the effort lies, where it can be 
 # Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels
 
 > [!important] What this page is for
-> A **living cost model** of the physical piano: which parts cost CPU, which savings cost little quality, and the **quality levels** (Ultra, High, Medium, Low) built from them. The resonator counts come from `tools/piano_cost_model.py` (assumptions stated there); the time per resonator was **measured by the CPU spike [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]** on a desktop-class x86 core (the Raspberry Pi 5 is still a projection). Whoever measures again replaces the numbers here and keeps the script in step.
+> A **living cost model** of the physical piano: which parts cost CPU, which savings cost little quality, and the **quality levels** (Ultra, High, Medium, Low) built from them. The resonator counts come from `tools/piano_cost_model.py` (assumptions stated there); the time per resonator was **measured by the CPU spike [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]** on a desktop-class x86 core and on a Raspberry Pi 3 (strings only; the whole engine on the Pi is [[t-055-profiling-on-the-raspberry-pi-3|T-055]]). Whoever measures again replaces the numbers here and keeps the script in step.
 
 Builds on [[piano-13-real-time-implementation|Piano 13]] (modal strings, complex one-poles, 88 key states). Relevant for the Raspberry Pi target ([[standalone-and-remote-control|Standalone and remote]]).
 
@@ -72,18 +72,20 @@ So the **bass is where the effort is**: one A1 key at full detail (2 strings × 
 | Medium | ~2,600 | ~900 | ~40 (¼ rate) | ~1.3 | ~0.5 |
 | Low | ~1,000 | ~300 | 0 | ~0.5 | ~0.15 |
 
-**Measured** share of one core for the same passage (T-011; strings and sympathetic banks only, pulp kernel, `f32` delta form, 48 kHz, block 64; a cloud VM, ±20 % between runs):
+**Measured** share of one core for the same passage (T-011; strings and sympathetic banks only, pulp kernel, `f32` delta form, 48 kHz, block 64; cloud VM for the desktop columns, ±20 % between runs; Pi 3 Model B, idle, for its column):
 
-| Level | AVX-512, peak / average | AVX2, peak / average | Raspberry Pi 5 (projected), peak / average |
+| Level | AVX-512, peak / average | AVX2, peak / average | Raspberry Pi 3 (measured, bare banks), peak / average |
 | --- | --- | --- | --- |
-| Ultra | 6 % / 4 % | 8 % / 4 % | ~28 % / ~15 % |
-| High | 2–3 % / 2 % | 4–6 % / 3 % | ~12 % / ~5 % |
-| Medium | 2 % / 2 % | 2 % / 1 % | ~6 % / ~2 % |
-| Low | 1 % / 1 % | 1 % / 1 % | ~2 % / ~1 % |
+| Ultra | 6 % / 4 % | 8 % / 4 % | 143 % / 80 % |
+| High | 2–3 % / 2 % | 4–6 % / 3 % | 65 % / 34 % |
+| Medium | 2 % / 2 % | 2 % / 1 % | 37 % / 17 % |
+| Low | 1 % / 1 % | 1 % / 1 % | 16 % / 9 % |
 
 "Peak" assumes all 40 keys at their attack at once (a worst case, e.g. two-handed pedalled chords); "average" uses the fraction of partials still above the cull level over a note's life. Not included: soundboard (+0.05–0.2), phantom partials (+20–30 % on bass keys), hammer spikes; and none of the multirate gains (savings 5–6), which would lower Ultra and High most.
 
-**Targets after T-011:** a desktop core runs **Ultra** with room to spare — the strings are no longer what limits the instrument there, so the levels matter for the Pi and for what is still unmeasured (soundboard convolution, coupled hammer, phantom partials). The **Raspberry Pi 5** projection (NEON has 4 `f32` lanes against AVX-512's 16: about 5× the time) puts every level on one core; the run on a Pi decides ([[problem-log|P-004]]). The earlier "~8 GFLOP/s" in [[piano-13-real-time-implementation|Piano 13]] is the upper bound without savings 1–3; the measured core does roughly 100 GFLOP/s on this kernel.
+**The whole engine on the Pi 3** (T-055 part A, 2026-12-05; the committed `salamander-c5` model through `PianoEngine` — per-key overhead, contact kernel, activity tracking, two channels — not the bare banks): the same dense passage (40 keys struck together, pedal down) costs **~5.35 ns per resonator-sample, RTF 0.887 on one core**, i.e. ~2× the bare-bank number — the engine's per-key overhead roughly doubles the per-resonator cost at these loads. And the **slowest block** at such a peak attack is a warm-measured **178–199 % of the 64-frame budget on one core** (block 0 of the passage, every key in hammer contact — per run in [[t-055-profiling-on-the-raspberry-pi-3|T-055]] §2b; the first run's single maximum was 208 %), while the 10-note chord attack runs at 32 % of real time: the mean fits, the peak does not — the attack spikes are what T-024 (threads) or adaptive quality (saving 10) must absorb on the Pi. Through the cost model at 5.35 ns (the script's last row) the levels cost, peak / average of one core: Ultra 304 / 161 %, **High 126 / 56 %**, **Medium 69 / 25 %**, Low 26 / 8 % — on one thread **Medium is the Pi's highest level** ([[t-055-profiling-on-the-raspberry-pi-3|T-055]] *Review*). The stage-1 engine has no sympathetic banks, soundboard or phantom partials yet, so these numbers grow with those stages.
+
+**Targets after T-011:** a desktop core runs **Ultra** with room to spare — the strings are no longer what limits the instrument there, so the levels matter for the Pi and for what is still unmeasured (soundboard convolution, coupled hammer, phantom partials). On the **Raspberry Pi 3** the measurement (~2.25 ns per resonator-sample, ~33× the AVX-512 core — the old 5× projection came from the Pi 5's A76) makes the levels a CPU necessity: for the bare banks High fits one core at peak (65 %), Ultra needs 1.4 cores or four threads (peak RTF 0.40); with the whole engine's cost (below) only **Medium** fits one core — T-024 decides ([[problem-log|P-004]]). The earlier "~8 GFLOP/s" in [[piano-13-real-time-implementation|Piano 13]] is the upper bound without savings 1–3; the measured core does roughly 100 GFLOP/s on this kernel.
 
 ## As parameters
 
@@ -95,6 +97,6 @@ Offline rendering (a DAW's bounce) can switch to Ultra automatically: CLAP tells
 
 ## How to keep this page true
 
-- After the Pi 5 run of [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]: replace the projected column and `NS_PER_RES_SAMPLE` for the Pi in the script (desktop: done).
+- Pi 3: done — the measured column (2026-12-05) and `NS_PER_RES_SAMPLE` for the Pi in the script replaced the projection; desktop: done. Re-measure after the fit on real notes (T-036) changes the partial counts.
 - $B$ and tuning: fitted ([[t-006-per-note-analysis-of-salamander|T-006]]). After the fit on real notes (T-036): replace the assumed decay fractions with fitted ones.
 - After listening tests ([[testing-and-evaluation|Testing and evaluation]]): check that High is indistinguishable from Ultra and Medium only slightly worse in ABX; adjust the table if not.

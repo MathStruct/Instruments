@@ -67,7 +67,7 @@ which is as accurate as `f64` (errors below 0.01 %) and costs the same with FMA 
 - Partials per string: everything below ~10 kHz and above the noise floor — a few in the top octave, up to a few hundred in the lowest bass.
 - Typical load in pedalled music: tens of active keys, not 88; dead partials are culled as they fall 90+ dB below their peak.
 - Order of magnitude without any savings: 50 active keys × 2 strings × 100 partials × 2 polarisations ≈ 20,000 complex one-poles × 48,000 samples × 8 flops ≈ **8 GFLOP/s** — an upper bound. With culling, merged high partials and a frequency cap the estimate for the *High* quality level is ~1 GFLOP/s average, ~2.4 GFLOP/s peak: see [[piano-14-computational-cost|Piano 14]] for the cost breakdown and the quality levels.
-- **Measured** ([[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]): the SIMD kernel below advances one resonator by one sample in **~0.07 ns** on an AVX-512 core (~0.1 ns with AVX2), about 300,000 resonators in real time per core. The 50-key case (8,840 resonators with realistic partial counts) takes **3–6 % of one core**, Ultra's worst case ~6–8 %. The CPU risk ([[problem-log|P-004]]) is retired for the desktop; the **Raspberry Pi 5** ([[standalone-and-remote-control|Standalone and remote]]) is projected at ~5× that time (all levels on one core), to be measured there.
+- **Measured** ([[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]): the SIMD kernel below advances one resonator by one sample in **~0.07 ns** on an AVX-512 core (~0.1 ns with AVX2), about 300,000 resonators in real time per core. The 50-key case (8,840 resonators with realistic partial counts) takes **3–6 % of one core**, Ultra's worst case ~6–8 %. The CPU risk ([[problem-log|P-004]]) is retired for the desktop; on the **Raspberry Pi 3** ([[standalone-and-remote-control|Standalone and remote]]) the same kernel measures ~2.25 ns (~33× the AVX-512 core, not the old ~5× projection): High and below fit one core, Ultra needs threads ([[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] §4).
 
 ## SIMD on stable Rust
 
@@ -112,7 +112,7 @@ The physical model design uses the following mapping and default tuning.
 
 ## Threads
 
-The engine is single-threaded: [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] measured Ultra's dense pedalled passage at 6–8 % of one desktop core. If the Pi 5 run shows that it doesn't fit one core there, keys can be processed in parallel through **CLAP's thread-pool extension** (the host runs our jobs on its audio worker threads); key states are independent within a block except for the bridge sum, which is reduced afterwards.
+The engine is single-threaded: [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] measured Ultra's dense pedalled passage at 6–8 % of one desktop core. On the Raspberry Pi 3 it does not fit one core (Ultra's peak 1.4 cores, T-011 §4), so keys are processed in parallel there ([[backlog-piano|T-024]]): in the plugin through **CLAP's thread-pool extension** (the host runs our jobs on its audio worker threads), in the standalone app (no CLAP host) on its own real-time worker threads meeting at a barrier after every block, as `modal-bench`'s `render_threads` does. Key states are independent within a block except for the bridge sum, which is reduced afterwards.
 
 ## Structure in `crates/dsp`
 

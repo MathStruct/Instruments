@@ -3,7 +3,7 @@ title: "T-011 — Spike: can the modal strings run in real time, and with which 
 ---
 # T-011 — Spike: can the modal strings run in real time, and with which precision and SIMD?
 
-**Status:** done (Pi 5 run pending, see below) · **Area:** rust, piano · **Depends on:** T-003
+**Status:** done · **Area:** rust, piano · **Depends on:** T-003
 
 **Read for that:** [[piano-13-real-time-implementation|Piano 13]] (key states, complex one-pole, cost estimate, SIMD options), [[problem-log|P-004]].
 
@@ -12,7 +12,7 @@ title: "T-011 — Spike: can the modal strings run in real time, and with which 
 1. **Precision**: the 27.5 Hz / 20 s T60 test in `f32` and `f64`, complex one-pole vs textbook two-pole, at 44.1/48/96 kHz: frequency error (cents) and decay error after 20 s.
 2. **Throughput** with criterion: banks of N complex one-poles (N = 1k … 40k) in SoA layout, for (a) plain loops relying on auto-vectorisation, (b) `wide`, (c) `pulp`; `f32`, and `f64` for the lowest octave only.
 3. **Scenario**: 88 key states with realistic partial counts, 50 active keys with 2 strings × 2 polarisations, 48 kHz, block 64: real-time factor on one core.
-4. **Raspberry Pi 5** (aarch64, NEON; [[standalone-and-remote-control|Standalone and remote]]): the same scenario, on one core and on four; which quality level (partials per string cap) fits with headroom. If no Pi is at hand in the session, cross-build the benchmark and leave the run to the maintainer, noting the command here.
+4. **Raspberry Pi 3** (aarch64, NEON; [[standalone-and-remote-control|Standalone and remote]]): the same scenario, on one core and on four; which quality level (partials per string cap) fits with headroom. If no Pi is at hand in the session, cross-build the benchmark and leave the run to the maintainer, noting the command here.
 
 5. **Calibrate the cost model**: measure the scenario of [[piano-14-computational-cost|Piano 14]] at each quality level; update `tools/piano_cost_model.py` (`FLOPS_PER_RES`, assumptions) and the estimates on Piano 14 with measured numbers.
 
@@ -115,20 +115,42 @@ Decaying states pass through subnormal numbers; without flush-to-zero the CPU ta
 
 **130–220× slower.** Culling at −90 dB removes most partials before they get there, but not all (a long release, sympathetic banks), so the audio thread must set FTZ/DAZ (x86: MXCSR bits 15 and 6; aarch64: FPCR.FZ), per thread, restoring them on return. `modal_bench::ftz` does it with inline `asm!`.
 
-### 4. Raspberry Pi 5 — pending
+### 4. Raspberry Pi 3 — measured 2026-12-05
 
-No Pi in the cloud session, and the toolchain has no aarch64 target; the benchmark is target-independent (pulp dispatches to NEON on aarch64, `ftz` has an aarch64 branch) and `cargo check --target aarch64-unknown-linux-gnu -p modal-bench --all-targets` passed in the session (with the target added to the toolchain temporarily; linking needs a cross linker, which is T-028's job). The maintainer runs on the Pi, in the repository, with the flake (it supports `aarch64-linux`):
+Run on the maintainer's Pi 3 Model B Rev 1.2 (4 × Cortex-A53 @ 1.2 GHz, 1 GB RAM, Raspberry Pi OS, aarch64, idle) with the binaries from [[t-028-raspberry-pi-3|T-028]]'s cloud session (`target/release/scenario`, `precision`; baseline aarch64 target, pulp dispatches to NEON). The scenario takes ~25 min on the Pi (the cloud VM's 2). The `precision` binary reproduces the table in §1 exactly — IEEE `f32` rounding is not CPU-specific — so the delta-form decision is confirmed on aarch64.
 
-```bash
-nix develop -c cargo run --release -p modal-bench --bin scenario
-```
+Bank throughput (ns per resonator-sample, one core, block 64; the Pi's table condensed to the kernels that matter, N = 10k):
 
-and enters the tables here. **Projection** until then: NEON has 4 `f32` lanes against AVX-512's 16 and the A76 runs at 2.4 GHz with two 128-bit FMA pipes, so about 5× the AVX-512 time, ~0.5 ns per resonator-sample: Ultra's peak would take ~28 % of one core, High ~12 % — every level fits one core. If the run confirms this, T-024 (multithreading) is not needed on the Pi either.
+| Kernel | ns/res-sample | Resonators in real time |
+| --- | --- | --- |
+| plain loops, L=16 · baseline | 2.25 | 9.3k |
+| `wide` f32x8, K=2 · baseline | 2.31 | 9.0k |
+| **pulp, K=4 · NEON** | **2.25** | **9.3k** |
+| pulp delta form, K=4 · NEON | 2.32 | 9.0k |
+| pulp, K=2, `f64` · NEON | 5.5 | 3.8k |
+
+- **~2.25 ns per resonator-sample**, ~33× the AVX-512 cloud core (0.067 ns). The old ~5× projection was derived from the Pi 5's A76 (2.4 GHz, two FMA pipes) and is wrong for the in-order A53 @ 1.2 GHz; `NS_PER_RES_SAMPLE` in `tools/piano_cost_model.py` is updated.
+- The plain loops match the explicit pulp kernel (2.25 vs 2.25): the in-order A53 is latency-bound either way, so pulp's advantage is an out-of-order-core thing. Pulp stays — one kernel everywhere, and it is what the engine uses. More vectors in flight do not help either (T-055 part A: delta pulp K=6 4.02, K=8 4.39 ns per resonator-sample — probably register spills, not checked in the disassembly; **K = 4 stays**).
+- Subnormals are **free on the A53**: with FTZ/DAZ off vs on, 2.437 vs 2.439 ns (plain) and 2.282 vs 2.277 (pulp) — no x86-style slow path. The audio thread still sets FPCR.FZ (harmless, and required on x86).
+
+Scenario and quality levels (pulp, delta form, K=4; RTF, best of the kernel variants):
+
+| Case | RTF 1 core | 2 threads | 4 threads |
+| --- | --- | --- | --- |
+| 50-key scenario (8,840 resonators) | 1.05 | 0.52 | 0.30 |
+| Ultra peak / average | 1.43 / 0.80 | – | 0.40 / 0.23 |
+| High peak / average | 0.65 / 0.34 | – | 0.18 / 0.10 |
+| Medium peak / average | 0.37 / 0.17 | – | 0.11 / 0.05 |
+| Low peak / average | 0.16 / 0.09 | – | 0.04 / 0.03 |
+
+- Clock and throttling were not logged during that run; [[t-055-profiling-on-the-raspberry-pi-3|T-055]] part A re-ran the levels in 2026-12-05 with a clock log (`scripts/pi-clock-log.sh`): the Pi stayed at 1.2 GHz, `get_throttled = 0x0` throughout (peak 62.3 °C) — the numbers above are confirmed, none needed correcting.
+- The 50-key worst case is one full core. **No level above High runs on one core at peak**, and Ultra's peak needs 1.4 cores — a single audio thread cannot do Ultra on the Pi. On four threads every level fits (Ultra peak 0.40), but one core is lost to the OS and the audio callback anyway.
+- Consequences: **T-024 (multithreading) is needed on the Pi for Ultra**; without it the bare banks allow **High** (peak 65 %, average 34 % of one core) — but the whole engine costs ~2× per resonator ([[t-055-profiling-on-the-raspberry-pi-3|T-055]]), which leaves **Medium** as the highest single-thread level. That default is [[t-028-raspberry-pi-3|T-028]] step 4's decision.
 
 ### Decision
 
 - **Precision:** complex one-pole in `f32`, **delta form** (store $p - 1$, update $z \leftarrow z + (p-1)z$). It meets the A0 rule at 44.1/48/96 kHz with a margin of 100×; no `f64` octave is needed (it would cost 2× there).
 - **SIMD:** **pulp** with runtime dispatch (feature `x86-v4` on, so AVX-512 is used where present; AVX2+FMA otherwise; NEON on aarch64), an explicit kernel with K = 4 vectors in flight per block. Plain loops and `wide` are 2.5–3× slower at the baseline target; `wide` cannot dispatch at run time.
-- **Threads:** not needed on the desktop: Ultra's peak takes 6–8 % of one core. T-024 stays open until the Pi run; on the Pi only if it falls far short of the projection.
-- **Quality levels:** on the desktop the strings are no longer the cost driver. The levels stay as quality settings (and for the Pi, the soundboard and the coupled hammer), not as a CPU necessity.
+- **Threads:** not needed on the desktop: Ultra's peak takes 6–8 % of one core. The Pi run fell far short of the old projection: **T-024 (multithreading) is needed on the Pi for Ultra** (peak 1.4 cores, 0.40 on four threads); without threads the bare banks cap at High (peak 0.65 of one core), the whole engine at Medium ([[t-055-profiling-on-the-raspberry-pi-3|T-055]]).
+- **Quality levels:** on the desktop the strings are no longer the cost driver. The levels stay as quality settings (and for the Pi, the soundboard and the coupled hammer), not as a CPU necessity on the desktop — but on the Pi they are one: Medium or lower without T-024 (whole engine, T-055).
 - Learned on the way, for T-008: (1) inside pulp's `with_simd`, helper code must be generic `#[inline(always)]` fns, not closures called twice — otherwise it is not inlined into the `#[target_feature]` context and every SIMD op becomes a call (measured: 25× slower); (2) pulp's AVX-512 path needs the `x86-v4` feature; (3) set FTZ/DAZ on the audio thread.

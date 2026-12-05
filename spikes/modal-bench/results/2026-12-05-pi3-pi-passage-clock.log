@@ -1,0 +1,6 @@
+# pi-clock-log start 2026-12-05T22:50:34+01:00 governor=ondemand cmd=[bash -c target/release/examples/pi_passage | tee spikes/modal-bench/results/2026-12-05-pi3-pi-passage-output.md]
+2026-12-05T22:50:34+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+2026-12-05T22:51:04+01:00 clock=1200000000 temp=56.4'C throttled=0x0
+2026-12-05T22:51:13+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+# pi-clock-log end 2026-12-05T22:51:13+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none

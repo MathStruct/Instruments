@@ -373,6 +373,9 @@ mod tests {
             Kernel::Pulp2,
             Kernel::Dispatch16,
             Kernel::DeltaPulp2,
+            Kernel::DeltaPulp4,
+            Kernel::DeltaPulp6,
+            Kernel::DeltaPulp8,
         ] {
             let mut e = small_in(k.form());
             for (blk, r) in ref_sum.iter().enumerate() {

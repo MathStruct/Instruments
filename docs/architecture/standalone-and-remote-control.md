@@ -17,7 +17,7 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
              │  web server (UI files + /ws)
              │  crates/params (same as plugin)
              └─────────────────────┘
-               PC  or  Raspberry Pi 5            phone (optional): Bluetooth LE MIDI → notes, CCs
+               PC  or  Raspberry Pi 3            phone (optional): Bluetooth LE MIDI → notes, CCs
 ```
 
 ## Crates
@@ -38,11 +38,11 @@ JSON over one WebSocket: the server sends the parameter list (from `crates/param
 
 ## Raspberry Pi
 
-- **Hardware:** Raspberry Pi 5 (4 × Cortex-A76) with a USB audio interface or an audio HAT; the built-in audio output is not good enough.
+- **Hardware:** Raspberry Pi 3 (4 × Cortex-A53 @ 1.2 GHz, 1 GB RAM) with a USB audio interface or an audio HAT; the built-in audio output is not good enough.
 - **Latency:** with a USB interface and small buffers (64–128 frames at 48 kHz) a few milliseconds of output latency are realistic; a real-time kernel (PREEMPT_RT, mainline since Linux 6.12) and CPU governor `performance` help.
-- **CPU:** the physical piano is estimated at ~8 GFLOP/s in dense pedalled music on a desktop core ([[piano-13-real-time-implementation|Piano 13]]); the Pi needs **quality levels** (partials per string capped, sympathetic resonance reduced) and multithreading across keys. Measured in [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] ([[problem-log|P-004]]).
+- **CPU:** measured on the Pi ([[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] §4): ~2.25 ns per resonator-sample for the bare banks, ~5.35 for the whole engine ([[t-055-profiling-on-the-raspberry-pi-3|T-055]]): on one core only **Medium** fits at peak (High ~126 %, Ultra ~3 cores), so multithreading across keys (T-024) or a quality cap is required there. [[problem-log|P-004]].
 - **Network:** joins a Wi-Fi network, or runs its own hotspot when there is none.
-- **Build:** cross-compile for `aarch64-unknown-linux-gnu` (Nix cross or `cross`), or build on the Pi; a Nix package output for the standalone binary.
+- **Build:** cross-compile for `aarch64-unknown-linux-gnu` (Nix cross or `cross`), or build on the Pi — a full release build of the workspace OOMs on 1 GB RAM, so on the Pi build only the needed crates with `CARGO_BUILD_JOBS=2` ([[t-028-raspberry-pi-3|T-028]] D1); a Nix package output for the standalone binary.
 
 ## Bluetooth
 
