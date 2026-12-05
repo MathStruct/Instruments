@@ -35,7 +35,7 @@ fn render(e: &mut PianoEngine, n: usize, l: &mut [f32; BLOCK], r: &mut [f32; BLO
     }
 }
 
-fn med(v: &mut Vec<f64>) -> f64 {
+fn med(v: &mut [f64]) -> f64 {
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
 }
@@ -85,7 +85,7 @@ fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
     let blocks = (SECONDS * RATE / BLOCK as f64) as usize;
     let budget = BLOCK as f64 / RATE;
     let (mut l, mut r) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
-    let mut worst = (0.0f64, 0usize); // (time, block index)
+    let mut worst_per_run = Vec::new(); // (time, block index) per run; run 1 is cold
     let mut best_rtf = f64::MAX;
     let mut ns_res = f64::MAX;
     let mut end_res = 0;
@@ -97,6 +97,7 @@ fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
         e.modes()
     );
     for _ in 0..3 {
+        let mut worst = (0.0f64, 0usize);
         e.reset();
         e.event(Event::Sustain(true));
         for &key in &keys {
@@ -118,19 +119,24 @@ fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
         best_rtf = best_rtf.min(total / audio);
         ns_res = ns_res.min(1e9 * total / res_samples);
         end_res = active_resonators(e, spans, false);
+        worst_per_run.push(worst);
     }
     println!(
         "  RTF on one core (best of 3): {best_rtf:.3} · ns per resonator-sample (real, best of 3): {ns_res:.2}"
     );
     println!("  resonators still sounding after {SECONDS:.0} s: {end_res} real");
-    println!(
-        "  slowest block: {:.1} µs ({:.1} % of the {:.3} ms budget), block {} of {}",
-        1e6 * worst.0,
-        100.0 * worst.0 / budget,
-        1e3 * budget,
-        worst.1,
-        blocks
-    );
+    for (run, (t, b)) in worst_per_run.iter().enumerate() {
+        println!(
+            "  slowest block, run {}{}: {:.1} µs ({:.1} % of the {:.3} ms budget), block {} of {}",
+            run + 1,
+            if run == 0 { " (cold)" } else { "" },
+            1e6 * t,
+            100.0 * t / budget,
+            1e3 * budget,
+            b,
+            blocks
+        );
+    }
 }
 
 /// The 10-note chord attack, as `chord_attack.rs` measures it (median over runs), plus the
@@ -163,6 +169,9 @@ fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) {
     }
     let (a, s) = (med(&mut attack), med(&mut steady));
     let worst = attack_blocks.iter().copied().fold(0.0f64, f64::max);
+    // the maximum of thousands of blocks catches one OS preemption; the 99.9th percentile does not
+    attack_blocks.sort_by(f64::total_cmp);
+    let p999 = attack_blocks[attack_blocks.len() * 999 / 1000];
     println!(
         "\n10-note chord, {res} real resonators ({res_padded} with padding), {WINDOW} samples at {RATE} Hz (median of {RUNS}):"
     );
@@ -180,10 +189,12 @@ fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) {
     );
     println!("  ratio: {:.2}", a / s);
     println!(
-        "  slowest block inside a contact window: {:.1} µs ({:.1} % of the {:.3} ms budget)",
+        "  blocks inside a contact window: 99.9th percentile {:.1} µs ({:.1} % of the {:.3} ms budget), slowest {:.1} µs ({:.1} %)",
+        1e6 * p999,
+        100.0 * p999 / block,
+        1e3 * block,
         1e6 * worst,
-        100.0 * worst / block,
-        1e3 * block
+        100.0 * worst / block
     );
 }
 
