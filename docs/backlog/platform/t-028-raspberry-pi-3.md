@@ -26,6 +26,16 @@ title: "T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency
 | **D2** | libc target | (a) `aarch64-unknown-linux-gnu` (glibc, matches Raspberry Pi OS); (b) `musl` (static, but cpal/BlueZ integration suffers) | **(a)** |
 | **D3** | Kernel / latency | stock kernel vs `PREEMPT_RT` (mainline since Linux 6.12), governor `performance` | PREEMPT_RT + performance; measure both if cheap |
 
+## Pi setup
+
+The maintainer's Pi 3 (Raspberry Pi OS trixie, arm64), set up 2026-12-06 for this task and [[t-055-profiling-on-the-raspberry-pi-3|T-055]]:
+
+- Real-time scheduling without sudo: user in `audio`, `/etc/security/limits.d/audio.conf` with `@audio - rtprio 95` and `@audio - memlock unlimited` (`chrt -f 80 …` works; `ulimit -r` prints 95).
+- `perf` (`linux-perf`, `kernel.perf_event_paranoid = 1`); governor `performance` from boot (`cpufreq.default_governor=performance` in `cmdline.txt`); core 3 isolated (`isolcpus=3`): pin measurements with `taskset -c 3`.
+- `libasound2-dev`, `pkg-config`, `alsa-utils` (cpal/midir build), `zram-tools` (compressed swap for builds), `rt-tests` (`cyclictest`), user in `bluetooth`.
+- Cooling: a small heatsink, no fan — log the clock (`scripts/pi-clock-log.sh`) on every long or multi-threaded run.
+- PREEMPT_RT (D3): Raspberry Pi's own RT kernel is packaged as `linux-image-rpi-v8-rt` (6.18); Debian's `linux-image-rt-arm64` is the generic kernel, not set up for the Pi's firmware boot. Not installed yet.
+
 ## Outcome
 
 - 2026-12-04, cloud session (aarch64 VM, 4 vCPU / 1 GB RAM, no Pi at hand, no Nix in the session): `CARGO_BUILD_JOBS=2 cargo build --release -p modal-bench --bin scenario --bin precision` succeeds in 2 m 40 s and produces **ELF 64-bit ARM aarch64, dynamically linked (glibc)** binaries (`target/release/scenario`, `target/release/precision`) — the Pi 3's architecture and libc, so they run on Raspberry Pi OS as built. The same command with `--target aarch64-unknown-linux-gnu` from any host with `rustup target add aarch64-unknown-linux-gnu` is the cross-build check. A full `cargo build --release --workspace` does **not** fit this 1 GB VM (rustc is OOM-killed on the egui/clack crates with `codegen-units = 1`): cross-building off the Pi is not just reproducible, it is required — the same will hold on the 1 GB Pi 3 itself. The run on the Pi stays with the maintainer (see *What* 2); command: `cargo run --release -p modal-bench --bin scenario` on the Pi, or copy `target/release/scenario` over.
