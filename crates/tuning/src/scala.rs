@@ -105,7 +105,8 @@ impl Scale {
 }
 
 /// A keyboard mapping. `map` holds one entry per key of the pattern (`None`: unmapped, `x`);
-/// an empty map with `size == 0` is the linear mapping.
+/// an empty map with `size == 0` is the linear mapping. Map entries and the formal octave
+/// are signed 32-bit degrees in the file, with mapping arithmetic widened to `i64`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyboardMap {
     pub size: usize,
@@ -163,8 +164,8 @@ impl KeyboardMap {
         let octave_degree = whole(
             next("octave degree")?,
             "octave degree",
-            0,
-            i64::from(u16::MAX),
+            i64::from(i32::MIN),
+            i64::from(i32::MAX),
         )?;
         let mut map = Vec::with_capacity(size);
         for (line, text) in values
@@ -174,7 +175,12 @@ impl KeyboardMap {
             map.push(if text.eq_ignore_ascii_case("x") {
                 None
             } else {
-                Some(whole((line, text), "map entry", 0, i64::from(u16::MAX))?)
+                Some(whole(
+                    (line, text),
+                    "map entry",
+                    i64::from(i32::MIN),
+                    i64::from(i32::MAX),
+                )?)
             });
         }
         // Scala: unmapped keys at the end of the pattern may be left out.

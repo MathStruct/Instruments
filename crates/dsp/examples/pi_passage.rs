@@ -1,4 +1,4 @@
-//! T-052 part A step 2: the whole engine (the committed model through `PianoEngine`) on one
+//! T-055 part A step 2: the whole engine (the committed model through `PianoEngine`) on one
 //! core, 48 kHz, block 64 — T-011's dense pedalled passage (40 keys over C2..C6, sustain pedal
 //! down) and the 10-note chord attack of `chord_attack.rs`. Unlike T-011 §4, which measured the
 //! bare string banks of `modal-bench`, this includes hammer contact, dampers, pedal, activity

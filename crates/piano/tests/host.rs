@@ -982,8 +982,9 @@ fn editor_size_is_resizable_kept_in_the_project_and_not_in_presets() {
         // Host units are physical pixels: at scale 2 the logical size doubles.
         gui.set_scale(&handle, 2.0).unwrap();
         assert_eq!(get(), (960, 720));
-        gui.set_size(&handle, size(2000, 1000)).unwrap();
-        assert_eq!(saved_size(), Some([1000, 500]));
+        gui.set_size(&handle, size(1001, 801)).unwrap();
+        assert_eq!(get(), (1001, 801));
+        assert_eq!(saved_size(), Some([501, 401]));
         gui.set_scale(&handle, 1.0).unwrap();
     }
 

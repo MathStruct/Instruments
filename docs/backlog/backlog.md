@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-053**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-056**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -20,7 +20,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-026** Standalone app (`cpal`, `midir`) — after T-025, T-008
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)
-- **T-052** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)
+- **T-055** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)
 
 ## [[backlog-piano|Piano]]
 

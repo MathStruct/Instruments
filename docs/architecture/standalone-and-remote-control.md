@@ -40,7 +40,7 @@ JSON over one WebSocket: the server sends the parameter list (from `crates/param
 
 - **Hardware:** Raspberry Pi 3 (4 × Cortex-A53 @ 1.2 GHz, 1 GB RAM) with a USB audio interface or an audio HAT; the built-in audio output is not good enough.
 - **Latency:** with a USB interface and small buffers (64–128 frames at 48 kHz) a few milliseconds of output latency are realistic; a real-time kernel (PREEMPT_RT, mainline since Linux 6.12) and CPU governor `performance` help.
-- **CPU:** measured on the Pi ([[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] §4): ~2.25 ns per resonator-sample for the bare banks, ~5.35 for the whole engine ([[t-052-profiling-on-the-raspberry-pi-3|T-052]]): on one core only **Medium** fits at peak (High ~126 %, Ultra ~3 cores), so multithreading across keys (T-024) or a quality cap is required there. [[problem-log|P-004]].
+- **CPU:** measured on the Pi ([[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] §4): ~2.25 ns per resonator-sample for the bare banks, ~5.35 for the whole engine ([[t-055-profiling-on-the-raspberry-pi-3|T-055]]): on one core only **Medium** fits at peak (High ~126 %, Ultra ~3 cores), so multithreading across keys (T-024) or a quality cap is required there. [[problem-log|P-004]].
 - **Network:** joins a Wi-Fi network, or runs its own hotspot when there is none.
 - **Build:** cross-compile for `aarch64-unknown-linux-gnu` (Nix cross or `cross`), or build on the Pi — a full release build of the workspace OOMs on 1 GB RAM, so on the Pi build only the needed crates with `CARGO_BUILD_JOBS=2` ([[t-028-raspberry-pi-3|T-028]] D1); a Nix package output for the standalone binary.
 

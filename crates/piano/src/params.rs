@@ -620,6 +620,9 @@ impl PluginStateImpl for PianoMainThread<'_> {
             .theme
             .store(snapshot.theme as u8, Ordering::Relaxed);
         self.shared.editor_size.restore(snapshot.editor_size);
+        if self.gui.borrow().is_none() {
+            self.gui_host_size.set(None);
+        }
         Ok(())
     }
 }

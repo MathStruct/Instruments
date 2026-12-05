@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T-052: log the Pi's ARM clock, temperature and throttling state while a command runs.
+# T-055: log the Pi's ARM clock, temperature and throttling state while a command runs.
 #
 #   scripts/pi-clock-log.sh LOGFILE COMMAND [ARGS...]
 #
@@ -9,7 +9,7 @@
 #   2026-12-06T10:00:00+00:00 clock=1200000000 temp=42.9'C throttled=0x0
 #
 # At the end a summary line reports the lowest clock seen and any non-zero throttled value, so
-# a run's validity (T-052 part A step 1: 1.2 GHz, unthrottled) can be checked at a glance.
+# a run's validity (T-055 part A step 1: 1.2 GHz, unthrottled) can be checked at a glance.
 
 set -u
 

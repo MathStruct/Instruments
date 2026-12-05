@@ -1,7 +1,7 @@
 ---
-title: "T-052 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock"
+title: "T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock"
 ---
-# T-052 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock
+# T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock
 
 **Status:** in progress — part A done (steps 1–4, on the maintainer's Pi 3); part B waits for T-026 · **Area:** rust, piano · **Depends on:** T-028 (steps 1–2), T-008; part B also T-026
 
