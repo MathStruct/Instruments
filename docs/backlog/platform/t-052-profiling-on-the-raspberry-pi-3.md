@@ -45,9 +45,31 @@ New example `crates/dsp/examples/pi_passage.rs` (structure of `chord_attack.rs`)
 - All 40 passage keys were still sounding after 10 s (pedal down, no culling); the numbers are the sustained load, not a peak that decays away.
 - **What the engine adds over the bare banks**: ~5.3 ns per resonator-sample vs modal-bench's 2.6–2.7 at comparable loads — **~2×**: per-key block overhead (40 spans per block instead of one big bank), two output channels with four gains per mode, the contact kernel during the attack (chord ratio 1.49), and activity checks.
 - **The worst block, not the mean, is the Pi's problem**: a 40-key peak attack (both hands, dense chord, pedal) takes 2.08× the 64-frame deadline on one core even though the mean RTF (0.887) fits. A single audio thread will drop out on such peaks; either T-024's threads or the adaptive-quality safety net (Piano 14, saving 10) must cover the attack spikes.
-- *Review (2026-12-05):* the 208 % is one maximum over three runs, the cold first run included, and a single maximum also catches OS preemption: on the desktop VM the slowest block was 5–20× the mean at random block positions. The mean and the chord's contact ratio give a warm estimate of ≈ 0.887 × 1.49 ≈ **1.3× the deadline** for a block with all 40 keys in contact — still over budget, so the conclusion stands. `pi_passage` now prints the slowest block per run (run 1 marked cold) and the chord's 99.9th percentile; re-run it on the Pi to replace the estimate.
+- *Review (2026-12-05):* the 208 % is one maximum over three runs, the cold first run included, and a single maximum also catches OS preemption: on the desktop VM the slowest block was 5–20× the mean at random block positions. The mean and the chord's contact ratio gave a warm estimate of ≈ 0.887 × 1.49 ≈ 1.3× the deadline for a block with all 40 keys in contact — still over budget, so the conclusion stands. `pi_passage` now prints the slowest block per run (run 1 marked cold) and the chord's 99.9th percentile; **the re-run (§2b) replaces the 1.3× estimate with a measured warm value of 177–199 % of the deadline** — the estimate was too low; the over-budget conclusion is unchanged.
 - *Review (2026-12-05):* **what this means for the levels.** The passage has ~86 resonators per key (3,453 / 40), close to Piano 14's High at attack (4,580 / 40 ≈ 115), so the per-key overhead hardly amortises further at High. With 5.35 ns, `tools/piano_cost_model.py` gives (one core, peak / average, strings and sympathetic only, outside hammer contact): Ultra 304 / 161 %, **High 126 / 56 %**, **Medium 69 / 25 %**, Low 26 / 8 %. So on one thread **Medium is the highest level that fits** at peak; T-011 §4's "High fits" holds for the bare banks only. T-028 step 4 decides between Medium and T-024.
 - Caveat: stage-1 engine — no sympathetic banks, soundboard or phantom partials yet, and the committed model has fewer resonators than the synthetic levels below. These numbers are the *engine's* cost, not directly comparable to the level table's bank counts.
+
+### 2b. Re-run (2026-12-06) — the slowest block per run, warm vs cold
+
+The updated `pi_passage` (no code change since; same binary behaviour, rebuilt) prints the slowest block of each of its three internal passage runs (run 1 cold) and the chord's 99.9th percentile. Run **three times** on the Pi (idle, `taskset -c 3`, each under `scripts/pi-clock-log.sh`); every run valid: min_clock = 1.2 GHz, `throttled_nonzero=none`. Raw outputs and clock logs: `spikes/modal-bench/results/2026-12-06-pi3-pi-passage-rerun-{1,2,3}-*` (clock-log timestamps 2026-12-05 23:36–23:39 local). RTF 0.882–0.883, 5.32–5.33 ns per resonator-sample — the §2 means reproduce. Slowest block of the dense passage (budget 1.333 ms):
+
+| Invocation | Internal run | Slowest block | % of budget | Block index |
+| --- | --- | --- | --- | --- |
+| 1 | 1 (cold) | 2,657.8 µs | 199.3 % | 0 |
+| 1 | 2 | 2,380.8 µs | 178.6 % | 0 |
+| 1 | 3 | 2,376.9 µs | 178.3 % | 0 |
+| 2 | 1 (cold) | 2,667.2 µs | 200.0 % | 0 |
+| 2 | 2 | 2,646.0 µs | 198.5 % | 0 |
+| 2 | 3 | 2,429.0 µs | 182.2 % | 0 |
+| 3 | 1 (cold) | 2,630.4 µs | 197.3 % | 0 |
+| 3 | 2 | 2,376.8 µs | 178.3 % | 0 |
+| 3 | 3 | 2,361.6 µs | 177.1 % | 0 |
+
+The 10-note chord's contact blocks (4,000 blocks per invocation): 99.9th percentile **686.4 / 704.5 / 705.0 µs = 51.5 / 52.8 / 52.9 %** of the budget (invocations 1/2/3), slowest 726.1 / 890.0 / 764.2 µs (54.5 / 66.7 / 57.3 %).
+
+- **The warm slowest block is block 0 in all nine internal runs** — a block with all 40 keys in hammer contact, a deterministic cost of the attack, not OS jitter. Its warm value is **2,362–2,646 µs = 177–199 % of the deadline** (median 2,379 µs ≈ 178 %): the review's ~1.3× estimate was too low — the 40-key contact block costs ~1.8–2.0× the deadline, and the chord's 10-key ratio (1.49) does not extrapolate to 40 keys.
+- **Cold vs warm:** the cold run is the highest in invocations 1 and 3 (199.3 % and 197.3 % vs 178 % warm), but only ~10 % above the best warm run — and in invocation 2 one warm run (198.5 %) nearly matched the cold one. The cold/warm difference is small next to the over-budget gap itself.
+- **Jitter:** the chord's slowest block is close to its 99.9th percentile (726 vs 686 µs, 764 vs 705 µs) except for one outlier (890 vs 705 µs, invocation 2) — one OS preemption among 4,000 blocks. Contact-block times are otherwise tight, so the passage's block-0 values above are engine cost, not preemption.
 
 ### 3. A53 kernels: K = 6 and 8 (delta form) — K = 4 stays
 
