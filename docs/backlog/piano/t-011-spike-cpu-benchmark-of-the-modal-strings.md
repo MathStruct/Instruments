@@ -143,6 +143,7 @@ Scenario and quality levels (pulp, delta form, K=4; RTF, best of the kernel vari
 | Medium peak / average | 0.37 / 0.17 | – | 0.11 / 0.05 |
 | Low peak / average | 0.16 / 0.09 | – | 0.04 / 0.03 |
 
+- Not logged: the CPU clock and throttling during the 25-minute run (a Pi 3 without cooling slows down under sustained load); [[t-052-profiling-on-the-raspberry-pi-3|T-052]] repeats the levels with a clock log and measures the whole engine, not only the banks.
 - The 50-key worst case is one full core. **No level above High runs on one core at peak**, and Ultra's peak needs 1.4 cores — a single audio thread cannot do Ultra on the Pi. On four threads every level fits (Ultra peak 0.40), but one core is lost to the OS and the audio callback anyway.
 - Consequences: **T-024 (multithreading) is needed on the Pi for Ultra**; without it the Pi's default quality level is **High** (peak 65 %, average 34 % of one core) or **Medium** (37 / 17 %) for headroom. That default is [[t-028-raspberry-pi-3|T-028]] step 4's decision.
 

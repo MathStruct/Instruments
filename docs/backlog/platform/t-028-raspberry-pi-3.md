@@ -3,7 +3,7 @@ title: "T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency
 ---
 # T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency, quality levels, Wi-Fi hotspot, Bluetooth LE MIDI
 
-**Status:** in progress — steps 1–2 done (aarch64 build; benchmark run on the maintainer's Pi 3, tables on the T-011 page) · **Area:** rust, ops, nix · **Depends on:** T-026, T-011
+**Status:** in progress — steps 1–2 done (aarch64 build; benchmark run on the maintainer's Pi 3, tables on the T-011 page); steps 3–6 wait for T-026 · **Area:** rust, ops, nix · **Depends on:** T-026, T-011
 
 **Read for that:** [[standalone-and-remote-control|Standalone and remote]] (*Raspberry Pi*, *Bluetooth*), [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] (the `scenario` benchmark and its measured Pi run, §4), [[piano-14-computational-cost|Piano 14]] (quality levels, measured Pi column), [[problem-log|P-004]], [[toolchain|Toolchain]] (Nix).
 
@@ -12,7 +12,7 @@ title: "T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency
 1. **Cross-build:** a Nix cross-build (or `cross`) of `crates/standalone` and the benchmark for `aarch64-unknown-linux-gnu`; until Nix is in the loop, a plain `cargo build --release --target aarch64-unknown-linux-gnu` from an aarch64 host is the same architecture and was checked in a cloud session (see *Outcome*). glibc target: `gnu`, not `musl` (Raspberry Pi OS is glibc).
 2. **Benchmark run on the Pi:** `cargo run --release -p modal-bench --bin scenario` on the Pi (one core and four), results into the tables on the [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] page; decides whether T-024 (multithreading) is needed and which quality level fits with headroom ([[problem-log|P-004]]).
 3. **USB audio:** cpal with a USB audio interface (or audio HAT), buffers 64–128 frames at 48 kHz, `PREEMPT_RT` kernel and governor `performance`; measure output latency.
-4. **Quality levels on the Pi:** map Piano 14's levels (Ultra/High/Medium/Low) to what fits the Pi, as a default setting of the standalone app.
+4. **Quality levels on the Pi:** map Piano 14's levels (Ultra/High/Medium/Low) to what fits the Pi, as a default setting of the standalone app. Step 2 measured the string banks only; decide with [[t-052-profiling-on-the-raspberry-pi-3|T-052]]'s numbers (whole engine, clock checked, real-time callback).
 5. **Network:** join Wi-Fi, or run a hotspot when there is none (for the web remote, T-027).
 6. **Bluetooth LE MIDI** in through BlueZ; controllers map to parameters via MIDI learn.
 

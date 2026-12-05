@@ -112,7 +112,7 @@ The physical model design uses the following mapping and default tuning.
 
 ## Threads
 
-The engine is single-threaded: [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] measured Ultra's dense pedalled passage at 6–8 % of one desktop core. If the Pi 3 run shows that it doesn't fit one core there, keys can be processed in parallel through **CLAP's thread-pool extension** (the host runs our jobs on its audio worker threads); key states are independent within a block except for the bridge sum, which is reduced afterwards.
+The engine is single-threaded: [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] measured Ultra's dense pedalled passage at 6–8 % of one desktop core. On the Raspberry Pi 3 it does not fit one core (Ultra's peak 1.4 cores, T-011 §4), so keys are processed in parallel there ([[backlog-piano|T-024]]): in the plugin through **CLAP's thread-pool extension** (the host runs our jobs on its audio worker threads), in the standalone app (no CLAP host) on its own real-time worker threads meeting at a barrier after every block, as `modal-bench`'s `render_threads` does. Key states are independent within a block except for the bridge sum, which is reduced afterwards.
 
 ## Structure in `crates/dsp`
 

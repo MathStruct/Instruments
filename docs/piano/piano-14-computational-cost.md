@@ -4,7 +4,7 @@ title: "Piano 14 — Computational cost: where the effort lies, where it can be 
 # Piano 14 — Computational cost: where the effort lies, where it can be saved, and quality levels
 
 > [!important] What this page is for
-> A **living cost model** of the physical piano: which parts cost CPU, which savings cost little quality, and the **quality levels** (Ultra, High, Medium, Low) built from them. The resonator counts come from `tools/piano_cost_model.py` (assumptions stated there); the time per resonator was **measured by the CPU spike [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]** on a desktop-class x86 core (the Raspberry Pi 3 is still a projection). Whoever measures again replaces the numbers here and keeps the script in step.
+> A **living cost model** of the physical piano: which parts cost CPU, which savings cost little quality, and the **quality levels** (Ultra, High, Medium, Low) built from them. The resonator counts come from `tools/piano_cost_model.py` (assumptions stated there); the time per resonator was **measured by the CPU spike [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]** on a desktop-class x86 core and on a Raspberry Pi 3 (strings only; the whole engine on the Pi is [[t-052-profiling-on-the-raspberry-pi-3|T-052]]). Whoever measures again replaces the numbers here and keeps the script in step.
 
 Builds on [[piano-13-real-time-implementation|Piano 13]] (modal strings, complex one-poles, 88 key states). Relevant for the Raspberry Pi target ([[standalone-and-remote-control|Standalone and remote]]).
 
