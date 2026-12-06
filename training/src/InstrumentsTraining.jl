@@ -165,5 +165,6 @@ include("ReferencePiano.jl")
 include("ReleaseFit.jl")
 include("Datasets.jl")
 include("VelocityFit.jl")
+include("Soundboard.jl")
 
 end # module

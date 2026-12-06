@@ -3,7 +3,7 @@ title: "T-012 — Spike: soundboard radiation responses from Salamander's two mi
 ---
 # T-012 — Spike: soundboard radiation responses from Salamander's two mics, and what they are for
 
-**Status:** open — page written, D1–D6 proposed, awaiting the maintainer's review · **Area:** julia, piano · **Depends on:** T-006 (done)
+**Status:** in progress — D1–D6 accepted (maintainer, 2026-12-06); step 1: the alignment check on four keys · **Area:** julia, piano · **Depends on:** T-006 (done)
 
 **Read for that:** [[piano-06-bridge-and-soundboard|Piano 06]] ($Y$, $h_\text{rad}$, the three ways to model it), [[piano-11-radiation-and-room|Piano 11]] (one response per mic, the room), [[piano-12-fitting-to-recordings|Piano 12]] (step 1 item 5, the residual; step 3 *T-007*: excitation per partial, response per component and mic), [[t-007-modal-reference-piano|T-007]] (H1, H10), [[t-035-velocity-timbre|T-035]] (*Outcome*: strike position β), [[t-042-hammer-contact-onset|T-042]] (the onset the reference now plays), [[problem-log|Problem log]] (P-005, P-007), `training/src/ReferencePiano.jl` (`render_events`), `training/results/salamander/README.md`.
 
@@ -20,7 +20,7 @@ title: "T-012 — Spike: soundboard radiation responses from Salamander's two mi
 
 Out of scope: any change to the model file, the engine or the plugin; the convolution itself (T-017); hammer knock, key-bottom and pedal noises as sounds in the plugin (T-057: this task only measures how much of the residual they are); removing the room from the fits (Piano 11 says the user adds reverb; this task only measures the room's share); a modal soundboard that feeds back into the strings (stage 3, T-058 onward).
 
-## Decisions (proposed, awaiting the maintainer)
+## Decisions (accepted by the maintainer, 2026-12-06)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |
