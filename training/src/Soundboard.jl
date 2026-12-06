@@ -206,16 +206,21 @@ end
 const RESTARTS = (1.0, 0.5, 0.3, 0.1, 0.05, 0.03, 0.01)
 const BEAT_STARTS = (1.0, 0.5, 0.75, 1.33, 2.0)   # the beat's basin is narrow (T-036): a few starts
 
+# the bounds of D3′, relative to the partial's original start `c`: frequency within `maxdf`, beat
+# within `maxdf` plus the start's, both rates within `ratefactor` of the start's, prompt the faster
+inbounds(q, c, maxdf, k) = abs(q[1] - c[1]) <= maxdf && abs(q[2]) <= maxdf + abs(c[2]) &&
+    c[3] / k <= q[3] <= k * c[3] + 0.5 && c[4] / k <= q[4] <= k * c[4] + 0.2 && q[3] >= q[4]
+
 # Nelder–Mead restarted from the best point with shrinking steps; the prompt is the faster
 # component (σp ≥ σs ≥ 0) and the frequency within `maxdf` of the start; from each start in `beats` (× the start's beat), the best kept
-function fit_partial(p0, z, ks, M, fs, τ0, gL; beats, maxdf)
+function fit_partial(p0, z, ks, M, fs, τ0, gL; beats, maxdf, centre = p0, ratefactor = 3.0)
     bestp = p0; bestv = Inf
     for bf in beats
         p = [p0[1], bf * p0[2], p0[3], p0[4]]
         v = Inf
         for scale in RESTARTS
             corrs = corrs_at(p, ks, M, fs, gL)
-            obj(q) = (q[4] < 0 || q[3] < q[4] || abs(q[1] - p0[1]) > maxdf || abs(q[2]) > maxdf + abs(p0[2])) ? Inf : first(solve(columns(q, ks, M, fs, τ0, corrs), z))
+            obj(q) = !inbounds(q, centre, maxdf, ratefactor) ? Inf : first(solve(columns(q, ks, M, fs, τ0, corrs), z))
             step = scale .* [0.2, 0.2 * abs(p[2]) + 0.02, 0.3p[3] + 0.2, 0.3p[4] + 0.1]
             p = nelder_mead(obj, p, step)
             vn = obj(p)
@@ -283,13 +288,15 @@ window's leakage is in both. Variable projection: amplitudes by least squares, t
 parameters by Nelder–Mead from the start, restarted from the best point with shrinking steps, from a few beat starts in the first sweep (`BEAT_STARTS`); the prompt is kept the faster component. In the second
 and later `sweeps` the fitted contributions of the `neighbours` partials on each side (in the
 order of `starts`) are subtracted from the band first. The frequency stays within
-`maxdev_cents` (at least 0.5 Hz) of its start and the beat within as much of the start's, so a
-partial cannot wander onto a soundboard resonance in its band.
+`maxdev_cents` (at least 0.5 Hz) of its start, the beat within as much plus the start's, and
+both rates within `ratefactor` of the start's (+0.5 and +0.2 1/s of slack), all relative to the
+original start in every sweep: so a partial cannot wander onto a soundboard resonance in its
+band, nor take up the fast ring and knock after the strike.
 Partials whose band reaches `fs/2` are skipped. Returns the sum of the fitted partials over the
 whole of `x` (zero before the strike) and one `PartialFit` per fitted partial.
 """
 function partial_refit(x::AbstractVector, fs, t0, L, starts::AbstractVector{PartialStart}; halfwidth, sweeps = 2,
-                       maxdev_cents = 10.0, neighbours = 3)
+                       maxdev_cents = 10.0, neighbours = 3, ratefactor = 3.0)
     n0 = ceil(Int, t0)
     seg = Float64.(x[n0:end]); M = length(seg)
     τ0 = (n0 - t0) / fs                                  # the first sample's time after the strike
@@ -318,7 +325,8 @@ function partial_refit(x::AbstractVector, fs, t0, L, starts::AbstractVector{Part
             ks = bins[j]
             z = X[ks .+ 1] .- others[j]
             maxdf = max(0.5, use[j].f * (exp2(maxdev_cents / 1200) - 1))
-            p = fit_partial(P[j], z, ks, M, fs, τ0, gL; beats = sweep == 1 ? BEAT_STARTS : (1.0,), maxdf)
+            p = fit_partial(P[j], z, ks, M, fs, τ0, gL; beats = sweep == 1 ? BEAT_STARTS : (1.0,), maxdf,
+                            centre = [use[j].f, use[j].beat, use[j].σp, use[j].σs], ratefactor)
             e, c = solve(columns(p, ks, M, fs, τ0, corrs_at(p, ks, M, fs, gL)), z)
             Pn[j] = p; Cn[j] = c; E[j] = e; Z[j] = sum(abs2, z)
         end

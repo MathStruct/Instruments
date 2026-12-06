@@ -82,6 +82,20 @@ using Random: Xoshiro
         @test isempty(f2)
     end
 
+    @testset "partial_refit keeps a fast ring in its band out of the partial (D3′ bounds)" begin
+        n = 48000; t0 = 100.0; L = 100.0
+        f, b, σp, σs = 110.13, 0.31, 6.0, 0.9
+        ring(m) = 0.4 * exp(-400m / fs) * cos(2π * 113.0 * m / fs)      # T60 17 ms, 3 Hz above the partial
+        x = [let m = t - t0
+            m < 0 ? 0.0 : hann_rise(m / L) * (real(0.5cis(0.3) * exp(complex(-σp, 2π * f) * m / fs) +
+                0.3cis(-1.2) * exp(complex(-σs, 2π * f) * m / fs) + 0.1cis(2.0) * exp(complex(-σs, 2π * (f + b)) * m / fs)) + ring(m))
+        end for t in 1:n]
+        _, fits = partial_refit(x, fs, t0, L, [PartialStart(f, b, σp, σs)]; halfwidth = 55.0)
+        q = only(fits)
+        @test q.σp <= 3σp + 0.5 && q.σs <= 3σs + 0.2
+        @test abs(q.f - f) <= 0.5
+    end
+
     @testset "partial_share" begin
         s = [sin(2π * 440 * t / fs) + 0.01sin(2π * 1000 * t / fs) for t in 0:47999]
         @test partial_share(s, fs, 1:48000, [440.0]; halfwidth = 3.0) > 0.999
