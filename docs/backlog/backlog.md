@@ -13,7 +13,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-platform|Platform (shared by all instruments)]]
 
-- **T-005** Golden-vector test in Rust; optional `ccall` parity test — after T-003, T-004
 - **T-017** Zero-latency partitioned convolution — after T-003
 - **T-021** CI: remaining gates (`clap-validator`, `cargo deny`, benchmarks, Nix) — after T-003, T-004 (*in progress*)
 - **T-023** Packaging and releases — after T-009
@@ -24,7 +23,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-- **T-012** Spike: soundboard radiation responses — after T-006
+- **T-012** [[t-012-spike-soundboard-radiation-responses|Spike: soundboard radiation responses]] — after T-006
 - **T-022** Evaluation protocol and listening tests — after T-007
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
 - **T-029** Quality levels and cost settings — after T-008, T-025
