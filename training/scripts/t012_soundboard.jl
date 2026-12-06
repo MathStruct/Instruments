@@ -179,6 +179,39 @@ end
 "The share `partial_share` would give for white noise: the bins within `SHARE_HALFWIDTH` of the partials."
 noise_share(freqs, fs, n) = min(1.0, length(freqs) * (2SHARE_HALFWIDTH + fs / n) / (fs / 2))
 
+# per sample: the residual and the recording's excerpt as float wav (32 bit), the fits as CSV
+# (`cache`: a header line `note,vel,key,fs,on,secs,nfit1,nadd1,nfit2,nadd2`, then one line per fit)
+function save_sample(path, q)
+    base = joinpath(OUT12, "resid", "$(q.note)v$(q.vel)")
+    write_wav(base * ".wav", q.r, q.fs; bits = 32, float = true)
+    write_wav(base * "_recording.wav", q.rec, q.fs; bits = 32, float = true)
+    open(path * ".tmp", "w") do io
+        println(io, join((q.note, q.vel, q.key, q.fs, q.on, q.secs, q.info[1].nfit, q.info[1].nadd, q.info[2].nfit, q.info[2].nadd), ","))
+        for c in 1:2, p in q.info[c].fits
+            println(io, join((c, repr(p.f), repr(p.beat), repr(p.σp), repr(p.σs),
+                              (repr(x) for a in p.a for x in (real(a), imag(a)))..., repr(p.band_resid_db)), ","))
+        end
+    end
+    mv(path * ".tmp", path; force = true)              # a killed run leaves no half-written cache
+end
+
+function load_sample(path)
+    lines = readlines(path)
+    h = split(lines[1], ",")
+    fits = [PartialFit[], PartialFit[]]
+    for l in lines[2:end]
+        v = split(l, ",")
+        x = parse.(Float64, v[2:end])
+        push!(fits[parse(Int, v[1])], PartialFit(x[1:4]..., (complex(x[5], x[6]), complex(x[7], x[8]), complex(x[9], x[10])), x[11]))
+    end
+    note = String(h[1]); vel = parse(Int, h[2])
+    base = joinpath(OUT12, "resid", "$(note)v$(vel)")
+    r, _ = read_wav(base * ".wav"); rec, _ = read_wav(base * "_recording.wav")
+    info = [(; nfit = parse(Int, h[6+2c-1]), nadd = parse(Int, h[6+2c]), fits = fits[c]) for c in 1:2]
+    return (; note, vel, key = parse(Int, h[3]), fs = parse(Float64, h[4]), on = parse(Int, h[5]),
+            rec = Float64.(rec), r = Float64.(r), info, secs = parse(Float64, h[6]))
+end
+
 function residual()
     T, _ = build_tables()
     C = curves()
@@ -191,9 +224,14 @@ function residual()
     cases = sort(collect(keys(ton)); by = q -> (note_midi(q[1]), q[2]))
     bands = third_octaves()
     res = Vector{Any}(undef, length(cases))
-    mkpath(joinpath(OUT12, "resid"))
+    mkpath(joinpath(OUT12, "resid")); mkpath(joinpath(OUT12, "cache"))
     t = @elapsed Threads.@threads :greedy for j in eachindex(cases)
         note, vel = cases[j]
+        cache = joinpath(OUT12, "cache", "$(note)v$(vel).csv")
+        if isfile(cache)                                   # resumable: a finished sample is read back
+            res[j] = load_sample(cache)
+            continue
+        end
         t1 = time()
         x, fs = read_wav(joinpath(SAMPLES, "$(note)v$(vel).wav"))
         ons = [find_onset(view(x, :, c), fs) for c in 1:2]
@@ -212,8 +250,8 @@ function residual()
             rec[:, c] .= xr; r[:, c] .= xr .- y
             push!(info, (; nfit, nadd, fits))
         end
-        write_wav(joinpath(OUT12, "resid", "$(note)v$(vel).wav"), r, fs)
         res[j] = (; note, vel, key = k, fs, on, rec, r, info, secs = time() - t1)
+        save_sample(cache, res[j])
         @printf("  %sv%d: %d+%d / %d+%d partials, %.0f s\n", note, vel, info[1].nfit, info[1].nadd, info[2].nfit,
                 info[2].nadd, time() - t1)
         flush(stdout)
