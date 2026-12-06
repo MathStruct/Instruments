@@ -71,6 +71,34 @@ The 10-note chord's contact blocks (4,000 blocks per invocation): 99.9th percent
 - **Cold vs warm:** the cold run is the highest in invocations 1 and 3 (199.3 % and 197.3 % vs 178 % warm), but only ~10 % above the best warm run — and in invocation 2 one warm run (198.5 %) nearly matched the cold one. The cold/warm difference is small next to the over-budget gap itself.
 - **Jitter:** the chord's slowest block is close to its 99.9th percentile (726 vs 686 µs, 764 vs 705 µs) except for one outlier (890 vs 705 µs, invocation 2) — one OS preemption among 4,000 blocks. Contact-block times are otherwise tight, so the passage's block-0 values above are engine cost, not preemption.
 
+### 2c. RT vs stock kernel (2026-12-06)
+
+T-028's D3 put the Pi on the PREEMPT_RT kernel for latency; this addendum measures whether that costs engine throughput (T-028 *Outcome*, the D3 bullet's open question). Same clean setup on both kernels: **governor `performance`, core 3 isolated (`isolcpus=3`), `chrt -f 80 taskset -c 3`, machine idle**, every run under the clock log — all six runs valid (min_clock 1.2 GHz, `throttled_nonzero=none`). Kernels: RT `kernel8_rt.img` (6.18.65-rt; `uname -v` = `#1 SMP PREEMPT_RT Debian 1:6.18.65-1+rpt1 (2026-11-27)`) vs stock `kernel8.img` (6.18.65; `uname -v` = `#1 SMP PREEMPT Debian 1:6.18.65-1+rpt1 (2026-11-27)`). Same binary as §2b (no code change, rebuilt). (The RT kernel's first boot came up with governor `ondemand` despite `cpufreq.default_governor=performance` in `cmdline.txt`; a reboot brought it up as `performance` — no measurement was taken on the `ondemand` boot. Raw outputs and clock logs: `spikes/modal-bench/results/2026-12-06-pi3-pi-passage-{rt,stock}-{1,2,3}-*`.)
+
+RT kernel (PREEMPT_RT 6.18.65):
+
+| Invocation | RTF | ns/res-sample | Slowest warm block (runs 2/3) | % of budget | Chord p99.9 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.893 | 5.39 | 2,382.1 / 2,407.3 µs | 178.7 / 180.6 % | 660.8 µs (49.6 %) |
+| 2 | 0.887 | 5.35 | 2,462.9 / 2,362.2 µs | 184.7 / 177.2 % | 642.7 µs (48.2 %) |
+| 3 | 0.887 | 5.35 | 2,378.9 / 2,377.7 µs | 178.4 / 178.3 % | 667.4 µs (50.1 %) |
+
+Cold run 1: 2,710.3 / 2,620.1 / 2,637.0 µs = 203.3 / 196.5 / 197.8 % (invocations 1/2/3). Chord's slowest block: 787.7 / 657.7 / 695.4 µs.
+
+Stock kernel (6.18.65):
+
+| Invocation | RTF | ns/res-sample | Slowest warm block (runs 2/3) | % of budget | Chord p99.9 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.885 | 5.34 | 2,359.7 / 2,349.1 µs | 177.0 / 176.2 % | 696.0 µs (52.2 %) |
+| 2 | 0.886 | 5.34 | 2,358.6 / 2,958.4 µs | 176.9 / 221.9 % | 679.6 µs (51.0 %) |
+| 3 | 0.887 | 5.35 | 2,356.3 / 2,347.5 µs | 176.7 / 176.1 % | 708.9 µs (53.2 %) |
+
+Cold run 1: 2,590.2 / 2,598.8 / 2,557.1 µs = 194.3 / 194.9 / 191.8 %. Chord's slowest block: 744.0 / 718.2 / 722.4 µs.
+
+- **The RT kernel costs no measurable engine throughput.** RTF 0.887–0.893 vs 0.885–0.887, 5.35–5.39 vs 5.34–5.35 ns per resonator-sample (min-max over the invocations) — the ranges overlap within the day's between-invocation spread (RTF varied 0.885–0.893 across all six runs); the worst-case difference is ~0.5 %. D3's RT kernel is free for the engine — the Pi keeps it.
+- **Block 0 unchanged, but the worst case tightens under RT.** The slowest block is block 0 (all 40 keys in hammer contact) in all 18 internal runs on both kernels, warm 2,348–2,463 µs = 176–185 % — deterministic engine cost, kernel-independent. The stock kernel produced one warm outlier (2,958.4 µs = 221.9 %, invocation 2, internal run 3) that the RT runs never showed, and the chord's 99.9th percentile is ~5 % tighter on RT (643–667 vs 680–709 µs): the RT kernel removes scheduling spikes from the block-time distribution, matching D3's latency result — it improves the tail, not the mean.
+- **The clean stock setup changes no §2b mean.** §2b (stock kernel, governor `ondemand`, no isolated core, no `chrt`) measured RTF 0.882–0.883, 5.32–5.33 ns per resonator-sample; the clean stock runs give 0.885–0.887 and 5.34–5.35 — differences of ≤ 0.5 %, within run-to-run spread. The performance governor, the isolated core and FIFO 80 buy nothing for throughput because `ondemand` already held 1.2 GHz under this load (every clock log confirmed it); §2b's numbers stand as a baseline for the means, and the warm block-0 range matches too (§2b 177–199 % vs 176–177 % here bar the one outlier — §2b's 198.5 % top end was itself jitter). Piano 14 and P-004 keep their numbers: nothing moved by more than the spread.
+
 ### 3. A53 kernels: K = 6 and 8 (delta form) — K = 4 stays
 
 Added `DeltaPulp6`/`DeltaPulp8` to `modal-bench` (the same generic kernel, more vectors in flight); the kernel-correctness tests iterate `Kernel::ALL`, and the engine test list. Measured on the Pi (bank throughput, N = 10k, one core; and the 50-key scenario):
