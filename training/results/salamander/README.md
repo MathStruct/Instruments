@@ -268,3 +268,16 @@ onset levels, median over v8–v16 and both mics; `rms_comb_db` against `rms_noc
 least 16 partials).
 
 `t035_plot.py` draws `t035_tilt.png`.
+
+## T-012 — the alignment check (t012_align.csv, t012_align_bands.csv)
+
+Written by `training/scripts/t012_soundboard.jl align` (needs the samples; ~15 s): C1, C3, C4, C6 ×
+v4, v8, v12, v16, both mics, 2 s from the fitted onset (T-038's `t_on_ms`; window as T-037's).
+
+**t012_align.csv** — one row per sample, mic, model and span: `shift_samples` (the reference's fine
+shift, ±96 at the search bound), `contact_ms`, `model` (`reference`: the reference piano's note,
+shifted; `refit`: its modes and contact with amplitudes refitted by least squares), `span` (0–50 ms,
+50–300 ms, 0.3–2 s after the onset), the recording's and the residual's energy (dB).
+
+**t012_align_bands.csv** — the same per third-octave band (`band_hz`, 25 Hz–16 kHz; Hann window over
+the span). Both show that subtracting with the curves' frequencies does not cancel (T-012 page, *Step 1*).

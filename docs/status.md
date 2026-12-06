@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**T-005 closed** without code: T-008's golden-vector tests already cover it (`crates/dsp/tests/piano.rs`, block sizes 1, 64, 513); the optional `ccall` parity test was dropped. **[[t-012-spike-soundboard-radiation-responses|T-012]] page written** (soundboard radiation responses): the measured model's per-mic gains already hold the soundboard at the partial frequencies, so the spike measures what it misses (the residual: board ring, knock, room; the attack's 3–5 dB; P-007) and estimates $h_	ext{rad}$ two ways for T-058; D1–D6 proposed. Before that: [[t-010-pedals|T-010]] pedals (listening renders in `data/t010/`, not yet heard by the maintainer).
+**[[t-012-spike-soundboard-radiation-responses|T-012]] step 1** (D1–D6 accepted 2026-12-06): the alignment check on C1, C3, C4, C6 (`t012_soundboard.jl align`, `InstrumentsTraining.Soundboard`, `t012_align*.csv`). Subtracting the reference does not work: its curve frequencies are 0.2–2.4 cents off each sample's, and the residual is as loud as the recording. A per-partial refit with free frequency, beat and rates (scratch check) cancels 6–24 dB. **D3′ proposed** on the page: that refit becomes the residual's model. Before that: T-005 closed (covered by T-008), T-010 pedals (renders in `data/t010/`, not yet heard).
 
 ## Next task
 
-**T-012, once the maintainer has reviewed D1–D6** (if accepted as proposed, start with D2 (c)'s four keys to check the alignment). It decides whether **T-017** (convolution) comes before T-058 or with it. Other unblocked tasks: T-056 sympathetic resonance, T-057 mechanical noises (decide first how noise reaches the plugin, ADR-0007), T-058 physical strings, T-051, T-030. T-028 steps 3–6 and T-055 part B wait for T-026; T-024 is needed on the Pi for Ultra and the attack spikes.
+**T-012, once the maintainer has decided D3′:** move the per-partial free refit into `Soundboard` with a test, add partials above the sample's fit, then run D2 (a) (30 keys × 4 layers) and What 2–6. If D3′ is rejected, the page says what D3 (b) alone gives. Other unblocked tasks: T-056, T-057, T-058, T-051, T-030.
 
-- **Read for that:** the [[t-012-spike-soundboard-radiation-responses|T-012]] page and the pages its *Read for that* lists. Data: Salamander via the `instruments` environment (hint below). For the other tasks see their rows on [[backlog-piano|Piano]] (T-056–T-061 have no page yet: write it first).
+- **Read for that:** the [[t-012-spike-soundboard-radiation-responses|T-012]] page (*Step 1*, D3′) and the pages its *Read for that* lists. Salamander: the `instruments` environment (hint below); `data/salamander` must be downloaded again in a new container.
 
 ## Hints for the next session
 
