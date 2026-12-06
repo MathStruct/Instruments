@@ -2,16 +2,18 @@
 # reference piano. Decisions D1–D6 (maintainer, 2026-12-06) on
 # docs/backlog/piano/t-012-spike-soundboard-radiation-responses.md.
 #
-#   julia --project=training -t 4 training/scripts/t012_soundboard.jl align   # D2 (c), D3: four keys, reference vs refit (~2 min)
+#   julia --project=training -t 4 training/scripts/t012_soundboard.jl align     # D2 (c), D3: four keys, reference vs refit (~1 min)
+#   julia --project=training -t 4 training/scripts/t012_soundboard.jl residual  # D3′, D2 (a): every fitted sample
 #
 # Needs the Salamander samples and the committed results (t038_partials.csv, curves). Output:
-# training/results/salamander/t012_align.csv, t012_align_bands.csv (CC BY 4.0); residuals for
-# listening in data/t012/.
+# training/results/salamander/t012_align.csv, t012_align_bands.csv, t012_residual.csv,
+# t012_residual_bands.csv (CC BY 4.0); residuals (wav) and the per-partial fits in data/t012/.
 
 include(joinpath(@__DIR__, "t007_reference_piano.jl"))
 
 using InstrumentsTraining.Soundboard
-using InstrumentsTraining.ReferencePiano: contact_s
+using FFTW: rfft
+using InstrumentsTraining.ReferencePiano: contact_s, f0_of, B_of, mode_freq, rates
 
 const OUT12 = joinpath(ROOT, "data", "t012")
 const ALIGN_KEYS = ["C1", "C3", "C4", "C6"]            # D2 (c)
@@ -123,9 +125,164 @@ function align()
     println("\nresiduals for listening in $(OUT12)")
 end
 
+# ---------------------------------------------------------------------------------------
+# residual (D3′): the recording minus the per-partial free refit, every fitted sample
+
+const ADD_PROMINENCE_DB = 10.0       # a partial above the sample's fit is added if its peak stands out this far
+const SHARE_HALFWIDTH = 1.5          # Hz: "at a partial" in the 0.3–2 s span (resolution 0.6 Hz)
+
+"""
+    starts_for(T, C, rows, k, c, seg, fs) -> (starts, nfit, nadd)
+
+D3′'s starts for MIDI key `k`, mic `c`: the sample's own T-038 parameters for the partials it
+fitted (unless its frequency is > 20 cents off the reference's: a mis-tracked mic), the
+reference's for the rest of the table; above the table, the curves' partials up to 0.45 fs where
+the recording's spectrum (`seg`, from the onset) has a peak `ADD_PROMINENCE_DB` above the
+median of its band.
+"""
+function starts_for(T, C, rows, k, c, seg, fs)
+    i = k - FIRST_KEY + 1
+    own = Dict(parse(Int, r["n"]) => r for r in rows if r["channel"] == string(c))
+    starts = PartialStart[]
+    nfit = 0
+    for n in 1:T.npart[i]
+        f = T.freq[i, 1, n]
+        f < 0.45fs || break
+        r = get(own, n, nothing)
+        if r !== nothing && abs(1200log2(num(r, "f_hz") / f)) < 20
+            σp, σs = num(r, "sigma_p"), num(r, "sigma_s")
+            push!(starts, PartialStart(num(r, "f_hz"), num(r, "beat_hz"), max(σp, σs), min(σp, σs)))
+            nfit += 1
+        else
+            push!(starts, PartialStart(f, T.freq[i, 3, n] - f, max(T.decay[i, 1, n], T.decay[i, 2, n]), T.decay[i, 2, n]))
+        end
+    end
+    f0 = f0_of(C, k); B = B_of(C, k)
+    P = abs2.(rfft(seg)); M = length(seg)
+    df = fs / M
+    nadd = 0
+    for n in T.npart[i]+1:10_000
+        f = mode_freq(f0, B, n)
+        f < 0.45fs || break
+        w = max(1.0, f * (exp2(5 / 1200) - 1))
+        near = max(1, floor(Int, (f - w) / df)):ceil(Int, (f + w) / df)
+        band = max(1, floor(Int, (f - f0 / 2) / df)):ceil(Int, (f + f0 / 2) / df)
+        last(near) < length(P) && last(band) < length(P) || break
+        10log10(maximum(P[near .+ 1]) / med(P[band .+ 1])) >= ADD_PROMINENCE_DB || continue
+        σp, σs = rates(C, k, n)
+        push!(starts, PartialStart(f, 0.0, max(σp, σs), min(σp, σs)))
+        nadd += 1
+    end
+    return starts, nfit, nadd
+end
+
+"The share `partial_share` would give for white noise: the bins within `SHARE_HALFWIDTH` of the partials."
+noise_share(freqs, fs, n) = min(1.0, length(freqs) * (2SHARE_HALFWIDTH + fs / n) / (fs / 2))
+
+function residual()
+    T, _ = build_tables()
+    C = curves()
+    ton = onsets38()
+    rows38 = read_csv(PARTIALS38)
+    byrow = Dict{Tuple{String,Int},Vector{Any}}()
+    for r in rows38
+        push!(get!(byrow, (r["note"], parse(Int, r["velocity"])), []), r)
+    end
+    cases = sort(collect(keys(ton)); by = q -> (note_midi(q[1]), q[2]))
+    bands = third_octaves()
+    res = Vector{Any}(undef, length(cases))
+    mkpath(joinpath(OUT12, "resid"))
+    t = @elapsed Threads.@threads :greedy for j in eachindex(cases)
+        note, vel = cases[j]
+        t1 = time()
+        x, fs = read_wav(joinpath(SAMPLES, "$(note)v$(vel).wav"))
+        ons = [find_onset(view(x, :, c), fs) for c in 1:2]
+        s0 = max(1, minimum(ons) - round(Int, PRE * fs))
+        t0 = ton[(note, vel)] * fs + 1                    # fractional 1-based index of the strike
+        on = round(Int, t0)
+        N = min(on + round(Int, SPANS[end][2] * fs), size(x, 1) - s0 + 1)
+        k = note_midi(note); v = layer_vel(vel)
+        L = contact_s(T, k, v) * fs
+        rec = zeros(N, 2); r = zeros(N, 2)
+        info = Any[]
+        for c in 1:2
+            xr = Float64.(x[s0:s0+N-1, c])
+            st, nfit, nadd = starts_for(T, C, byrow[(note, vel)], k, c, xr[ceil(Int, t0):end], fs)
+            y, fits = partial_refit(xr, fs, t0, L, st; halfwidth = f0_of(C, k) / 2)
+            rec[:, c] .= xr; r[:, c] .= xr .- y
+            push!(info, (; nfit, nadd, fits))
+        end
+        write_wav(joinpath(OUT12, "resid", "$(note)v$(vel).wav"), r, fs)
+        res[j] = (; note, vel, key = k, fs, on, rec, r, info, secs = time() - t1)
+        @printf("  %sv%d: %d+%d / %d+%d partials, %.0f s\n", note, vel, info[1].nfit, info[1].nadd, info[2].nfit,
+                info[2].nadd, time() - t1)
+        flush(stdout)
+    end
+    @printf("residual: %d samples in %.0f s\n", length(res), t)
+    open(joinpath(OUT12, "fits.csv"), "w") do io
+        println(io, "note,velocity,channel,i,f_hz,beat_hz,sigma_p,sigma_s,a_p_db,a_s_db,a_b_db,band_resid_db")
+        for q in res, c in 1:2, (i, p) in enumerate(q.info[c].fits)
+            @printf(io, "%s,%d,%d,%d,%.5f,%.5f,%.4f,%.4f,%.2f,%.2f,%.2f,%.2f\n", q.note, q.vel, c, i, p.f, p.beat, p.σp, p.σs,
+                    (20log10(abs(a) + 1e-300) for a in p.a)..., p.band_resid_db)
+        end
+    end
+    open(joinpath(T006, "t012_residual.csv"), "w") do io
+        println(io, "note,velocity,channel,partials_own,partials_added,span,rec_db,resid_db,share_at_partials,share_noise")
+        for q in res, c in 1:2
+            lr = span_levels(q.rec[:, c], q.fs, q.on, SPANS)
+            le = span_levels(q.r[:, c], q.fs, q.on, SPANS)
+            freqs = [p.f for p in q.info[c].fits]
+            for s in eachindex(SPANS)
+                sh = sn = NaN
+                if s == length(SPANS)
+                    a, b = SPANS[s]
+                    rr = q.on+round(Int, a * q.fs):min(size(q.r, 1), q.on + round(Int, b * q.fs) - 1)
+                    sh = partial_share(q.r[:, c], q.fs, rr, freqs; halfwidth = SHARE_HALFWIDTH)
+                    sn = noise_share(freqs, q.fs, length(rr))
+                end
+                @printf(io, "%s,%d,%d,%d,%d,%s,%.2f,%.2f,%.3f,%.3f\n", q.note, q.vel, c, q.info[c].nfit, q.info[c].nadd,
+                        SPAN_NAMES[s], lr[s], le[s], sh, sn)
+            end
+        end
+    end
+    open(joinpath(T006, "t012_residual_bands.csv"), "w") do io
+        println(io, "note,velocity,channel,span,band_hz,rec_db,resid_db")
+        for q in res, c in 1:2, s in eachindex(SPANS)
+            a, b = SPANS[s]
+            rr = q.on+round(Int, a * q.fs):min(size(q.r, 1), q.on + round(Int, b * q.fs) - 1)
+            br = band_levels(q.rec[:, c], q.fs, rr, bands)
+            be = band_levels(q.r[:, c], q.fs, rr, bands)
+            for (i, fc) in enumerate(bands)
+                @printf(io, "%s,%d,%d,%s,%.1f,%.2f,%.2f\n", q.note, q.vel, c, SPAN_NAMES[s], fc, br[i], be[i])
+            end
+        end
+    end
+    println("\n### Residual energy relative to the recording (dB), median over layers and mics [min, max]\n")
+    println("| key | partials own + added | ", join(SPAN_NAMES, " | "), " | at partials, 0.3–2 s (noise would be) |")
+    println("| --- | --- | ", join(fill("---", length(SPANS)), " | "), " | --- |")
+    for k in sort(unique(q.key for q in res))
+        qs = filter(q -> q.key == k, res)
+        cells = map(eachindex(SPANS)) do s
+            d = [span_levels(q.r[:, c], q.fs, q.on, SPANS)[s] - span_levels(q.rec[:, c], q.fs, q.on, SPANS)[s] for q in qs for c in 1:2]
+            @sprintf("%+.1f [%+.0f, %+.0f]", med(d), minimum(d), maximum(d))
+        end
+        sh = Float64[]; sn = Float64[]
+        for q in qs, c in 1:2
+            a, b = SPANS[end]
+            rr = q.on+round(Int, a * q.fs):min(size(q.r, 1), q.on + round(Int, b * q.fs) - 1)
+            freqs = [p.f for p in q.info[c].fits]
+            push!(sh, partial_share(q.r[:, c], q.fs, rr, freqs; halfwidth = SHARE_HALFWIDTH))
+            push!(sn, noise_share(freqs, q.fs, length(rr)))
+        end
+        @printf("| %s | %d + %d | %s | %.2f (%.2f) |\n", qs[1].note, med(q.info[1].nfit for q in qs), med(q.info[1].nadd for q in qs),
+                join(cells, " | "), med(sh), med(sn))
+    end
+    println("\nresiduals in $(joinpath(OUT12, "resid")), fits in $(joinpath(OUT12, "fits.csv"))")
+end
+
 function main12(args)
     mode = isempty(args) ? "align" : args[1]
-    mode == "align" ? align() : error("unknown mode $mode (align)")
+    mode == "align" ? align() : mode == "residual" ? residual() : error("unknown mode $mode (align, residual)")
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
