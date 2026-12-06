@@ -20,10 +20,14 @@ The right pedal lifts **all** dampers. Every string on the piano is then free to
 
 **Half-pedalling**: pianists use intermediate pedal positions where the dampers touch lightly; this damps high partials more than low ones.
 
+**Built ([[t-010-pedals|T-010]]):** CC64 is the pedal's travel; inside a half-pedal zone (default 35–65 % of the travel, two parameters) a released key's decay blends linearly from its damped to its free rate. The zone is a placeholder: no recording we may ship shows half-pedalling, and the blend is the same for all partials, because T-039 found the damped rates independent of frequency.
+
 ## The other pedals
 
 - **Una corda** (left pedal, grand piano): shifts the whole action sideways so the hammer hits **two of three** strings (on older instruments one) and with a less compacted part of the felt. Softer and duller; the unstruck string is excited only through the bridge, which changes the two-stage decay ([[piano-07-unisons-and-coupled-strings|page 07]]).
 - **Sostenuto** (middle pedal): keeps up only the dampers of keys that were down when it was pressed.
+
+**Built ([[t-010-pedals|T-010]]):** the sostenuto catches the keys held at the moment it goes down (not the dampers the sustain pedal holds up). Until the model has physical strings (T-058), the soft pedal is measured, not mechanical: a strike with it down is played at the velocity whose level is *Soft pedal depth* lower (default 3 dB), so it also has that softer strike's duller timbre; ringing notes are unchanged.
 - On uprights the left pedal moves the hammers closer to the strings instead (shorter throw, softer).
 
 ## Duplex scaling
@@ -38,4 +42,4 @@ The string sections beyond the speaking length (between bridge and hitch pins, a
 | **Resonator bank** (practical) | for each undamped string keep only its lowest few partials as resonators, all fed by the summed bridge signal and all summed into the output | modest: a few hundred resonators, only while the pedal is down |
 | **Approximate reverb-like** | a feedback network tuned to the string frequencies | cheapest, least exact |
 
-**Plan:** the engine already keeps one state per key ([[piano-13-real-time-implementation|Piano 13]]); with the pedal down, the bridge signal drives the low partials of all undamped keys directly, so a sympathetically excited key that is then struck continues from that state. Dampers switch each key's partials between free and damped decay.
+**Plan:** the engine already keeps one state per key ([[piano-13-real-time-implementation|Piano 13]]); with the pedal down, the bridge signal drives the low partials of all undamped keys directly, so a sympathetically excited key that is then struck continues from that state. Dampers switch each key's partials between free and damped decay, or blend them while the pedal is half down (T-010). Sympathetic resonance itself is T-056.

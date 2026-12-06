@@ -580,3 +580,5 @@ fn contact_factor_scales_the_contact_length() {
     assert!((engine.keys[39].len - 2.0 * len).abs() < 1e-9);
     drop(model);
 }
+
+mod pedals;

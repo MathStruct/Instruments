@@ -97,6 +97,8 @@ Recomputing the full set (88 keys × ≤ 3 strings × 2 polarisations × up to a
 
 **Built (T-016, [[t-016-parameter-changes-and-coefficient-swap|T-016]]):** the recompute path exists in `crates/dsp` for *Sustain* (free decay ×0.25 … ×4) and *A4* (415–466 Hz): a worker thread per engine polls the requests every 5 ms and builds a `CoeffSet`; two wait-free `rtrb` rings carry new sets to the audio thread and old ones back; the swap happens once at the start of a block, the mode states stay (no crossfade), and a change lands ~10 ms after it is requested. Layout changes (model switch, quality levels) are not built yet: the rule for them is D6 on T-016's page.
 
+**Pedals ([[t-010-pedals|T-010]])** take the *smoothed* row: no recompute. Each chunk of at most 512 samples a key runs on its free or damped coefficients, or on a blend $(1-w)\,c_\text{free} + w\,c_\text{damped}$ written for that chunk (one multiply-add per mode), with $w$ from the key, the sustain travel and the sostenuto. The soft pedal reads a per-key strike-level table in the `CoeffSet` at the strike.
+
 ## Soundboard convolution without latency
 
 The radiation responses ([[piano-06-bridge-and-soundboard|page 06]], two virtual mics) are a few hundred ms long. Plain FFT convolution adds one block of latency. **Non-uniformly partitioned convolution** (a short direct-form head, growing FFT partitions after it; Gardner 1995) gives zero added latency at modest CPU; it has to be written or adopted. Fallback: uniform partitions with the latency reported to the host through CLAP's latency extension.
@@ -137,5 +139,5 @@ Real-time rules from [[plugin-formats|Plugin formats]] apply: everything preallo
 ## Stages
 
 1. **Stage 1 — "it sounds like a piano":** (first reached as the *measured modal* reference of [[t-007-modal-reference-piano|T-007]]: each partial struck by an impulse whose size depends on velocity, its components heard by two mics through fixed complex gains; hammer pulses and the convolution soundboard replace these gains later) 88 key states with separate strings filled from fitted mode pairs; precomputed velocity-dependent hammer pulses; dampers; zero-latency convolution soundboard; stereo virtual mics; stretched tuning.
-2. **Stage 2 — "it plays like a piano":** coupled nonlinear hammer; sympathetic resonance and pedals through the key states; noises; phantom partials in the bass.
-3. **Stage 3 — refinements:** modal soundboard with feedback into the strings; una corda; half-pedalling; duplex; multithreading if needed.
+2. **Stage 2 — "it plays like a piano":** coupled nonlinear hammer; sympathetic resonance and pedals through the key states; noises; phantom partials in the bass. Pedals built by [[t-010-pedals|T-010]] (continuous sustain with half-pedalling, sostenuto, a measured soft pedal); the rest is T-056–T-061 ([[backlog-piano|Piano]]).
+3. **Stage 3 — refinements:** modal soundboard with feedback into the strings; una corda through the string count (T-058); frequency-dependent half-pedalling; duplex; multithreading if needed.

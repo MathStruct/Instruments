@@ -99,7 +99,7 @@ fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
     for _ in 0..3 {
         let mut worst = (0.0f64, 0usize);
         e.reset();
-        e.event(Event::Sustain(true));
+        e.event(Event::Sustain(1.0));
         for &key in &keys {
             e.event(Event::NoteOn { key, velocity: 0.8 });
         }

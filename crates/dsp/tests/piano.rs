@@ -75,8 +75,8 @@ fn golden_events() -> Vec<(usize, Event)> {
             let ev = match g.kind {
                 EventKind::NoteOn => note_on(g.key, g.velocity),
                 EventKind::NoteOff => Event::NoteOff { key: g.key },
-                EventKind::PedalDown => Event::Sustain(true),
-                EventKind::PedalUp => Event::Sustain(false),
+                EventKind::PedalDown => Event::Sustain(1.0),
+                EventKind::PedalUp => Event::Sustain(0.0),
             };
             (g.sample as usize, ev)
         })
@@ -166,7 +166,7 @@ fn tail_energy(key: u8, release: &[Event]) -> f64 {
 fn dampers_follow_key_and_pedal() {
     let held = tail_energy(60, &[]);
     let released = tail_energy(60, &[Event::NoteOff { key: 60 }]);
-    let pedalled = tail_energy(60, &[Event::Sustain(true), Event::NoteOff { key: 60 }]);
+    let pedalled = tail_energy(60, &[Event::Sustain(1.0), Event::NoteOff { key: 60 }]);
     assert!(
         released < 1e-6 * held,
         "released {released:e} vs held {held:e}"
@@ -179,6 +179,34 @@ fn dampers_follow_key_and_pedal() {
     let e7_held = tail_energy(100, &[]);
     let e7_released = tail_energy(100, &[Event::NoteOff { key: 100 }]);
     assert!((e7_released / e7_held - 1.0).abs() < 1e-6);
+}
+
+/// T-010 D4: on the shipped model a strike with the soft pedal down is the pedal's depth (3 dB)
+/// quieter, within 0.5 dB, over its first 0.1 s; at half travel half as much.
+#[test]
+fn the_soft_pedal_lowers_the_strike_by_its_depth() {
+    let rate = 48_000.0;
+    for key in [33, 60, 84] {
+        for vel in [30.0, 70.0, 110.0] {
+            let level = |soft: f32| {
+                let y = render(
+                    &mut engine(rate),
+                    64,
+                    4_800,
+                    &[(0, Event::Soft(soft)), (0, note_on(key, vel))],
+                );
+                10.0 * (energy(&y[0]) + energy(&y[1])).log10()
+            };
+            let (up, half, down) = (level(0.0), level(0.5), level(1.0));
+            eprintln!(
+                "key {key} velocity {vel}: −{:.2} dB, half −{:.2} dB",
+                up - down,
+                up - half
+            );
+            assert!((up - down - 3.0).abs() < 0.5);
+            assert!((up - half - 1.5).abs() < 0.5);
+        }
+    }
 }
 
 #[test]
@@ -243,7 +271,7 @@ fn keys_off_the_keyboard_and_all_notes_off() {
         &mut e,
         64,
         256,
-        &[(0, note_on(60, 100.0)), (0, Event::Sustain(true))],
+        &[(0, note_on(60, 100.0)), (0, Event::Sustain(1.0))],
     );
     let y = render(&mut e, 64, 256, &[(0, Event::AllNotesOff)]);
     assert_eq!(peak(&y[0]), 0.0);

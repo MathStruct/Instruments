@@ -88,7 +88,7 @@ impl Default for Settings {
 pub struct CoeffSet {
     /// All modes of all keys.
     pub bank: Bank,
-    /// Per key, its modes in the bank (`damped` unused here).
+    /// Per key, its modes in the bank (`decay` unused here).
     pub spans: Vec<Span>,
     /// Per key, the modes that are not padding (the first ones of its span).
     pub modes: Vec<usize>,
@@ -103,6 +103,11 @@ pub struct CoeffSet {
     pub muted: Vec<bool>,
     /// Per key, the factor on its hammer contact time (instrument × note, T-047).
     pub contact: Vec<f64>,
+    /// The MIDI velocities of the strike-level table (T-010 D4).
+    pub level_v: Vec<f64>,
+    /// Per key, its strike level in dB at each of [`Self::level_v`]:
+    /// `level_db[k * level_v.len() + g]`.
+    pub level_db: Vec<f32>,
     #[cfg(test)]
     pub settings: Settings,
     #[cfg(test)]
@@ -120,6 +125,8 @@ impl Clone for CoeffSet {
             gain_abs: self.gain_abs.clone(),
             muted: self.muted.clone(),
             contact: self.contact.clone(),
+            level_v: self.level_v.clone(),
+            level_db: self.level_db.clone(),
             #[cfg(test)]
             settings: self.settings,
             #[cfg(test)]
@@ -179,7 +186,7 @@ impl CoeffSet {
             spans.push(Span {
                 start,
                 len,
-                damped: false,
+                ..Span::default()
             });
             start += len;
         }
@@ -262,7 +269,7 @@ impl CoeffSet {
                 below_db[b] = (model.below_first_db_per_velocity + tilt) as f32;
             }
         }
-        Self {
+        let mut set = Self {
             bank,
             spans,
             modes: kept.iter().map(Vec::len).collect(),
@@ -271,12 +278,133 @@ impl CoeffSet {
             gain_abs,
             muted,
             contact,
+            level_v: level_velocities(&model.layers),
+            level_db: Vec::new(),
             #[cfg(test)]
             settings: *settings,
             #[cfg(test)]
             drop_probe: None,
+        };
+        set.level_db = set.levels(model);
+        set
+    }
+
+    /// The excitation in dB of bank mode `b` for the velocity weights `(j, w, below)` of
+    /// [`PianoModel::velocity_weights`].
+    #[inline]
+    pub fn excite(&self, j: usize, w: f64, below: f64, b: usize) -> f64 {
+        let total = self.bank.len();
+        let lo = f64::from(self.excite_db[j * total + b]);
+        if w > 0.0 {
+            let hi = f64::from(self.excite_db[(j + 1) * total + b]);
+            (1.0 - w) * lo + w * hi
+        } else if below < 0.0 {
+            // below the first layer only: there `w = 0`; above it the tilt is not touched, so
+            // an extreme table value cannot reach those notes (0 · ∞)
+            lo + below * f64::from(self.below_db[b])
+        } else {
+            lo
         }
     }
+
+    /// Each key's strike level at [`Self::level_v`]: $10\log_{10}\sum_b \lvert G_b\rvert^2
+    /// 10^{E_b/10}$ over its sounding modes, both mics ($-\infty$ for a key without modes).
+    pub(crate) fn levels(&self, model: &PianoModel) -> Vec<f32> {
+        let points = self.level_v.len();
+        let weights: Vec<_> = self
+            .level_v
+            .iter()
+            .map(|&v| model.velocity_weights(v))
+            .collect();
+        let mut out = Vec::with_capacity(self.spans.len() * points);
+        let mut power = vec![0.0f64; points];
+        let b = &self.bank;
+        for (sp, &modes) in self.spans.iter().zip(&self.modes) {
+            power.fill(0.0);
+            for i in sp.start..sp.start + modes {
+                if self.muted[i] {
+                    continue;
+                }
+                let gain = f64::from(b.g0r[i]).powi(2)
+                    + f64::from(b.g0n[i]).powi(2)
+                    + f64::from(b.g1r[i]).powi(2)
+                    + f64::from(b.g1n[i]).powi(2);
+                for (p, &(j, w, below)) in power.iter_mut().zip(&weights) {
+                    *p += gain * (self.excite(j, w, below, i) * DB_POWER).exp();
+                }
+            }
+            out.extend(power.iter().map(|&p| (10.0 * p.log10()) as f32));
+        }
+        out
+    }
+
+    /// Key `k`'s level table.
+    fn level_table(&self, k: usize) -> &[f32] {
+        let n = self.level_v.len();
+        &self.level_db[k * n..(k + 1) * n]
+    }
+
+    /// Key `k`'s strike level in dB at MIDI velocity `vel`, linear between the table's points
+    /// and held above the last.
+    pub fn level_at(&self, k: usize, vel: f64) -> f64 {
+        let (v, table) = (&self.level_v, self.level_table(k));
+        let g = v.partition_point(|&x| x <= vel);
+        if g == 0 {
+            return f64::from(table[0]);
+        }
+        if g == v.len() {
+            return f64::from(table[g - 1]);
+        }
+        let (lo, hi) = (f64::from(table[g - 1]), f64::from(table[g]));
+        let t = (vel - v[g - 1]) / (v[g] - v[g - 1]);
+        if t == 0.0 { lo } else { lo + t * (hi - lo) }
+    }
+
+    /// The highest velocity at or below `vel` whose strike level is `drop` dB below that of
+    /// `vel` on key `k` (T-010 D4), linear between the table's points; 0 if even velocity 0 is
+    /// louder, `vel` itself for a key without modes. Never allocates.
+    pub fn softer(&self, k: usize, vel: f64, drop: f64) -> f64 {
+        let vel = vel.clamp(0.0, 127.0);
+        let top = self.level_at(k, vel);
+        if !top.is_finite() {
+            return vel;
+        }
+        let target = top - drop;
+        let (v, table) = (&self.level_v, self.level_table(k));
+        let (mut hi_v, mut hi_l) = (vel, top);
+        for g in (0..v.partition_point(|&x| x <= vel)).rev() {
+            let l = f64::from(table[g]);
+            if v[g] < hi_v && l <= target {
+                return v[g] + (target - l) / (hi_l - l) * (hi_v - v[g]);
+            }
+            (hi_v, hi_l) = (v[g], l);
+        }
+        0.0
+    }
+}
+
+/// `ln(10) / 10`: a power ratio is `exp(dB · DB_POWER)`.
+const DB_POWER: f64 = core::f64::consts::LN_10 / 10.0;
+
+/// Points of the strike-level table below the model's first layer (T-010 D4).
+const LEVEL_BELOW: usize = 4;
+
+/// The velocities of the strike-level table: [`LEVEL_BELOW`] evenly from 0 to the first layer,
+/// then the layers and the midpoint between each two (on the shipped model the table is then
+/// within 0.1 dB of the exact level).
+fn level_velocities(layers: &[f64]) -> Vec<f64> {
+    let first = layers[0].max(0.0);
+    let mut v: Vec<f64> = (0..LEVEL_BELOW)
+        .map(|i| first * i as f64 / LEVEL_BELOW as f64)
+        .filter(|&v| v < first)
+        .collect();
+    for (i, &l) in layers.iter().enumerate() {
+        if i > 0 {
+            v.push(0.5 * (layers[i - 1] + l));
+        }
+        v.push(l);
+    }
+    v
 }
 
 #[cfg(test)]

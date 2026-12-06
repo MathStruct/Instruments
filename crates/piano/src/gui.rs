@@ -67,8 +67,16 @@ const GROUPS: [&str; 6] = [
     "Output",
 ];
 
-/// Groups on the Edit tab; Play shows them too when the window is wide (T-045 D5).
-const EDIT_GROUPS: [&str; 1] = ["Microtuning"];
+/// Groups on the Edit tab; Play shows them too when the window is wide (T-045 D5). The pedal
+/// settings (T-010) are set up once, not played, and the default Play view has no room left.
+const EDIT_GROUPS: [&str; 2] = ["Microtuning", "Resonance & noises"];
+
+/// The Play tab's controls: [`GROUPS`] without the ones on the Edit tab.
+fn play_sections(
+    cells: &[ParamCell],
+) -> impl Iterator<Item = (&'static str, impl Iterator<Item = &ParamCell>)> {
+    control_sections(cells, &GROUPS).filter(|(group, _)| !EDIT_GROUPS.contains(group))
+}
 
 /// The controls of `groups`, in that order, each group with its parameters in table order.
 fn control_sections<'a>(
@@ -498,7 +506,7 @@ impl EditorApp {
         let class = WidthClass::of(ui.ctx().content_rect().width());
         egui::ScrollArea::vertical().id_salt("play").show(ui, |ui| {
             let cells = self.params.store.cells();
-            let mut sections = control_sections(cells, &GROUPS).peekable();
+            let mut sections = play_sections(cells).peekable();
             let host = &self.host;
             let meters = &mut self.meters;
             let params = &self.params;
@@ -548,8 +556,11 @@ impl EditorApp {
                                 Self::control_section(ui, group, controls, host, palette, &|_| {
                                     true
                                 });
+                                // the Scala choosers belong to Microtuning
+                                if group == EDIT_GROUPS[0] {
+                                    tunings.show(ui, params, host, state_dirty, palette);
+                                }
                             }
-                            tunings.show(ui, params, host, state_dirty, palette);
                         }
                     });
                     ui.vertical(|ui| {
@@ -614,9 +625,12 @@ impl EditorApp {
             let cells = self.params.store.cells();
             for (group, controls) in control_sections(cells, &EDIT_GROUPS) {
                 Self::control_section(ui, group, controls, &self.host, palette, &|_| true);
+                // the Scala choosers belong to Microtuning
+                if group == EDIT_GROUPS[0] {
+                    self.tunings
+                        .show(ui, &self.params, &self.host, &self.state_dirty, palette);
+                }
             }
-            self.tunings
-                .show(ui, &self.params, &self.host, &self.state_dirty, palette);
         });
     }
 

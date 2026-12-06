@@ -6,7 +6,8 @@
 //! * note on / note off (a note-on with velocity 0 is a note-off). Two voices of a file can hold
 //!   the same key; the key goes up only when the last of them lets go, as on a real keyboard.
 //!   A note-on while the key is held strikes it again.
-//! * CC 64 (sustain pedal, value ≥ 64 down), emitted only when the pedal changes;
+//! * CC 64 (sustain pedal travel, value / 127), CC 66 (sostenuto, value ≥ 64 down) and CC 67
+//!   (soft pedal, value / 127) as the plugin maps them (T-010), each emitted only when it changes;
 //! * CC 120 and CC 123 (all sound / all notes off), as the plugin maps them (T-009 D3).
 //!
 //! Everything else (program changes, volume, pitch bend, …) is ignored.
@@ -127,7 +128,10 @@ pub fn read(bytes: &[u8], sample_rate: f64) -> Result<Score, MidiError> {
     let mut seconds = 0.0f64;
 
     let mut held = [0u32; 128];
-    let mut pedal = false;
+    // T-010: the pedals as last sent (sustain and soft continuous, sostenuto on/off)
+    let mut pedal = 0u8;
+    let mut sostenuto = false;
+    let mut soft = 0u8;
     let mut events = Vec::new();
     let mut end = 0u64;
     for &(tick, _, _, _, r) in &raw {
@@ -158,16 +162,21 @@ pub fn read(bytes: &[u8], sample_rate: f64) -> Result<Score, MidiError> {
                     }
                 }
             }
-            Raw::Controller(64, value) => {
-                let down = value >= 64;
-                if down != pedal {
-                    pedal = down;
-                    push(Event::Sustain(down));
-                }
+            Raw::Controller(64, value) if value != pedal => {
+                pedal = value;
+                push(Event::Sustain(f32::from(value) / 127.0));
+            }
+            Raw::Controller(66, value) if (value >= 64) != sostenuto => {
+                sostenuto = value >= 64;
+                push(Event::Sostenuto(sostenuto));
+            }
+            Raw::Controller(67, value) if value != soft => {
+                soft = value;
+                push(Event::Soft(f32::from(value) / 127.0));
             }
             Raw::Controller(120 | 123, _) => {
                 held = [0; 128];
-                pedal = false;
+                (pedal, sostenuto, soft) = (0, false, 0);
                 push(Event::AllNotesOff);
             }
             Raw::Controller(..) | Raw::Other => {}
@@ -190,10 +199,16 @@ pub fn arrange(score: &Score, cut: Option<f64>, sample_rate: f64) -> (Vec<Timed>
         .copied()
         .filter(|e| e.sample < stop)
         .collect();
-    events.push(Timed {
-        sample: stop,
-        event: Event::Sustain(false),
-    });
+    for event in [
+        Event::Sustain(0.0),
+        Event::Sostenuto(false),
+        Event::Soft(0.0),
+    ] {
+        events.push(Timed {
+            sample: stop,
+            event,
+        });
+    }
     events.extend((0..128u8).map(|key| Timed {
         sample: stop,
         event: Event::NoteOff { key },

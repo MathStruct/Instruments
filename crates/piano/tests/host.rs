@@ -194,6 +194,106 @@ fn pedal_up_damps_again() {
     plugin.deactivate(processor.stop_processing());
 }
 
+/// The tail of C4 released 0.2 s after its strike, 1.0–1.2 s after the release, with the given
+/// MIDI controller messages and parameter events (in that order) before the strike and `after`
+/// right after the release.
+fn tail_with(before: &[EventBuffer], after: &EventBuffer) -> f32 {
+    let (_entry, mut plugin) = load();
+    let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    for events in before {
+        run(&mut processor, events, 1);
+    }
+    run(&mut processor, &note_on(60, 0.8), blocks(0.2));
+    run(&mut processor, &note_off(60), 1);
+    let (left, _, _) = run(&mut processor, after, blocks(1.2));
+    let tail = rms(&left[blocks(1.0) * BLOCK..]);
+    plugin.deactivate(processor.stop_processing());
+    tail
+}
+
+/// T-010 D1: a sustain value inside the half-pedal zone damps less than none and more than a
+/// full pedal; the zone follows its parameters.
+#[test]
+fn half_pedal_damps_between_up_and_down() {
+    let none = EventBuffer::new();
+    let up = tail_with(&[], &none);
+    let half = tail_with(&[midi([0xB0, 64, 64])], &none);
+    let down = tail_with(&[midi([0xB0, 64, 127])], &none);
+    eprintln!("tails: up {up:e}, half {half:e}, down {down:e}");
+    assert!(up < half && half < down);
+    // with the zone moved above 64, value 64 damps fully
+    let moved = tail_with(
+        &[
+            parameter(14, 80.0),
+            parameter(15, 90.0),
+            midi([0xB0, 64, 64]),
+        ],
+        &none,
+    );
+    assert!((moved / up - 1.0).abs() < 1e-3, "{moved} vs {up}");
+}
+
+/// T-010 D3: CC 66 holds a held key's damper up after its release; CC 121 lets it go.
+#[test]
+fn sostenuto_holds_and_reset_all_controllers_releases() {
+    let none = EventBuffer::new();
+    let up = tail_with(&[], &none);
+    let held = tail_with(&[], &midi([0xB0, 66, 127]));
+    let caught = {
+        let (_entry, mut plugin) = load();
+        let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+        let mut processor = processor.start_processing().unwrap();
+        run(&mut processor, &note_on(60, 0.8), blocks(0.2));
+        run(&mut processor, &midi([0xB0, 66, 127]), 1);
+        let (left, _, _) = run(&mut processor, &note_off(60), blocks(1.2));
+        let tail = rms(&left[blocks(1.0) * BLOCK..]);
+        let (left, _, _) = run(&mut processor, &midi([0xB0, 121, 0]), blocks(2.5));
+        let released = rms(&left[blocks(2.3) * BLOCK..]);
+        plugin.deactivate(processor.stop_processing());
+        assert!(
+            released < tail * 0.01,
+            "CC 121 releases: {released} vs {tail}"
+        );
+        tail
+    };
+    // pressed after the key went up, the sostenuto catches nothing
+    assert!((held / up - 1.0).abs() < 1e-3, "{held} vs {up}");
+    // 1 s after the release the caught key is about 26 dB above the damped one
+    assert!(caught > up * 10.0, "{caught} vs {up}");
+}
+
+/// T-010 D4: CC 67 makes a strike quieter by *Soft pedal depth*.
+#[test]
+fn soft_pedal_lowers_the_strike_by_its_depth() {
+    let level = |before: &[EventBuffer]| {
+        let (_entry, mut plugin) = load();
+        let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+        let mut processor = processor.start_processing().unwrap();
+        for events in before {
+            run(&mut processor, events, 1);
+        }
+        let (left, right, _) = run(&mut processor, &note_on(60, 0.6), blocks(0.1));
+        plugin.deactivate(processor.stop_processing());
+        let e: f64 = left
+            .iter()
+            .chain(&right)
+            .map(|&x| f64::from(x).powi(2))
+            .sum();
+        10.0 * e.log10()
+    };
+    let up = level(&[]);
+    let down = level(&[midi([0xB0, 67, 127])]);
+    let deeper = level(&[parameter(16, 9.0), midi([0xB0, 67, 127])]);
+    eprintln!(
+        "soft: −{:.2} dB, depth 9: −{:.2} dB",
+        up - down,
+        up - deeper
+    );
+    assert!((up - down - 3.0).abs() < 0.5);
+    assert!((up - deeper - 9.0).abs() < 0.5);
+}
+
 /// Renders 0.3 s after one note-on event.
 fn render_note(events: &EventBuffer) -> (Vec<f32>, Vec<f32>) {
     let (_entry, mut plugin) = load();
@@ -267,7 +367,7 @@ fn recompute_parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 13);
+    assert_eq!(params.count(&handle), 16);
     let mut info = ParamInfoBuffer::new();
     for (index, id, name, min, max, default) in [
         (1, 2, b"String sustain".as_slice(), 0.25, 4.0, 1.0),
@@ -276,6 +376,9 @@ fn recompute_parameters_have_stable_host_metadata() {
         (10, 11, b"Brightness".as_slice(), -6.0, 6.0, 0.0),      // T-047 D3
         (11, 12, b"Release".as_slice(), 0.25, 4.0, 1.0),
         (12, 13, b"Hammer contact".as_slice(), 0.5, 2.0, 1.0),
+        (13, 14, b"Half-pedal start".as_slice(), 0.0, 100.0, 35.0), // T-010 D1
+        (14, 15, b"Half-pedal end".as_slice(), 0.0, 100.0, 65.0),
+        (15, 16, b"Soft pedal depth".as_slice(), 0.0, 12.0, 3.0), // T-010 D4
     ] {
         let info = params.get_info(&handle, index, &mut info).unwrap();
         assert_eq!(info.id, ClapId::new(id));

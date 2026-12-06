@@ -20,7 +20,7 @@ mod tuning;
 
 pub use coeffs::Settings;
 pub use edits::{NoteEdits, NoteField};
-pub use engine::{ACTIVITY_THRESHOLD, PianoEngine, PianoKeyState};
+pub use engine::{ACTIVITY_THRESHOLD, PedalSettings, Pedals, PianoEngine, PianoKeyState};
 pub use exchange::{ExternalTuning, SettingsRequests};
 pub use model::ModelError;
 pub use tuning::KeyTargets;

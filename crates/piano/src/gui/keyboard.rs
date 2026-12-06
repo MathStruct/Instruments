@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use clack_plugin::prelude::HostSharedHandle;
-use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, vec2};
+use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
 use instruments_model_format::piano::KEYS;
 
 use crate::notes::EditorNotes;
@@ -31,63 +31,71 @@ pub(super) const PICKER_HOLD: Duration = Duration::from_millis(400);
 pub(super) enum Pedal {
     Up,
     Down,
-    Unsupported,
+    /// Between up and down, in percent of the travel (1–99; T-010 D6).
+    Half(u8),
+}
+
+impl Pedal {
+    fn of_percent(percent: u8) -> Self {
+        match percent {
+            0 => Self::Up,
+            100.. => Self::Down,
+            p => Self::Half(p),
+        }
+    }
+
+    fn text(self) -> String {
+        match self {
+            Self::Up => "Up".to_owned(),
+            Self::Down => "Down".to_owned(),
+            Self::Half(p) => format!("Half {p} %"),
+        }
+    }
+}
+
+/// Whether a slot can show a partial travel (sustain and soft; T-010 D6).
+fn has_travel(name: &str) -> bool {
+    name != "Sostenuto"
 }
 
 pub(super) fn pedal_slots(keys: &KeySnapshot) -> [(&'static str, Pedal); 3] {
+    let p = keys.pedals;
     [
-        ("Sustain", if keys.pedal { Pedal::Down } else { Pedal::Up }),
-        ("Sostenuto", Pedal::Unsupported),
-        ("Soft", Pedal::Unsupported),
+        ("Sustain", Pedal::of_percent(p.sustain)),
+        (
+            "Sostenuto",
+            if p.sostenuto { Pedal::Down } else { Pedal::Up },
+        ),
+        ("Soft", Pedal::of_percent(p.soft)),
     ]
 }
 
 fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
     ui.horizontal(|ui| {
         for (name, state) in pedal_slots(keys) {
-            let text = match state {
-                Pedal::Up => "Up",
-                Pedal::Down => "Down",
-                Pedal::Unsupported => "unsupported",
-            };
             let (response, painter) = ui.allocate_painter(vec2(12.0, 14.0), Sense::hover());
             let mark = Rect::from_center_size(response.rect.center(), vec2(12.0, 11.0));
             let stroke = Stroke::new(1.0, palette.ink);
-            match state {
-                Pedal::Down => {
-                    painter.rect_filled(mark, 0, palette.ink);
-                }
-                Pedal::Up => {
-                    painter.rect_stroke(mark, 0, stroke, StrokeKind::Inside);
-                }
-                Pedal::Unsupported => {
-                    painter.extend(Shape::dashed_line(
-                        &[
-                            mark.left_top(),
-                            mark.right_top(),
-                            mark.right_bottom(),
-                            mark.left_bottom(),
-                            mark.left_top(),
-                        ],
-                        stroke,
-                        2.0,
-                        2.0,
-                    ));
-                }
+            // the mark fills from the bottom with the travel: empty up, full down
+            let fill = match state {
+                Pedal::Up => 0.0,
+                Pedal::Down => 1.0,
+                Pedal::Half(p) => f32::from(p) / 100.0,
+            };
+            if fill > 0.0 {
+                let mut filled = mark;
+                filled.set_top(mark.bottom() - fill * mark.height());
+                painter.rect_filled(filled, 0, palette.ink);
             }
+            painter.rect_stroke(mark, 0, stroke, StrokeKind::Inside);
             ui.label(name);
             // The state word sits in a box as wide as the widest word this pedal can show, so
-            // Up ↔ Down does not move the slots after it.
-            let words: &[&str] = match state {
-                Pedal::Unsupported => &["unsupported"],
-                Pedal::Up | Pedal::Down => &["Up", "Down"],
-            };
+            // a change of state does not move the slots after it.
             let font = FontId::proportional(12.0);
-            let width = words
-                .iter()
+            let width = slot_words(has_travel(name))
                 .map(|word| {
                     ui.painter()
-                        .layout_no_wrap((*word).to_owned(), font.clone(), palette.secondary)
+                        .layout_no_wrap(word, font.clone(), palette.secondary)
                         .size()
                         .x
                 })
@@ -97,12 +105,27 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.set_min_width(width);
-                    ui.label(RichText::new(text).font(font).color(palette.secondary));
+                    ui.label(
+                        RichText::new(state.text())
+                            .font(font)
+                            .color(palette.secondary),
+                    );
                 },
             );
             ui.add_space(8.0);
         }
     });
+}
+
+/// Every word a slot can show, for its width: Up, Down and, with travel, the widest *Half n %*
+/// (each two-digit form `dd`, since digits may differ in width).
+fn slot_words(travel: bool) -> impl Iterator<Item = String> {
+    let halves = (0..10)
+        .filter(move |_| travel)
+        .map(|d| Pedal::Half(d * 11).text());
+    ["Up".to_owned(), "Down".to_owned()]
+        .into_iter()
+        .chain(halves)
 }
 
 fn show_legend(ui: &mut Ui, palette: Palette, selection: bool) {

@@ -99,7 +99,7 @@ fn midi_file_becomes_events_at_sample_offsets() {
                         velocity: 1.0
                     }
                 ),
-                at(12_000, Event::Sustain(true)),
+                at(12_000, Event::Sustain(1.0)),
                 at(24_000, Event::NoteOff { key: 60 }),
                 at(
                     48_000,
@@ -109,7 +109,7 @@ fn midi_file_becomes_events_at_sample_offsets() {
                     }
                 ),
                 at(96_000, Event::NoteOff { key: 64 }),
-                at(120_000, Event::Sustain(false)),
+                at(120_000, Event::Sustain(0.0)),
             ],
             end: 144_000,
         }
@@ -117,7 +117,8 @@ fn midi_file_becomes_events_at_sample_offsets() {
 }
 
 /// A key held by two voices goes up only when both let go; a note ending where the same key is
-/// struck again (another track) is released first; repeated pedal values give one event.
+/// struck again (another track) is released first; pedals follow their values (sustain and soft
+/// by travel, sostenuto on/off), and a repeated value or state gives no event (T-010).
 #[test]
 fn overlapping_voices_and_repeated_controllers() {
     let bytes = file(vec![
@@ -125,12 +126,16 @@ fn overlapping_voices_and_repeated_controllers() {
             ev(0, on(60, 100)),
             ev(96, off(60)),
             ev(0, cc(64, 100)),
+            ev(0, cc(66, 70)),
+            ev(0, cc(67, 30)),
             ev(0, END),
         ],
         vec![
             ev(48, on(60, 90)),
             ev(48, on(60, 80)),
             ev(0, cc(64, 127)),
+            ev(0, cc(66, 100)),
+            ev(0, cc(67, 30)),
             ev(96, off(60)),
             ev(0, off(60)),
             ev(0, END),
@@ -156,8 +161,11 @@ fn overlapping_voices_and_repeated_controllers() {
                 }
             ),
             // tick 96: track 0's note-off sorts first (the key stays down: two voices hold it),
-            // then file order: track 0's pedal, track 1's strike; track 1's pedal is no change
-            at(24_000, Event::Sustain(true)),
+            // then file order: track 0's pedals, track 1's strike, track 1's pedals: sustain
+            // 100 → 127, sostenuto 70 is down and 100 no change, soft 30 the same both times
+            at(24_000, Event::Sustain(v(100))),
+            at(24_000, Event::Sostenuto(true)),
+            at(24_000, Event::Soft(v(30))),
             at(
                 24_000,
                 Event::NoteOn {
@@ -165,12 +173,13 @@ fn overlapping_voices_and_repeated_controllers() {
                     velocity: v(80)
                 }
             ),
+            at(24_000, Event::Sustain(1.0)),
             at(48_000, Event::NoteOff { key: 60 }),
         ]
     );
 }
 
-/// `arrange` cuts, then lets go of every key and the pedal at the cut.
+/// `arrange` cuts, then lets go of every key and the pedals at the cut.
 #[test]
 fn arrange_cuts_and_releases() {
     let score = Score {
@@ -182,7 +191,7 @@ fn arrange_cuts_and_releases() {
                     velocity: 0.5,
                 },
             ),
-            at(100, Event::Sustain(true)),
+            at(100, Event::Sustain(1.0)),
             at(
                 500,
                 Event::NoteOn {
@@ -196,16 +205,18 @@ fn arrange_cuts_and_releases() {
     let (events, stop) = midi::arrange(&score, Some(400.0 / RATE), RATE);
     assert_eq!(stop, 400);
     assert_eq!(
-        &events[..3],
+        &events[..5],
         &[
             score.events[0],
             score.events[1],
-            at(400, Event::Sustain(false))
+            at(400, Event::Sustain(0.0)),
+            at(400, Event::Sostenuto(false)),
+            at(400, Event::Soft(0.0)),
         ]
     );
-    assert_eq!(events.len(), 3 + 128);
+    assert_eq!(events.len(), 5 + 128);
     assert!(
-        events[3..]
+        events[5..]
             .iter()
             .all(|e| e.sample == 400 && matches!(e.event, Event::NoteOff { .. }))
     );
@@ -239,7 +250,7 @@ impl Processor for Probe {
 #[test]
 fn rendering_splits_blocks_at_events_like_a_host() {
     let events = [
-        at(0, Event::Sustain(true)),
+        at(0, Event::Sustain(1.0)),
         at(
             10,
             Event::NoteOn {
@@ -255,7 +266,7 @@ fn rendering_splits_blocks_at_events_like_a_host() {
             },
         ),
         at(64, Event::NoteOff { key: 60 }),
-        at(130, Event::Sustain(false)),
+        at(130, Event::Sustain(0.0)),
         at(1000, Event::AllNotesOff), // past the end: dropped
     ];
     let mut p = Probe::default();

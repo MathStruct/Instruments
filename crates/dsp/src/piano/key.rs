@@ -9,6 +9,8 @@ use super::contact;
 pub struct KeyState {
     /// The key is down.
     pub held: bool,
+    /// The sostenuto pedal holds this key's damper up (T-010 D3).
+    pub caught: bool,
     /// The modes are computed; false once they have decayed below the activity threshold.
     pub active: bool,
     /// Hammer contact (T-042): the next contact step (0 after a note-on).
@@ -20,9 +22,15 @@ pub struct KeyState {
 }
 
 impl KeyState {
-    /// Whether the key's modes decay at the damped rates (format v2, *Damper*).
-    pub fn damped(&self, has_damper: bool, pedal: bool) -> bool {
-        has_damper && !self.held && !pedal
+    /// How far the damper rests on the strings, from 0 (lifted) to 1 (resting; the modes decay
+    /// at the damped rates): `rest` is what the sustain pedal leaves of it (T-010 D1). A key
+    /// without a damper, a held key and a key the sostenuto holds are never damped.
+    pub fn damping(&self, has_damper: bool, rest: f32) -> f32 {
+        if has_damper && !self.held && !self.caught {
+            rest
+        } else {
+            0.0
+        }
     }
 
     /// Whether the hammer is still in contact (the modes have a pending state).

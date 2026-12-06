@@ -12,7 +12,7 @@ A piano made purely by physical modelling, explained step by step in the [[piano
 | M1 Analysis | datasets, per-note analysis in Julia, parameter curves across the keyboard | [[piano-12-fitting-to-recordings\|12]] |
 | M2 Reference model | modal piano in Julia (offline), golden vectors | [[piano-01-the-ideal-string\|01]]–[[piano-07-unisons-and-coupled-strings\|07]], [[piano-13-real-time-implementation\|13]] |
 | M3 Real-time stage 1 | Rust modal strings, precomputed hammer, dampers, soundboard convolution; CLAP plugin with egui GUI | [[piano-13-real-time-implementation\|13]] |
-| M4 Real-time stage 2 | coupled hammer, pedals and sympathetic resonance, noises, phantom partials | [[piano-05-the-hammer\|05]], [[piano-08-nonlinear-string\|08]]–[[piano-10-mechanical-noises\|10]] |
+| M4 Real-time stage 2 | coupled hammer, pedals and sympathetic resonance, noises, phantom partials (pedals: T-010, done; the rest T-056–T-060) | [[piano-05-the-hammer\|05]], [[piano-08-nonlinear-string\|08]]–[[piano-10-mechanical-noises\|10]] |
 | M5 Fit and validate | differentiable refinement, MAESTRO validation, listening tests | [[piano-12-fitting-to-recordings\|12]] |
 | M6 Standalone and remote | `crates/params` (earlier: before the editor grows), standalone app for PC and Raspberry Pi, Dioxus web remote over Wi-Fi, Bluetooth LE MIDI; quality levels for the Pi | [[standalone-and-remote-control\|Standalone and remote]] |
 

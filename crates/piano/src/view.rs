@@ -1,6 +1,6 @@
 //! Audio-to-editor telemetry. Separate atomics may show adjacent blocks on a single frame.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use instruments_dsp::PianoEngine;
 use instruments_model_format::piano::{KEYS, PianoModelV4};
@@ -37,7 +37,20 @@ pub(crate) struct KeySnapshot {
     pub(crate) held: KeyBits,
     pub(crate) sounding: KeyBits,
     pub(crate) undamped: KeyBits,
-    pub(crate) pedal: bool,
+    pub(crate) pedals: PedalView,
+}
+
+/// The pedals for display (T-010 D6): sustain and soft travel in whole percent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PedalView {
+    pub(crate) sustain: u8,
+    pub(crate) sostenuto: bool,
+    pub(crate) soft: u8,
+}
+
+/// A pedal travel 0…1 in whole percent.
+fn percent(travel: f32) -> u8 {
+    (travel.clamp(0.0, 1.0) * 100.0).round() as u8
 }
 
 #[derive(Default)]
@@ -45,7 +58,9 @@ pub(crate) struct EngineView {
     held: [AtomicU64; 2],
     sounding: [AtomicU64; 2],
     undamped: [AtomicU64; 2],
-    pedal: AtomicBool,
+    sustain: AtomicU8,
+    sostenuto: AtomicBool,
+    soft: AtomicU8,
     peaks: [AtomicU32; 2],
 }
 
@@ -72,7 +87,10 @@ impl EngineView {
         held.store(&self.held);
         sounding.store(&self.sounding);
         undamped.store(&self.undamped);
-        self.pedal.store(engine.pedal_down(), Relaxed);
+        let pedals = engine.pedals();
+        self.sustain.store(percent(pedals.sustain), Relaxed);
+        self.sostenuto.store(pedals.sostenuto, Relaxed);
+        self.soft.store(percent(pedals.soft), Relaxed);
     }
 
     pub(crate) fn keys(&self) -> KeySnapshot {
@@ -80,7 +98,11 @@ impl EngineView {
             held: KeyBits::load(&self.held),
             sounding: KeyBits::load(&self.sounding),
             undamped: KeyBits::load(&self.undamped),
-            pedal: self.pedal.load(Relaxed),
+            pedals: PedalView {
+                sustain: self.sustain.load(Relaxed),
+                sostenuto: self.sostenuto.load(Relaxed),
+                soft: self.soft.load(Relaxed),
+            },
         }
     }
 

@@ -27,8 +27,14 @@ pub enum Event {
     NoteOn { key: u8, velocity: f32 },
     /// A key goes up.
     NoteOff { key: u8 },
-    /// The sustain pedal goes down (`true`) or up (`false`): while it is down, no key is damped.
-    Sustain(bool),
+    /// The sustain pedal's travel, `0.0` (up) to `1.0` (down) (T-010 D1): fully down, no key is
+    /// damped; in the processor's half-pedal zone the dampers damp partly.
+    Sustain(f32),
+    /// The sostenuto pedal goes down (`true`) or up (`false`) (T-010 D3): going down it holds up
+    /// the dampers of the keys that are down at that moment, until it goes up.
+    Sostenuto(bool),
+    /// The soft pedal, `0.0` (up) to `1.0` (down) (T-010 D4): it changes the next strikes only.
+    Soft(f32),
     /// Stop every sounding note at once (e.g. MIDI "all notes off", transport stop).
     AllNotesOff,
     /// Output gain, as a linear factor. Processors smooth it.

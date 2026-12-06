@@ -5,7 +5,7 @@ use crate::params::SharedParams;
 fn layout_has_one_control_per_parameter_in_spec_order() {
     let params = SharedParams::default();
     let cells = params.store.cells();
-    let sections = control_sections(cells, &GROUPS).collect::<Vec<_>>();
+    let sections = play_sections(cells).collect::<Vec<_>>();
     assert_eq!(
         sections.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
         ["Tuning", "Hammer", "Strings", "Output"]
@@ -15,17 +15,19 @@ fn layout_has_one_control_per_parameter_in_spec_order() {
         control_sections(cells, &EDIT_GROUPS)
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
-        ["Microtuning"]
+        ["Microtuning", "Resonance & noises"]
     );
 
     // T-047 D3: *Voicing* is only in the inspector's Instrument scope (with *Strings*).
     assert_eq!(inspector::INSTRUMENT_GROUPS, ["Strings", "Voicing"]);
     let mut ids = Vec::new();
-    for (group, controls) in sections
+    let mut all: Vec<(&str, Vec<&ParamCell>)> = sections
         .into_iter()
-        .chain(control_sections(cells, &EDIT_GROUPS))
-        .chain(control_sections(cells, &["Voicing"]))
-    {
+        .map(|(g, c)| (g, c.collect()))
+        .collect();
+    all.extend(control_sections(cells, &EDIT_GROUPS).map(|(g, c)| (g, c.collect())));
+    all.extend(control_sections(cells, &["Voicing"]).map(|(g, c)| (g, c.collect())));
+    for (group, controls) in all {
         for control in controls {
             assert_eq!(control.desc().group, group);
             ids.push(control.desc().id);
@@ -306,22 +308,60 @@ fn repaint_is_fast_for_meters_keys_or_pointer_and_slow_at_rest() {
     assert_eq!(repaint_interval([false; 2], &notes, false), fast);
 }
 
+/// T-010 D6: Sustain and Soft show Up, Down or Half with the travel; Sostenuto Up or Down.
 #[test]
-fn pedal_slots_follow_the_view_and_identify_unsupported_pedals() {
+fn pedal_slots_follow_the_view_with_travel() {
     use instruments_dsp::{Event, Processor};
+    use keyboard::Pedal;
 
     let model = crate::model::model().unwrap();
     let view = EngineView::new(model);
     let mut engine = instruments_dsp::PianoEngine::new(model).unwrap();
-    for (down, sustain) in [(false, keyboard::Pedal::Up), (true, keyboard::Pedal::Down)] {
-        engine.event(Event::Sustain(down));
+    for (events, slots) in [
+        (
+            [
+                Event::Sustain(0.0),
+                Event::Sostenuto(false),
+                Event::Soft(0.0),
+            ],
+            [Pedal::Up, Pedal::Up, Pedal::Up],
+        ),
+        (
+            [
+                Event::Sustain(1.0),
+                Event::Sostenuto(true),
+                Event::Soft(1.0),
+            ],
+            [Pedal::Down, Pedal::Down, Pedal::Down],
+        ),
+        (
+            [
+                Event::Sustain(0.5),
+                Event::Sostenuto(false),
+                Event::Soft(0.25),
+            ],
+            [Pedal::Half(50), Pedal::Up, Pedal::Half(25)],
+        ),
+        // within half a percent of an end it shows that end
+        (
+            [
+                Event::Sustain(0.996),
+                Event::Sostenuto(false),
+                Event::Soft(0.004),
+            ],
+            [Pedal::Down, Pedal::Up, Pedal::Up],
+        ),
+    ] {
+        for e in events {
+            engine.event(e);
+        }
         view.publish_keys(&engine);
         assert_eq!(
             keyboard::pedal_slots(&view.keys()),
             [
-                ("Sustain", sustain),
-                ("Sostenuto", keyboard::Pedal::Unsupported),
-                ("Soft", keyboard::Pedal::Unsupported),
+                ("Sustain", slots[0]),
+                ("Sostenuto", slots[1]),
+                ("Soft", slots[2]),
             ]
         );
     }
@@ -504,9 +544,15 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
     let mut editor = test_editor(Tab::Play);
     let ctx = egui::Context::default();
     EditorApp::configure(&ctx);
-    let names: Vec<&str> = control_sections(editor.params.store.cells(), &GROUPS)
+    let names: Vec<&str> = play_sections(editor.params.store.cells())
         .flat_map(|(_, controls)| controls.map(|cell| cell.desc().name))
         .collect();
+    // T-010: the pedal settings are on Edit, and on Play only when wide
+    let pedal_names: Vec<&str> =
+        control_sections(editor.params.store.cells(), &["Resonance & noises"])
+            .flat_map(|(_, controls)| controls.map(|cell| cell.desc().name))
+            .collect();
+    assert_eq!(pedal_names.len(), 3);
     // Tall windows, so nothing is scrolled out of view (the middle region scrolls on its own).
     for (size, class) in [
         ([480, 1600], WidthClass::Narrow),
@@ -526,6 +572,9 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
         assert_eq!(count("MICROTUNING"), microtuning, "at {size:?}");
         assert_eq!(count("MTS-ESP"), microtuning, "at {size:?}");
         assert_eq!(count("Scala scale"), microtuning, "at {size:?}");
+        for name in &pedal_names {
+            assert_eq!(count(name), microtuning, "{name} at {size:?}");
+        }
         // Nothing drawn outside the window.
         let window =
             egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0] as f32, size[1] as f32));
@@ -981,17 +1030,28 @@ fn the_keyboard_fits_the_window_at_every_size_and_follows_the_selection_when_zoo
     }
 }
 
-/// The pedal slots keep their places when Sustain's state word changes (Up ↔ Down).
+/// The pedal slots keep their places when a state word changes (Up, Down, Half n %).
 #[test]
-fn pedal_slots_stay_put_when_the_sustain_state_changes() {
+fn pedal_slots_stay_put_when_the_pedal_states_change() {
     use instruments_dsp::{Event, Processor};
 
     let model = crate::model::model().unwrap();
     let mut engine = instruments_dsp::PianoEngine::new(model).unwrap();
     let mut positions = Vec::new();
-    for down in [false, true, false] {
+    for (sustain, sostenuto, soft, word) in [
+        (0.0, false, 0.0, "Up"),
+        (1.0, true, 1.0, "Down"),
+        (0.47, false, 0.88, "Half 47 %"),
+        (0.0, false, 0.11, "Half 11 %"),
+    ] {
         let mut editor = test_editor(Tab::Play);
-        engine.event(Event::Sustain(down));
+        for e in [
+            Event::Sustain(sustain),
+            Event::Sostenuto(sostenuto),
+            Event::Soft(soft),
+        ] {
+            engine.event(e);
+        }
         editor.view.publish_keys(&engine);
         let ctx = egui::Context::default();
         EditorApp::configure(&ctx);
@@ -1003,15 +1063,12 @@ fn pedal_slots_stay_put_when_the_sustain_state_changes() {
                 .map(|(_, rect)| rect.left())
                 .unwrap_or_else(|| panic!("{label} is drawn"))
         };
-        assert!(
-            texts
-                .iter()
-                .any(|(text, _)| text == if down { "Down" } else { "Up" })
-        );
+        assert!(texts.iter().any(|(text, _)| text == word), "{word}");
         positions.push([left("Sostenuto"), left("Soft")]);
     }
-    assert_eq!(positions[0], positions[1]);
-    assert_eq!(positions[1], positions[2]);
+    for p in &positions[1..] {
+        assert_eq!(*p, positions[0]);
+    }
 }
 
 // T-047: the inspector.

@@ -6,10 +6,13 @@ use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::prelude::*;
 use instruments_dsp::{Event, PianoEngine, Processor, db_to_gain};
 
-use instruments_dsp::piano::Settings;
+use instruments_dsp::piano::{PedalSettings, Settings};
 
 use crate::notes::{EditorChange, EditorCursor, End, NoteTable};
-use crate::params::{GAIN, HARDEST_TOUCH, MTS, PARAM_COUNT, TUNING, VELOCITY_CURVE, param_index};
+use crate::params::{
+    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, MTS, PARAM_COUNT, SOFT_DEPTH, TUNING,
+    VELOCITY_CURVE, param_index,
+};
 use crate::{PianoMainThread, PianoShared};
 
 /// The audio processor of one plugin instance. Lives on the audio thread between `activate` and
@@ -84,6 +87,7 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
 
         self.engine.begin_block();
         let epochs = self.sync_params(events.output);
+        self.apply_pedal_settings();
 
         // The editor's notes start the block (T-046 D1).
         let shared = self.shared;
@@ -156,6 +160,16 @@ impl PianoAudioProcessor<'_> {
     fn apply_gain(&mut self, db: f32) {
         self.gain_db = self.shared.params.store.cells()[GAIN].desc().clamp(db);
         self.engine.event(Event::Gain(db_to_gain(self.gain_db)));
+    }
+
+    /// The half-pedal zone and the soft pedal's depth from their parameters (T-010 D1, D4).
+    fn apply_pedal_settings(&mut self) {
+        let cells = self.shared.params.store.cells();
+        self.engine.set_pedal_settings(PedalSettings {
+            half_start: cells[HALF_PEDAL_START].applied_value() / 100.0,
+            half_end: cells[HALF_PEDAL_END].applied_value() / 100.0,
+            soft_depth_db: cells[SOFT_DEPTH].applied_value(),
+        });
     }
 
     /// Takes each host flag and snapshots its epoch before applying input automation.
@@ -251,8 +265,20 @@ impl PianoAudioProcessor<'_> {
                 match status & 0xF0 {
                     0x90 if data2 > 0 => self.strike(key, data2 as f32 / 127.0, address),
                     0x80 | 0x90 => self.end_notes(address, false),
-                    // sustain pedal: values 64..=127 mean down (T-009 D3)
-                    0xB0 if data1 == 64 => self.engine.event(Event::Sustain(data2 >= 64)),
+                    // the pedals (T-010): sustain and soft by travel, sostenuto on/off
+                    0xB0 if data1 == 64 => self.engine.event(Event::Sustain(travel(data2))),
+                    0xB0 if data1 == 66 => self.engine.event(Event::Sostenuto(data2 >= 64)),
+                    0xB0 if data1 == 67 => self.engine.event(Event::Soft(travel(data2))),
+                    // reset all controllers: the pedals up
+                    0xB0 if data1 == 121 => {
+                        for e in [
+                            Event::Sustain(0.0),
+                            Event::Sostenuto(false),
+                            Event::Soft(0.0),
+                        ] {
+                            self.engine.event(e);
+                        }
+                    }
                     // all sound off, all notes off
                     0xB0 if data1 == 120 || data1 == 123 => {
                         self.engine.event(Event::AllNotesOff);
@@ -272,12 +298,20 @@ impl PianoAudioProcessor<'_> {
                         params.store.cells()[index].publish_from_audio(value, epochs[index]);
                         params.update_recompute(index);
                         changes.recompute = true;
+                        if matches!(index, HALF_PEDAL_START | HALF_PEDAL_END | SOFT_DEPTH) {
+                            self.apply_pedal_settings();
+                        }
                     }
                 }
             }
             _ => {}
         }
     }
+}
+
+/// A pedal controller's value as travel 0…1.
+fn travel(value: u8) -> f32 {
+    f32::from(value.min(127)) / 127.0
 }
 
 /// The *Velocity curve* `c` (%) and *Hardest touch* `H` (MIDI) applied to a note-on velocity

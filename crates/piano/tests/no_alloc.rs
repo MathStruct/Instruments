@@ -54,6 +54,10 @@ fn process_without_allocating(master: Option<&Master>) {
             0.7,
         ));
     }
+    // T-010: sostenuto and soft pedal down, sustain to half, then a strike under them
+    events.push(&MidiEvent::new(195, 0, [0xB0, 66, 127]));
+    events.push(&MidiEvent::new(196, 0, [0xB0, 67, 100]));
+    events.push(&MidiEvent::new(197, 0, [0xB0, 64, 70]));
     events.push(&MidiEvent::new(200, 0, [0x90, 84, 90]));
     events.push(&ParamValueEvent::new(
         210,
@@ -71,6 +75,9 @@ fn process_without_allocating(master: Option<&Master>) {
         (11, 2.0),
         (12, 0.5),
         (13, 1.5),
+        (14, 40.0),
+        (15, 60.0),
+        (16, 6.0),
     ] {
         events.push(&ParamValueEvent::new(
             215,
@@ -89,8 +96,9 @@ fn process_without_allocating(master: Option<&Master>) {
         Pckn::new(0u16, 0u16, 62u16, Match::All),
         0.3,
     ));
-    let mut pedal_up = EventBuffer::with_capacity(1);
+    let mut pedal_up = EventBuffer::with_capacity(2);
     pedal_up.push(&MidiEvent::new(0, 0, [0xB0, 64, 0]));
+    pedal_up.push(&MidiEvent::new(1, 0, [0xB0, 121, 0]));
     let empty = EventBuffer::new();
 
     let mut out = [vec![0f32; BLOCK], vec![0f32; BLOCK]];

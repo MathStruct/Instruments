@@ -45,8 +45,38 @@ pub struct Span {
     pub start: usize,
     /// Number of modes including padding; a multiple of [`PAD`].
     pub len: usize,
-    /// Use the damped coefficients.
-    pub damped: bool,
+    /// Which coefficients the span uses.
+    pub decay: Decay,
+}
+
+/// The coefficients a [`Span`] advances with (T-010 D5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Decay {
+    /// The free decay, [`Bank::cr`], [`Bank::ci`].
+    #[default]
+    Free,
+    /// The damped decay, [`Bank::dr`], [`Bank::di`].
+    Damped,
+    /// A blend of the two for a partly damped key, [`ModeState::br`], [`ModeState::bi`].
+    Blended,
+}
+
+impl Decay {
+    /// The real and imaginary coefficients of `range`.
+    #[inline(always)]
+    fn of<'a>(
+        self,
+        bank: &'a Bank,
+        br: &'a [f32],
+        bi: &'a [f32],
+        range: core::ops::Range<usize>,
+    ) -> (&'a [f32], &'a [f32]) {
+        match self {
+            Self::Free => (&bank.cr[range.clone()], &bank.ci[range]),
+            Self::Damped => (&bank.dr[range.clone()], &bank.di[range]),
+            Self::Blended => (&br[range.clone()], &bi[range]),
+        }
+    }
 }
 
 /// All modes of the engine in structure-of-arrays form. Gains are stored as
@@ -109,6 +139,11 @@ pub struct ModeState {
     pub ur: Vec<f32>,
     /// Pending state, imaginary part.
     pub ui: Vec<f32>,
+    /// Blended coefficient of the spans that use [`Decay::Blended`], real part; written by the
+    /// engine for the block (T-010 D5).
+    pub br: Vec<f32>,
+    /// See `br`.
+    pub bi: Vec<f32>,
 }
 
 impl ModeState {
@@ -120,6 +155,28 @@ impl ModeState {
             zi: z(),
             ur: z(),
             ui: z(),
+            br: z(),
+            bi: z(),
+        }
+    }
+
+    /// Writes the blend $c = (1 - w)\,c_\text{free} + w\,c_\text{damped}$ of `span` for
+    /// [`Decay::Blended`]. Never allocates.
+    pub fn blend(&mut self, bank: &Bank, span: Span, w: f32) {
+        let r = span.start..span.start + span.len;
+        for (((b, &c), &d), (bi, (&ci, &di))) in self.br[r.clone()]
+            .iter_mut()
+            .zip(&bank.cr[r.clone()])
+            .zip(&bank.dr[r.clone()])
+            .zip(
+                self.bi[r.clone()]
+                    .iter_mut()
+                    .zip(bank.ci[r.clone()].iter().zip(&bank.di[r])),
+            )
+        {
+            // exact at both ends: `w = 0` gives `c`, `w = 1` gives `d`
+            *b = (1.0 - w) * c + w * d;
+            *bi = (1.0 - w) * ci + w * di;
         }
     }
 
@@ -172,10 +229,10 @@ pub fn process_scalar(
 ) {
     for sp in spans {
         for i in sp.start..sp.start + sp.len {
-            let (cr, ci) = if sp.damped {
-                (bank.dr[i], bank.di[i])
-            } else {
-                (bank.cr[i], bank.ci[i])
+            let (cr, ci) = match sp.decay {
+                Decay::Free => (bank.cr[i], bank.ci[i]),
+                Decay::Damped => (bank.dr[i], bank.di[i]),
+                Decay::Blended => (state.br[i], state.bi[i]),
             };
             let (mut r, mut im) = (state.zr[i], state.zi[i]);
             for (o0, o1) in out0.iter_mut().zip(out1.iter_mut()) {
@@ -228,10 +285,10 @@ pub fn process_attack_scalar(
     out1: &mut [f32],
 ) {
     for i in span.start..span.start + span.len {
-        let (cr, ci) = if span.damped {
-            (bank.dr[i], bank.di[i])
-        } else {
-            (bank.cr[i], bank.ci[i])
+        let (cr, ci) = match span.decay {
+            Decay::Free => (bank.cr[i], bank.ci[i]),
+            Decay::Damped => (bank.dr[i], bank.di[i]),
+            Decay::Blended => (state.br[i], state.bi[i]),
         };
         let (mut r, mut im) = (state.zr[i], state.zi[i]);
         let (mut ur, mut ui) = (state.ur[i], state.ui[i]);
@@ -348,11 +405,9 @@ impl pulp::WithSimd for Kernel<'_> {
         let (acc0, acc1) = (&mut acc0[..n], &mut acc1[..n]);
         for sp in self.spans {
             let range = sp.start..sp.start + sp.len;
-            let (cr, ci) = if sp.damped {
-                (&b.dr[range.clone()], &b.di[range.clone()])
-            } else {
-                (&b.cr[range.clone()], &b.ci[range.clone()])
-            };
+            let (cr, ci) = sp
+                .decay
+                .of(b, &self.state.br, &self.state.bi, range.clone());
             let (zr, tail) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
             debug_assert!(tail.is_empty(), "spans are padded to whole vectors");
             let (zi, _) = S::as_mut_simd_f32s(&mut self.state.zi[range.clone()]);
@@ -466,11 +521,9 @@ impl pulp::WithSimd for AttackKernel<'_> {
         let mut acc1 = [zero; MAX_BLOCK];
         let (acc0, acc1) = (&mut acc0[..n], &mut acc1[..n]);
         let range = sp.start..sp.start + sp.len;
-        let (cr, ci) = if sp.damped {
-            (&b.dr[range.clone()], &b.di[range.clone()])
-        } else {
-            (&b.cr[range.clone()], &b.ci[range.clone()])
-        };
+        let (cr, ci) = sp
+            .decay
+            .of(b, &self.state.br, &self.state.bi, range.clone());
         let (zr, tail) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
         debug_assert!(tail.is_empty(), "spans are padded to whole vectors");
         let (zi, _) = S::as_mut_simd_f32s(&mut self.state.zi[range.clone()]);
@@ -554,6 +607,34 @@ mod tests {
         (b, state)
     }
 
+    /// Free, damped and blended in turn.
+    fn three(j: usize) -> Decay {
+        [Decay::Free, Decay::Damped, Decay::Blended][j % 3]
+    }
+
+    #[test]
+    fn blend_is_exact_at_its_ends_and_linear_between() {
+        let layout = [(0, 16), (16, 48)];
+        let (a, mut state) = random_bank(&layout, 3);
+        let span = Span {
+            start: 16,
+            len: 48,
+            decay: Decay::Blended,
+        };
+        for (w, expect) in [(0.0, (&a.cr, &a.ci)), (1.0, (&a.dr, &a.di))] {
+            state.blend(&a, span, w);
+            assert_eq!(state.br[16..64], expect.0[16..64]);
+            assert_eq!(state.bi[16..64], expect.1[16..64]);
+        }
+        state.blend(&a, span, 0.25);
+        for i in 16..64 {
+            assert_eq!(state.br[i], 0.75 * a.cr[i] + 0.25 * a.dr[i]);
+            assert_eq!(state.bi[i], 0.75 * a.ci[i] + 0.25 * a.di[i]);
+        }
+        // other spans untouched
+        assert!(state.br[..16].iter().all(|&b| b == 0.0));
+    }
+
     #[test]
     fn simd_kernel_matches_the_scalar_reference() {
         // spans of 1, 3, 5 and 6 vectors of 16: whole groups of K and remainders
@@ -564,10 +645,13 @@ mod tests {
             .map(|(j, &(start, len))| Span {
                 start,
                 len,
-                damped: j % 2 == 1,
+                decay: three(j),
             })
             .collect();
         let (a, mut state) = random_bank(&layout, 7);
+        for sp in &spans {
+            state.blend(&a, *sp, 0.3);
+        }
         let mut reference = state.clone();
         let arch = pulp::Arch::new();
         for n in [1, 17, 64, 5] {
@@ -606,6 +690,17 @@ mod tests {
                 state.ui[i] = (rng.next() - 0.5) as f32;
             }
         }
+        for &(start, len) in &layout {
+            state.blend(
+                &a,
+                Span {
+                    start,
+                    len,
+                    decay: Decay::Blended,
+                },
+                0.7,
+            );
+        }
         let mut reference = state.clone();
         let arch = pulp::Arch::new();
         let mut first = 0;
@@ -617,7 +712,7 @@ mod tests {
                 let span = Span {
                     start,
                     len,
-                    damped: (s + j) % 2 == 1,
+                    decay: three(s + j),
                 };
                 let (mut l0, mut r0) = (vec![0.1; n], vec![-0.2; n]);
                 let (mut l1, mut r1) = (l0.clone(), r0.clone());
@@ -657,7 +752,7 @@ mod tests {
             let spans = [Span {
                 start: 0,
                 len: PAD,
-                damped: false,
+                decay: Decay::Free,
             }];
             let n = (20.0 * fs) as usize;
             let (mut l, mut r) = ([0.0; MAX_BLOCK], [0.0; MAX_BLOCK]);

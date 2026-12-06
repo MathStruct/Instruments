@@ -10,7 +10,7 @@ use super::edits::NoteEdits;
 use super::exchange::{AudioExchange, SettingsRequests, Worker};
 use super::key::KeyState;
 use super::model::{ModelError, PianoModel};
-use super::resonator::{self, MAX_BLOCK, ModeState, Span};
+use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
 use super::tuning::KeyTargets;
 use crate::ftz::DenormalGuard;
 use crate::{Event, Processor};
@@ -33,6 +33,63 @@ pub struct PianoKeyState {
     pub undamped: bool,
 }
 
+/// The pedals as the engine last received them (T-010), for display.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pedals {
+    /// Sustain travel, 0 (up) to 1 (down).
+    pub sustain: f32,
+    /// Sostenuto down.
+    pub sostenuto: bool,
+    /// Soft pedal, 0 (up) to 1 (down).
+    pub soft: f32,
+}
+
+/// How the pedals act (T-010 D1, D4): the half-pedal zone of the sustain travel and the soft
+/// pedal's depth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PedalSettings {
+    /// Sustain travel below which the dampers rest fully on the strings.
+    pub half_start: f32,
+    /// Sustain travel above which the dampers are lifted.
+    pub half_end: f32,
+    /// Level drop of a strike with the soft pedal fully down, dB.
+    pub soft_depth_db: f32,
+}
+
+impl PedalSettings {
+    pub const HALF_START_DEFAULT: f32 = 0.35;
+    pub const HALF_END_DEFAULT: f32 = 0.65;
+    pub const SOFT_DEPTH_DEFAULT: f32 = 3.0;
+    pub const SOFT_DEPTH_MAX: f32 = 12.0;
+
+    /// What the sustain pedal at `travel` leaves of a released key's damping: 1 below the zone,
+    /// 0 above it, linear in between. A zone given in reverse order counts from its lower end.
+    pub fn rest(&self, travel: f32) -> f32 {
+        let (lo, hi) = if self.half_start <= self.half_end {
+            (self.half_start, self.half_end)
+        } else {
+            (self.half_end, self.half_start)
+        };
+        if travel <= lo {
+            1.0
+        } else if travel >= hi {
+            0.0
+        } else {
+            (hi - travel) / (hi - lo)
+        }
+    }
+}
+
+impl Default for PedalSettings {
+    fn default() -> Self {
+        Self {
+            half_start: Self::HALF_START_DEFAULT,
+            half_end: Self::HALF_END_DEFAULT,
+            soft_depth_db: Self::SOFT_DEPTH_DEFAULT,
+        }
+    }
+}
+
 /// The stage-1 piano engine: plays a format-v2 model (see the module docs of `piano`).
 ///
 /// Built off the audio thread with [`PianoEngine::new`]; [`Processor::prepare`] computes the
@@ -47,7 +104,8 @@ pub struct PianoEngine {
     exchange: Option<AudioExchange>,
     worker: Option<Worker>,
     keys: [KeyState; KEYS],
-    pedal: bool,
+    pedals: Pedals,
+    pedal_settings: PedalSettings,
     /// Scratch list of the active keys' spans, capacity [`KEYS`].
     spans: [Span; KEYS],
     arch: pulp::Arch,
@@ -68,7 +126,8 @@ impl Clone for PianoEngine {
             exchange: None,
             worker: None,
             keys: self.keys,
-            pedal: self.pedal,
+            pedals: self.pedals,
+            pedal_settings: self.pedal_settings,
             spans: self.spans,
             arch: self.arch,
             sample_rate: self.sample_rate,
@@ -100,7 +159,8 @@ impl PianoEngine {
             exchange: None,
             worker: None,
             keys: [KeyState::default(); KEYS],
-            pedal: false,
+            pedals: Pedals::default(),
+            pedal_settings: PedalSettings::default(),
             spans: [Span::default(); KEYS],
             arch: pulp::Arch::new(),
             sample_rate: DEFAULT_RATE,
@@ -207,13 +267,35 @@ impl PianoEngine {
             .map(|(key, model)| PianoKeyState {
                 held: key.held,
                 sounding: key.active,
-                undamped: !key.damped(model.has_damper, self.pedal),
+                undamped: key.damping(model.has_damper, self.rest()) == 0.0,
             })
     }
 
-    /// Whether the sustain pedal is down.
-    pub fn pedal_down(&self) -> bool {
-        self.pedal
+    /// The pedals as last received.
+    pub fn pedals(&self) -> Pedals {
+        self.pedals
+    }
+
+    /// Sets the half-pedal zone and the soft pedal's depth. Real-time safe; the zone applies
+    /// from the next chunk, the depth from the next strike.
+    pub fn set_pedal_settings(&mut self, settings: PedalSettings) {
+        self.pedal_settings = settings;
+    }
+
+    /// What the sustain pedal leaves of a released key's damping, 0…1.
+    fn rest(&self) -> f32 {
+        self.pedal_settings.rest(self.pedals.sustain)
+    }
+
+    /// The MIDI velocity at which key `k` sounds when struck at `vel` with the current soft
+    /// pedal (T-010 D4): the velocity whose strike level is `soft · depth` dB below that of
+    /// `vel`, from the set's level table; `vel` itself while the pedal is up.
+    pub fn soft_velocity(&self, k: usize, vel: f64) -> f64 {
+        let drop = f64::from(self.pedals.soft * self.pedal_settings.soft_depth_db);
+        if drop.is_nan() || drop <= 0.0 {
+            return vel;
+        }
+        self.set.softer(k, vel, drop)
     }
 
     /// Modes computed per sample while every key is active (padding included).
@@ -227,7 +309,7 @@ impl PianoEngine {
         self.state.ur.fill(0.0);
         self.state.ui.fill(0.0);
         self.keys = [KeyState::default(); KEYS];
-        self.pedal = false;
+        self.pedals = Pedals::default();
         self.since_check = 0;
     }
 
@@ -236,7 +318,10 @@ impl PianoEngine {
         if let Some(k) = Self::key_index(key) {
             let span = self.set.spans[k];
             self.state.clear(span);
-            self.keys[k] = KeyState::default();
+            self.keys[k] = KeyState {
+                caught: self.keys[k].caught,
+                ..KeyState::default()
+            };
         }
     }
 
@@ -245,25 +330,15 @@ impl PianoEngine {
     }
 
     fn note_on(&mut self, k: usize, midi_velocity: f64) {
+        let midi_velocity = self.soft_velocity(k, midi_velocity);
         let (j, w, below) = self.model.velocity_weights(midi_velocity);
         let set = &self.set;
-        let total = set.bank.len();
         let start = set.spans[k].start;
         for b in start..start + set.modes[k] {
             if set.muted[b] {
                 continue;
             }
-            let lo = f64::from(set.excite_db[j * total + b]);
-            let e = if w > 0.0 {
-                let hi = f64::from(set.excite_db[(j + 1) * total + b]);
-                (1.0 - w) * lo + w * hi
-            } else if below < 0.0 {
-                // below the first layer only: there `w = 0`; above it the tilt is not touched, so
-                // an extreme table value cannot reach those notes (0 · ∞)
-                lo + below * f64::from(set.below_db[b])
-            } else {
-                lo
-            };
+            let e = set.excite(j, w, below, b);
             // the strike goes to the pending state; a re-strike adds to what is still pending
             // (it follows the new contact) and the mode keeps what it holds
             self.state.ur[b] += 10f64.powf(e / 20.0) as f32;
@@ -297,6 +372,7 @@ impl PianoEngine {
                 b.clear(sp);
                 *ks = KeyState {
                     held: ks.held,
+                    caught: ks.caught,
                     ..KeyState::default()
                 };
             }
@@ -306,13 +382,21 @@ impl PianoEngine {
     fn render_chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
         let n = left.len();
         let mut count = 0;
+        let rest = self.rest();
         for (k, ks) in self.keys.iter_mut().enumerate() {
             if !ks.active {
                 continue;
             }
-            let span = Span {
-                damped: ks.damped(self.model.keys[k].has_damper, self.pedal),
-                ..self.set.spans[k]
+            let mut span = self.set.spans[k];
+            // T-010 D5: free, damped, or a blend for this chunk
+            let w = ks.damping(self.model.keys[k].has_damper, rest);
+            span.decay = if w <= 0.0 {
+                Decay::Free
+            } else if w >= 1.0 {
+                Decay::Damped
+            } else {
+                self.state.blend(&self.set.bank, span, w);
+                Decay::Blended
             };
             if ks.in_contact() {
                 // T-042: the attack kernel, with the pending state and this key's shares
@@ -360,6 +444,11 @@ impl PianoEngine {
     }
 }
 
+/// A pedal value clamped to 0…1, NaN as 0.
+fn unit(x: f32) -> f32 {
+    if x.is_nan() { 0.0 } else { x.clamp(0.0, 1.0) }
+}
+
 impl Processor for PianoEngine {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
         self.stop_worker();
@@ -388,7 +477,21 @@ impl Processor for PianoEngine {
                     self.keys[k].held = false;
                 }
             }
-            Event::Sustain(down) => self.pedal = down,
+            Event::Sustain(travel) => self.pedals.sustain = unit(travel),
+            Event::Sostenuto(down) => {
+                // T-010 D3: going down, it catches the dampers that keys hold up now
+                if down && !self.pedals.sostenuto {
+                    for ks in &mut self.keys {
+                        ks.caught = ks.held;
+                    }
+                } else if !down {
+                    for ks in &mut self.keys {
+                        ks.caught = false;
+                    }
+                }
+                self.pedals.sostenuto = down;
+            }
+            Event::Soft(amount) => self.pedals.soft = unit(amount),
             Event::AllNotesOff => self.silence(),
             Event::Gain(g) => self.gain_target = g.max(0.0),
         }

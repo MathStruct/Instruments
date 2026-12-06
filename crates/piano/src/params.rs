@@ -14,7 +14,7 @@ use clack_plugin::events::event_types::{
 use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
-use instruments_dsp::piano::{NoteEdits, NoteField, Settings, SettingsRequests};
+use instruments_dsp::piano::{NoteEdits, NoteField, PedalSettings, Settings, SettingsRequests};
 use instruments_params::{
     Class, GuiEvent, ModelId, NoteRecord, ParamCell, ParamDesc, ParamStore, ParamTable, Scale,
     Snapshot,
@@ -36,7 +36,10 @@ pub const MTS: usize = 9;
 pub const BRIGHTNESS: usize = 10;
 pub const RELEASE: usize = 11;
 pub const CONTACT: usize = 12;
-pub const PARAM_COUNT: usize = 13;
+pub const HALF_PEDAL_START: usize = 13;
+pub const HALF_PEDAL_END: usize = 14;
+pub const SOFT_DEPTH: usize = 15;
+pub const PARAM_COUNT: usize = 16;
 
 // IDs are stable forever. Hosts store automation and state by id.
 const GAIN_ID: u32 = 1;
@@ -52,6 +55,9 @@ const MTS_ID: u32 = 10;
 const BRIGHTNESS_ID: u32 = 11;
 const RELEASE_ID: u32 = 12;
 const CONTACT_ID: u32 = 13;
+const HALF_PEDAL_START_ID: u32 = 14;
+const HALF_PEDAL_END_ID: u32 = 15;
+const SOFT_DEPTH_ID: u32 = 16;
 const LEGACY_STATE: &[&[u32]] = &[&[GAIN_ID], &[GAIN_ID, SUSTAIN_ID, A4_ID]];
 
 const GAIN_MIN_DB: f32 = -60.0;
@@ -259,6 +265,53 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         scale: Scale::Log,
         class: Class::Recompute,
         decimals: 2,
+        automatable: true,
+    },
+    // T-010 D1: the sustain pedal's half-pedal zone, in percent of its travel: below the
+    // start the dampers rest on the strings, above the end they are lifted. Placeholders (no
+    // shippable recording shows half-pedalling), applied by the audio thread per block.
+    ParamDesc {
+        id: HALF_PEDAL_START_ID,
+        name: "Half-pedal start",
+        group: "Resonance & noises",
+        unit: "%",
+        labels: &[],
+        min: 0.0,
+        max: 100.0,
+        default: PedalSettings::HALF_START_DEFAULT * 100.0,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: HALF_PEDAL_END_ID,
+        name: "Half-pedal end",
+        group: "Resonance & noises",
+        unit: "%",
+        labels: &[],
+        min: 0.0,
+        max: 100.0,
+        default: PedalSettings::HALF_END_DEFAULT * 100.0,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
+        automatable: true,
+    },
+    // T-010 D4: how much quieter a strike with the soft pedal fully down is; it strikes at the
+    // velocity of that level, so also with its duller timbre. A placeholder like the zone.
+    ParamDesc {
+        id: SOFT_DEPTH_ID,
+        name: "Soft pedal depth",
+        group: "Resonance & noises",
+        unit: "dB",
+        labels: &[],
+        min: 0.0,
+        max: PedalSettings::SOFT_DEPTH_MAX,
+        default: PedalSettings::SOFT_DEPTH_DEFAULT,
+        scale: Scale::Linear,
+        class: Class::AtStrike,
+        decimals: 1,
         automatable: true,
     },
 ];

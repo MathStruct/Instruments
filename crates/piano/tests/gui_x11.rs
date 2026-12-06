@@ -13,6 +13,8 @@
 //! plugin sound with no host notes, and the release must let it go (T-046).
 //! `GUI_SMOKE_TAB=edit` opens the editor on Edit (the click then only selects: silence), and
 //! `GUI_SMOKE_ZOOM=0|1|2` zooms its keyboard (all keys, four octaves, two).
+//! `GUI_SMOKE_PEDALS=half` plays the chord with the sustain half down and the sostenuto and soft
+//! pedals down (T-010).
 
 #![cfg(target_os = "linux")]
 
@@ -459,10 +461,20 @@ fn play_chord(plugin: &mut PluginInstance<Host>) -> StartedPluginAudioProcessor<
         .start_processing()
         .unwrap();
 
-    let mut chord = EventBuffer::with_capacity(8);
-    chord.push(&MidiEvent::new(0, 0, [0xB0, 64, 127]));
+    let mut chord = EventBuffer::with_capacity(12);
+    // T-010: `GUI_SMOKE_PEDALS=half` holds the sustain half down and the sostenuto and soft
+    // pedals down for the capture
+    if std::env::var("GUI_SMOKE_PEDALS").as_deref() == Ok("half") {
+        chord.push(&MidiEvent::new(0, 0, [0xB0, 64, 64]));
+        chord.push(&MidiEvent::new(0, 0, [0xB0, 67, 127]));
+    } else {
+        chord.push(&MidiEvent::new(0, 0, [0xB0, 64, 127]));
+    }
     for key in [36u16, 48, 60, 64, 67, 72] {
         chord.push(&NoteOnEvent::new(0, Pckn::new(0u16, 0u16, key, 0u32), 0.8));
+    }
+    if std::env::var("GUI_SMOKE_PEDALS").as_deref() == Ok("half") {
+        chord.push(&MidiEvent::new(1, 0, [0xB0, 66, 127]));
     }
     let mut release = EventBuffer::with_capacity(2);
     for key in [48u16, 64] {

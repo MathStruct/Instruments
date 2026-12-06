@@ -3,7 +3,7 @@ title: "T-010 — Pedals: continuous sustain, sostenuto, soft pedal; and the spl
 ---
 # T-010 — Pedals: continuous sustain, sostenuto, soft pedal; and the split of stage 2 into tasks
 
-**Status:** open — page written, **D0–D6 waiting for the maintainer** · **Area:** rust, piano · **Depends on:** T-009 (done)
+**Status:** done (D0–D6 accepted by the maintainer, 2026-12-06; the maintainer's listening pending) · **Area:** rust, piano · **Depends on:** T-009 (done)
 
 **Read for that:** [[piano-09-dampers-pedals-sympathetic|Piano 09]], [[spec-001-physical-piano|Spec 001]] (requirement 1), [[spec-003-piano-editor|Spec 003]] (*Pedals*), [[t-039-release-fit|T-039]] (*Results*: the damped law, no measurable damper delay), [[t-035-velocity-timbre|T-035]] and [[t-050-shaped-velocity-response|T-050]] (the velocity path the soft pedal would use), [[t-044-editor-play-shell|T-044]] (the dock's pedal slots), [[piano-notes|Piano notes]] (*Engine*, *Parameters*).
 
@@ -11,7 +11,7 @@ title: "T-010 — Pedals: continuous sustain, sostenuto, soft pedal; and the spl
 
 ## What
 
-1. **The split** (D0): T-010 becomes the pedals; the other parts of the row become tasks of their own, each to get its own page when it is chosen.
+1. **The split** (D0): T-010 becomes the pedals; the other parts of the row become tasks of their own (T-056–T-061, [[backlog-piano|Piano]]), each to get its own page when it is chosen.
 2. **Continuous sustain** (D1): CC64 as a pedal travel 0…1, not on/off at 64; a half-pedal zone in which the dampers damp partly.
 3. **Damper motion** (D2): what happens between "on the string" and "off the string" in time.
 4. **Sostenuto** (D3): CC66 holds up the dampers that are up when it goes down.
@@ -21,7 +21,7 @@ title: "T-010 — Pedals: continuous sustain, sostenuto, soft pedal; and the spl
 
 Out of scope: pedal and damper noises (D0, the noises task), sympathetic resonance (D0), una corda through a string count, half-pedalling that damps high partials more than low ones (T-039 measured damped rates that do not depend on frequency, $b = -0.01$; no data to fit a dependence), pedals as CLAP parameters or automation (they come in as MIDI CCs like today's sustain).
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (accepted by the maintainer, 2026-12-06)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |
@@ -46,3 +46,20 @@ Out of scope: pedal and damper noises (D0, the noises task), sympathetic resonan
 - Smoke test captures of the dock with sustain half down and sostenuto and soft down.
 - A listening render (`data/t010/`): a pedalled passage with half-pedalling, a sostenuto passage, a phrase with and without the soft pedal.
 - The new tasks of D0 are in the backlog and on the piano page, with this page's row rewritten; Spec 003 *Pedals*, Piano 09 and Piano 13 (*Stages*) updated.
+
+## Outcome
+
+- **Split** (D0): T-056 *Sympathetic resonance*, T-057 *Mechanical noises*, T-058 *Physical strings*, T-059 *Coupled hammer*, T-060 *Phantom partials*, T-061 *Fit and validate* (M5), as rows on [[backlog-piano|Piano]] and in the [[backlog|Backlog]]; no pages yet.
+- **Events** (`crates/dsp/src/lib.rs`): `Event::Sustain(f32)` (travel 0…1; was `bool`), `Event::Sostenuto(bool)`, `Event::Soft(f32)`. NaN counts as up, values are clamped. The demos' MIDI reader maps CC 64/66/67 like the plugin and lets all three go at the end of a piece.
+- **Damping** (D1, D2, D5): `PedalSettings` (half-pedal start and end, soft depth) and `PedalSettings::rest(travel)`; per key `KeyState::damping(has_damper, rest)` = 0 for a key without a damper, a held key or a caught key, else what the sustain leaves (1 below the zone, linear in it, 0 above; a zone given in reverse counts from its lower end). Per chunk (≤ 512 samples) a key runs on `Decay::Free`, `Decay::Damped` or `Decay::Blended`; the blend $(1-w)\,c_\text{free} + w\,c_\text{damped}$ is written into `ModeState::br/bi` for that span (exact at both ends, so 0 and 127 are bit-identical to the old on/off). A pedal jump therefore acts from the next chunk; a block split at the event applies it at the event.
+- **Sostenuto** (D3): `KeyState::caught`, set to `held` when CC 66 goes down (a repeated down catches nothing new), cleared when it goes up; kept across the activity check and a choke; `AllNotesOff` (CC 120/123) resets all three pedals, CC 121 sets them up.
+- **Soft pedal** (D4): `CoeffSet` holds a strike-level table per key, $10\log_{10}\sum_b |G_b|^2\,10^{E_b/10}$ at 4 velocities below the first layer, at each layer and at the midpoint between two (11 points on the shipped model; within 0.05 dB of the exact level there, 0.33 dB without the midpoints). `CoeffSet::softer` walks it down to the velocity that is `soft · depth` dB quieter; the strike then uses that velocity for the excitation and the contact time, so its tilt is the softer strike's. The table adds ~2–5 ms to a debug rebuild (with it ~4–8 ms; the worker test's budget is 20 ms). Measured on the shipped model: −2.7 … −3.1 dB at keys 33/60/84 and velocities 30/70/110 with the default 3 dB, −1.5 dB at half travel; above the last layer (124) the level is flat, so a strike there drops to about velocity 84 (from 100–124) for 3 dB.
+- **Plugin** (D5, D6): CC 64 and 67 as travel `value/127`, CC 66 down at ≥ 64, CC 121 releases the three; parameters *Half-pedal start* (id 14, %, default 35), *Half-pedal end* (15, %, 65), *Soft pedal depth* (16, dB, 0–12, default 3), group *Resonance & noises*, applied to the engine at the start of each block and on each automation event. `EngineView` publishes the pedals in whole percent (`PedalView`); the dock shows *Up*, *Down* or *Half n %* for Sustain and Soft and *Up*/*Down* for Sostenuto, the mark filling from the bottom with the travel; each slot is as wide as its widest word.
+- **Deviation (D6, layout):** the group *Resonance & noises* is on the **Edit** tab under Microtuning (and on Play in the wide class, like Microtuning), not on Play: on Play it pushed the output meters out of the default 720 × 400 view (a test guards it), and these are set-up values, not played ones. Microtuning's Scala choosers stay directly under its MTS-ESP row on both tabs; the new group follows them.
+- **Tests:** engine (`engine/tests/pedals.rs`: the ends of the travel bit-identical to held and damped; the blended rate within 5 % at three travels; a jump settles within a chunk; keys without dampers; sostenuto catches only held keys, not later or pedalled ones, survives a choke; clamping and NaN; soft strike sample-identical to a strike at the table's velocity and 3 dB down rendered; depth and amount scale it; ringing notes untouched; no allocation with all pedals moving; the table within 0.1 dB on the model), resonator (`blend` exact at its ends; SIMD = scalar with blended spans), dsp integration (soft drop on the model, 3 keys × 3 velocities), view (percent), egui (slot states; slots stay put through Up, Down, Half), host (parameter metadata; half pedal between up and down and following its parameters; sostenuto holds and CC 121 releases; soft depth 3 and 9 dB), `no_alloc` (CC 64/66/67/121 and the three parameters while notes sound), demos (reader and `arrange`). Gates: fmt, clippy, nextest (265), `cargo test -p instruments-piano`, bundle, clap-validator (38 passed, 0 failed), GUI smoke test (`GUI_SMOKE_PEDALS=half` plays the chord with sustain at 64 and sostenuto and soft down). Julia untouched.
+- **Demo renders** are unchanged: every demo MIDI file sends CC 64 only as 0 or 127, which plays bit-identically; none sends CC 66 or 67. No refresh, no line in `demos/CHANGES.md`.
+- **Listening:** `data/t010/half_pedal_down_half_up.wav` (one phrase with the pedal down, at 64, and up), `sostenuto_bass_held_under_staccato.wav` (C2+C3 caught, a staccato melody above), `soft_pedal_without_then_with.wav`; not yet heard by the maintainer. At 64 the default zone leaves a damping weight of 0.49: released keys decay at about the mean of their free and damped rates.
+
+![[t-010-play-light.png]]
+![[t-010-play-dark.png]]
+![[t-010-wide-light.png]]
