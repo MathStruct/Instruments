@@ -24,7 +24,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-- **T-010** Coupled hammer, pedals, sympathetic resonance, noises, phantom partials — after T-009
+- **T-010** [[t-010-pedals|Pedals; split of stage 2 into tasks]] (coupled hammer, sympathetic resonance, noises, phantom partials, M5) — after T-009 (*page written, decisions pending*)
 - **T-012** Spike: soundboard radiation responses — after T-006
 - **T-022** Evaluation protocol and listening tests — after T-007
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008

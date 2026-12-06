@@ -13,7 +13,7 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| T-010 | Piano M4/M5: coupled hammer, pedals, sympathetic resonance, noises (Salamander: key-release noises `rel1–88`, pedal noises), phantom partials; differentiable refinement and MAESTRO validation | julia, rust, piano | T-009 | open |
+| [[t-010-pedals\|T-010]] | Pedals (continuous sustain, sostenuto, soft); proposed split of the rest of M4/M5 into tasks (D0). Originally: Piano M4/M5: coupled hammer, pedals, sympathetic resonance, noises (Salamander: key-release noises `rel1–88`, pedal noises), phantom partials; differentiable refinement and MAESTRO validation | julia, rust, piano | T-009 | open (page written, decisions pending) |
 | T-012 | Spike (P-005): soundboard radiation responses from Salamander's two mics (residual method) vs a designed modal response | julia, piano | T-006 | open |
 | T-022 | Evaluation protocol: held-out set, objective metrics, ABX and MUSHRA-style listening tests ([[testing-and-evaluation\|Testing and evaluation]]) | piano | T-007 | open |
 | T-024 | Multithreading across keys: CLAP's thread-pool extension in the plugin, own real-time worker threads in the standalone app. Not needed on the desktop; **needed on the Raspberry Pi 3 for Ultra** (T-011 §4: peak 1.4 cores, 0.40 on four threads) ([[piano-13-real-time-implementation\|Piano 13]], *Threads*) | rust | T-011, T-008 | open |
