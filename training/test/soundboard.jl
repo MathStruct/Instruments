@@ -110,6 +110,63 @@ using Random: Xoshiro
         @test span_db(x .- y, 1:n) <= span_db(x, 1:n) + 0.1            # the residual is not louder
     end
 
+    @testset "masked_band_levels sees the noise between the partials" begin
+        n = 96000
+        noise = 1e-3 .* randn(Xoshiro(3), n)
+        freqs = 110.0 .* (1:40)
+        x = noise .+ sum(sin.(2π * f .* (0:n-1) ./ fs) for f in freqs)
+        c = third_octaves(300.0, 4000.0)                            # every band holds a partial
+        m = masked_band_levels(x, fs, 1:n, c, freqs; halfwidth = 3.0)
+        b = band_levels(noise, fs, 1:n, c)
+        @test all(abs.(m .- b) .< 1.5)                               # the partials are gone
+        @test all(band_levels(x, fs, 1:n, c) .- b .> 30)             # unmasked they are not
+        @test all(isnan, masked_band_levels(x, fs, 1:n, [125.0], freqs; halfwidth = 30.0))
+    end
+
+    @testset "band_envelopes and envelope_error" begin
+        n = 9600
+        x = [t > 4800 ? sin(2π * 1000 * t / fs) : 0.0 for t in 1:n]
+        c = third_octaves(100.0, 8000.0)
+        E = band_envelopes(x, fs, 1, 20, c; hop = 480, win = 960)
+        k = findfirst(==(1000.0), c)
+        @test E[k, 15] > 1e6 * E[k, 5] + 1e-30
+        @test argmax(replace(E[:, 15], NaN => 0.0)) == k
+        @test envelope_error(E, E) == 0
+        @test envelope_error(E, 4 .* E) ≈ 10log10(4)
+    end
+
+    @testset "band_coherence: one source vs unrelated noise" begin
+        n = 48000
+        a = randn(Xoshiro(7), n)
+        b = frac_shift([0.6a[t] + 0.3(t > 1 ? a[t-1] : 0.0) for t in 1:n], 5.3)[1:n]   # filtered, delayed
+        c = third_octaves(200.0, 8000.0)
+        coh, d = band_coherence(a, b, fs, 1001:n-1000, c; maxlag = 20)
+        @test abs(d + 5.63) < 0.2                                    # b advanced by its delay (5.3 + the filter's 0.33)
+        @test all(coh .> 0.95)
+        coh2, _ = band_coherence(a, randn(Xoshiro(8), n), fs, 1001:n-1000, c; maxlag = 20)
+        @test all(coh2 .< 0.2)
+        # a sinusoid common to both dominates a band; left out, the bands are the noises' again
+        u = randn(Xoshiro(9), n); v = randn(Xoshiro(10), n)
+        tone = [10sin(2π * 1000.3 * t / fs) for t in 1:n]
+        coh3, _ = band_coherence(u .+ tone, v .+ tone, fs, 1001:n-1000, [1000.0]; maxlag = 20)
+        coh4, _ = band_coherence(u .+ tone, v .+ tone, fs, 1001:n-1000, [1000.0]; maxlag = 20, freqs = [1000.3], halfwidth = 5.0)
+        @test only(coh3) > 0.9 && only(coh4) < 0.2
+    end
+
+    @testset "hann_pulse, resonator_bank, smooth_with_offsets" begin
+        p = hann_pulse(48.3)
+        @test length(p) == 49 && sum(p) ≈ 1 && p ≈ reverse(p)
+        h = resonator_bank([440.0, 1000.0], [5.0, 20.0], [1.0, 0.5], [0.3, -1.0], 1000, fs)
+        @test h[11] ≈ cos(2π * 440 * 10 / fs + 0.3) * exp(-5 * 10 / fs) + 0.5cos(2π * 1000 * 10 / fs - 1.0) * exp(-20 * 10 / fs)
+        @test resonator_bank([440.0], [5.0], [1.0], [0.0], 1000, fs; drive = [0.0, 1.0])[2:end] ≈
+              resonator_bank([440.0], [5.0], [1.0], [0.0], 999, fs)
+        x = collect(range(0, 10; length = 200)); grp = repeat(1:4, 50)
+        y = 2 .- 0.5 .* x .+ [0.0, 3.0, -1.0, 7.0][grp]
+        s, o = smooth_with_offsets(x, y, grp, collect(0.0:2.0:10.0))
+        @test o ≈ [0.0, 3.0, -1.0, 7.0] atol = 1e-8
+        @test s ≈ 2 .- 0.5 .* (0.0:2.0:10.0) atol = 1e-8
+    end
+
     @testset "partial_share" begin
         s = [sin(2π * 440 * t / fs) + 0.01sin(2π * 1000 * t / fs) for t in 0:47999]
         @test partial_share(s, fs, 1:48000, [440.0]; halfwidth = 3.0) > 0.999

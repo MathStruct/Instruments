@@ -14,6 +14,10 @@ driver is `training/scripts/t012_soundboard.jl`.
   with free frequency, beat rate and decay rates.
 - [`span_levels`](@ref) and [`band_levels`](@ref): energy by time span and by third-octave band;
   [`partial_share`](@ref): how much of a residual lies at the partials' frequencies.
+- What 2–6: [`masked_band_levels`](@ref) (the bands between the partials), [`band_envelopes`](@ref)
+  and [`envelope_error`](@ref) (the attack measure), [`band_coherence`](@ref) (L/R),
+  [`hann_pulse`](@ref) (the contact as the force estimate), [`resonator_bank`](@ref) (the modal
+  design) and [`smooth_with_offsets`](@ref) (a response sampled by many keys at unknown levels).
 """
 module Soundboard
 
@@ -21,7 +25,8 @@ using FFTW: rfft, irfft, fft, ifft
 using LinearAlgebra: Symmetric, cholesky, tr, I
 
 export fine_shift, frac_shift, mode_refit, span_db, span_levels, third_octaves, band_levels,
-       PartialStart, PartialFit, partial_refit, partial_share
+       PartialStart, PartialFit, partial_refit, partial_share, masked_band_levels, band_envelopes,
+       envelope_error, band_coherence, hann_pulse, resonator_bank, smooth_with_offsets
 
 """
     fine_shift(x, y; maxlag) -> d
@@ -363,6 +368,168 @@ function partial_share(r::AbstractVector, fs, rng::AbstractRange, freqs; halfwid
     f = (0:length(P)-1) .* (fs / n)
     near = [any(abs(v - q) <= halfwidth for q in freqs) for v in f]
     return sum(P[near]) / sum(P)
+end
+
+# ---------------------------------------------------------------------------------------
+# What 2–6
+
+hann(n) = [sinpi(i / n)^2 for i in 0:n-1]
+
+"""
+    masked_band_levels(x, fs, r, centres, freqs; halfwidth, minshare = 0.2) -> [dB]
+
+As `band_levels`, but only from the bins farther than `halfwidth` Hz from every frequency in
+`freqs`: the band's mean power there times its number of bins, so the level is that of a band
+filled the way its gaps between the partials are. NaN where fewer than `minshare` of a band's
+bins (or fewer than 3) are left.
+"""
+function masked_band_levels(x::AbstractVector, fs, r::AbstractRange, centres, freqs; halfwidth, minshare = 0.2)
+    n = length(r)
+    P = abs2.(rfft(Float64.(view(x, r)) .* hann(n)))
+    f = (0:length(P)-1) .* (fs / n)
+    fq = sort(collect(Float64, freqs))
+    free = map(f) do v
+        i = searchsortedfirst(fq, v)
+        d = min(i <= length(fq) ? fq[i] - v : Inf, i > 1 ? v - fq[i-1] : Inf)
+        d > halfwidth
+    end
+    map(centres) do fc
+        lo, hi = fc * 2^(-1 / 6), fc * 2^(1 / 6)
+        sel = findall(v -> lo <= v < hi, f)
+        keep = filter(i -> free[i], sel)
+        (length(keep) < 3 || length(keep) < minshare * length(sel)) && return NaN
+        10log10(sum(P[keep]) / length(keep) * length(sel) + 1e-300)
+    end
+end
+
+"""
+    band_envelopes(x, fs, start, nframes, centres; hop, win) -> Matrix (bands × frames), energy
+
+Third-octave band energies of `x` in Hann frames of `win` samples, the `j`-th starting at
+`start + (j-1)·hop − win÷2` (centred on `start + (j−1)·hop`); samples outside `x` count as zero.
+"""
+function band_envelopes(x::AbstractVector, fs, start::Integer, nframes::Integer, centres; hop::Integer, win::Integer)
+    w = hann(win)
+    f = (0:win÷2) .* (fs / win)
+    sel = [findall(v -> fc * 2^(-1 / 6) <= v < fc * 2^(1 / 6), f) for fc in centres]
+    E = zeros(length(centres), nframes)
+    seg = zeros(win)
+    for j in 1:nframes
+        a = start + (j - 1) * hop - win ÷ 2
+        for i in 1:win
+            t = a + i - 1
+            seg[i] = 1 <= t <= length(x) ? w[i] * x[t] : 0.0
+        end
+        P = abs2.(rfft(seg))
+        for (b, s) in enumerate(sel)
+            E[b, j] = isempty(s) ? NaN : sum(P[s])
+        end
+    end
+    return E
+end
+
+"""
+    envelope_error(Eref, Emod; range_db = 50) -> dB
+
+The attack measure of What 6: the mean of |10 log10(Emod/Eref)| over the band-frame cells of
+`Eref` (the recording) within `range_db` of its loudest cell, weighted by their energy (bands ×
+frames from `band_envelopes`). Cells where either is NaN are left out.
+"""
+function envelope_error(Eref::AbstractMatrix, Emod::AbstractMatrix; range_db = 50)
+    m = maximum(filter(isfinite, Eref))
+    num = 0.0; den = 0.0
+    for i in eachindex(Eref)
+        a, b = Eref[i], Emod[i]
+        (isfinite(a) && isfinite(b) && a > 0 && b > 0 && a >= m * 10^(-range_db / 10)) || continue
+        num += a * abs(10log10(b / a)); den += a
+    end
+    return num / den
+end
+
+"""
+    band_coherence(l, r, fs, rng, centres; maxlag) -> (coh, delay)
+
+How alike two channels are, band by band, over `l[rng]`, `r[rng]` (Hann window): the
+frequency-averaged coherence |Σ L R̄|² / (Σ|L|² Σ|R|²) over each third-octave band's bins,
+after `r` is advanced by the delay (samples, within ±`maxlag`) that maximises their
+cross-correlation over the span. 1: one channel is the other filtered by a response smooth
+across the band (one source, a direct path or a few board modes); near 1/(number of bins):
+unrelated (a diffuse room, noise). Bins within `halfwidth` Hz of `freqs` are left out (the
+partials, in a tail).
+"""
+function band_coherence(l::AbstractVector, r::AbstractVector, fs, rng::AbstractRange, centres; maxlag::Integer,
+                        freqs = Float64[], halfwidth = 0.0)
+    n = length(rng)
+    w = hann(n)
+    a = Float64.(view(l, rng)); b = Float64.(view(r, rng))
+    d = fine_shift(a, b; maxlag)                     # b delayed by d matches a
+    L = rfft(a .* w); R = rfft(b .* w)
+    f = (0:length(L)-1) .* (fs / n)
+    R .*= cis.(-2π .* f .* d ./ fs)                   # delay b by d
+    coh = map(centres) do fc
+        sel = findall(v -> fc * 2^(-1 / 6) <= v < fc * 2^(1 / 6) && all(q -> abs(v - q) > halfwidth, freqs), f)
+        length(sel) < 2 && return NaN
+        abs2(sum(L[sel] .* conj.(R[sel]))) / (sum(abs2, L[sel]) * sum(abs2, R[sel]))
+    end
+    return coh, d
+end
+
+"""
+    hann_pulse(L) -> force samples
+
+The contact force T-042's rise implies (its derivative): a Hann pulse over `L` samples (≥ 1,
+rounded up), normalised to unit sum, so its spectrum is 1 at 0 Hz.
+"""
+function hann_pulse(L::Real)
+    n = max(1, ceil(Int, L))
+    p = [sinpi((i + 0.5) / n)^2 for i in 0:n-1]
+    return p ./ sum(p)
+end
+
+"""
+    resonator_bank(f, σ, g, φ, n, fs; drive = [1.0]) -> output samples
+
+`n` samples of a bank of decaying resonators (frequency `f` Hz, rate `σ` 1/s, amplitude `g`,
+phase `φ`): impulse response Σ g e^{−σt} cos(2πft + φ), convolved with `drive`.
+"""
+function resonator_bank(f, σ, g, φ, n::Integer, fs; drive = [1.0])
+    t = (0:n-1) ./ fs
+    h = zeros(n)
+    for m in eachindex(f)
+        @. h += g[m] * exp(-σ[m] * t) * cos(2π * f[m] * t + φ[m])
+    end
+    length(drive) == 1 && return drive[1] .* h
+    N = nextpow(2, n + length(drive))
+    y = irfft(rfft(vcat(h, zeros(N - n))) .* rfft(vcat(Float64.(drive), zeros(N - length(drive)))), N)
+    return y[1:n]
+end
+
+"""
+    smooth_with_offsets(x, y, group, knots; λ = 1.0) -> (s, offsets)
+
+A response seen through many sources of unknown level: `y[i] ≈ s(x[i]) + offsets[group[i]]`,
+`s` piecewise linear on `knots` (sorted; held constant outside), one offset per group (groups
+1…G, the first fixed at 0), least squares with a second-difference penalty `λ` on `s`. Returns
+the knot values and the offsets.
+"""
+function smooth_with_offsets(x::AbstractVector, y::AbstractVector, group::AbstractVector{<:Integer}, knots::AbstractVector; λ = 1.0)
+    K = length(knots); G = maximum(group)
+    A = zeros(length(x) + max(K - 2, 0), K + G - 1)
+    rhs = zeros(size(A, 1))
+    for i in eachindex(x)
+        u = clamp(x[i], knots[1], knots[end])
+        j = clamp(searchsortedlast(knots, u), 1, K - 1)
+        t = (u - knots[j]) / (knots[j+1] - knots[j])
+        A[i, j] += 1 - t; A[i, j+1] += t
+        group[i] > 1 && (A[i, K+group[i]-1] = 1.0)
+        rhs[i] = y[i]
+    end
+    for j in 1:K-2
+        r = length(x) + j
+        A[r, j] = λ; A[r, j+1] = -2λ; A[r, j+2] = λ
+    end
+    c = A \ rhs
+    return c[1:K], vcat(0.0, c[K+1:end])
 end
 
 end # module
