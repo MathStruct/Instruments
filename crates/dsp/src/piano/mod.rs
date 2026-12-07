@@ -4,7 +4,7 @@
 //! per note-on through a hammer contact of a few milliseconds (T-042: the strike's amplitude
 //! passes from a pending state to the mode along a Hann pulse's running integral), heard
 //! through complex gains per output channel, damped by the key's damper when the key is up and
-//! the sustain pedal is not held. It plays a `PianoModelV4` exactly as the Julia reference
+//! the sustain pedal is not held. It plays a `PianoModelV5` exactly as the Julia reference
 //! renders it (`ReferencePiano.render_events`),
 //! checked against the model's golden vectors.
 
@@ -23,5 +23,5 @@ pub use coeffs::Settings;
 pub use edits::{NoteEdits, NoteField};
 pub use engine::{ACTIVITY_THRESHOLD, PedalSettings, Pedals, PianoEngine, PianoKeyState};
 pub use exchange::{ExternalTuning, SettingsRequests};
-pub use model::ModelError;
+pub use model::{ModelError, PianoModel};
 pub use tuning::KeyTargets;

@@ -729,7 +729,8 @@ The tables in the model file's layout (Piano model file page; K = 88, S = 3 comp
 P = `pmax`, C = channels, V = layers): `string.n_partials` [K, S] `u16`, `key.has_damper` [K]
 `u8`, `partial.freq_hz`, `partial.decay` [K, S, Q, P], `partial.damped_decay` [K, S, P],
 `partial.excite_db` [V, K, S, Q, P], `partial.out_gain` [C, K, S, Q, P, 2] (re, im),
-`velocity.layers` [V], `key.contact_s` [V, K] (T-042), and the curves at the 88 keys (`curve.<name>.knots`, `.values`).
+`velocity.layers` [V], `key.contact_s` [V, K] (T-042), the curves at the 88 keys (`curve.<name>.knots`, `.values`),
+and with an attack (T-063, format v5) `attack.keys` [K'] (U8), `attack.band_hz` [B], `attack.power_db` [V, K', C, B, T].
 """
 function piano_tensors(T::PianoTables, C::Curves; extra_curves = Dict{String,Any}())
     K, S, P = size(T.freq)
@@ -752,6 +753,11 @@ function piano_tensors(T::PianoTables, C::Curves; extra_curves = Dict{String,Any
         "velocity.layers" => Float32.(T.layer_vel),
         "key.contact_s" => Float32.(T.contact),
     )
+    if T.attack !== nothing
+        d["attack.keys"] = UInt8.(T.attack.keys)
+        d["attack.band_hz"] = Float32.(T.attack.bands)
+        d["attack.power_db"] = Float32.(T.attack.power_db)
+    end
     curves = Dict("cents_et" => k -> evalseg(C.tuning["cents_et"]["segments"], k),
                   "log10_B" => k -> evalseg(C.tuning["log10_B"]["segments"], k))
     for (j, n) in enumerate(("log_alpha_s", "log_beta_s", "log_alpha_d", "log_beta_d"))
@@ -768,13 +774,14 @@ end
 """
     piano_manifest(T; name, model_version, channel_names, license, sources, fit, golden = nothing)
 
-The manifest of a v4 piano model file (T-015, `InstrumentsTraining.PianoModelFile`) for the
-tables `T`; `golden` is the `[golden]` table when a golden file is written.
+The manifest of a v5 piano model file (T-015, `InstrumentsTraining.PianoModelFile`) for the
+tables `T` (with `[attack]` when `T` has one, T-063); `golden` is the `[golden]` table when a
+golden file is written.
 """
 function piano_manifest(T::PianoTables; name, model_version, channel_names, license, sources, fit,
         golden = nothing, damper = Dict("placeholder" => true, "damped_t60_s" => DAMPED_T60))
     m = Dict{String,Any}(
-        "format" => "piano-modal", "format_version" => 4, "model" => "measured-modal",
+        "format" => "piano-modal", "format_version" => 5, "model" => "measured-modal",
         "name" => name, "model_version" => model_version, "units" => "SI",
         "reference_rate_hz" => round(Int, T.fs_ref),
         "keys" => Dict("first_midi" => FIRST_KEY, "count" => NKEYS),
@@ -789,6 +796,7 @@ function piano_manifest(T::PianoTables; name, model_version, channel_names, lice
         "damper" => damper,
         "license" => license, "sources" => sources, "fit" => fit)
     golden === nothing || (m["golden"] = golden)
+    T.attack === nothing || (m["attack"] = Dict("kind" => "noise_bands", "step_s" => T.attack.step))
     return m
 end
 

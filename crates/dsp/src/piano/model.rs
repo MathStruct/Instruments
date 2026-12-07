@@ -1,8 +1,10 @@
-//! The engine's own copy of a v4 model: per key, the list of its modes with everything the
+//! The engine's own copy of a v5 model: per key, the list of its modes with everything the
 //! engine needs, independent of the sample rate. Built off the audio thread from
-//! `instruments_model_format::piano::PianoModelV4` (T-015), which has already validated it.
+//! `instruments_model_format::piano::PianoModelV5` (T-015), which has already validated it.
 
-use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, PianoModelV4};
+use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, PianoModelV5};
+
+use super::attack::AttackModel;
 
 /// Why a model cannot be played by this engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,11 +71,13 @@ pub struct PianoModel {
     pub layers: Vec<f64>,
     /// Slope below the first layer, dB per MIDI velocity step (format v3, T-050).
     pub below_first_db_per_velocity: f64,
+    /// The parametric attack (format v5, T-063), if the model has one.
+    pub attack: Option<AttackModel>,
 }
 
 impl PianoModel {
-    /// Copies a validated v4 model into the engine's layout. Allocates.
-    pub fn new(m: &PianoModelV4) -> Result<Self, ModelError> {
+    /// Copies a validated v5 model into the engine's layout. Allocates.
+    pub fn new(m: &PianoModelV5) -> Result<Self, ModelError> {
         let man = m.manifest();
         let (s_n, q_n, v_n, c_n) = (
             man.max_strings,
@@ -137,6 +141,18 @@ impl PianoModel {
                 .map(|&v| f64::from(v))
                 .collect(),
             below_first_db_per_velocity: man.excitation.below_first_layer_db_per_velocity,
+            attack: m.attack().map(|a| {
+                let shape = a.power_db().shape();
+                AttackModel {
+                    keys: a.keys().data().to_vec(),
+                    bands: a.band_hz().data().iter().map(|&f| f64::from(f)).collect(),
+                    step_s: man.attack.as_ref().map_or(0.01, |s| s.step_s),
+                    points: shape[4],
+                    channels: shape[2],
+                    layers: shape[0],
+                    power_db: a.power_db().data().to_vec(),
+                }
+            }),
         })
     }
 
@@ -198,6 +214,7 @@ mod tests {
             log10_b: None,
             layers: vec![40.0, 60.5, 92.5, 124.0],
             below_first_db_per_velocity: slope,
+            attack: None,
         }
     }
 
@@ -226,8 +243,8 @@ mod tests {
     #[test]
     fn committed_model_tilts_each_mode_by_its_partial_number() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-07");
-        let file = PianoModelV4::load(&dir).unwrap();
+            .join("../../models/piano/salamander-c5/2026-12-07-r2");
+        let file = PianoModelV5::load(&dir).unwrap();
         let m = PianoModel::new(&file).unwrap();
         // (MIDI key, s)
         for (midi, slope) in [

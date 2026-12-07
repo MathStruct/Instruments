@@ -103,6 +103,8 @@ pub struct CoeffSet {
     pub muted: Vec<bool>,
     /// Per key, the factor on its hammer contact time (instrument × note, T-047).
     pub contact: Vec<f64>,
+    /// Per key, its level edit in dB (T-047), which the attack follows too (T-063).
+    pub level: Vec<f32>,
     /// The MIDI velocities of the strike-level table (T-010 D4).
     pub level_v: Vec<f64>,
     /// Per key, its strike level in dB at each of [`Self::level_v`]:
@@ -125,6 +127,7 @@ impl Clone for CoeffSet {
             gain_abs: self.gain_abs.clone(),
             muted: self.muted.clone(),
             contact: self.contact.clone(),
+            level: self.level.clone(),
             level_v: self.level_v.clone(),
             level_db: self.level_db.clone(),
             #[cfg(test)]
@@ -198,6 +201,7 @@ impl CoeffSet {
         let mut gain_abs = vec![0.0; total];
         let mut muted = vec![false; total];
         let mut contact = Vec::with_capacity(kept.len());
+        let mut levels = Vec::with_capacity(kept.len());
         for (k, ((key, kk), sp)) in model.keys.iter().zip(&kept).zip(&spans).enumerate() {
             let shift = target[k] - recorded_cents(model, k);
             let external = targets.and_then(|t| t.key_hz(k, f64::from(settings.a4_hz)));
@@ -220,6 +224,7 @@ impl CoeffSet {
                 NoteField::Release.compose(settings.release, edit(k, NoteField::Release)),
             );
             let level = edit(k, NoteField::Level);
+            levels.push(level);
             let brightness =
                 NoteField::Brightness.compose(settings.brightness, edit(k, NoteField::Brightness));
             contact.push(f64::from(
@@ -278,6 +283,7 @@ impl CoeffSet {
             gain_abs,
             muted,
             contact,
+            level: levels,
             level_v: level_velocities(&model.layers),
             level_db: Vec::new(),
             #[cfg(test)]

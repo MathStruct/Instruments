@@ -5,7 +5,7 @@
 //! Layout rule (docs/architecture/model-pipeline.md): a tensor's safetensors shape is the Julia
 //! shape and its bytes are row-major, so Julia's `A[i, j, …]` is [`Array::at`]`(&[i-1, j-1, …])`.
 //!
-//! The piano's format is [`piano::PianoModelV4`] (`format = "piano-modal"`, `format_version = 4`).
+//! The piano's format is [`piano::PianoModelV5`] (`format = "piano-modal"`, `format_version = 4`).
 //! Loading reads files and allocates: call it off the audio thread. A model that fails any check
 //! is refused with an [`Error`], never half-loaded.
 

@@ -194,7 +194,11 @@ pub struct AttackBank {
     rng: Vec<u32>,
     nend: f64,
     step_n: f64,
+    /// Scratch: the voices sounding at the start of a [`Self::process`] call, and per voice its
+    /// current offset into `p` and the weight of the next point.
     live: [usize; KEYS],
+    at: [usize; KEYS],
+    frac: [f64; KEYS],
 }
 
 impl AttackBank {
@@ -223,6 +227,8 @@ impl AttackBank {
             nend: (t as f64 - 1.0) * model.step_s * fs,
             step_n: model.step_s * fs,
             live: [0; KEYS],
+            at: [0; KEYS],
+            frac: [0.0; KEYS],
         }
     }
 
@@ -236,9 +242,15 @@ impl AttackBank {
         self.n[k] = 0;
     }
 
-    /// Silences every voice; generators and filters keep their state.
+    /// Silences every voice and restarts the noise as at [`Self::new`]: generators from their
+    /// seeds, filters at rest (so that a reset engine renders the same again).
     pub fn silence(&mut self) {
         self.n = [-1; KEYS];
+        let nb = self.nbands;
+        for (i, (st, rng)) in self.st.iter_mut().zip(&mut self.rng).enumerate() {
+            *st = [0.0; 4];
+            *rng = noise_seed(i / nb, i % nb);
+        }
     }
 
     /// Silences key `k`'s voice.
@@ -253,19 +265,36 @@ impl AttackBank {
 
     /// Adds the attack to `left` and `right` (channel 0 and the last channel).
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        if !self.is_active() {
-            return;
+        // the voices that sound now; none starts within a call (note-ons split the blocks)
+        let mut count = 0;
+        for (i, &n) in self.n.iter().enumerate() {
+            if n >= 0 {
+                self.live[count] = i;
+                count += 1;
+            }
         }
         let (nb, nt) = (self.nbands, self.points);
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let mut count = 0;
-            for (i, &n) in self.n.iter().enumerate() {
-                if n >= 0 {
-                    self.live[count] = i;
-                    count += 1;
+            // per voice still sounding: where it is on its envelope
+            let mut sounding = 0;
+            for j in 0..count {
+                let k = self.live[j];
+                let n = self.n[k];
+                if n < 0 {
+                    continue;
                 }
+                let u = n as f64 / self.step_n;
+                let m = u.floor();
+                self.at[sounding] = k * self.per_key + m as usize;
+                self.frac[sounding] = u - m;
+                sounding += 1;
+                self.n[k] = if (n + 1) as f64 >= self.nend {
+                    -1
+                } else {
+                    n + 1
+                };
             }
-            if count == 0 {
+            if sounding == 0 {
                 return;
             }
             for c in 0..self.channels {
@@ -275,13 +304,11 @@ impl AttackBank {
                     self.rng[s] = xorshift32(self.rng[s]);
                     let f = &self.filters[b];
                     let z = f.step(&mut self.st[s], noise_value(self.rng[s]));
+                    let row = s * nt;
                     let mut pw = 0.0;
-                    for &k in &self.live[..count] {
-                        let u = self.n[k] as f64 / self.step_n;
-                        let m = u.floor();
-                        let rr = u - m;
-                        let base = k * self.per_key + (c * nb + b) * nt + m as usize;
-                        pw += (1.0 - rr) * self.p[base] + rr * self.p[base + 1];
+                    for (&at, &rr) in self.at[..sounding].iter().zip(&self.frac[..sounding]) {
+                        let i = at + row;
+                        pw += (1.0 - rr) * self.p[i] + rr * self.p[i + 1];
                     }
                     acc += pw.sqrt() * f.scale * z;
                 }
@@ -290,12 +317,6 @@ impl AttackBank {
                 }
                 if c == self.channels - 1 {
                     *r += acc as f32;
-                }
-            }
-            for &k in &self.live[..count] {
-                self.n[k] += 1;
-                if (self.n[k] as f64) >= self.nend {
-                    self.n[k] = -1;
                 }
             }
         }
@@ -406,5 +427,12 @@ mod tests {
         assert!(l[..288].iter().any(|&x| x != 0.0) && r[..288].iter().any(|&x| x != 0.0));
         assert!(l[288..].iter().all(|&x| x == 0.0));
         assert!(!bank.is_active());
+        // silenced, it starts over: the same strike renders the same samples
+        bank.silence();
+        m.power(57.0, (0, 0.0, 0.0), 0.36, 0.0, bank.powers_mut(36));
+        bank.start(36);
+        let (mut l2, mut r2) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+        bank.process(&mut l2, &mut r2);
+        assert_eq!((l, r), (l2, r2));
     }
 }

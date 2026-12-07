@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use instruments_model_format::piano::{KEYS, PianoModelV4};
+use instruments_model_format::piano::{FIRST_MIDI, KEYS, PianoModelV5};
 
+use super::attack::AttackBank;
 use super::coeffs::{CoeffSet, Settings};
 use super::contact;
 use super::edits::NoteEdits;
@@ -114,6 +115,8 @@ pub struct PianoEngine {
     gain_target: f32,
     gain_coef: f32,
     since_check: usize,
+    /// The parametric attack's voices and noise bands (T-063), for models that have one.
+    attack: Option<Box<AttackBank>>,
 }
 
 impl Clone for PianoEngine {
@@ -135,6 +138,7 @@ impl Clone for PianoEngine {
             gain_target: self.gain_target,
             gain_coef: self.gain_coef,
             since_check: self.since_check,
+            attack: self.attack.clone(),
         }
     }
 }
@@ -147,11 +151,13 @@ impl Drop for PianoEngine {
 
 impl PianoEngine {
     /// Copies the model into the engine's layout and prepares it for 48 kHz. Allocates.
-    pub fn new(model: &PianoModelV4) -> Result<Self, ModelError> {
+    pub fn new(model: &PianoModelV5) -> Result<Self, ModelError> {
         Ok(Self::from_model(PianoModel::new(model)?))
     }
 
-    fn from_model(model: PianoModel) -> Self {
+    /// An engine for a model already in the engine's layout (for instance one whose `attack`
+    /// was set to `None`), prepared for 48 kHz. Allocates.
+    pub fn from_model(model: PianoModel) -> Self {
         let mut e = Self {
             model: Arc::new(model),
             set: Box::default(),
@@ -168,6 +174,7 @@ impl PianoEngine {
             gain_target: 1.0,
             gain_coef: 0.0,
             since_check: 0,
+            attack: None,
         };
         e.prepare(DEFAULT_RATE, MAX_BLOCK);
         e
@@ -246,6 +253,11 @@ impl PianoEngine {
         *self.set = CoeffSet::build(&self.model, sample_rate, &settings, targets, edits);
         self.state = ModeState::zeros(self.set.bank.len());
         self.gain_coef = (1.0 - (-1.0 / (GAIN_SMOOTH_S * sample_rate)).exp()) as f32;
+        self.attack = self
+            .model
+            .attack
+            .as_ref()
+            .map(|a| Box::new(AttackBank::new(a, sample_rate)));
         self.reset();
     }
 
@@ -311,6 +323,9 @@ impl PianoEngine {
         self.keys = [KeyState::default(); KEYS];
         self.pedals = Pedals::default();
         self.since_check = 0;
+        if let Some(a) = &mut self.attack {
+            a.silence();
+        }
     }
 
     /// Immediately silences one key without changing the damper pedal.
@@ -322,11 +337,14 @@ impl PianoEngine {
                 caught: self.keys[k].caught,
                 ..KeyState::default()
             };
+            if let Some(a) = &mut self.attack {
+                a.stop(k);
+            }
         }
     }
 
     fn key_index(key: u8) -> Option<usize> {
-        PianoModelV4::key_index(key)
+        PianoModelV5::key_index(key)
     }
 
     fn note_on(&mut self, k: usize, midi_velocity: f64) {
@@ -346,6 +364,17 @@ impl PianoEngine {
         // T-047: the instrument's and the note's factor on the contact time
         let factor = set.contact.get(k).copied().unwrap_or(1.0);
         let len = self.model.contact_s(k, midi_velocity) * factor * self.sample_rate;
+        // T-063: the attack's voice (re)starts, at the same velocity and with the note's level edit
+        if let (Some(bank), Some(model)) = (&mut self.attack, &self.model.attack) {
+            model.power(
+                f64::from(FIRST_MIDI) + k as f64,
+                (j, w, below),
+                self.model.below_first_db_per_velocity,
+                f64::from(set.level.get(k).copied().unwrap_or(0.0)),
+                bank.powers_mut(k),
+            );
+            bank.start(k);
+        }
         let ks = &mut self.keys[k];
         ks.len = len;
         ks.steps = contact::steps(len);
@@ -429,6 +458,9 @@ impl PianoEngine {
             left,
             right,
         );
+        if let Some(a) = &mut self.attack {
+            a.process(left, right);
+        }
         if self.gain != 1.0 || self.gain_target != 1.0 {
             for (l, r) in left.iter_mut().zip(right.iter_mut()) {
                 self.gain += (self.gain_target - self.gain) * self.gain_coef;
@@ -503,7 +535,7 @@ impl Processor for PianoEngine {
     }
 
     fn is_active(&self) -> bool {
-        self.keys.iter().any(|k| k.active)
+        self.keys.iter().any(|k| k.active) || self.attack.as_ref().is_some_and(|a| a.is_active())
     }
 }
 

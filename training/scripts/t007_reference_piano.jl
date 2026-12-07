@@ -22,7 +22,7 @@ using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")
 const PARTIALS38 = joinpath(T006, "t038_partials.csv")
-const MODEL_VERSION = "2026-12-07"              # format v4: T-062 fast fourth component of partials 1–2 (2026-12-04: T-035 tilt below the first layer; 2026-12-03: T-050 level below it; 2026-12-02: T-042 contact, T-039 dampers)
+const MODEL_VERSION = "2026-12-07-r2"           # format v5: T-063 parametric attack (2026-12-07: T-062 fast fourth component; 2026-12-04: T-035 tilt; 2026-12-03: T-050 level below the first layer; 2026-12-02: T-042 contact, T-039 dampers)
 const MODEL_DIR = joinpath(ROOT, "models", "piano", "salamander-c5", MODEL_VERSION)
 const LAYER_VEL = [40.0, 60.5, 92.5, 124.0]        # H3: middle of each layer's MIDI range (SFZ)
 const FS = 48000
@@ -149,12 +149,31 @@ end
 "The contact table [V, K] at the layers' velocities, rounded to `Float32` as the model file holds it."
 contact_table() = [Float64(Float32(contact_law(k, v))) for v in LAYER_VEL, k in FIRST_KEY:FIRST_KEY+87]
 
-function build_tables(samples = nothing, C = curves(); law = damper_law(), contact = true, fast = has_fast())
+# T-063: the parametric attack (`t063_attack.jl fit`): band powers of the residual's first 0.5 s
+const ATTACK_TABLE = joinpath(T006, "t063_attack")
+has_attack() = isfile(joinpath(ATTACK_TABLE, "model.safetensors"))
+
+"T-063's attack table (`t063_attack/`), without the key `drop` (MIDI) if given."
+function attack_table(; drop = nothing)
+    m = read_model(ATTACK_TABLE)
+    keys_ = Int.(m.tensors["attack.keys"]); P = Float64.(m.tensors["attack.power_db"])
+    sel = drop === nothing ? eachindex(keys_) : findall(!=(drop), keys_)
+    return AttackTable(keys_[sel], Float64.(m.tensors["attack.band_hz"]), m.manifest["step_s"], P[:, sel, :, :, :])
+end
+
+"""
+The tables of the reference: T-038's samples (with T-062's fast component where `fast`), the
+damper `law`, the `contact` law; with `attack` T-063's table (only the model's build asks for it:
+the analyses of the partials leave it out).
+"""
+function build_tables(samples = nothing, C = curves(); law = damper_law(), contact = true, fast = has_fast(), attack = false)
     samples === nothing && (samples = load_samples38(; fast))
     rate = law === nothing ? nothing : (k, f) -> damper_rate(law, k, f)
     T, resid = expand(samples, C; layers = LAYERS, layer_vel = LAYER_VEL, fs_ref = FS, damped_rate = rate,
                       fast_rate = size(samples[1].A, 2) == FAST ? fast_law() : nothing)
-    return (contact ? with_contact(T, contact_table()) : T), resid
+    contact && (T = with_contact(T, contact_table()))
+    attack && (T = with_attack(T, attack_table()))
+    return T, resid
 end
 
 "The damper law's a and b at every key (`curve.damper_a`, `curve.damper_b` in the model file)."
@@ -198,7 +217,7 @@ function manifest(T)
                         "url" => "https://sfzinstruments.github.io/pianos/salamander",
                         "sha256" => "ae30854d2cb686f81dbfae3c0475173838b0053454feb28df0ec425fdc64ad1e",
                         "attribution" => "Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)")],
-        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062"],
+        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063"],
                    "julia_manifest_sha256" => file_sha(joinpath(ROOT, "training", "Manifest.toml"))),
         golden = Dict("rate_hz" => FS, "seconds" => GOLDEN_SECONDS, "max_abs_error_rel_peak" => 1e-4,
                       "block_sizes" => [1, 64, 513]),
@@ -248,7 +267,7 @@ function listening(T)
 end
 
 function build()
-    t = @elapsed (T, resid) = build_tables()
+    t = @elapsed (T, resid) = build_tables(; attack = has_attack())
     @printf("tables: %d keys, up to %d partials × %d components, %.1f s\n", 88, size(T.freq, 3), ncomp(T), t)
     residual_table(resid)
     C = curves()

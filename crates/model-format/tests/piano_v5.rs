@@ -1,11 +1,11 @@
-//! T-015, T-042, T-050, T-035: the v4 piano model file. A small valid model built in memory loads; every validation
+//! T-015, T-042, T-050, T-035, T-063: the v5 piano model file. A small valid model built in memory loads; every validation
 //! rule refuses one broken fixture with `Error::Invalid` (or `Error::Manifest` for schema
 //! errors); the committed `salamander-c5` model and its golden vectors load.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV4};
+use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV5};
 use instruments_model_format::{Error, Result};
 use safetensors::Dtype;
 use safetensors::tensor::TensorView;
@@ -67,7 +67,7 @@ struct Fixture {
 
 const MANIFEST: &str = r#"
 format = "piano-modal"
-format_version = 4
+format_version = 5
 model = "measured-modal"
 name = "small"
 model_version = "2026-12-01"
@@ -107,7 +107,15 @@ rate_hz = 48000
 seconds = 0.01
 max_abs_error_rel_peak = 1e-4
 block_sizes = [1, 64, 513]
+[attack]
+kind = "noise_bands"
+step_s = 0.01
 "#;
+
+/// The attack's sizes in the fixture: K' keys, B bands, T points (as the Julia test's).
+const AK: usize = 3;
+const AB: usize = 3;
+const AT: usize = 5;
 
 impl Fixture {
     /// The same small piano as the Julia tests (`training/test/pianomodelfile.jl`).
@@ -171,6 +179,31 @@ impl Fixture {
         model.insert("velocity.layers".into(), f32s(&[V], &[40.0, 100.0]));
         model.insert("curve.cents_et.knots".into(), f32s(&[K], &keys));
         model.insert("curve.cents_et.values".into(), f32s(&[K], &[0.0; K]));
+        model.insert("attack.keys".into(), u8s(&[AK], &[36, 60, 96]));
+        model.insert(
+            "attack.band_hz".into(),
+            f32s(&[AB], &[100.0, 1000.0, 8000.0]),
+        );
+        let mut power = Vec::with_capacity(V * AK * C * AB * AT);
+        for v in 1..=V {
+            for k in 1..=AK {
+                for c in 1..=C {
+                    for b in 1..=AB {
+                        for t in 1..=AT {
+                            power.push(
+                                -40.0
+                                    - 3.0 * v as f32
+                                    - k as f32
+                                    - c as f32
+                                    - b as f32
+                                    - 2.0 * t as f32,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        model.insert("attack.power_db".into(), f32s(&[V, AK, C, AB, AT], &power));
         let mut golden = BTreeMap::new();
         golden.insert("events.sample".into(), u32s(&[4], &[0, 0, 100, 200]));
         golden.insert("events.kind".into(), u8s(&[4], &[3, 1, 2, 4]));
@@ -211,8 +244,8 @@ impl Fixture {
         toml::to_string(&m).unwrap()
     }
 
-    fn model(&self) -> Result<PianoModelV4> {
-        PianoModelV4::from_bytes(&self.manifest_text(), &serialize(&self.model))
+    fn model(&self) -> Result<PianoModelV5> {
+        PianoModelV5::from_bytes(&self.manifest_text(), &serialize(&self.model))
     }
 
     fn golden(&self) -> Result<PianoGolden> {
@@ -271,13 +304,30 @@ fn small_model_loads() {
             e.tilt_at(midi)
         );
     }
-    assert_eq!(PianoModelV4::key_index(21), Some(0));
-    assert_eq!(PianoModelV4::key_index(109), None);
+    assert_eq!(PianoModelV5::key_index(21), Some(0));
+    assert_eq!(PianoModelV5::key_index(109), None);
     let g = fx.golden().unwrap();
     assert_eq!(g.events().len(), 4);
     assert_eq!(g.events()[1].kind, EventKind::NoteOn);
     assert_eq!(g.events()[1].velocity, 64.5);
     assert_eq!(g.output().shape(), &[480, 2]);
+    // T-063: the attack
+    assert_eq!(m.manifest().attack.as_ref().unwrap().step_s, 0.01);
+    let a = m.attack().unwrap();
+    assert_eq!(a.keys().data(), &[36, 60, 96]);
+    assert_eq!(a.power_db().shape(), &[V, AK, C, AB, AT]);
+    // v 2, key 1, channel 2, band 3, point 4 (1-based): −40 − 6 − 1 − 2 − 3 − 8
+    assert_eq!(a.power_db().at(&[1, 0, 1, 2, 3]), -60.0);
+}
+
+#[test]
+fn a_model_without_attack_loads() {
+    let mut fx = Fixture::small();
+    fx.manifest.remove("attack");
+    for name in ["attack.keys", "attack.band_hz", "attack.power_db"] {
+        fx.model.remove(name);
+    }
+    assert!(fx.model().unwrap().attack().is_none());
 }
 
 type Mutation = fn(&mut Fixture);
@@ -322,6 +372,65 @@ const BROKEN: &[(&str, bool, Mutation)] = &[
     }),
     ("version 3", false, |f| {
         f.manifest.insert("format_version".into(), 3.into());
+    }),
+    ("version 4", false, |f| {
+        f.manifest.insert("format_version".into(), 4.into());
+    }),
+    // T-063: the attack
+    ("attack table without tensors", false, |f| {
+        f.model.remove("attack.power_db");
+    }),
+    ("attack tensors without table", false, |f| {
+        f.manifest.remove("attack");
+    }),
+    ("attack kind", false, |f| {
+        f.manifest["attack"]["kind"] = "sample".into();
+    }),
+    ("attack step 0", false, |f| {
+        f.manifest["attack"]["step_s"] = 0.0.into();
+    }),
+    ("attack step too long", false, |f| {
+        f.manifest["attack"]["step_s"] = 0.5.into();
+    }),
+    ("attack unknown field", true, |f| {
+        f.manifest["attack"]
+            .as_table_mut()
+            .unwrap()
+            .insert("seed".into(), 1.into());
+    }),
+    ("attack shape", false, |f| {
+        f.model.insert(
+            "attack.power_db".into(),
+            f32s(&[V, 2, C, AB, AT], &[0.0; V * 2 * C * AB * AT]),
+        );
+    }),
+    ("attack one point", false, |f| {
+        f.model.insert(
+            "attack.power_db".into(),
+            f32s(&[V, AK, C, AB, 1], &[0.0; V * AK * C * AB]),
+        );
+    }),
+    ("attack keys dtype", false, |f| {
+        f.model
+            .insert("attack.keys".into(), f32s(&[AK], &[36.0, 60.0, 96.0]));
+    }),
+    ("attack keys not increasing", false, |f| {
+        f.model.get_mut("attack.keys").unwrap().bytes[1] = 36;
+    }),
+    ("attack key off the keyboard", false, |f| {
+        f.model.get_mut("attack.keys").unwrap().bytes[0] = 20;
+    }),
+    ("attack band at Nyquist", false, |f| {
+        f.set_f32("attack.band_hz", &[2], 24000.0)
+    }),
+    ("attack bands not increasing", false, |f| {
+        f.set_f32("attack.band_hz", &[1], 100.0)
+    }),
+    ("attack NaN", false, |f| {
+        f.set_f32("attack.power_db", &[0, 1, 0, 1, 2], f32::NAN)
+    }),
+    ("attack too loud", false, |f| {
+        f.set_f32("attack.power_db", &[1, 0, 1, 0, 0], 61.0)
     }),
     ("negative slope below the first layer", false, |f| {
         f.manifest["excitation"]["below_first_layer_db_per_velocity"] = (-0.1).into();
@@ -525,10 +634,38 @@ const EXPECT: &[(&str, &str)] = &[
     ),
     ("manifest/header mismatch", "[tensors] table"),
     ("wrong format", "format must be"),
-    ("wrong version", "format_version must be 4"),
-    ("version 1", "format_version must be 4"),
-    ("version 2", "format_version must be 4"),
-    ("version 3", "format_version must be 4"),
+    ("wrong version", "format_version must be 5"),
+    ("version 1", "format_version must be 5"),
+    ("version 2", "format_version must be 5"),
+    ("version 3", "format_version must be 5"),
+    ("version 4", "format_version must be 5"),
+    (
+        "attack table without tensors",
+        "missing tensor `attack.power_db`",
+    ),
+    (
+        "attack tensors without table",
+        "without [attack] in the manifest",
+    ),
+    ("attack kind", "attack.kind"),
+    ("attack step 0", "attack.step_s"),
+    ("attack step too long", "attack.step_s"),
+    ("attack unknown field", "unknown field `seed`"),
+    ("attack shape", "`attack.power_db` has shape"),
+    ("attack one point", "at least 2 time points"),
+    ("attack keys dtype", "`attack.keys` has dtype F32"),
+    (
+        "attack keys not increasing",
+        "attack.keys must be strictly increasing",
+    ),
+    (
+        "attack key off the keyboard",
+        "attack.keys must be strictly increasing",
+    ),
+    ("attack band at Nyquist", "attack.band_hz"),
+    ("attack bands not increasing", "attack.band_hz"),
+    ("attack NaN", "attack.power_db must be finite"),
+    ("attack too loud", "attack.power_db must be finite"),
     (
         "negative slope below the first layer",
         "below_first_layer_db_per_velocity must be finite and in [0, 10]",
@@ -709,19 +846,19 @@ fn malformed_safetensors_is_refused() {
     let mut bytes = serialize(&fx.model);
     bytes.truncate(bytes.len() - 1);
     assert!(matches!(
-        PianoModelV4::from_bytes(&fx.manifest_text(), &bytes),
+        PianoModelV5::from_bytes(&fx.manifest_text(), &bytes),
         Err(Error::SafeTensors { .. })
     ));
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r2")
 }
 
 #[test]
 fn committed_salamander_model_loads() {
     let dir = salamander();
-    let m = PianoModelV4::load(&dir).unwrap();
+    let m = PianoModelV5::load(&dir).unwrap();
     let man = m.manifest();
     assert_eq!(
         (man.name.as_str(), man.max_strings, man.polarisations),
@@ -768,15 +905,20 @@ fn committed_salamander_model_loads() {
     assert_eq!(g.events().len(), 25); // T-035 added two soft notes below the first layer
     assert_eq!(g.output().shape(), &[96000, 2]);
     assert_eq!(g.spec().block_sizes, vec![1, 64, 513]);
+    // T-063: the attack, 30 sampled keys, 28 third-octave bands, 0.5 s in 10 ms steps
+    let a = m.attack().expect("the attack");
+    assert_eq!(a.power_db().shape(), &[4, 30, 2, 28, 51]);
+    assert_eq!(m.manifest().attack.as_ref().unwrap().step_s, 0.01);
     let peak = g.output().data().iter().fold(0f32, |a, x| a.max(x.abs()));
-    // 1.08 since T-062: the fast component gives back the bass's early fundamental (P-007), 0.85 before
+    // 1.08 since T-062 (the fast component gives back the bass's early fundamental, P-007;
+    // 0.85 before), 1.11 with T-063's attack
     assert!((1.0..1.2).contains(&peak), "golden peak {peak}");
 }
 
 #[test]
 fn missing_directory_is_an_io_error() {
     assert!(matches!(
-        PianoModelV4::load(&salamander().join("nope")),
+        PianoModelV5::load(&salamander().join("nope")),
         Err(Error::Io { .. })
     ));
 }

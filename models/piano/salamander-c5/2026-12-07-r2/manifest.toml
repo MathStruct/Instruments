@@ -2,17 +2,21 @@ channel_names = ["Salamander mic 1", "Salamander mic 2"]
 channels = 2
 components = ["prompt", "slow", "slow_partner", "fast"]
 format = "piano-modal"
-format_version = 4
+format_version = 5
 license = "CC-BY-4.0"
 max_partials = 60
 max_strings = 4
 model = "measured-modal"
-model_version = "2026-12-07"
+model_version = "2026-12-07-r2"
 name = "salamander-c5"
 polarisations = 1
 reference_rate_hz = 48000
 units = "SI"
 velocity_layers = 4
+
+[attack]
+kind = "noise_bands"
+step_s = 0.01
 
 [damper]
 placeholder = false
@@ -25,9 +29,9 @@ below_first_layer_tilt_pivot_octaves = 0.244
 kind = "hann_contact"
 
 [fit]
-commit = "bc688697868a56c0fe426b43a62b0d7acc63d66f"
+commit = "6ac2bd898dcbca8832ef371fb08c0ace6a3583e5"
 julia_manifest_sha256 = "d10a434766cc81aaa664429f62c757cf749b7a05963e7eb64728e27fa9000578"
-tasks = ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062"]
+tasks = ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063"]
 
 [golden]
 block_sizes = [1, 64, 513]
@@ -49,6 +53,18 @@ license = "CC-BY-3.0"
 name = "Salamander Grand Piano V3"
 sha256 = "ae30854d2cb686f81dbfae3c0475173838b0053454feb28df0ec425fdc64ad1e"
 url = "https://sfzinstruments.github.io/pianos/salamander"
+
+[tensors."attack.band_hz"]
+dtype = "F32"
+shape = [28]
+
+[tensors."attack.keys"]
+dtype = "U8"
+shape = [30]
+
+[tensors."attack.power_db"]
+dtype = "F32"
+shape = [4, 30, 2, 28, 51]
 
 [tensors."curve.cents_et.knots"]
 dtype = "F32"

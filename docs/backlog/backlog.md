@@ -29,7 +29,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-030** Settings export/import from the GUI — after T-019, T-020
 - **T-051** [[t-051-soft-layers-refit-experiment|Experiment: v1 and v2 as excitation layers]] — after T-035
 - **T-056** Sympathetic resonance with the sustain pedal on the measured model — after T-010
-- **T-063** [[t-063-parametric-attack|Parametric attack: knock and ring as filtered noise, format v5]] — after T-012, T-062
 - **T-057** Mechanical noises: release, pedal, key-bottom and hammer-knock noises — after T-010
 - **T-058** Physical strings: `model = "physical"`, format v6, fitted in Julia, from T-012's modal soundboard design — after T-035
 - **T-059** Coupled nonlinear hammer in the engine — after T-058

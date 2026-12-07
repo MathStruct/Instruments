@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use instruments_model_format::piano::PianoModelV4;
+use instruments_model_format::piano::PianoModelV5;
 
 use super::*;
 use crate::piano::edits::{NoteEdits, NoteField};
@@ -13,9 +13,9 @@ const C4: u8 = 60;
 const K: usize = 39; // C4's key index
 
 fn salamander() -> PianoModel {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07");
-    PianoModel::new(&PianoModelV4::load(&path).unwrap()).unwrap()
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5/2026-12-07-r2");
+    PianoModel::new(&PianoModelV5::load(&path).unwrap()).unwrap()
 }
 
 fn bits(v: &[f32]) -> Vec<u32> {

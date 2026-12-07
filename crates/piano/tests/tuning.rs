@@ -193,7 +193,9 @@ fn a_master_overrides_scala_and_temperament_and_filters_notes() {
         .unwrap();
     let processor = plugin.activate(|_, _| HostAudio, config()).unwrap();
     let mut processor = processor.start_processing().unwrap();
-    let close = |hz: f64, target: f64| (1200.0 * (hz / target).log2()).abs() < 0.5;
+    // within 2 cents: T-063's attack noise in the window (a different realisation at each
+    // strike) moves the DFT's peak by up to about a cent; the targets are 16 cents apart or more
+    let close = |hz: f64, target: f64| (1200.0 * (hz / target).log2()).abs() < 2.0;
 
     // No master: the Scala mapping (A4 = 432), its black keys silent.
     let hz = a4(&mut processor);

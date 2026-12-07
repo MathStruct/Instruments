@@ -254,7 +254,7 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
                                            "block_sizes" => [1, 64, 513]))
         write_piano_model(dir; tensors = d, manifest = man, golden = golden_tensors(ev, y))
         r = validate_piano_model(dir)
-        @test r.manifest["format_version"] == 4
+        @test r.manifest["format_version"] == 5
         # review (Codex): a manifest does not share the law's arrays with the renderer
         let m1 = InstrumentsTraining.ReferencePiano.piano_manifest(T; name = "a", model_version = "x", channel_names = ["l", "r"],
                                                                      license = "CC-BY-4.0", sources = [], fit = Dict())

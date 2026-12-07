@@ -94,18 +94,10 @@ function fit()
     end
 end
 
-"The table from `ATTACK_DIR`, at the keys `keep` (all by default)."
-function load_attack(; drop = nothing)
-    m = read_model(ATTACK_DIR)
-    keys_ = Int.(m.tensors["attack.keys"]); P = Float64.(m.tensors["attack.power_db"])
-    sel = drop === nothing ? eachindex(keys_) : findall(!=(drop), keys_)
-    return AttackTable(keys_[sel], Float64.(m.tensors["attack.band_hz"]), m.manifest["step_s"], P[:, sel, :, :, :])
-end
-
 function check()
     T, _ = build_tables()
     qs = load_all()
-    A = load_attack()
+    A = attack_table()
     ton = onsets38()
     byk = Dict((q.key, q.vel) => q for q in qs)
     res = Vector{Any}(undef, length(qs))
@@ -116,7 +108,7 @@ function check()
         ev = [Event(round(Int, ton[(q.note, q.vel)] * fs), ON, k, v)]
         y = render_events(T, ev, N)
         yP = render_events(with_attack(T, A), ev, N)
-        yL = render_events(with_attack(T, load_attack(; drop = k)), ev, N)    # this key from its neighbours only
+        yL = render_events(with_attack(T, attack_table(; drop = k)), ev, N)    # this key from its neighbours only
         nb = get(byk, (k - 3, q.vel), get(byk, (k + 3, q.vel), nothing))
         pre = round(Int, 0.002fs)
         out = Any[]

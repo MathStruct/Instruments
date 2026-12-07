@@ -4,21 +4,22 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+use instruments_dsp::piano::PianoModel;
 use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV4};
+use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV5};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: AllocDisabler = AllocDisabler;
 
 fn model_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r2")
 }
 
-fn model() -> &'static (PianoModelV4, PianoGolden) {
-    static M: OnceLock<(PianoModelV4, PianoGolden)> = OnceLock::new();
+fn model() -> &'static (PianoModelV5, PianoGolden) {
+    static M: OnceLock<(PianoModelV5, PianoGolden)> = OnceLock::new();
     M.get_or_init(|| {
-        let m = PianoModelV4::load(&model_dir()).expect("committed model loads");
+        let m = PianoModelV5::load(&model_dir()).expect("committed model loads");
         let g = PianoGolden::load(&model_dir(), &m).expect("golden vectors load");
         (m, g)
     })
@@ -26,6 +27,16 @@ fn model() -> &'static (PianoModelV4, PianoGolden) {
 
 fn engine(rate: f64) -> PianoEngine {
     let mut e = PianoEngine::new(&model().0).expect("engine");
+    e.prepare(rate, 512);
+    e
+}
+
+/// The engine without the parametric attack (T-063), for what the modes alone must satisfy:
+/// linearity, the contact's onset.
+fn modal_engine(rate: f64) -> PianoEngine {
+    let mut m = PianoModel::new(&model().0).expect("engine layout");
+    m.attack = None;
+    let mut e = PianoEngine::from_model(m);
     e.prepare(rate, 512);
     e
 }
@@ -132,15 +143,21 @@ fn a_restrike_adds_to_the_ringing_state() {
     let rate = 48_000.0;
     let strike = 4_800;
     let len = 9_600;
-    // the same note struck twice equals the sum of the two strikes alone (linear model)
+    // the same note struck twice equals the sum of the two strikes alone (linear modes; the
+    // attack's noise is not linear in its voices)
     let both = render(
-        &mut engine(rate),
+        &mut modal_engine(rate),
         64,
         len,
         &[(0, note_on(60, 80.0)), (strike, note_on(60, 80.0))],
     );
-    let first = render(&mut engine(rate), 64, len, &[(0, note_on(60, 80.0))]);
-    let second = render(&mut engine(rate), 64, len, &[(strike, note_on(60, 80.0))]);
+    let first = render(&mut modal_engine(rate), 64, len, &[(0, note_on(60, 80.0))]);
+    let second = render(
+        &mut modal_engine(rate),
+        64,
+        len,
+        &[(strike, note_on(60, 80.0))],
+    );
     for t in 0..len {
         let sum = first[0][t] + second[0][t];
         assert!(
@@ -323,8 +340,9 @@ fn notes_start_without_a_click() {
     for key in [21u8, 48, 60, 69, 72, 96, 108] {
         let k = usize::from(key - 21);
         for velocity in [0.3f32, 0.6, 1.0] {
+            // the modes' onset (T-042); the attack's noise starts at the strike by design (T-063)
             let y = render(
-                &mut engine(rate),
+                &mut modal_engine(rate),
                 64,
                 len,
                 &[(t0, Event::NoteOn { key, velocity })],

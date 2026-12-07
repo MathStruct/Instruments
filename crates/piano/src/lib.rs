@@ -30,7 +30,7 @@ use clack_extensions::preset_discovery::prelude::{
 use clack_extensions::state::{HostState, PluginState};
 use clack_plugin::entry::prelude::*;
 use clack_plugin::prelude::*;
-use instruments_model_format::piano::PianoModelV4;
+use instruments_model_format::piano::PianoModelV5;
 use instruments_params::Theme;
 
 pub use audio::PianoAudioProcessor;
@@ -125,7 +125,7 @@ pub struct PianoShared {
     /// The note selected in the editor (MIDI), for this instance's lifetime (T-046 D6).
     selected_note: Arc<AtomicU8>,
     /// The built-in model, parsed once per process.
-    model: &'static PianoModelV4,
+    model: &'static PianoModelV5,
 }
 
 impl PluginShared<'_> for PianoShared {}

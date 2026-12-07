@@ -1,16 +1,18 @@
 """
     PianoModelFile
 
-The piano model file, `format = "piano-modal"`, `format_version = 4`, `model = "measured-modal"`
+The piano model file, `format = "piano-modal"`, `format_version = 5`, `model = "measured-modal"`
 (T-015; v2 adds the hammer contact of T-042: `excitation.kind = "hann_contact"` and
 `key.contact_s`; v3 replaces the per-decade slope below the first layer by a per-velocity one, T-050;
-v4 adds a spectral tilt below the first layer, T-035; spec on
-docs/architecture/piano-model-file.md). Only v4 is accepted. [`write_piano_model`](@ref) validates and
+v4 adds a spectral tilt below the first layer, T-035; v5 adds the optional parametric attack,
+T-063: `[attack]` and `attack.keys`, `attack.band_hz`, `attack.power_db`; spec on
+docs/architecture/piano-model-file.md). Only v5 is accepted. [`write_piano_model`](@ref) validates and
 writes a directory through `write_model`; [`validate_piano_model`](@ref) checks one on disk. The
 Rust reader (`crates/model-format`) applies the same rules; keep the two lists equal.
 
 Dimensions: K = 88 keys, S = `max_strings` (the fitted components), Q = `polarisations`,
-P = `max_partials`, V = `velocity_layers`, C = `channels`. Shapes are Julia shapes
+P = `max_partials`, V = `velocity_layers`, C = `channels`; the attack's K' sampled keys, B bands
+and T time points. Shapes are Julia shapes
 (row-major on disk, see the package docs).
 """
 module PianoModelFile
@@ -20,12 +22,16 @@ using ..InstrumentsTraining: write_model, read_model, tensor_list, DTYPE_NAMES
 export write_piano_model, validate_piano_model, validate_piano, PIANO_FORMAT_VERSION
 
 const PIANO_FORMAT = "piano-modal"
-const PIANO_FORMAT_VERSION = 4
+const PIANO_FORMAT_VERSION = 5
 const MAX_CONTACT_S = 0.010
 # Sanity bounds on the excitation law (dB per velocity step, and per octave per step): far above any
 # fit (T-050: 0.36; T-035: ≤ 0.33), low enough that the engine's f32 tables cannot overflow.
 const MAX_BELOW_FIRST_DB_PER_VELOCITY = 10.0
 const MAX_TILT_DB_PER_OCTAVE_PER_VELOCITY = 10.0
+# The attack (T-063): its time step at most this, its powers (dB re unit-power noise) at most this
+const MAX_ATTACK_STEP_S = 0.1
+const MAX_ATTACK_DB = 60.0
+const ATTACK_TENSORS = ("attack.keys", "attack.band_hz", "attack.power_db")
 const PIANO_MODEL_KIND = "measured-modal"
 const FIRST_MIDI = 21
 const NKEYS = 88
@@ -37,7 +43,7 @@ const TOP_FIELDS = Dict(
     "max_strings" => true, "polarisations" => true, "max_partials" => true,
     "velocity_layers" => true, "channels" => true, "channel_names" => true,
     "components" => true, "excitation" => true, "output" => true, "damper" => true,
-    "license" => true, "sources" => true, "fit" => true, "golden" => false, "tensors" => true)
+    "license" => true, "sources" => true, "fit" => true, "golden" => false, "attack" => false, "tensors" => true)
 const SUB_FIELDS = Dict(
     "keys" => Dict("first_midi" => true, "count" => true),
     "excitation" => Dict("kind" => true, "below_first_layer_db_per_velocity" => true,
@@ -48,7 +54,8 @@ const SUB_FIELDS = Dict(
     "damper" => Dict("placeholder" => true, "damped_t60_s" => false),
     "fit" => Dict("commit" => true, "julia_manifest_sha256" => true, "tasks" => true, "loss" => false),
     "golden" => Dict("rate_hz" => true, "seconds" => true, "max_abs_error_rel_peak" => true,
-                     "block_sizes" => true))
+                     "block_sizes" => true),
+    "attack" => Dict("kind" => true, "step_s" => true))
 const SOURCE_FIELDS = Dict("name" => true, "license" => true, "author" => false, "url" => false,
                            "sha256" => false, "attribution" => false)
 
@@ -123,6 +130,11 @@ function check_manifest(m)
     f = m["fit"]
     str(f["commit"]) && str(f["julia_manifest_sha256"]) || invalid("fit.commit and fit.julia_manifest_sha256 must be strings")
     f["tasks"] isa AbstractVector && all(str, f["tasks"]) || invalid("fit.tasks must be a list of strings")
+    if haskey(m, "attack")
+        a = m["attack"]
+        a["kind"] == "noise_bands" || invalid("attack.kind must be \"noise_bands\"")
+        posreal(a["step_s"]) && a["step_s"] <= MAX_ATTACK_STEP_S || invalid("attack.step_s must be in (0, $MAX_ATTACK_STEP_S]")
+    end
     if haskey(m, "golden")
         g = m["golden"]
         posint(g["rate_hz"]) || invalid("golden.rate_hz must be a positive integer")
@@ -133,7 +145,7 @@ function check_manifest(m)
     end
 end
 
-"The tensors v4 expects (besides `curve.*`): name => (eltype, Julia shape)."
+"The tensors v5 always expects (besides `curve.*` and the attack's): name => (eltype, Julia shape)."
 function expected_tensors(m)
     K, S, Q, P = NKEYS, m["max_strings"], m["polarisations"], m["max_partials"]
     V, C = m["velocity_layers"], m["channels"]
@@ -159,9 +171,25 @@ function check_structure(m, tensors)
         eltype(A) == T || invalid("tensor `$name` has dtype $(DTYPE_NAMES[eltype(A)]), expected $(DTYPE_NAMES[T])")
         size(A) == shape || invalid("tensor `$name` has shape $(collect(size(A))), expected $(collect(shape))")
     end
+    if haskey(m, "attack")
+        for name in ATTACK_TENSORS
+            haskey(tensors, name) || invalid("missing tensor `$name` (the manifest has [attack])")
+        end
+        kn, bh, pw = (tensors[n] for n in ATTACK_TENSORS)
+        eltype(kn) == UInt8 && ndims(kn) == 1 && !isempty(kn) || invalid("attack.keys must be a non-empty U8 vector")
+        eltype(bh) == Float32 && ndims(bh) == 1 && !isempty(bh) || invalid("attack.band_hz must be a non-empty F32 vector")
+        eltype(pw) == Float32 && ndims(pw) == 5 || invalid("attack.power_db must be a 5-dimensional F32 tensor")
+        V, C = m["velocity_layers"], m["channels"]
+        size(pw)[1:4] == (V, length(kn), C, length(bh)) && size(pw, 5) >= 2 ||
+            invalid("attack.power_db has shape $(collect(size(pw))), expected [$V, $(length(kn)), $C, $(length(bh)), T ≥ 2]")
+    else
+        for name in ATTACK_TENSORS
+            haskey(tensors, name) && invalid("tensor `$name` without [attack] in the manifest")
+        end
+    end
     curves = Dict{String,Dict{String,Any}}()
     for (name, A) in tensors
-        haskey(exp, name) && continue
+        (haskey(exp, name) || name in ATTACK_TENSORS) && continue
         c = curve_part(name)
         c === nothing && invalid("unexpected tensor `$name`")
         get!(curves, c[1], Dict{String,Any}())[c[2]] = A
@@ -233,6 +261,14 @@ function check_values(m, t)
     end
     all(x -> isfinite(x) && 0 < x <= MAX_CONTACT_S, t["key.contact_s"]) ||
         invalid("key.contact_s must be in (0, $MAX_CONTACT_S] s")
+    if haskey(m, "attack")
+        kn, bh, pw = (t[n] for n in ATTACK_TENSORS)
+        all(k -> FIRST_MIDI <= k <= FIRST_MIDI + NKEYS - 1, kn) && all(diff(Int.(kn)) .> 0) ||
+            invalid("attack.keys must be strictly increasing MIDI keys $(FIRST_MIDI)–$(FIRST_MIDI + NKEYS - 1)")
+        all(f -> isfinite(f) && 0 < f < nyq, bh) && all(diff(bh) .> 0) ||
+            invalid("attack.band_hz must be strictly increasing within (0, $nyq) Hz")
+        all(x -> isfinite(x) && x <= MAX_ATTACK_DB, pw) || invalid("attack.power_db must be finite and at most $MAX_ATTACK_DB dB")
+    end
 end
 
 function check_golden(m, g)
@@ -266,7 +302,7 @@ end
 """
     validate_piano(manifest, tensors, golden = nothing)
 
-Check a v4 piano model (manifest with its `[tensors]` table, model tensors, optional golden
+Check a v5 piano model (manifest with its `[tensors]` table, model tensors, optional golden
 tensors) against the format; throws `ArgumentError` on the first violation.
 """
 function validate_piano(manifest, tensors, golden = nothing)
@@ -281,7 +317,7 @@ end
 """
     write_piano_model(dir; tensors, manifest, golden = nothing)
 
-Validate and write a v4 piano model directory. `manifest` is without `[tensors]`
+Validate and write a v5 piano model directory. `manifest` is without `[tensors]`
 (generated); `golden` holds `events.sample` (U32, 0-based), `events.kind` (U8: 1 note-on,
 2 note-off, 3 pedal down, 4 pedal up), `events.key` (U8, MIDI; 0 for pedal events),
 `events.velocity` (F32) and `output` [N, C] (F32). Nothing is written if a check fails.
@@ -297,7 +333,7 @@ end
 """
     validate_piano_model(dir) -> (; tensors, manifest, golden)
 
-Read a model directory and validate it as a v4 piano model (also that the manifest's
+Read a model directory and validate it as a v5 piano model (also that the manifest's
 `[tensors]` table equals the file's header); throws `ArgumentError` if it fails.
 """
 function validate_piano_model(dir::AbstractString)
