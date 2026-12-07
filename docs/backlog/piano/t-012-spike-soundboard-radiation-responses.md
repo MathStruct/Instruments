@@ -3,7 +3,7 @@ title: "T-012 — Spike: soundboard radiation responses from Salamander's two mi
 ---
 # T-012 — Spike: soundboard radiation responses from Salamander's two mics, and what they are for
 
-**Status:** in progress — D1–D6 accepted (maintainer, 2026-12-06), D3′ accepted (2026-12-06); steps 1–3 done (the alignment check; What 1, the residual; What 2–6, 2026-12-07): **the recommendation is proposed** (*Step 3*), awaiting the maintainer · **Area:** julia, piano · **Depends on:** T-006 (done)
+**Status:** done (2026-12-07) — D1–D6 and D3′ accepted (maintainer, 2026-12-06); steps 1–3 done; the recommendation decided by the maintainer, 2026-12-07 (*Decision* below): follow-ups [[t-062-fast-fourth-component|T-062]] and [[t-063-parametric-attack|T-063]] · **Area:** julia, piano · **Depends on:** T-006 (done)
 
 **Read for that:** [[piano-06-bridge-and-soundboard|Piano 06]] ($Y$, $h_\text{rad}$, the three ways to model it), [[piano-11-radiation-and-room|Piano 11]] (one response per mic, the room), [[piano-12-fitting-to-recordings|Piano 12]] (step 1 item 5, the residual; step 3 *T-007*: excitation per partial, response per component and mic), [[t-007-modal-reference-piano|T-007]] (H1, H10), [[t-035-velocity-timbre|T-035]] (*Outcome*: strike position β), [[t-042-hammer-contact-onset|T-042]] (the onset the reference now plays), [[problem-log|Problem log]] (P-005, P-007), `training/src/ReferencePiano.jl` (`render_events`), `training/results/salamander/README.md`.
 
@@ -173,7 +173,7 @@ Candidates: **A**, a per-strike attack sample: the residual of the nearest sampl
 - **A is better than B everywhere**: the ring's colour is key-dependent enough (correlation 0.63–0.94) that one board design levelled to the median misses, and A also has the knock's own time course and the room. Nothing after 0.3 s changes (by design of A; B's ring is down by then).
 - **Renders** (`data/t012/renders/`, not in git): C2 v8, F#3 v12, C4 v12, C6 v8 — the recording, the reference, reference + A, reference + B, and B alone; **not yet listened to**.
 
-### Recommendation (proposed, for the maintainer; D6)
+### Recommendation (proposed, D6)
 
 1. **For the measured model: (i), but as a per-strike attack sample, not a convolution.** Add to each note-on a recorded knock-and-ring per sampled key, layer and mic (Salamander's residual, 0.3 s plus a 0.2 s fade, the nearest key's at the others), scaled with velocity between the layers. It gives the largest gain measured here, where the model is worst (G5–C8: attack error 9.3 → 5.2 dB), and needs no change to the partials. T-017's convolution is **not** needed for this: the board at the partials is already in the per-mic gains $G$ (What 3), and convolving the partials again would count it twice (*Why*). Cost: one sample playback per strike; 30 keys × 4 layers × 2 mics × 0.5 s at 48 kHz is 11.5 M samples (46 MB in `f32`, 23 MB in 16 bit) — a format version and P-003's storage question, or fewer layers (the knock's shape changes mostly with velocity, not between neighbouring keys). This would be a new task (the *attack sample*), with T-057's mechanical noises next to it.
 2. **For T-058 (physical strings): (ii), the modal design as its starting response.** The recordings fix $h_\text{rad}$ only up to the hammer's spectrum (What 3); T-058 gets What 4's resonators (low modes at 45, 84, 125, 295 Hz from both sources; decay from the ring; per-mic levels and the measured L/R) and the targets (a)/(b) to tune against. A modal board coupled back to the strings would also give C3's fast fundamental (What 5).
@@ -181,5 +181,14 @@ Candidates: **A**, a per-strike attack sample: the residual of the nearest sampl
 4. **The slow field** (hum, a third unison string, phantom partials) is no soundboard task: the third string and phantoms belong to the string model (a note for T-058 and the measured model's partner), the hum is the recording's.
 
 So (iii), both, in this form: the measured model gets an attack sample (new task, before T-017, which is then only needed for T-058's stage), and T-058 gets the designed response.
+
+### Decision (maintainer, 2026-12-07)
+
+All four points accepted, with two changes of form:
+
+1. **The attack is parametric, not recorded** (ADR-0007 keeps recordings out of the repository, and an attack sample is one): per sampled key, layer and mic the residual's third-octave envelopes over the first 0.5 s, resynthesised as filtered noise in the engine. Re-measured against (a) and (b) with What 6's envelope error before the engine part is built. Format v5. → [[t-063-parametric-attack|T-063]].
+2. **P-007: a fourth, fast component** for partials 1–2, fitted per sample (variable projection as D3′, with the model's prompt and slow rates held), its rate smoothed over the keys. No format change: the engine already plays any number of components per key. → [[t-062-fast-fourth-component|T-062]].
+3. **T-058** starts from What 4's modal design (`t012_modal.csv`) and the targets (a)/(b); its physical model moves to format v6.
+4. **T-017's convolution** is not needed for the measured model; it stays for T-058's stage.
 
 **Done when:** the residual table, the estimates and the attack comparison are on this page with the renders listed, P-005 and P-007 in the [[problem-log|Problem log]] have their next step rewritten from the result, and the maintainer has decided the recommendation (follow-up tasks then get rows on [[backlog-piano|Piano]]). Julia gates green; any code goes in `training/src/` with tests, the script in `training/scripts/t012_soundboard.jl`.

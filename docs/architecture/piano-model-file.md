@@ -125,6 +125,10 @@ A model that fails any check is refused with an error, never half-loaded:
 
 A partial above a lower host rate's Nyquist is not an error: the engine culls it at `activate` (T-008). Partial tables are rate-independent; the format has no sampled tables, so nothing is resampled ($T_c$ is a time, converted at the engine's rate).
 
+## Planned: v5, the parametric attack
+
+[[t-063-parametric-attack|T-063]] adds to the measured model a per-strike attack (the knock and ring after the strike, T-012) as band envelopes of filtered noise per key, velocity layer and mic; its tables and grids are designed on T-063's page. The physical model below then becomes v6.
+
 ## Planned: the physical model
 
 When [[piano-13-real-time-implementation|Piano 13]]'s physical stage 1 replaces the measured excitation and gains (T-035 hammer felt and strike position, T-012 soundboard responses, T-010), `model = "physical"` adds real strings and polarisations on the S and Q axes and these tables; until then they are not part of any format:

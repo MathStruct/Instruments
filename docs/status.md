@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-012-spike-soundboard-radiation-responses|T-012]] What 2–6** (page, *Step 3*; `t012_analyse.jl`, `t012_plot.py`, `t012_*.csv`, `t012_soundboard.png`): the residual's first 0.3 s is knock and ring (board, case and room together, T60 0.55–1.1 s like the release noises'; no separable room), 15–35 dB below the note from A0 to F#5 but most of the attack from G5 up. $h_\text{rad}$ is fixed by the recordings only up to the hammer's spectrum (two estimates agree on L/R above 500 Hz and on the shape to ~1 kHz). P-007: C3's fast fundamental sits by a 125.5 Hz resonance; elsewhere it is not explained. A recorded attack sample (A) halves the treble's attack error (9.3 → 5.2 dB), better than a designed modal response (B, 6.9).
+**[[t-012-spike-soundboard-radiation-responses|T-012]] done** (page, *Decision*, 2026-12-07): the maintainer took the recommendation with two changes of form. The knock and ring become a **parametric attack** (band envelopes of filtered noise, format v5; no recording, ADR-0007) → [[t-063-parametric-attack|T-063]]; P-007 gets a **fast fourth component** for partials 1–2 (no format change) → [[t-062-fast-fourth-component|T-062]]; T-058 starts from the modal design (`t012_modal.csv`) and moves to format v6; T-017 is only for T-058.
 
 ## Next task
 
-**The maintainer decides T-012's recommendation** (page, *Recommendation*): an attack sample for the measured model (a new task, before T-017), the modal design for T-058, P-007's fourth component. Listen first to `data/t012/renders/` (C2 v8, F#3 v12, C4 v12, C6 v8: recording, reference, + A, + B, B alone). Then T-012 is done (follow-up rows on the piano backlog). Other unblocked tasks: T-056, T-057, T-058, T-051, T-030.
+**[[t-062-fast-fourth-component|T-062]]**, then **[[t-063-parametric-attack|T-063]]** (the maintainer asked for both). Other unblocked tasks: T-056, T-057, T-058, T-051, T-030.
 
-- **Read for that:** the [[t-012-spike-soundboard-radiation-responses|T-012]] page (*Step 3*), `training/results/salamander/t012_soundboard.png`. `data/t012/` (residuals, cache, renders) is not in git: in a new container the residual run (~4 h, resumable after each 2 h limit) and `t012_analyse.jl` (~15 min) must be repeated. Salamander: the `instruments` environment (hint below); `data/salamander` must be downloaded again in a new container.
+- **Read for that:** the T-062 page, [[piano-notes|Piano notes]] (the paths a new model touches), [[piano-model-file|Piano model file]]; for T-063 also the T-012 page (*What 2*, *What 6*). `data/t012/` (residuals, cache, renders) is not in git: in a new container the residual run (~4 h, resumable after each 2 h limit) and `t012_analyse.jl` (~15 min) must be repeated. Salamander: the `instruments` environment (hint below).
 
 ## Hints for the next session
 
