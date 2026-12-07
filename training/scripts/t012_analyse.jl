@@ -182,16 +182,6 @@ function gains_b(T)
     return pts
 end
 
-"The inter-mic delay (ms, mic 2 after mic 1) that best explains the partials' phase differences."
-function delay_from_phases(ps)
-    best = (0.0, -Inf)
-    for τ in -0.010:0.00001:0.010
-        v = abs(sum(sqrt(abs(p.A1) * abs(p.A2)) * cis(angle(p.A2 / p.A1) + 2π * p.f * τ) for p in ps))
-        v > best[2] && (best = (τ, v))
-    end
-    return 1000best[1]
-end
-
 # ---------------------------------------------------------------------------------------
 
 function load_all()
@@ -336,13 +326,11 @@ function analyse_response(A)
     for c in 1:2
         x = Float64[]; y = Float64[]; g = Int[]
         for (j, q) in enumerate(qs)
-            p = hann_pulse(contact_s(T, q.key, layer_vel(q.vel)) * q.fs)
             for r in rows
                 (r.note == q.note && r.vel == q.vel && r.c == c) || continue
-                P2 = pulse_mag(p, r.band, q.fs)^2
                 e = r.knock + r.ring_all
-                (P2 > 0.01 && isfinite(e) && e > 0) || continue
-                push!(x, log2(r.band)); push!(y, db(e / P2) - db(r.band)); push!(g, j)
+                (isfinite(e) && e > 0) || continue
+                push!(x, log2(r.band)); push!(y, db(e) - db(r.band)); push!(g, j)     # a density: less the band's width
                 na[c, findfirst(==(r.band), CENTRES)] += 1
             end
         end
@@ -356,12 +344,12 @@ function analyse_response(A)
         all(isfinite, v) && push!(lr_a[findfirst(==(fc), CENTRES)], v[2] - v[1])
     end
     # ---- (b): the partials' onset amplitudes (T-038) over the comb and the pulse ----
-    pts = filter(p -> p.sn > 0.5 && p.P > 0.1 && p.f < 0.45FS && abs(p.A1) > 0 && abs(p.A2) > 0, gains_b(T))
+    pts = filter(p -> p.sn > 0.5 && p.f < 0.45FS && abs(p.A1) > 0 && abs(p.A2) > 0, gains_b(T))
     gk = unique((p.note, p.vel) for p in pts); gi = Dict(k => i for (i, k) in enumerate(gk))
     sb = Vector{Vector{Float64}}(undef, 2); nb = zeros(Int, length(CENTRES)); dev = Dict{Any,Float64}()
     for c in 1:2
         x = [log2(p.f) for p in pts]
-        y = [20log10(abs(c == 1 ? p.A1 : p.A2)) - 20log10(p.sn) - 20log10(p.P) for p in pts]
+        y = [20log10(abs(c == 1 ? p.A1 : p.A2)) - 20log10(p.sn) for p in pts]
         g = [gi[(p.note, p.vel)] for p in pts]
         sb[c], off = smooth_with_offsets(x, y, g, knots; λ = 1.0)
         for (i, p) in enumerate(pts)
@@ -381,7 +369,6 @@ function analyse_response(A)
     c_layers2 = pair(k -> k[2] == 4 ? (k[1], 16, k[3], k[4]) : (:none,))
     c_mics = pair(k -> k[4] == 1 ? (k[1], k[2], k[3], 2) : (:none,))
     # delays: residual (cross-correlation of the first 50 ms) and partials (phases)
-    dl_b = med(delay_from_phases(filter(p -> p.note == n && p.vel == v && p.f < 2000, pts)) for (n, v) in gk)
     dl_a = med(c.delay_ms for cs in A.cohs for c in cs if c.what == "residual" && c.span == "0–50 ms")
     dl_r = med(c.delay_ms for cs in A.cohs for c in cs if c.what == "recording")
     # common level: both shapes 0 dB on average over 100 Hz–1 kHz, where both are defined
@@ -396,7 +383,7 @@ function analyse_response(A)
                     sb[1][i], sb[2][i], med(lr_b[i]), nb[i])
         end
     end
-    println("\n### Radiation response estimates (dB, each 0 on average over 100 Hz–1 kHz; L/R = mic 2 − mic 1)\n")
+    println("\n### Radiation response × hammer spectrum (dB density, each 0 on average over 100 Hz–1 kHz; L/R = mic 2 − mic 1)\n")
     println("| band (Hz) | (a) mic 1 | (b) mic 1 | (a) mic 2 | (b) mic 2 | (a) L/R | (b) L/R | points (a) / (b) |")
     println("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for (i, fc) in enumerate(CENTRES)
@@ -406,7 +393,7 @@ function analyse_response(A)
         @printf("| %.0f | %s | %s | %s | %s | %s | %s | %d / %d |\n", fc, fa(sa[1][i]), fb(sb[1][i]), fa(sa[2][i]), fb(sb[2][i]),
                 fa(med(lr_a[i])), fb(med(lr_b[i])), na[1, i], nb[i])
     end
-    @printf("\ninter-mic delay (mic 2 after mic 1): partials' phases %.2f ms, residual 0–50 ms %.2f ms, recording 0–50 ms %.2f ms\n", dl_b, dl_a, dl_r)
+    @printf("\ninter-mic delay (mic 2 after mic 1, cross-correlation of the first 50 ms): residual %.2f ms, recording %.2f ms\n", dl_a, dl_r)
     @printf("(b)'s deviations from the smooth response: correlation v8–v12 %.2f, v4–v16 %.2f, mic 1–mic 2 %.2f (%d partials)\n",
             c_layers, c_layers2, c_mics, length(pts))
 
@@ -448,13 +435,26 @@ function analyse_response(A)
     both = [(f, h) for (f, h) in pk_rel if any(abs(f - g) <= 4 for (g, _) in pk_res)]
     println("in both (±4 Hz): ", join([@sprintf("%.1f", f) for (f, _) in both], ", "))
 
-    # P-007: the fundamentals
+    # P-007: the fundamentals; their measured decay (the recording's band f1 ± f1/3), early and late
+    fdec = Dict{Int,Vector{Tuple{Float64,Float64}}}()
+    for q in qs, c in 1:2
+        isempty(q.info[c].fits) && continue
+        f1 = q.info[c].fits[1].f
+        x = q.rec[q.on:end, c]; n = length(x); fs = q.fs
+        X = rfft(x); f = (0:length(X)-1) .* (fs / n)
+        b = irfft(X .* (abs.(f .- f1) .<= f1 / 3), n)
+        lev(a, z) = db(sum(abs2, b[round(Int, a * fs)+1:min(n, round(Int, z * fs))]) / (z - a))
+        ew = ((0.05, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 0.4), (0.4, 0.5)); lw = ((0.5, 0.9), (0.9, 1.3), (1.3, 1.8))
+        se = slope([(a + z) / 2 for (a, z) in ew], [lev(a, z) for (a, z) in ew])
+        sl = slope([(a + z) / 2 for (a, z) in lw], [lev(a, z) for (a, z) in lw])
+        push!(get!(fdec, q.key, Tuple{Float64,Float64}[]), (-se * log(10) / 20, -sl * log(10) / 20))
+    end
     r38 = filter(r -> r["n"] == "1", read_csv(PARTIALS38))
     println("\n### Fundamentals (T-038, median over layers and mics) and the nearest low resonance\n")
-    println("| key | f1 (Hz) | σ prompt | σ slow | prompt − slow at onset (dB) | refit σ prompt | nearest resonance (release / residual) |")
+    println("| key | f1 (Hz) | T-038 σ prompt / slow | prompt − slow at onset (dB) | refit σ prompt | measured σ 0.05–0.5 s / 0.5–1.8 s | nearest resonance (release / residual) |")
     println("| --- | --- | --- | --- | --- | --- | --- |")
     open(joinpath(T006, "t012_p007.csv"), "w") do io
-        println(io, "note,f1_hz,sigma_p,sigma_s,prompt_minus_slow_db,refit_sigma_p,nearest_release_hz,nearest_residual_hz")
+        println(io, "note,f1_hz,sigma_p,sigma_s,prompt_minus_slow_db,refit_sigma_p,measured_sigma_early,measured_sigma_late,nearest_release_hz,nearest_residual_hz")
         for k in sort(unique(note_midi(r["note"]) for r in r38))
             k <= 72 || continue
             rs = filter(r -> note_midi(r["note"]) == k, r38)
@@ -465,8 +465,9 @@ function analyse_response(A)
             σr = med(q.info[c].fits[1].σp for q in rq for c in 1:2 if !isempty(q.info[c].fits))
             near(pk) = isempty(pk) ? NaN : pk[argmin([abs(f - f1) for (f, _) in pk])][1]
             nr, ns = near(pk_rel), near(pk_res)
-            @printf("| %s | %.1f | %.1f | %.2f | %+.1f | %.1f | %.1f / %.1f |\n", rs[1]["note"], f1, σp, σs, dps, σr, nr, ns)
-            @printf(io, "%s,%.2f,%.3f,%.3f,%.2f,%.3f,%.1f,%.1f\n", rs[1]["note"], f1, σp, σs, dps, σr, nr, ns)
+            me = med(first.(get(fdec, k, [(NaN, NaN)]))); ml = med(last.(get(fdec, k, [(NaN, NaN)])))
+            @printf("| %s | %.1f | %.1f / %.2f | %+.1f | %.1f | %.1f / %.1f | %.1f / %.1f |\n", rs[1]["note"], f1, σp, σs, dps, σr, me, ml, nr, ns)
+            @printf(io, "%s,%.2f,%.3f,%.3f,%.2f,%.3f,%.3f,%.3f,%.1f,%.1f\n", rs[1]["note"], f1, σp, σs, dps, σr, me, ml, nr, ns)
         end
     end
     return (; sa, sb, lr_a, lr_b, pk_rel, pk_res, grid, rels, ress, na, nb)
@@ -478,6 +479,7 @@ end
 const EARLY_FRAMES = (hop = 480, win = 2048, n = 31)    # 0–0.3 s, 10 ms apart
 const LATE_FRAMES = (hop = 2400, win = 4096, n = 34)    # 0.3–1.95 s, 50 ms apart
 const A_FADE = (0.3, 0.5)                               # s: candidate A (a neighbour's residual) fades out here
+const MODE_SPACING = 15.0                               # Hz from 400 Hz (growing ∝ f above 2 kHz): a design choice, the data do not resolve it
 const RENDER_CASES = [("C2", 8), ("F#3", 12), ("C4", 12), ("C6", 8)]
 
 "Ring decay rate σ (1/s) per band: the median ring decay over all samples, at least 2."
@@ -495,7 +497,7 @@ function design_modes(R, rows, T; seed = 12)
     fill_nan!(σb)
     σat(f) = σb[argmin(abs.(log2.(CENTRES) .- log2(f)))]
     low = [f for (f, _) in R.pk_res if f < 400]
-    Δ0 = clamp(300 / max(1, count(f -> 100 <= f < 400, low)), 5.0, 40.0)
+    Δ0 = MODE_SPACING
     f = copy(low)
     v = 400.0
     while v < 10000
@@ -597,8 +599,9 @@ function analyse_candidates(A, R)
             for (bn, base) in (("reference", y[:, c]), ("refit", refit)), (cn, add) in (("none", zeros(N)), ("A", a), ("B", bsig))
                 (cn == "A" && nb === nothing) && continue
                 m = base .+ add
-                push!(out, (; c, base = bn, cand = cn, early = envelope_error(Re, env(m, EARLY_FRAMES, q.on)),
-                            late = envelope_error(Rl, env(m, LATE_FRAMES, q.on + round(Int, 0.3fs)))))
+                Me = env(m, EARLY_FRAMES, q.on); Ml = env(m, LATE_FRAMES, q.on + round(Int, 0.3fs))
+                push!(out, (; c, base = bn, cand = cn, early = envelope_error(Re, Me), late = envelope_error(Rl, Ml),
+                            early_u = envelope_error(Re, Me; weighted = false), late_u = envelope_error(Rl, Ml; weighted = false)))
             end
         end
         if (q.note, q.vel) in RENDER_CASES
@@ -612,9 +615,9 @@ function analyse_candidates(A, R)
         res[j] = (; q.note, q.vel, q.key, out, ρ)
     end
     open(joinpath(T006, "t012_candidates.csv"), "w") do io
-        println(io, "note,velocity,channel,base,candidate,err_0_300ms_db,err_300ms_2s_db")
+        println(io, "note,velocity,channel,base,candidate,err_0_300ms_db,err_300ms_2s_db,err_0_300ms_unweighted_db,err_300ms_2s_unweighted_db")
         for r in res, o in r.out
-            @printf(io, "%s,%d,%d,%s,%s,%.3f,%.3f\n", r.note, r.vel, o.c, o.base, o.cand, o.early, o.late)
+            @printf(io, "%s,%d,%d,%s,%s,%.3f,%.3f,%.3f,%.3f\n", r.note, r.vel, o.c, o.base, o.cand, o.early, o.late, o.early_u, o.late_u)
         end
     end
     println("\n### Band-envelope error against the recording (dB; third-octaves, energy-weighted), median over samples and mics\n")
@@ -625,6 +628,15 @@ function analyse_candidates(A, R)
         e(cn, f) = med(f(o) for o in os if o.cand == cn)
         @printf("| %s | %s | %.2f / %.2f / %.2f | %.2f / %.2f / %.2f |\n", rn, bn, e("none", o -> o.early), e("A", o -> o.early),
                 e("B", o -> o.early), e("none", o -> o.late), e("A", o -> o.late), e("B", o -> o.late))
+    end
+    println("\n### The same, every band-frame cell counted alike (the quiet bands as much as the loud)\n")
+    println("| register | base | 0–0.3 s: none / +A / +B | 0.3–2 s: none / +A / +B |")
+    println("| --- | --- | --- | --- |")
+    for (rn, k1, k2) in (REGISTERS12..., ("all", 21, 108)), bn in ("reference", "refit")
+        os = [o for r in res if k1 <= r.key <= k2 for o in r.out if o.base == bn]
+        e(cn, f) = med(f(o) for o in os if o.cand == cn)
+        @printf("| %s | %s | %.2f / %.2f / %.2f | %.2f / %.2f / %.2f |\n", rn, bn, e("none", o -> o.early_u), e("A", o -> o.early_u),
+                e("B", o -> o.early_u), e("none", o -> o.late_u), e("A", o -> o.late_u), e("B", o -> o.late_u))
     end
     println("\nrenders for listening in $(OUTA)")
     return res

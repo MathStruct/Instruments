@@ -3,7 +3,7 @@ title: "T-012 — Spike: soundboard radiation responses from Salamander's two mi
 ---
 # T-012 — Spike: soundboard radiation responses from Salamander's two mics, and what they are for
 
-**Status:** in progress — D1–D6 accepted (maintainer, 2026-12-06), D3′ accepted (2026-12-06); step 1 (the alignment check) and step 2 (What 1, the residual of all 119 fitted samples) done; What 2–6 next · **Area:** julia, piano · **Depends on:** T-006 (done)
+**Status:** in progress — D1–D6 accepted (maintainer, 2026-12-06), D3′ accepted (2026-12-06); steps 1–3 done (the alignment check; What 1, the residual; What 2–6, 2026-12-07): **the recommendation is proposed** (*Step 3*), awaiting the maintainer · **Area:** julia, piano · **Depends on:** T-006 (done)
 
 **Read for that:** [[piano-06-bridge-and-soundboard|Piano 06]] ($Y$, $h_\text{rad}$, the three ways to model it), [[piano-11-radiation-and-room|Piano 11]] (one response per mic, the room), [[piano-12-fitting-to-recordings|Piano 12]] (step 1 item 5, the residual; step 3 *T-007*: excitation per partial, response per component and mic), [[t-007-modal-reference-piano|T-007]] (H1, H10), [[t-035-velocity-timbre|T-035]] (*Outcome*: strike position β), [[t-042-hammer-contact-onset|T-042]] (the onset the reference now plays), [[problem-log|Problem log]] (P-005, P-007), `training/src/ReferencePiano.jl` (`render_events`), `training/results/salamander/README.md`.
 
@@ -100,5 +100,86 @@ What it says:
 - **A0–C5 (the partials carry the note):** after the strike the refit leaves −13 to −28 dB (0.3–2 s) and −13 to −20 dB (50–300 ms). **The first 50 ms is where the model misses most: −5 to −10 dB**, a broadband residual (the knock and the board's ring after the strike, What 2) — T-036's 3–5 dB attack gap, seen from the other side.
 - **The tail's residual is still mostly at the partials:** 18–83 % of its energy lies within ±1.5 Hz of a fitted partial, where noise would put ≈ 1 %. Leftovers of decays that three exponentials do not follow (and of the bounds) or energy of the board at the partials' own frequencies; the residual cannot tell them apart there. What 2 therefore has to work **between** the partials (their ±1.5 Hz bands masked) in the tail, and on the whole spectrum only in the first 0.3 s.
 - **C6 up (few partials, short decay):** the residual is −1 to −11 dB in the first 0.3 s and about the recording itself after it (C7–C8 ±3 dB): the 0.3–2 s span there is mostly not partials. C8's recording is mostly knock, board and room even in the first 50 ms (at v8 its 1 kHz third-octave holds more energy than the 4 kHz one with its fundamental, and the bands from 125 Hz up are within 10 dB of it); its two partials cancel < 3 dB. In the treble the recording itself is the most direct sample of what is not strings.
+
+## Step 3 — what is in the residual, two responses, P-007, the candidates (What 2–6), 2026-12-07
+
+`training/scripts/t012_analyse.jl` (building blocks in `InstrumentsTraining.Soundboard`, tested), on the 119 samples of *Step 2* (both mics) and Salamander's 88 release noises `rel1–88` (a key let go: the action's knock through case, board and room, no strings); plot `training/scripts/t012_plot.py` → `training/results/salamander/t012_soundboard.png`; tables `t012_split.csv`, `t012_coherence.csv`, `t012_release.csv`, `t012_hrad.csv`, `t012_lowfreq.csv`, `t012_p007.csv`, `t012_modal.csv`, `t012_candidates.csv` (README there); renders in `data/t012/renders/`. "Between the partials" means each partial's and partner's frequency ±1.5 Hz left out of a 2 s spectrum (0.5 Hz bins) and the band scaled back to its width.
+
+### What 2 — knock, ring, and no separable room
+
+Split of the residual between the partials: the **knock** (the contact plus 5 ms), the **ring** (from there to 0.3 s, less what the slow field below accounts for) and the **slow field** (0.3–1.8 s, extrapolated back). Energy relative to the note (the refit, 0–0.3 s), median over samples and mics:
+
+| register | band | knock | ring | slow field in the ring window | ring decay (dB/s) | slow field decay | release noises' decay |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A0–B1 | 25–200 Hz / 200 Hz–1 kHz / 1–4 kHz | −24 / −29 / −34 | −16 / −24 / −29 | −33 / −34 / −25 | −68 / −67 / −18 | −2 / −4 / −7 | −85 / −115 / −88 |
+| C2–F#3 | | −22 / −25 / −31 | −15 / −20 / −29 | −33 / −40 / −39 | −75 / −72 / −54 | −1 / −4 / −5 | |
+| A3–F#5 | | −35 / −18 / −29 | −27 / −15 / −28 | −41 / −34 / −44 | −66 / −95 / −72 | −3 / −2 / −5 | |
+| G5–C8 | | −32 / −25 / −13 | −17 / −13 / −8 | −30 / −40 / −23 | −62 / −107 / −100 | −4 / −3 / −6 | |
+
+(4–16 kHz in the CSV: 30–65 dB down except in the treble.)
+
+- **Knock and ring** are each 15–35 dB below the note from A0 to F#5, the ring the larger; **from G5 up the ring is only 8–17 dB down** and the knock above 1 kHz −13 dB: there the strings are not most of the attack. Both grow faster with velocity than the note above 1 kHz (v4 → v16: note +12.6 dB, knock +21 to +30, ring +19 to +32): the harder hammer, as T-035 found for the partials.
+- **The ring decays at 55–110 dB/s** (T60 0.55–1.1 s) from 25 Hz to 4 kHz (A0–B1 above 1 kHz: 18 dB/s), **about as fast as the release noises** (85–115 dB/s), which have no strings: so it is the board, case and room after a knock, whatever the key. Its colour is shared across keys: the ring spectra (100 Hz–8 kHz) of two keys correlate 0.83–0.94 in A0–F#5, 0.63–0.73 against the treble.
+- **The room cannot be split from the ring here.** Nothing decays more slowly than the ring except the **slow field**, and that is not a room: it hardly decays (−1 to −7 dB/s), it grows with velocity (v4 → v16: +7 dB below 200 Hz, +10 to +21 dB above, against the note's +12.6), and its strongest lines are (i) fixed tones in every key (84, 100, 145 Hz, below 25 Hz: hum and rumble in the recording room), (ii) lines 2–4 Hz beside a partial, just outside the mask (C4: 264 Hz beside 260.9: a third unison string the model's two frequencies do not have), and (iii) at v16, phantom partials (energy at sums of two strong partials: 14–17 % of the slow field at C2 and A4 v16 against 1–2 % by chance; nothing at v4). So whatever room Salamander has decays with the board ring (T60 under ~1 s) and goes with it into any response measured from the residual.
+- **L/R coherence does not tell board from room**: above 400 Hz it is low for everything — the recording's own first 50 ms (0.16–0.67), the residual (0.04–0.34) and the release noises (0.01–0.05); 100–400 Hz is more coherent (recording 0.5–0.9, residual 0.2–0.7, release noises 0.4). The two mics see unlike responses band by band; the inter-mic delay of the residual (−0.24 ms) and of the recording (+0.33 ms) are alike, so the residual comes from about where the strings radiate from.
+
+### What 3 — two estimates of the response per mic
+
+The hammer's force is not known above ~1 kHz: T-042's Hann contact (1–4 ms) is 20 dB down there, and dividing by it (D4 as written) left (b) 264 usable partials, all below 500 Hz. Both estimates are therefore given as **response × hammer spectrum**, which is what a recording can say (the same excitation for both):
+
+- **(a)**, from the residual: the first 0.3 s between the partials, per sample a level offset (unknown force), one smooth curve per mic (`smooth_with_offsets`, third-octave knots);
+- **(b)**, from the partials' gains: each partial's onset amplitude (T-038) per mic, divided by the strike-position comb ($\beta = 0.12$, partials with $|\sin n\pi\beta| < 0.5$ left out), per key and layer an offset, 1788 partials.
+
+| | 125 Hz | 250 Hz | 500 Hz | 1 kHz | 2 kHz | 4 kHz | 8 kHz |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| (a) mic 1 / mic 2 (dB) | +5 / +3 | +2 / +1 | 0 / +1 | −3 / −2 | −11 / −13 | −29 / −29 | −51 / −52 |
+| (b) mic 1 / mic 2 | — | +1 / +6 | −3 / +1 | −8 / −8 | −25 / −24 | −40 / −42 | — |
+| L/R (a) / (b) | −2 / — | −1 / +5 | +1 / +2 | +1 / 0 | −2 / +1 | 0 / −1 | −1 / — |
+
+- **They agree on L/R above 500 Hz** (within 2 dB: the two mics see the same level on average) and on the shape to about 1 kHz; **(b) falls ~12 dB faster above 1 kHz**: the strings' partials are darker than the knock and ring (the felt shapes the strings' excitation; the knock is a harder contact), so above 1 kHz each shows its own excitation more than the board. Below 500 Hz their L/R differ by up to 6 dB (few partials, few keys per band).
+- **The partials' fine structure is real and partly the mics'**: (b)'s deviations from its smooth curve repeat between v8 and v12 (correlation 0.82), less between v4 and v16 (0.18: the hammer's spectrum changes most between the extremes), and 0.65 between the mics: most of a partial's bump comes from the string and bridge side, which both mics share, the rest from what each mic sees. The measured model's per-mic gains $G$ already hold both.
+- So **$h_\text{rad}$ itself is not identifiable from these recordings** beyond its L/R ratio and its shape up to ~1 kHz; T-058 has to start from a designed response (What 4) with these as its targets, or from a measurement.
+
+### What 5 — P-007
+
+Low resonances, as peaks ≥ 3 dB over their ±20 Hz surroundings: release noises 45.5, 84, 125.5, 150, 173, 233.5, 260.5, 295.5, 321, 355.5 Hz; the strikes' residual (0–0.3 s, between the partials, over the contact's spectrum) 22.5, 44.5–50.5, 84.5, 92.5, 123–126.5, 292.5–296.5, 396.5 Hz; **in both: 45.5, 84, 125.5, 295.5 Hz** (−3 dB widths 7–15 Hz). The fundamentals' measured decay (the recording's band $f_1 \pm f_1/3$, 0.05–0.5 s):
+
+| key | A0 | C1 | D#1 | F#1 | A1 | C2 | D#2 | F#2 | A2 | **C3** | D#3 | F#3 | A3 | C4 | D#4 | A4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| $f_1$ (Hz) | 27 | 32 | 39 | 46 | 55 | 65 | 78 | 92 | 110 | **131** | 155 | 185 | 220 | 262 | 311 | 440 |
+| σ 0.05–0.5 s (1/s) | 2.9 | 3.2 | **6.5** | 1.7 | 4.4 | 2.2 | 1.3 | 1.0 | 0.4 | **6.1** | 1.9 | 1.7 | 0.7 | 1.8 | 3.3 | 3.8 |
+| model: slow σ / T-038 prompt σ | 0.19 / 0.5 | 0.16 / 0.4 | 0.15 / 0.4 | 0.14 / 0.3 | 0.14 / 0.4 | 0.15 / 0.4 | 0.17 / 0.5 | 0.20 / 0.6 | 0.25 / 0.9 | 0.26 / 1.0 | 0.27 / 1.1 | 0.28 / 1.2 | 0.29 / 1.4 | 0.30 / 1.5 | 0.32 / 1.7 | 0.36 / 2.1 |
+
+**P-007 is partly a resonance.** The two fastest fundamentals sit 5–7 Hz from a resonance found in both sources: **C3 (130.5 Hz) by 125.5 Hz** and D#1 (38.7 Hz) by 44.5–45.5 Hz. The free refit wants them faster too: its fundamental's prompt rate ends near D3′'s bound (3× the start + 0.5) at A2, C3 and A3. But the early fundamental is faster than the fits' prompt over most of the keyboard, A0–A1 and D#4–C5 included, and C2–F#3 apart from C3 are 1–2/s, not near a resonance. So a board resonance explains C3 (and a coupled board mode in T-058 would give it by itself); for the measured model **P-007's fallback stands**: a fourth, fast component, or freer prompt rates, for partial 1 (and 2).
+
+### What 4 — a designed modal response
+
+`t012_modal.csv`: **334 resonators** per mic: the 11 low resonances of the strikes' residual (below 400 Hz), then one every 15 Hz from 400 Hz to 2 kHz and spacing growing with $f$ to 10 kHz (a choice: the data cannot resolve modes above ~200 Hz; −3 dB widths are 7–20 Hz there); decay per band from the measured ring (What 2); random gains (Rayleigh) and phases per mic, levelled per third-octave to the median ring spectrum of each mic (driven by C4 v8's contact). Driven by each note's contact pulse and scaled to the ring level of the other keys within ±7 semitones, same layer (leave-one-out).
+
+### What 6 — the attack with each candidate
+
+Candidates: **A**, a per-strike attack sample: the residual of the nearest sampled key (3 semitones down, else up), same layer and mic, its first 0.3 s, fading out by 0.5 s (knock, ring and whatever room); **B**, the modal design of What 4. Measure: third-octave band envelopes against the recording (frames 43 ms every 10 ms over 0–0.3 s; 85 ms every 50 ms over 0.3–2 s), mean |dB| over cells within 50 dB of the loudest, energy-weighted (as the ear hears the loud partials) and unweighted (every band counted, the quiet ones between and above the partials as much). Median over samples and mics, **reference piano** (today's model as rendered) and in brackets the refit (the model's best case):
+
+| register | 0–0.3 s weighted: none / +A / +B | 0–0.3 s unweighted: none / +A / +B | 0.3–2 s weighted: none / +A / +B |
+| --- | --- | --- | --- |
+| A0–B1 | 2.8 / 2.9 / 2.8 (0.7 / 1.0 / 0.8) | 3.2 / 3.2 / 3.2 (2.1 / 2.0 / 2.0) | 1.5 / 1.5 / 1.5 |
+| C2–F#3 | 2.6 / 2.4 / 2.6 (1.0 / 1.1 / 1.0) | 3.5 / 2.9 / 2.9 (1.5 / 1.8 / 1.6) | 1.2 / 1.2 / 1.2 |
+| A3–F#5 | 3.0 / 2.8 / 3.1 (0.9 / 0.9 / 0.9) | 4.9 / 3.6 / 4.2 (4.2 / 2.8 / 3.4) | 1.5 / 1.5 / 1.5 |
+| **G5–C8** | **9.3 / 5.2 / 6.9** (4.6 / 2.1 / 2.7) | **10.8 / 4.9 / 8.1** (10.5 / 4.6 / 7.9) | 4.9 / 4.4 / 4.8 |
+| all | 3.9 / 3.5 / 3.7 (1.1 / 1.1 / 1.0) | 5.0 / 3.8 / 4.4 (3.9 / 2.6 / 3.1) | 2.1 / 2.1 / 2.1 |
+
+- **In the treble the model misses the attack**, and either candidate halves the error (9.3 → 5.2 dB with A). Panel (d) of the plot: from about MIDI 84 up the reference's error rises to 7–30 dB per key.
+- **From A0 to F#5 the strings dominate** the energy-weighted measure: a candidate changes it by ≤ 0.3 dB (and the refit's 0.7–1.0 dB, which is the strings' own fit error, gets slightly worse with A: another key's knock is not this key's). Counting the quiet bands alike, A takes 0.6–1.3 dB off from C2 to F#5: audible as the attack's noise, not its level.
+- **A is better than B everywhere**: the ring's colour is key-dependent enough (correlation 0.63–0.94) that one board design levelled to the median misses, and A also has the knock's own time course and the room. Nothing after 0.3 s changes (by design of A; B's ring is down by then).
+- **Renders** (`data/t012/renders/`, not in git): C2 v8, F#3 v12, C4 v12, C6 v8 — the recording, the reference, reference + A, reference + B, and B alone; **not yet listened to**.
+
+### Recommendation (proposed, for the maintainer; D6)
+
+1. **For the measured model: (i), but as a per-strike attack sample, not a convolution.** Add to each note-on a recorded knock-and-ring per sampled key, layer and mic (Salamander's residual, 0.3 s plus a 0.2 s fade, the nearest key's at the others), scaled with velocity between the layers. It gives the largest gain measured here, where the model is worst (G5–C8: attack error 9.3 → 5.2 dB), and needs no change to the partials. T-017's convolution is **not** needed for this: the board at the partials is already in the per-mic gains $G$ (What 3), and convolving the partials again would count it twice (*Why*). Cost: one sample playback per strike; 30 keys × 4 layers × 2 mics × 0.5 s at 48 kHz is 11.5 M samples (46 MB in `f32`, 23 MB in 16 bit) — a format version and P-003's storage question, or fewer layers (the knock's shape changes mostly with velocity, not between neighbouring keys). This would be a new task (the *attack sample*), with T-057's mechanical noises next to it.
+2. **For T-058 (physical strings): (ii), the modal design as its starting response.** The recordings fix $h_\text{rad}$ only up to the hammer's spectrum (What 3); T-058 gets What 4's resonators (low modes at 45, 84, 125, 295 Hz from both sources; decay from the ring; per-mic levels and the measured L/R) and the targets (a)/(b) to tune against. A modal board coupled back to the strings would also give C3's fast fundamental (What 5).
+3. **P-007** stays open for the measured model: a fourth fast component (or freer prompt rates) for partials 1–2, now known to be needed over more of the keyboard than C2–F#3.
+4. **The slow field** (hum, a third unison string, phantom partials) is no soundboard task: the third string and phantoms belong to the string model (a note for T-058 and the measured model's partner), the hum is the recording's.
+
+So (iii), both, in this form: the measured model gets an attack sample (new task, before T-017, which is then only needed for T-058's stage), and T-058 gets the designed response.
 
 **Done when:** the residual table, the estimates and the attack comparison are on this page with the renders listed, P-005 and P-007 in the [[problem-log|Problem log]] have their next step rewritten from the result, and the maintainer has decided the recommendation (follow-up tasks then get rows on [[backlog-piano|Piano]]). Julia gates green; any code goes in `training/src/` with tests, the script in `training/scripts/t012_soundboard.jl`.

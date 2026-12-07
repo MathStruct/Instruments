@@ -23,7 +23,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-- **T-012** [[t-012-spike-soundboard-radiation-responses|Spike: soundboard radiation responses]] — after T-006 (*in progress*)
+- **T-012** [[t-012-spike-soundboard-radiation-responses|Spike: soundboard radiation responses]] — after T-006 (*in progress: recommendation awaiting the maintainer*)
 - **T-022** Evaluation protocol and listening tests — after T-007
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
 - **T-029** Quality levels and cost settings — after T-008, T-025

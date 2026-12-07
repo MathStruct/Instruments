@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-012-spike-soundboard-radiation-responses|T-012]] step 2** (D3′ accepted 2026-12-06): the residual of all 119 fitted samples, both mics, minus a per-partial free refit (`t012_soundboard.jl residual`, `Soundboard.partial_refit`, `t012_residual*.csv`; residual wavs and fits in `data/t012/`). A0–C5: −13 to −28 dB after 0.3 s, but only −5 to −10 dB in the first 50 ms (knock and board ring), and the tail's residual is still 18–83 % at the partials' frequencies. C6 up: the recording itself is mostly not partials. Two refit bugs found on the way and fixed (frequency bound inside the fitted bins; C8's 48-cent detune).
+**[[t-012-spike-soundboard-radiation-responses|T-012]] What 2–6** (page, *Step 3*; `t012_analyse.jl`, `t012_plot.py`, `t012_*.csv`, `t012_soundboard.png`): the residual's first 0.3 s is knock and ring (board, case and room together, T60 0.55–1.1 s like the release noises'; no separable room), 15–35 dB below the note from A0 to F#5 but most of the attack from G5 up. $h_\text{rad}$ is fixed by the recordings only up to the hammer's spectrum (two estimates agree on L/R above 500 Hz and on the shape to ~1 kHz). P-007: C3's fast fundamental sits by a 125.5 Hz resonance; elsewhere it is not explained. A recorded attack sample (A) halves the treble's attack error (9.3 → 5.2 dB), better than a designed modal response (B, 6.9).
 
 ## Next task
 
-**T-012 What 2–6**: split the residual into ring / knock / room (in the tail only between the partials, ±1.5 Hz masked: the page's *Step 2* says why), the two $h_\text{rad}$ estimates, P-007, the modal design and the recommendation. Ask the maintainer before starting. Other unblocked tasks: T-056, T-057, T-058, T-051, T-030.
+**The maintainer decides T-012's recommendation** (page, *Recommendation*): an attack sample for the measured model (a new task, before T-017), the modal design for T-058, P-007's fourth component. Listen first to `data/t012/renders/` (C2 v8, F#3 v12, C4 v12, C6 v8: recording, reference, + A, + B, B alone). Then T-012 is done (follow-up rows on the piano backlog). Other unblocked tasks: T-056, T-057, T-058, T-051, T-030.
 
-- **Read for that:** the [[t-012-spike-soundboard-radiation-responses|T-012]] page (*Step 2*) and the pages its *Read for that* lists. `data/t012/` (residuals, fits, cache) is not in git: in a new container the residual run must be repeated (~4 h; resumable, restart it after each 2 h limit). Salamander: the `instruments` environment (hint below); `data/salamander` must be downloaded again in a new container.
+- **Read for that:** the [[t-012-spike-soundboard-radiation-responses|T-012]] page (*Step 3*), `training/results/salamander/t012_soundboard.png`. `data/t012/` (residuals, cache, renders) is not in git: in a new container the residual run (~4 h, resumable after each 2 h limit) and `t012_analyse.jl` (~15 min) must be repeated. Salamander: the `instruments` environment (hint below); `data/salamander` must be downloaded again in a new container.
 
 ## Hints for the next session
 

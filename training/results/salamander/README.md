@@ -296,3 +296,33 @@ T-038 fit), `partials_added` (above it, where the recording has a peak), `span` 
 `share_noise` (what white noise would give).
 
 **t012_residual_bands.csv** — the same spans per third-octave band (`band_hz`, 25 Hz–16 kHz).
+
+## T-012 — what is in the residual, the responses, the candidates (t012_split.csv … t012_candidates.csv, t012_soundboard.png)
+
+Written by `training/scripts/t012_analyse.jl` (needs the residual run's `data/t012/cache` and `resid/`
+and the samples, including `rel1–88.wav`; ~15 min on 4 threads); `t012_plot.py` draws
+`t012_soundboard.png`. T-012 page, *Step 3*. "Between the partials": each fitted partial and partner
+±1.5 Hz left out of the 2 s spectrum, the band scaled back to its width. Energies are sums of squares
+of brick-wall third-octave band signals (dB, the same scale for all columns of a row).
+
+- **t012_split.csv** — per sample, mic and band: `knock_db` (onset − 2 ms to contact + 5 ms),
+  `ring_window_db` (from there to 0.3 s), `slow_db` (the 0.3–1.8 s field between the partials,
+  extrapolated into the ring window), `ring_db` (the window less the slow field), the decay of the
+  slow field and of the ring (`*_slope_db_s`), and `note_db` (the refit, 0–0.3 s).
+- **t012_coherence.csv** — L/R coherence per band (frequency-averaged, delay-compensated) of the
+  recording (0–50 ms), the residual (0–50 ms, 50–300 ms, 0.3–1.8 s between the partials) and the
+  release noises (`rel<j>`, −5–200 ms around their peak), with the delay (ms, mic 2 after mic 1).
+- **t012_release.csv** — the release noises' decay per mic and band (dB/s, 10–210 ms after the peak).
+- **t012_hrad.csv** — the response × hammer spectrum per band and mic: (a) from the residual's first
+  0.3 s, (b) from the partials' onset amplitudes (T-038) over the strike-position comb; each 0 dB on
+  average over 100 Hz–1 kHz; L/R (mic 2 − mic 1, median); the number of points behind each.
+- **t012_lowfreq.csv** — 20–500 Hz, 0.5 Hz grid: the release noises' spectrum and the strikes'
+  residual (0–0.3 s, between the partials, over the contact's spectrum, relative to the note), dB.
+- **t012_p007.csv** — per key up to C5: the fundamental's frequency, T-038's prompt and slow rates and
+  their onset difference, the refit's prompt rate, its measured decay (band f1 ± f1/3, 0.05–0.5 s and
+  0.5–1.8 s, 1/s), the nearest low resonance in each source.
+- **t012_modal.csv** — the designed modal response (What 4): frequency, decay rate, gain and phase per
+  mic of each resonator (impulse response Σ g e^(−σt) cos(2πft + φ), levelled to the median ring).
+- **t012_candidates.csv** — per sample and mic: the band-envelope error against the recording (dB,
+  0–0.3 s and 0.3–2 s, energy-weighted and unweighted) of the reference piano and of the refit, alone
+  and with candidate A (the nearest key's residual) or B (the modal design) added.

@@ -429,19 +429,25 @@ function band_envelopes(x::AbstractVector, fs, start::Integer, nframes::Integer,
 end
 
 """
-    envelope_error(Eref, Emod; range_db = 50) -> dB
+    envelope_error(Eref, Emod; range_db = 50, weighted = true) -> dB
 
 The attack measure of What 6: the mean of |10 log10(Emod/Eref)| over the band-frame cells of
-`Eref` (the recording) within `range_db` of its loudest cell, weighted by their energy (bands ×
-frames from `band_envelopes`). Cells where either is NaN are left out.
+`Eref` (the recording) within `range_db` of its loudest cell (bands × frames from
+`band_envelopes`), weighted by their energy or (`weighted = false`) all alike, which counts the
+quiet bands between and above the partials as much as the loud ones. Both are floored at
+`range_db` below that loudest cell, so a band the model leaves empty costs at most `range_db`.
+Cells where either is NaN are left out.
 """
-function envelope_error(Eref::AbstractMatrix, Emod::AbstractMatrix; range_db = 50)
+function envelope_error(Eref::AbstractMatrix, Emod::AbstractMatrix; range_db = 50, weighted = true)
     m = maximum(filter(isfinite, Eref))
     num = 0.0; den = 0.0
     for i in eachindex(Eref)
         a, b = Eref[i], Emod[i]
-        (isfinite(a) && isfinite(b) && a > 0 && b > 0 && a >= m * 10^(-range_db / 10)) || continue
-        num += a * abs(10log10(b / a)); den += a
+        fl = m * 10^(-range_db / 10)
+        (isfinite(a) && isfinite(b) && a >= fl) || continue
+        b = max(b, fl)
+        w = weighted ? a : 1.0
+        num += w * abs(10log10(b / a)); den += w
     end
     return num / den
 end

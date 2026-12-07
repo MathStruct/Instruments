@@ -133,6 +133,9 @@ using Random: Xoshiro
         @test argmax(replace(E[:, 15], NaN => 0.0)) == k
         @test envelope_error(E, E) == 0
         @test envelope_error(E, 4 .* E) ≈ 10log10(4)
+        F = copy(E); F[k, :] .*= 4                                  # only the loud band off
+        @test envelope_error(E, F; weighted = false) < envelope_error(E, F)
+        @test envelope_error(E, zeros(size(E)); range_db = 50) <= 50          # an empty model costs at most the range
     end
 
     @testset "band_coherence: one source vs unrelated noise" begin
