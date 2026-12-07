@@ -261,7 +261,7 @@ fn segmented_host_block_keeps_the_same_coefficients_until_the_next_block() {
 fn worker_applies_the_last_request_and_coalesces_a_burst() {
     let model = PianoModelV5::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-07-r3"),
+            .join("../../models/piano/salamander-c5/2026-12-07-r4"),
     )
     .unwrap();
     let bound = Duration::from_millis(20);
@@ -533,7 +533,7 @@ fn worker_applies_note_edits_and_coalesces_a_drag() {
     let mut engine = PianoEngine::new(
         &PianoModelV5::load(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../models/piano/salamander-c5/2026-12-07-r3"),
+                .join("../../models/piano/salamander-c5/2026-12-07-r4"),
         )
         .unwrap(),
     )
@@ -590,6 +590,31 @@ fn contact_factor_scales_the_contact_length() {
     engine.event(STRIKE);
     assert!((engine.keys[39].len - 2.0 * len).abs() < 1e-9);
     drop(model);
+}
+
+/// T-065 (review): the attack's voice rises over the same contact as the modes, the editor's
+/// contact factor included.
+#[test]
+fn attack_follows_the_edited_contact_length() {
+    let model = PianoModelV5::load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../models/piano/salamander-c5/2026-12-07-r4"),
+    )
+    .unwrap();
+    let mut engine = PianoEngine::new(&model).unwrap();
+    engine.prepare(RATE, 512);
+    for factor in [1.0, 2.0] {
+        let settings = Settings {
+            contact: factor,
+            ..Settings::default()
+        };
+        engine.prepare_settings(RATE, settings, None, None);
+        engine.event(STRIKE);
+        let len = engine.keys[39].len;
+        assert!(len > 0.0);
+        let bank = engine.attack.as_ref().expect("the model has an attack");
+        assert_eq!(bank.contact_len(39), len, "factor {factor}");
+    }
 }
 
 mod pedals;

@@ -14,7 +14,7 @@ const K: usize = 39; // C4's key index
 
 fn salamander() -> PianoModel {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5/2026-12-07-r3");
+        .join("../../models/piano/salamander-c5/2026-12-07-r4");
     PianoModel::new(&PianoModelV5::load(&path).unwrap()).unwrap()
 }
 

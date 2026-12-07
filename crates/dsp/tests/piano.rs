@@ -13,7 +13,7 @@ use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV5};
 static ALLOC: AllocDisabler = AllocDisabler;
 
 fn model_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r3")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r4")
 }
 
 fn model() -> &'static (PianoModelV5, PianoGolden) {
@@ -335,6 +335,10 @@ const MAX_ONSET_STEP_RATIO: f32 = 1.25;
 /// first sample after a note-on is below 1 % of the note's peak (format v1's impulse: 44–99 %),
 /// and the steps up to the end of the hammer contact stay within [`MAX_ONSET_STEP_RATIO`] of
 /// the largest step after it.
+/// The attack's largest sample over the hammer contact's first quarter, relative to its largest
+/// over the following contact length (T-065).
+const MAX_EARLY_ATTACK: f32 = 0.2;
+
 #[test]
 fn notes_start_without_a_click() {
     let rate = 48_000.0;
@@ -380,6 +384,39 @@ fn notes_start_without_a_click() {
                 onset <= MAX_ONSET_STEP_RATIO * after,
                 "key {key}, velocity {velocity}: onset step {onset:.3e} > later step {after:.3e} \
                  (contact {:.2} ms)",
+                1e3 * contact
+            );
+            // T-065: the attack's noise rises with the contact, it does not sound before the
+            // modes: the whole note's first sample is silent too, and over the contact's first
+            // quarter the noise stays within [`MAX_EARLY_ATTACK`] of its level over the next
+            // contact length (C(1/4) = 0.09; an attack from the strike on gave 0.3–1.1)
+            let full = render(
+                &mut engine(rate),
+                64,
+                len,
+                &[(t0, Event::NoteOn { key, velocity })],
+            );
+            let first = full[0][t0].abs().max(full[1][t0].abs());
+            assert!(
+                first == 0.0,
+                "key {key}, velocity {velocity}: first sample with the attack {first:.2e}"
+            );
+            let attack: Vec<Vec<f32>> = (0..2)
+                .map(|c| full[c].iter().zip(&y[c]).map(|(a, b)| a - b).collect())
+                .collect();
+            let quarter = ((contact * rate) / 4.0).floor() as usize;
+            let level = |r: std::ops::Range<usize>| {
+                attack
+                    .iter()
+                    .flat_map(|ch| ch[r.clone()].iter())
+                    .fold(0.0f32, |m, v| m.max(v.abs()))
+            };
+            let early = level(t0..t0 + quarter + 1);
+            let later = level(end..end + (end - t0));
+            assert!(
+                early <= MAX_EARLY_ATTACK * later,
+                "key {key}, velocity {velocity}: attack {early:.2e} in the contact's first \
+                 quarter, {later:.2e} after it (contact {:.2} ms)",
                 1e3 * contact
             );
         }

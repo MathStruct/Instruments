@@ -8,11 +8,15 @@
 //!   direct form II, `f64`, scaled to unit output power ([`BandFilter`]); bands whose upper edge
 //!   reaches 0.45 of the rate are not played;
 //! - per key one voice: from the strike, each channel's and band's power is linear between the
-//!   envelope's points `step` apart, and the voice is silent from the last point on; a band's
-//!   gain is $\sqrt{\sum_\text{voices} p}$, applied after its filter;
+//!   envelope's points `step` apart, times $C(n/L)^2$ over the key's hammer contact ($n$ samples
+//!   since the strike, $L$ the contact's length, [`super::contact::hann_rise`]; T-065), and the
+//!   voice is silent from the last point on; a band's gain is $\sqrt{\sum_\text{voices} p}$,
+//!   applied after its filter;
 //! - a sample at which no voice sounds advances nothing (no generator, no filter).
 
 use instruments_model_format::piano::KEYS;
+
+use super::contact::hann_rise;
 
 /// Third-octave quality factor: $\sqrt{2^{1/3}}/(2^{1/3} - 1)$.
 pub fn attack_q() -> f64 {
@@ -199,6 +203,10 @@ pub struct AttackBank {
     live: [usize; KEYS],
     at: [usize; KEYS],
     frac: [f64; KEYS],
+    /// Per key: its hammer contact's length in samples (≤ 0: none).
+    len: [f64; KEYS],
+    /// Per voice sounding at this sample: its contact's power factor $C(n/L)^2$.
+    gate: [f64; KEYS],
 }
 
 impl AttackBank {
@@ -229,6 +237,8 @@ impl AttackBank {
             live: [0; KEYS],
             at: [0; KEYS],
             frac: [0.0; KEYS],
+            len: [0.0; KEYS],
+            gate: [1.0; KEYS],
         }
     }
 
@@ -237,9 +247,11 @@ impl AttackBank {
         &mut self.p[k * self.per_key..(k + 1) * self.per_key]
     }
 
-    /// (Re)starts key `k`'s voice from the strike.
-    pub fn start(&mut self, k: usize) {
+    /// (Re)starts key `k`'s voice from the strike, rising over a hammer contact `len` samples
+    /// long (≤ 0: at once).
+    pub fn start(&mut self, k: usize, len: f64) {
         self.n[k] = 0;
+        self.len[k] = len;
     }
 
     /// Silences every voice and restarts the noise as at [`Self::new`]: generators from their
@@ -251,6 +263,12 @@ impl AttackBank {
             *st = [0.0; 4];
             *rng = noise_seed(i / nb, i % nb);
         }
+    }
+
+    /// Key `k`'s contact length in samples, as its last [`Self::start`] set it.
+    #[cfg(test)]
+    pub(crate) fn contact_len(&self, k: usize) -> f64 {
+        self.len[k]
     }
 
     /// Silences key `k`'s voice.
@@ -287,6 +305,13 @@ impl AttackBank {
                 let m = u.floor();
                 self.at[sounding] = k * self.per_key + m as usize;
                 self.frac[sounding] = u - m;
+                let len = self.len[k];
+                self.gate[sounding] = if len > 0.0 && (n as f64) < len {
+                    let c = hann_rise(n as f64 / len);
+                    c * c
+                } else {
+                    1.0
+                };
                 sounding += 1;
                 self.n[k] = if (n + 1) as f64 >= self.nend {
                     -1
@@ -306,9 +331,13 @@ impl AttackBank {
                     let z = f.step(&mut self.st[s], noise_value(self.rng[s]));
                     let row = s * nt;
                     let mut pw = 0.0;
-                    for (&at, &rr) in self.at[..sounding].iter().zip(&self.frac[..sounding]) {
+                    for ((&at, &rr), &g) in self.at[..sounding]
+                        .iter()
+                        .zip(&self.frac[..sounding])
+                        .zip(&self.gate[..sounding])
+                    {
                         let i = at + row;
-                        pw += (1.0 - rr) * self.p[i] + rr * self.p[i + 1];
+                        pw += g * ((1.0 - rr) * self.p[i] + rr * self.p[i + 1]);
                     }
                     acc += pw.sqrt() * f.scale * z;
                 }
@@ -420,7 +449,7 @@ mod tests {
         let m = model();
         let mut bank = AttackBank::new(&m, 48_000.0);
         m.power(57.0, (0, 0.0, 0.0), 0.36, 0.0, bank.powers_mut(36));
-        bank.start(36);
+        bank.start(36, 0.0);
         let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
         bank.process(&mut l, &mut r);
         // 3 · 2 ms = 288 samples, then silence
@@ -430,9 +459,39 @@ mod tests {
         // silenced, it starts over: the same strike renders the same samples
         bank.silence();
         m.power(57.0, (0, 0.0, 0.0), 0.36, 0.0, bank.powers_mut(36));
-        bank.start(36);
+        bank.start(36, 0.0);
         let (mut l2, mut r2) = (vec![0.0f32; 512], vec![0.0f32; 512]);
         bank.process(&mut l2, &mut r2);
         assert_eq!((l, r), (l2, r2));
+    }
+
+    /// T-065: a voice rises with the hammer contact: over a contact `L` samples long its
+    /// amplitude is $C(n/L)$ times the voice's without contact (the same noise, the same
+    /// filters), silent at the strike's own sample and equal from the contact's end on.
+    #[test]
+    fn a_voice_rises_with_the_hammer_contact() {
+        let m = model();
+        let play = |len: f64| {
+            let mut bank = AttackBank::new(&m, 48_000.0);
+            m.power(57.0, (0, 0.0, 0.0), 0.36, 0.0, bank.powers_mut(36));
+            bank.start(36, len);
+            let (mut l, mut r) = (vec![0.0f32; 400], vec![0.0f32; 400]);
+            bank.process(&mut l, &mut r);
+            (l, r)
+        };
+        let (l0, r0) = play(0.0);
+        let len = 96.5;
+        let (l, r) = play(len);
+        assert_eq!((l[0], r[0]), (0.0, 0.0));
+        for n in 0..400 {
+            let g = crate::piano::contact::hann_rise(n as f64 / len) as f32;
+            for (x, x0) in [(l[n], l0[n]), (r[n], r0[n])] {
+                assert!(
+                    (x - g * x0).abs() <= 1e-6 * x0.abs().max(1e-12),
+                    "sample {n}: {x} vs {g} · {x0}"
+                );
+            }
+        }
+        assert_eq!((&l[97..], &r[97..]), (&l0[97..], &r0[97..]));
     }
 }

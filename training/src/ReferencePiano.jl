@@ -583,6 +583,7 @@ end
 mutable struct AttackState
     n::Vector{Int}                  # [K] samples since the strike, −1 = silent
     p::Array{Float64,4}             # [K, C, B, T] power (linear)
+    L::Vector{Float64}              # [K] hammer contact length (samples; ≤ 0 = none), T-065
     bands::Vector{Int}              # the bands played at this rate
     filters::Vector{BandFilter}     # [B]
     st::Array{Float64,3}            # [4, C, B] filter states
@@ -593,10 +594,13 @@ end
 
 function AttackState(A::AttackTable, nch, fs)
     B = length(A.bands); Tn = size(A.power_db, 5)
-    return AttackState(fill(-1, NKEYS), zeros(NKEYS, nch, B, Tn), [b for b in 1:B if band_active(A.bands[b], fs)],
+    return AttackState(fill(-1, NKEYS), zeros(NKEYS, nch, B, Tn), zeros(NKEYS), [b for b in 1:B if band_active(A.bands[b], fs)],
                        [band_filter(fc, fs) for fc in A.bands], zeros(4, nch, B),
                        [noise_seed(c, b) for c in 1:nch, b in 1:B], (Tn - 1) * A.step * fs, A.step * fs)
 end
+
+# T-065: a voice's power factor at `n` samples since its strike, over a contact `L` samples long
+attack_gate(n, L) = L > 0 && n < L ? hann_rise(n / L)^2 : 1.0
 
 # the attack over samples a:b (1-based); a sample with no voice sounding advances nothing
 function attack_span!(y, S::AttackState, a, b)
@@ -616,7 +620,7 @@ function attack_span!(y, S::AttackState, a, b)
             for i in live
                 u = S.n[i] / S.step_n
                 m = floor(Int, u); r = u - m
-                pw += (1 - r) * S.p[i, c, bi, m+1] + r * S.p[i, c, bi, m+2]
+                pw += attack_gate(S.n[i], S.L[i]) * ((1 - r) * S.p[i, c, bi, m+1] + r * S.p[i, c, bi, m+2])
             end
             y[t, c] += sqrt(pw) * fl.scale * z
         end
@@ -668,9 +672,10 @@ function render_events(T::PianoTables, events::AbstractVector{Event}, nsamples::
                     ks.k = 0
                 end
                 ks.struck = true; ks.held = true
-                if att !== nothing                             # T-063: the attack's voice (re)starts
+                if att !== nothing                             # T-063: the attack's voice (re)starts,
                     att.p[i, :, :, :] .= exp10.(attack_db(T, e.key, e.vel) ./ 10)
                     att.n[i] = 0
+                    att.L[i] = ks.L                            # rising with the contact (T-065)
                 end
             elseif e.kind == OFF
                 st[e.key-FIRST_KEY+1].held = false

@@ -200,7 +200,7 @@ fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) {
 
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5/2026-12-07-r3");
+        .join("../../models/piano/salamander-c5/2026-12-07-r4");
     let model = PianoModelV5::load(&dir).expect("model");
     let spans = key_spans(&model);
     let mut e = PianoEngine::new(&model).expect("engine");

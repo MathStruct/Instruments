@@ -361,5 +361,25 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
         ev = [Event(10, ON, 60, 70.0), Event(200, ON, 60, 70.0)]
         d = render_events(Ta, ev, N) .- render_events(T0, ev, N)
         @test maximum(abs, d[201:end, :]) > 0 && all(isfinite, d)
+        # T-065: the voice rises with the key's hammer contact: C(n/L) times the voice without
+        # contact, silent at the strike's sample, the same from the contact's end on
+        Tc = with_contact(T0, fill(0.002, 4, 88))
+        L = RP.contact_s(Tc, 60, 70.0) * fs
+        ev = [Event(30, ON, 60, 70.0)]
+        d0 = render_events(Ta, ev, N) .- render_events(T0, ev, N)
+        dc = render_events(with_attack(Tc, A), ev, N) .- render_events(Tc, ev, N)
+        g = [RP.hann_rise((t - 31) / L) for t in 1:N]
+        @test all(dc[31, :] .== 0) && maximum(abs, d0[31, :]) > 0
+        @test maximum(abs.(dc .- g .* d0)) < 1e-12
+        @test maximum(abs.(dc[31+ceil(Int, L):end, :] .- d0[31+ceil(Int, L):end, :])) < 1e-12
+        # a re-strike of the sounding key rises over its own contact (review: not the first strike's)
+        Tv = with_contact(T0, repeat([0.004, 0.003, 0.002, 0.001], 1, 88))
+        ev = [Event(30, ON, 60, 50.0), Event(300, ON, 60, 120.0)]
+        L2 = RP.contact_s(Tv, 60, 120.0) * fs
+        @test L2 < RP.contact_s(Tv, 60, 50.0) * fs - 10
+        d0 = render_events(Ta, ev, N) .- render_events(T0, ev, N)
+        dv = render_events(with_attack(Tv, A), ev, N) .- render_events(Tv, ev, N)
+        g2 = [RP.hann_rise((t - 301) / L2) for t in 301:N]
+        @test maximum(abs.(dv[301:end, :] .- g2 .* d0[301:end, :])) < 1e-12
     end
 end

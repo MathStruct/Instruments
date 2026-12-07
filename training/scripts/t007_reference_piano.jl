@@ -22,7 +22,7 @@ using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")
 const PARTIALS38 = joinpath(T006, "t038_partials.csv")
-const MODEL_VERSION = "2026-12-07-r3"           # format v5; r3: T-064 six layers (v1, v2 from T-051); r2: T-063 parametric attack (2026-12-07: T-062 fast fourth component; 2026-12-04: T-035 tilt; 2026-12-03: T-050 level below the first layer; 2026-12-02: T-042 contact, T-039 dampers)
+const MODEL_VERSION = "2026-12-07-r4"           # format v5; r4: T-065 attack rises with the contact (r3 tables, new golden); r3: T-064 six layers (v1, v2 from T-051); r2: T-063 parametric attack (2026-12-07: T-062 fast fourth component; 2026-12-04: T-035 tilt; 2026-12-03: T-050 level below the first layer; 2026-12-02: T-042 contact, T-039 dampers)
 const MODEL_DIR = joinpath(ROOT, "models", "piano", "salamander-c5", MODEL_VERSION)
 const LAYER_VEL = [40.0, 60.5, 92.5, 124.0]        # H3: middle of each layer's MIDI range (SFZ)
 # T-051/T-064: Salamander v1 and v2 as excitation layers of their own (fitted with the rates held,

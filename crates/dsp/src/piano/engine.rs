@@ -364,7 +364,8 @@ impl PianoEngine {
         // T-047: the instrument's and the note's factor on the contact time
         let factor = set.contact.get(k).copied().unwrap_or(1.0);
         let len = self.model.contact_s(k, midi_velocity) * factor * self.sample_rate;
-        // T-063: the attack's voice (re)starts, at the same velocity and with the note's level edit
+        // T-063: the attack's voice (re)starts, at the same velocity and with the note's level
+        // edit, rising with the same contact as the modes (T-065)
         if let (Some(bank), Some(model)) = (&mut self.attack, &self.model.attack) {
             model.power(
                 f64::from(FIRST_MIDI) + k as f64,
@@ -373,7 +374,7 @@ impl PianoEngine {
                 f64::from(set.level.get(k).copied().unwrap_or(0.0)),
                 bank.powers_mut(k),
             );
-            bank.start(k);
+            bank.start(k, len);
         }
         let ks = &mut self.keys[k];
         ks.len = len;
