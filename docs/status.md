@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-063-parametric-attack|T-063]] done** (model `salamander-c5` 2026-12-07-r2, **format v5**): the knock and ring after the strike as noise in 28 third-octave bands, a power envelope per sampled key, layer and mic over 0.5 s (10 ms steps), fitted from T-012's residual; engine `dsp::piano::attack::AttackBank` (shared filterbank, one voice per key, allocation-free). Treble 0–0.3 s error 9.3 → 4.2 dB (6.1 between sampled keys, recorded sample 5.2); elsewhere ±0.1 dB. Test side effects (on the page): tuning tolerance 2 cents, restrike/click tests on a model without attack, worker-latency test best of 3. The attack's cost on the Pi is not measured yet. Still open from T-062: the soft pedal's strike level (depth 9 gives 8.3 dB on C4).
+**[[t-051-soft-layers-refit-experiment|T-051]] results in** (experiment, nothing shipped): Salamander v1 and v2 fitted as excitation layers of their own on T-037's 30 keys with the rates held (driver `training/scripts/t051_soft_layers.jl`, ~15 min on 8 threads), a six-layer model built to `data/t051/model/` (+37 %, no engine change), compared with the shipped tilt law. The six layers reach the fitted layers' accuracy at v1/v2; the tilt law is 3–7 dB worse per partial from A2 to F#5 (table on the page). Side fix: T-036's start values no longer take the log of a negative rate for soft partials.
 
 ## Next task
 
-No task is asked for. Unblocked: T-056, T-057 (mechanical noises; the attack's noise bank could carry them), T-058 (physical strings, format v6, the modal board from T-012), T-051, T-030. Worth doing soon: measure the attack bank on the Pi (T-028's `pi_passage`).
+**The maintainer:** listen to `data/t051/renders/` (in the `Instruments-codex` worktree; C2, C4, A4, F#5 at MIDI 13 and 30, both models and the recordings) and decide on the page's recommendation (ship the six layers as a follow-up task, or keep the tilt law). Otherwise unblocked: T-056, T-057, T-058, T-030; worth doing soon: measure the attack bank on the Pi (T-028's `pi_passage`).
 
-- **Read for that:** the chosen task's page, [[piano-notes|Piano notes]] for piano tasks. `data/t012/` and `data/t063/` are not in git: refitting the attack needs the T-012 residual run (~4 h) and `t012_analyse.jl` first; the fitted table is committed in `training/results/salamander/t063_attack/`.
+- **Read for that:** the chosen task's page, [[piano-notes|Piano notes]] for piano tasks. `data/t012/`, `data/t063/`, `data/t051/` are not in git: `t051_soft_layers.jl fit` rebuilds T-051's checkpoints from the committed curves (`model`, `compare` after it); the fitted tables are committed in `training/results/salamander/t051_*.csv`.
 
 ## Hints for the next session
 

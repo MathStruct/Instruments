@@ -326,3 +326,29 @@ of brick-wall third-octave band signals (dB, the same scale for all columns of a
 - **t012_candidates.csv** — per sample and mic: the band-envelope error against the recording (dB,
   0–0.3 s and 0.3–2 s, energy-weighted and unweighted) of the reference piano and of the refit, alone
   and with candidate A (the nearest key's residual) or B (the modal design) added.
+
+## T-051 — two soft excitation layers
+
+`training/scripts/t051_soft_layers.jl fit` writes the fitted v1/v2 samples. `model` builds
+the six-layer model in `data/t051/model/`. `compare` measures both model files and writes
+listening renders under `data/t051/renders/`. `smoke` puts its two-key outputs entirely
+under `data/t051/smoke/`.
+
+- **t051_partials.csv** uses the `t038_partials.csv` columns and units. `velocity` is the
+  Salamander layer (1 or 2), `channel` is the mic (1 or 2), and `n` is the partial number.
+  `f_hz` and `beat_hz` are in Hz, `t_on_ms` is in ms from the fit window start,
+  `a_*_db` and `phi_*` are component levels in dB and phases in radians at that onset, and
+  `sigma_p` and `sigma_s` are decay rates in 1/s.
+- **t051_fast.csv** uses the `t062_fast.csv` columns and units for partials 1–2. It includes
+  the held `sigma_f` rate in 1/s and the four refitted onset amplitudes and phases. `resid_db`
+  and `resid3_db` are residual-to-signal power in dB for the four- and three-component fits.
+  `use` is T-062 step 3's two-mic acceptance flag for that sample and partial.
+- **t051_compare.csv** has one row per `note`, MIDI `key`, Salamander `layer`, mapped
+  `midi_velocity`, mic `channel`, and `model` (`shipped` or `six`). `partials` counts
+  the T-006 partials with onset levels that the model also has (both models share the modal
+  basis; a recorded partial above the model's count is left out). `rms_db` compares the dB of
+  summed prompt and slow magnitudes at onset, including the model's mic gains. `tilt_error_db_per_octave` subtracts the recording's
+  slope from the model's slope, each measured on the level difference from its own v4.
+  It uses T-035's Huber slope over common partials through number 12 and is `NaN` when
+  fewer than four qualify. `band_error_db` is the model's level minus the recording's
+  level using T-050's 10–110 ms window and bands around harmonics 1–6 below 5 kHz, per mic.

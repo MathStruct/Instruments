@@ -93,7 +93,7 @@ function start_values(note, vel, ch, fs; t0 = PRE)
         σs < 1e-3 && push!(nondecaying, ns[i])
         ds[i] = log(max(σs, 1e-3) / (αs + βs * fn[i]^2))
         σp = num(r, "sigma_p")
-        dp[i] = k >= 2 && σp > σs ? log((σp - max(σs, 1e-3)) / (αd + βd * fn[i]^2)) : 0.0
+        dp[i] = k >= 2 && σp > max(σs, 1e-3) ? log((σp - max(σs, 1e-3)) / (αd + βd * fn[i]^2)) : 0.0
     end
     common = (; f0, B, alpha_s = αs, beta_s = βs, alpha_d = αd, beta_d = βd, t0, tau = 0.001,
               a_p, a_s, a_b, phi_p = φp, phi_s = zeros(np), phi_b = φb, f_b = fb)

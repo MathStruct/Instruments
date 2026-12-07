@@ -39,10 +39,9 @@ layer_vel(L) = LAYER_VEL[findfirst(==(L), LAYERS)]
 # ---------------------------------------------------------------------------------------
 # export: stage EB's per-sample parameters, amplitudes and phases at the onset (H4)
 
-function export_partials()
-    d = load_thetas(joinpath(OUT38, "env_b.csv"))
+function export_partials(d = load_thetas(joinpath(OUT38, "env_b.csv")), path = PARTIALS38)
     ks = sort(collect(keys(d)); by = k -> (note_midi(k[1]), k[2]))
-    open(PARTIALS38, "w") do io
+    open(path, "w") do io
         println(io, "note,velocity,channel,n,f_hz,t_on_ms,a_p_db,sigma_p,phi_p,a_s_db,sigma_s,phi_s,a_b_db,beat_hz,phi_b")
         for (note, vel) in ks
             θ = d[(note, vel)]
@@ -57,7 +56,7 @@ function export_partials()
             end
         end
     end
-    println("wrote $(PARTIALS38): $(length(ks)) samples")
+    println("wrote $(path): $(length(ks)) samples")
 end
 
 # T-062: the fast fourth component of partials 1–2 (`t062_fast.jl fit`): its rate over the keys
@@ -78,13 +77,13 @@ function fast_law(law = TOML.parsefile(FAST_TOML))
 end
 
 "The fitted samples from `t038_partials.csv`; with `fast`, partials 1–2 from `t062_fast.csv` with four components (T-062)."
-function load_samples38(; fast = has_fast())
-    rows = read_csv(PARTIALS38)
+function load_samples38(; fast = has_fast(), partials_path = PARTIALS38, fast_path = FAST_CSV)
+    rows = read_csv(partials_path)
     groups = Dict{Tuple{String,Int},Vector{Dict{SubString{String},SubString{String}}}}()
     for r in rows
         push!(get!(groups, (r["note"], parse(Int, r["velocity"])), []), r)
     end
-    fast_amplitudes = fast ? load_fast() : nothing
+    fast_amplitudes = fast ? load_fast(fast_path) : nothing
     out = SampleFit[]
     for ((note, vel), rs) in sort(collect(groups); by = g -> (note_midi(g[1][1]), g[1][2]))
         m = maximum(parse(Int, r["n"]) for r in rs)
@@ -113,9 +112,9 @@ end
 the strike (fitted with T-038's beat held) and whether partial n uses them (`use`: the fit describes its band and the fast component helps; otherwise T-038's three
 components stay, with no fast one).
 """
-function load_fast()
+function load_fast(path = FAST_CSV)
     d = Dict{Tuple{String,Int},Tuple{Array{ComplexF64,3},Vector{Bool}}}()
-    for r in read_csv(FAST_CSV)
+    for r in read_csv(path)
         A, use = get!(d, (r["note"], parse(Int, r["velocity"])), (zeros(ComplexF64, 2, FAST, FAST_PARTIALS), falses(FAST_PARTIALS)))
         c = parse(Int, r["channel"]); n = parse(Int, r["n"])
         use[n] = r["use"] == "1"
@@ -147,7 +146,7 @@ function contact_law(key, vel)
 end
 
 "The contact table [V, K] at the layers' velocities, rounded to `Float32` as the model file holds it."
-contact_table() = [Float64(Float32(contact_law(k, v))) for v in LAYER_VEL, k in FIRST_KEY:FIRST_KEY+87]
+contact_table(layer_vel = LAYER_VEL) = [Float64(Float32(contact_law(k, v))) for v in layer_vel, k in FIRST_KEY:FIRST_KEY+87]
 
 # T-063: the parametric attack (`t063_attack.jl fit`): band powers of the residual's first 0.5 s
 const ATTACK_TABLE = joinpath(T006, "t063_attack")
@@ -166,12 +165,13 @@ The tables of the reference: T-038's samples (with T-062's fast component where 
 damper `law`, the `contact` law; with `attack` T-063's table (only the model's build asks for it:
 the analyses of the partials leave it out).
 """
-function build_tables(samples = nothing, C = curves(); law = damper_law(), contact = true, fast = has_fast(), attack = false)
+function build_tables(samples = nothing, C = curves(); law = damper_law(), contact = true, fast = has_fast(),
+                      attack = false, layers = LAYERS, layer_vel = LAYER_VEL, basis_layers = layers)
     samples === nothing && (samples = load_samples38(; fast))
     rate = law === nothing ? nothing : (k, f) -> damper_rate(law, k, f)
-    T, resid = expand(samples, C; layers = LAYERS, layer_vel = LAYER_VEL, fs_ref = FS, damped_rate = rate,
+    T, resid = expand(samples, C; layers, layer_vel, basis_layers, fs_ref = FS, damped_rate = rate,
                       fast_rate = size(samples[1].A, 2) == FAST ? fast_law() : nothing)
-    contact && (T = with_contact(T, contact_table()))
+    contact && (T = with_contact(T, contact_table(layer_vel)))
     attack && (T = with_attack(T, attack_table()))
     return T, resid
 end
@@ -225,10 +225,10 @@ function manifest(T)
                  Dict("placeholder" => false))
 end
 
-function render_wav(T, name, events, seconds)
+function render_wav(T, name, events, seconds; out = OUT7)
     y = render_events(T, events, round(Int, seconds * FS))
     pk = maximum(abs, y)
-    write_wav(joinpath(OUT7, name), y ./ max(pk / 0.5, 1.0), FS)
+    write_wav(joinpath(out, name), y ./ max(pk / 0.5, 1.0), FS)
     return pk
 end
 

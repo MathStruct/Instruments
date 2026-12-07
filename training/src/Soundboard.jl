@@ -390,7 +390,8 @@ partner can come close to the slow component, and without it the two then cancel
 amplitudes, which no smoothed table reproduces. Held (`beat_free = false`), the beat stays the
 one a table renders: the amplitudes of slow and partner are only right for their own beat.
 """
-function fast_refit(x::AbstractVector, fs, t0, L, f, b, σp, σs; halfwidth, σf = nothing, σf_max = 80.0, maxdf = 0.0, beat_free = true, ridge = 1e-4)
+function fast_refit(x::AbstractVector, fs, t0, L, f, b, σp, σs; halfwidth, σf = nothing,
+                    σf_max = 80.0, maxdf = 0.0, beat_free = true, ridge = 1e-4, refine_iters = 200)
     n0 = ceil(Int, t0)
     seg = Float64.(x[n0:end]); M = length(seg)
     τ0 = (n0 - t0) / fs
@@ -414,7 +415,7 @@ function fast_refit(x::AbstractVector, fs, t0, L, f, b, σp, σs; halfwidth, σf
         v = err(par(p)...)
         for scale in (1.0, 0.3, 0.1, 0.03)
             cr = corrs_s(rates(par(p)...), ks, M, fs, gL)
-            p = nelder_mead(q -> err(par(q)...; corrs = cr), p, scale .* step0; iters = 200)
+            p = nelder_mead(q -> err(par(q)...; corrs = cr), p, scale .* step0; iters = refine_iters)
             vn = err(par(p)...); vn > 0.9999v && scale < 0.3 && break
             v = min(v, vn)
         end
@@ -449,7 +450,8 @@ function fast_refit(x::AbstractVector, fs, t0, L, f, b, σp, σs; halfwidth, σf
     elseif free
         ℓf = log(σf)
         cr = corrs_s(rates(ff, bb, (ℓf,)), ks, M, fs, gL)
-        ff, bb = Tuple(nelder_mead(q -> err(q[1], q[2], (ℓf,); corrs = cr), [ff, bb], [0.1maxdf, beat_free ? 0.1maxdf : 0.0]; iters = 200))
+        ff, bb = Tuple(nelder_mead(q -> err(q[1], q[2], (ℓf,); corrs = cr), [ff, bb],
+                                  [0.1maxdf, beat_free ? 0.1maxdf : 0.0]; iters = refine_iters))
     end
     bb = hold(bb)
     e, c = solve(cols(ff, bb, (log(σf),)), z; ridge)

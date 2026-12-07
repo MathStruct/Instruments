@@ -110,4 +110,5 @@ end
     include("velocityfit.jl")
     include("soundboard.jl")
     include("attack.jl")
+    include("t051_soft_layers.jl")
 end

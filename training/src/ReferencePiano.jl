@@ -247,9 +247,11 @@ end
 # `factor = :partial`: one excitation per partial and layer, E = the norm of the partial's
 # amplitudes over mics and components; G[c, s] = the reference layer's amplitudes / their norm.
 # Keeps each layer's balance of components (and their cancellations) as the reference layer has it.
+partial_norm(A, n) = sqrt(sum(abs2, view(A, :, :, n)))
+partial_excitation(A, S) = [db(partial_norm(A, n)) for s in 1:S, n in 1:size(A, 3)]
+
 function keyfit_partial(key, amps, m, nch, S)
-    nrm(A, n) = sqrt(sum(abs2, view(A, :, :, n)))
-    Edb = Dict(L => [db(nrm(A, n)) for s in 1:S, n in 1:size(A, 3)] for (L, (A, _)) in amps)
+    Edb = Dict(L => partial_excitation(A, S) for (L, (A, _)) in amps)
     Gdb = zeros(nch, S, m); Gph = zeros(nch, S, m); fb = zeros(m)
     resid = NTuple{2,Float64}[]
     peak = Dict(L => maximum(db, A) for (L, (A, _)) in amps)
@@ -259,7 +261,7 @@ function keyfit_partial(key, amps, m, nch, S)
         fb[n] = amps[ref][2][n]
         Ar = amps[ref][1]
         for s in 1:S, c in 1:nch
-            g = Ar[c, s, n] / nrm(Ar, n)
+            g = Ar[c, s, n] / partial_norm(Ar, n)
             Gdb[c, s, n] = db(g); Gph[c, s, n] = angle(g)
         end
         for L in Ls, s in 1:S, c in 1:nch
@@ -301,21 +303,37 @@ or above `fs_ref/2` are dropped, a partner at or above it is silenced. `damped_r
 gives a partial's rate with the damper down (T-039; all three components of the partial get it,
 or their free rate if that is faster); without it, the placeholder `DAMPED_T60`. Also returns
 the per-key factorisation residuals (dB).
+
+Use `basis_layers` to keep the modal basis and excitation of existing layers when adding
+new ones. The added layers supply excitation on that basis only.
 """
 function expand(samples::Vector{SampleFit}, C::Curves; layers = [4, 8, 12, 16],
                 layer_vel = [40.0, 60.5, 92.5, 124.0], fs_ref = 48000.0, nch = 2, factor = :partial,
-                damped_rate = nothing, fast_rate = nothing)
-    skeys = sort(unique(s.key for s in samples))
+                damped_rate = nothing, fast_rate = nothing, basis_layers = layers)
+    added_layers = setdiff(layers, basis_layers)
+    isempty(added_layers) || factor === :partial || throw(ArgumentError("added layers need partial factorisation"))
+    basis = isempty(added_layers) ? samples : filter(s -> s.layer in basis_layers, samples)
+    skeys = sort(unique(s.key for s in basis))
     S = size(samples[1].A, 2)
     S == NCOMP || (S == FAST && fast_rate !== nothing) || throw(ArgumentError("$S components need fast_rate (T-062)"))
-    kf = Dict(k => keyfit(filter(s -> s.key == k, samples); nch, factor) for k in skeys)
+    kf = Dict(k => keyfit(filter(s -> s.key == k, basis); nch, factor) for k in skeys)
+    available = Dict(L => Set(s.key for s in samples if s.layer == L) for L in layers)
     # per sampled key, full excitation tables for every layer: [V][S, m]
     Efull = Dict{Int,Vector{Matrix{Float64}}}()
     for k in skeys
         f = kf[k]
         Efull[k] = Vector{Matrix{Float64}}(undef, length(layers))
+        E = f.Edb
+        if !isempty(added_layers)
+            E = copy(E)
+            for sample in samples
+                sample.key == k && sample.layer in added_layers || continue
+                E[sample.layer] = partial_excitation(sample.A, S)
+            end
+        end
         for (v, L) in enumerate(layers)
-            haskey(f.Edb, L) && (Efull[k][v] = fill_partials(f.Edb, L, f.m, layers))
+            source = L in added_layers ? E : f.Edb
+            haskey(source, L) && (Efull[k][v] = fill_partials(source, L, f.m, layers))
         end
     end
     for k in skeys, (v, L) in enumerate(layers)
@@ -323,7 +341,8 @@ function expand(samples::Vector{SampleFit}, C::Curves; layers = [4, 8, 12, 16],
         f = kf[k]
         ref = first(L2 for L2 in (REF_ORDER..., layers...) if haskey(f.Edb, L2))
         vr = findfirst(==(ref), layers)
-        near = argmin(k2 -> (abs(k2 - k), k2), [k2 for k2 in skeys if haskey(kf[k2].Edb, L) && haskey(kf[k2].Edb, ref)])
+        near = argmin(k2 -> (abs(k2 - k), k2),
+                      [k2 for k2 in skeys if k2 in available[L] && haskey(kf[k2].Edb, ref)])
         base = Efull[k][vr]
         out = copy(base)
         d = Efull[near][v] .- Efull[near][vr]
