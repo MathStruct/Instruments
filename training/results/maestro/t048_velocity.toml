@@ -5,7 +5,7 @@ onsets = 1136
 pieces = 44
 rms_db = 3.6801048292851015
 rms_db_default_curve = 3.792845371649817
-model = "salamander-c5/2026-12-07"
+model = "salamander-c5/2026-12-07-r2"
 
 # T-050 D2: γ and the Hardest touch together
 curve_gamma = 1.876275067816819
