@@ -12,7 +12,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Next task
 
-No task is asked for. First: the maintainer listens to the refreshed demos for the click. Unblocked: T-056, T-057 (mechanical noises; the attack's noise bank could carry them), T-058 (physical strings, format v6), T-030. Worth doing soon: the attack's soft rows at the top keys (T-065 *Open*), measuring the attack bank on the Pi (T-028's `pi_passage`), rerunning T-048's MAESTRO velocity fit against r4.
+No task is asked for. First: the maintainer listens to the refreshed demos for the click. Unblocked: T-066 (measure the model on MAESTRO performances by context; informs T-056/T-058/T-061), T-056, T-057 (mechanical noises; the attack's noise bank could carry them), T-058 (physical strings, format v6), T-030. Worth doing soon: the attack's soft rows at the top keys (T-065 *Open*), measuring the attack bank on the Pi (T-028's `pi_passage`), rerunning T-048's MAESTRO velocity fit against r4.
 
 - **Read for that:** the chosen task's page, [[piano-notes|Piano notes]] for piano tasks. `data/t012/`, `data/t063/`, `data/t051/` are not in git: refitting the attack needs the T-012 residual run (~4 h) and `t012_analyse.jl` first; `t051_soft_layers.jl fit` rebuilds the soft layers from the committed curves (~15 min); the fitted tables are committed in `training/results/salamander/`.
 

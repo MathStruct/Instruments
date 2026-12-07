@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-066**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-067**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -33,6 +33,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-059** Coupled nonlinear hammer in the engine — after T-058
 - **T-060** Phantom partials in the bass — after T-059
 - **T-061** Fit and validate (M5): differentiable refinement, MAESTRO validation — after T-058, T-022
+- **T-066** Measure the model on performances: where notes in context (overlap, re-strike, pedal) sound wrong, before fitting anything to them — after T-014, T-048
 
 ## [[backlog-electric-piano|Electric piano]]
 
