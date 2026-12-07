@@ -135,7 +135,8 @@ const SHARE_HALFWIDTH = 1.5          # Hz: "at a partial" in the 0.3–2 s span 
     starts_for(T, C, rows, k, c, seg, fs) -> (starts, nfit, nadd)
 
 D3′'s starts for MIDI key `k`, mic `c`: the sample's own T-038 parameters for the partials it
-fitted (unless its frequency is > 20 cents off the reference's: a mis-tracked mic), the
+fitted (unless its frequency is > 20 cents off the reference's, shifted to the sample's own
+fundamental: a mis-tracked partial), the
 reference's for the rest of the table; above the table, the curves' partials up to 0.45 fs where
 the recording's spectrum (`seg`, from the onset) has a peak `ADD_PROMINENCE_DB` above the
 median of its band.
@@ -143,13 +144,16 @@ median of its band.
 function starts_for(T, C, rows, k, c, seg, fs)
     i = k - FIRST_KEY + 1
     own = Dict(parse(Int, r["n"]) => r for r in rows if r["channel"] == string(c))
+    # the table shifted to the sample's own fundamental: a detuned note (C8 is 48 cents above the
+    # curves) keeps its fit, a partial that disagrees with the table's spacing does not
+    detune = haskey(own, 1) ? num(own[1], "f_hz") / T.freq[i, 1, 1] : 1.0
     starts = PartialStart[]
     nfit = 0
     for n in 1:T.npart[i]
         f = T.freq[i, 1, n]
         f < 0.45fs || break
         r = get(own, n, nothing)
-        if r !== nothing && abs(1200log2(num(r, "f_hz") / f)) < 20
+        if r !== nothing && abs(1200log2(num(r, "f_hz") / (detune * f))) < 20
             σp, σs = num(r, "sigma_p"), num(r, "sigma_s")
             push!(starts, PartialStart(num(r, "f_hz"), num(r, "beat_hz"), max(σp, σs), min(σp, σs)))
             nfit += 1
