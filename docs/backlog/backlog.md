@@ -33,7 +33,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-059** Coupled nonlinear hammer in the engine — after T-058
 - **T-060** Phantom partials in the bass — after T-059
 - **T-061** Fit and validate (M5): differentiable refinement, MAESTRO validation — after T-058, T-022
-- **T-066** Measure the model on performances: where notes in context (overlap, re-strike, pedal) sound wrong, before fitting anything to them — after T-014, T-048
 
 ## [[backlog-electric-piano|Electric piano]]
 
@@ -56,3 +55,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: play the editor's keyboard in a DAW ([[t-046-keys-from-the-editor|T-046]]): click and glide in Play, Audition and selection in Edit, zoom, the note picker; a host note and a mouse note on one key.
 - Maintainer: edit a note in the inspector in a DAW ([[t-047-editor-inspector|T-047]]): hear *Tune*, *Level*, *Brightness*, *Sustain*, *Release*, *Hammer contact* on one note; the project's dirty mark; save and reopen; a preset with `[notes]`.
 - Maintainer: MAPS checksums ([[t-014-dataset-download-scripts|T-014]]): registered 2026-12-04, waiting for the access mail; then download ENSTDkCl + ENSTDkAm (ISOL) into `data/maps/`, `download.jl record maps`, paste into `data-sources.toml`.
+- Maintainer: listen to T-066's MAESTRO excerpts in `data/t066/excerpts/*_pair.wav` ([[t-066-performance-error-measure|T-066]]): `onset`, `after_release`, `pedal_down`, `notes_8plus`, `soft_pedal` (recording → 0.6 s silence → render), and confirm whether T-065's refreshed demos click.

@@ -109,6 +109,7 @@ end
     include("pianomodelfile.jl")
     include("velocityfit.jl")
     include("soundboard.jl")
+    include("performanceerror.jl")
     include("attack.jl")
     include("t051_soft_layers.jl")
 end

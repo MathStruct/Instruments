@@ -317,7 +317,7 @@ fn travel(value: u8) -> f32 {
 /// The *Velocity curve* `c` (%) and *Hardest touch* `H` (MIDI) applied to a note-on velocity
 /// `x` in 0..1: `min(1, x · 127 / H)^γ` with `γ = 4^(−c/100)` (T-018 D2, T-050 D2). At the
 /// defaults (0 %, 127) the velocity passes unchanged, bit for bit.
-fn shape_velocity(velocity: f32, curve: f32, hardest: f32) -> f32 {
+pub fn shape_velocity(velocity: f32, curve: f32, hardest: f32) -> f32 {
     let velocity = if hardest < 127.0 {
         (velocity * (127.0 / hardest)).min(1.0)
     } else {

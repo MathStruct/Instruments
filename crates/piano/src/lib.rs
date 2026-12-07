@@ -33,7 +33,7 @@ use clack_plugin::prelude::*;
 use instruments_model_format::piano::PianoModelV5;
 use instruments_params::Theme;
 
-pub use audio::PianoAudioProcessor;
+pub use audio::{PianoAudioProcessor, shape_velocity};
 use gui::{EditorSize, PianoGui};
 use notes::EditorNotes;
 use params::SharedParams;

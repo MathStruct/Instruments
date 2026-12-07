@@ -5,6 +5,12 @@
 //!   `DIR/ogg/<name>.ogg`; writes `DIR/listing.md` (the table the `listening` branch shows).
 //!   `DIR` defaults to `target/demos`.
 //! * `render-demos compose` — writes the pieces written in the repository to `demos/midi/`.
+//! * `render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H]` — one MIDI file, whole,
+//!   through the engine with the plugin's *Velocity curve* `C` (%) and *Hardest touch* `H` applied
+//!   to every strike (T-066: MAESTRO performances against their recordings). Writes
+//!   `OUT_DIR/render.wav` (peak at −1 dBFS; the gain is printed) and `OUT_DIR/events.csv`, the
+//!   engine events as played (`sample,event,key,value`; a strike's value is the shaped velocity).
+//!   Its output is CC BY-NC-SA 4.0 when the MIDI is MAESTRO's: keep it in `data/`.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -15,14 +21,20 @@ use std::time::Instant;
 use instruments_demos::{
     CEILING_DBFS, GAIN_DB, SAMPLE_RATE, SET, compose, midi, render, render_score, wav,
 };
-use instruments_dsp::{PianoEngine, Processor, db_to_gain};
+use instruments_dsp::{Event, PianoEngine, Processor, db_to_gain};
+use instruments_piano::shape_velocity;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("render") => render_all(&args[1..]),
         Some("compose") => compose_all(),
-        _ => Err("usage: render-demos render [--out DIR] [--no-ogg] | render-demos compose".into()),
+        Some("measure") => measure(&args[1..]),
+        _ => Err(
+            "usage: render-demos render [--out DIR] [--no-ogg] | render-demos compose \
+                  | render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H]"
+                .into(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -162,6 +174,70 @@ fn render_all(args: &[String]) -> Result<(), String> {
         }
         println!("encoded → {}", ogg_dir.display());
     }
+    Ok(())
+}
+
+fn measure(args: &[String]) -> Result<(), String> {
+    let mut paths = Vec::new();
+    let (mut curve, mut hardest) = (0.0f32, 127.0f32);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = |name: &str| -> Result<f32, String> {
+            it.next()
+                .and_then(|v| v.parse().ok())
+                .ok_or(format!("{name} needs a number"))
+        };
+        match a.as_str() {
+            "--curve" => curve = value("--curve")?,
+            "--hardest" => hardest = value("--hardest")?,
+            other => paths.push(PathBuf::from(other)),
+        }
+    }
+    let [input, out] = paths.as_slice() else {
+        return Err("measure needs IN.mid and OUT_DIR".into());
+    };
+    let rate = f64::from(SAMPLE_RATE);
+    let bytes = fs::read(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let mut score = midi::read(&bytes, rate).map_err(|e| format!("{}: {e}", input.display()))?;
+    for timed in &mut score.events {
+        if let Event::NoteOn { velocity, .. } = &mut timed.event {
+            // as the plugin's audio thread does with a host's note-on
+            *velocity = shape_velocity(velocity.max(f32::MIN_POSITIVE), curve, hardest)
+                .max(f32::MIN_POSITIVE);
+        }
+    }
+    let model = instruments_piano::model::model().map_err(|e| format!("model: {e:?}"))?;
+    let mut engine = PianoEngine::new(model).map_err(|e| format!("engine: {e:?}"))?;
+    engine.prepare(rate, render::BLOCK);
+    let (l, r) = render_score(&mut engine, &score, None);
+    let gain = db_to_gain(CEILING_DBFS) / render::peak(&l, &r).max(1e-12);
+
+    fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let wav_path = out.join("render.wav");
+    fs::write(&wav_path, wav::wav24(SAMPLE_RATE, &l, &r, gain))
+        .map_err(|e| format!("{}: {e}", wav_path.display()))?;
+    let (events, _) = midi::arrange(&score, None, rate);
+    let mut csv = String::from("sample,event,key,value\n");
+    for t in &events {
+        let (name, key, value) = match t.event {
+            Event::NoteOn { key, velocity } => ("on", i32::from(key), velocity),
+            Event::NoteOff { key } => ("off", i32::from(key), 0.0),
+            Event::Sustain(v) => ("sustain", -1, v),
+            Event::Sostenuto(down) => ("sostenuto", -1, f32::from(u8::from(down))),
+            Event::Soft(v) => ("soft", -1, v),
+            Event::AllNotesOff => ("all_off", -1, 0.0),
+            Event::Gain(g) => ("gain", -1, g),
+        };
+        writeln!(csv, "{},{name},{key},{value}", t.sample).unwrap();
+    }
+    fs::write(out.join("events.csv"), csv).map_err(|e| e.to_string())?;
+    println!(
+        "{}: {:.1} s, gain {:.1} dB (curve {curve} %, hardest {hardest}) → {}",
+        input.display(),
+        l.len() as f64 / rate,
+        db(gain),
+        out.display()
+    );
     Ok(())
 }
 
