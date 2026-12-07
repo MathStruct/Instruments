@@ -288,7 +288,7 @@ window's leakage is in both. Variable projection: amplitudes by least squares, t
 parameters by Nelder–Mead from the start, restarted from the best point with shrinking steps, from a few beat starts in the first sweep (`BEAT_STARTS`); the prompt is kept the faster component. In the second
 and later `sweeps` the fitted contributions of the `neighbours` partials on each side (in the
 order of `starts`) are subtracted from the band first. The frequency stays within
-`maxdev_cents` (at least 0.5 Hz) of its start, the beat within as much plus the start's, and
+`maxdev_cents` (at least 0.5 Hz, at most `halfwidth`/2: it stays inside its bins) of its start, the beat within as much plus the start's, and
 both rates within `ratefactor` of the start's (+0.5 and +0.2 1/s of slack), all relative to the
 original start in every sweep: so a partial cannot wander onto a soundboard resonance in its
 band, nor take up the fast ring and knock after the strike.
@@ -324,7 +324,8 @@ function partial_refit(x::AbstractVector, fs, t0, L, starts::AbstractVector{Part
         Threads.@threads for j in eachindex(use)
             ks = bins[j]
             z = X[ks .+ 1] .- others[j]
-            maxdf = max(0.5, use[j].f * (exp2(maxdev_cents / 1200) - 1))
+            # within half the bins' span, or a partial could leave its bins and fit their leakage
+            maxdf = min(max(0.5, use[j].f * (exp2(maxdev_cents / 1200) - 1)), halfwidth / 2)
             p = fit_partial(P[j], z, ks, M, fs, τ0, gL; beats = sweep == 1 ? BEAT_STARTS : (1.0,), maxdf,
                             centre = [use[j].f, use[j].beat, use[j].σp, use[j].σs], ratefactor)
             e, c = solve(columns(p, ks, M, fs, τ0, corrs_at(p, ks, M, fs, gL)), z)

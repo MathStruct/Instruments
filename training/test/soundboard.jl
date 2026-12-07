@@ -96,6 +96,20 @@ using Random: Xoshiro
         @test abs(q.f - f) <= 0.5
     end
 
+    @testset "partial_refit keeps the frequency inside its fitted bins" begin
+        # a strong tone 25 Hz below a weak start, with 10 cents (≈ 25 Hz at 4.25 kHz) wider than the
+        # bins (±13.75 Hz): the fit must not move onto the tone and fit its leakage with a huge amplitude
+        n = 96000; t0 = 100.0; L = 100.0
+        x = [let m = t - t0
+            m < 0 ? 0.0 : hann_rise(m / L) * (0.5 * exp(-2m / fs) * cos(2π * 4224.0 * m / fs) +
+                                              1e-3 * exp(-3m / fs) * cos(2π * 4249.0 * m / fs))
+        end for t in 1:n]
+        y, fits = partial_refit(x, fs, t0, L, [PartialStart(4249.0, 0.0, 5.5, 2.9)]; halfwidth = 13.75)
+        q = only(fits)
+        @test abs(q.f - 4249.0) <= 13.75 / 2
+        @test span_db(x .- y, 1:n) <= span_db(x, 1:n) + 0.1            # the residual is not louder
+    end
+
     @testset "partial_share" begin
         s = [sin(2π * 440 * t / fs) + 0.01sin(2π * 1000 * t / fs) for t in 0:47999]
         @test partial_share(s, fs, 1:48000, [440.0]; halfwidth = 3.0) > 0.999
