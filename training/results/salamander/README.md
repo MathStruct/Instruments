@@ -281,3 +281,18 @@ shifted; `refit`: its modes and contact with amplitudes refitted by least square
 
 **t012_align_bands.csv** — the same per third-octave band (`band_hz`, 25 Hz–16 kHz; Hann window over
 the span). Both show that subtracting with the curves' frequencies does not cancel (T-012 page, *Step 1*).
+
+## T-012 — the residual (t012_residual.csv, t012_residual_bands.csv)
+
+Written by `training/scripts/t012_soundboard.jl residual` (needs the samples; ~4 h on 4 threads,
+resumable from `data/t012/cache/`): the 119 samples T-038 fitted, both mics, 2 s from the fitted
+onset, minus D3′'s per-partial free refit (`InstrumentsTraining.Soundboard.partial_refit`; T-012
+page, *Step 2*).
+
+**t012_residual.csv** — one row per sample, mic and span: `partials_own` (started from the sample's
+T-038 fit), `partials_added` (above it, where the recording has a peak), `span` (0–50 ms, 50–300 ms,
+0.3–2 s after the onset), the recording's and the residual's energy (dB), and for 0.3–2 s
+`share_at_partials` (the residual's energy within ±1.5 Hz of the fitted partials, Hann window) against
+`share_noise` (what white noise would give).
+
+**t012_residual_bands.csv** — the same spans per third-octave band (`band_hz`, 25 Hz–16 kHz).

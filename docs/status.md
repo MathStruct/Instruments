@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-012-spike-soundboard-radiation-responses|T-012]] step 1** (D1–D6 accepted 2026-12-06): the alignment check on C1, C3, C4, C6 (`t012_soundboard.jl align`, `InstrumentsTraining.Soundboard`, `t012_align*.csv`). Subtracting the reference does not work: its curve frequencies are 0.2–2.4 cents off each sample's, and the residual is as loud as the recording. A per-partial refit with free frequency, beat and rates (scratch check) cancels 6–24 dB. **D3′ proposed** on the page: that refit becomes the residual's model. Before that: T-005 closed (covered by T-008), T-010 pedals (renders in `data/t010/`, not yet heard).
+**[[t-012-spike-soundboard-radiation-responses|T-012]] step 2** (D3′ accepted 2026-12-06): the residual of all 119 fitted samples, both mics, minus a per-partial free refit (`t012_soundboard.jl residual`, `Soundboard.partial_refit`, `t012_residual*.csv`; residual wavs and fits in `data/t012/`). A0–C5: −13 to −28 dB after 0.3 s, but only −5 to −10 dB in the first 50 ms (knock and board ring), and the tail's residual is still 18–83 % at the partials' frequencies. C6 up: the recording itself is mostly not partials. Two refit bugs found on the way and fixed (frequency bound inside the fitted bins; C8's 48-cent detune).
 
 ## Next task
 
-**T-012, once the maintainer has decided D3′:** move the per-partial free refit into `Soundboard` with a test, add partials above the sample's fit, then run D2 (a) (30 keys × 4 layers) and What 2–6. If D3′ is rejected, the page says what D3 (b) alone gives. Other unblocked tasks: T-056, T-057, T-058, T-051, T-030.
+**T-012 What 2–6**: split the residual into ring / knock / room (in the tail only between the partials, ±1.5 Hz masked: the page's *Step 2* says why), the two $h_\text{rad}$ estimates, P-007, the modal design and the recommendation. Ask the maintainer before starting. Other unblocked tasks: T-056, T-057, T-058, T-051, T-030.
 
-- **Read for that:** the [[t-012-spike-soundboard-radiation-responses|T-012]] page (*Step 1*, D3′) and the pages its *Read for that* lists. Salamander: the `instruments` environment (hint below); `data/salamander` must be downloaded again in a new container.
+- **Read for that:** the [[t-012-spike-soundboard-radiation-responses|T-012]] page (*Step 2*) and the pages its *Read for that* lists. `data/t012/` (residuals, fits, cache) is not in git: in a new container the residual run must be repeated (~4 h; resumable, restart it after each 2 h limit). Salamander: the `instruments` environment (hint below); `data/salamander` must be downloaded again in a new container.
 
 ## Hints for the next session
 
