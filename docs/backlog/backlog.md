@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-064**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-065**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -27,7 +27,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
 - **T-029** Quality levels and cost settings — after T-008, T-025
 - **T-030** Settings export/import from the GUI — after T-019, T-020
-- **T-051** [[t-051-soft-layers-refit-experiment|Experiment: v1 and v2 as excitation layers]] — after T-035 (*in progress — results in, the maintainer's listening and decision open*)
 - **T-056** Sympathetic resonance with the sustain pedal on the measured model — after T-010
 - **T-057** Mechanical noises: release, pedal, key-bottom and hammer-knock noises — after T-010
 - **T-058** Physical strings: `model = "physical"`, format v6, fitted in Julia, from T-012's modal soundboard design — after T-035

@@ -48,6 +48,9 @@ end
     @test unadorned.excite_db == shipped.excite_db
     expected = piano_tensors(shipped, C; extra_curves = damper_curves())
     @test expected == piano_tensors(explicit, C; extra_curves = damper_curves())
+    # T-064: the shipped model is the six-layer build
+    six_shipped, _ = build_tables6()
+    expected = piano_tensors(six_shipped, C; extra_curves = damper_curves())
     on_disk = read_model(MODEL_DIR).tensors
     @test keys(expected) == keys(on_disk)
     @testset "$name" for (name, tensor) in expected
@@ -59,7 +62,7 @@ end
     ref = only(s for s in shipped_samples if s.key == 60 && s.layer == 8)
     A = cat(ref.A ./ 4, ref.A[:, :, end:end] ./ 4; dims = 3)
     soft = [SampleFit(60, 1, A, vcat(ref.fb, 0.1)), SampleFit(60, 2, ref.A ./ 2, ref.fb)]
-    six = soft_tables51(shipped_samples, soft, C, shipped)
+    six = with_soft_layers(shipped_samples, soft, C, shipped)
     @test six.layers == [1, 2, 4, 8, 12, 16]
     @test six.layer_vel == [13.5, 30.5, 40.0, 60.5, 92.5, 124.0]
     @test size(six.excite_db, 1) == 6
@@ -72,7 +75,7 @@ end
     @test excitation_db(six, 60, 13.5) == six.excite_db[1, 60-FIRST_KEY+1, :, :]
     @test excitation_db(six, 60, 13.5)[1, 1] ≈ 20log10(sqrt(sum(abs2, A[:, :, 1])))
     @test all(excitation_db(six, k, 40) == excitation_db(shipped, k, 40) for k in 21:108)
-    @test all(isfinite, model_levels51(read_tables51(MODEL_DIR, LAYERS), 60, 13.5, 1))
+    @test all(isfinite, model_levels51(read_tables51(MODEL_DIR, LAYERS51), 60, 13.5, 1))
     for v in (1, 13.5, 20, 30.5, 40, 100, 127), k in (21, 60, 61, 108)
         @test contact_s(six, k, v) == contact_s(shipped, k, v)
         @test ReferencePiano.attack_db(six, k, v) ≈ ReferencePiano.attack_db(shipped, k, v)

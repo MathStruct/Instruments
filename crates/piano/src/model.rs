@@ -9,7 +9,7 @@ use instruments_model_format::piano::PianoModelV5;
 /// The model directory, relative to this file.
 macro_rules! model_dir {
     () => {
-        "../../../models/piano/salamander-c5/2026-12-07-r2/"
+        "../../../models/piano/salamander-c5/2026-12-07-r3/"
     };
 }
 

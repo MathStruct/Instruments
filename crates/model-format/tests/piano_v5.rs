@@ -852,7 +852,7 @@ fn malformed_safetensors_is_refused() {
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r2")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r3")
 }
 
 #[test]
@@ -866,14 +866,18 @@ fn committed_salamander_model_loads() {
     );
     assert_eq!(
         (man.max_partials, man.velocity_layers, man.channels),
-        (60, 4, 2)
+        (60, 6, 2)
     );
-    assert_eq!(m.excite_db().shape(), &[4, 88, 4, 1, 60]);
+    assert_eq!(m.excite_db().shape(), &[6, 88, 4, 1, 60]);
     // T-062's fast fourth component: partials 1–2 at most, at C3 (MIDI 48) both
     let np = m.n_partials();
     assert!((0..88).all(|k| np.at(&[k, 3]) <= 2));
     assert_eq!(np.at(&[27, 3]), 2);
-    assert_eq!(m.velocity_layers().data(), &[40.0, 60.5, 92.5, 124.0]);
+    // T-064: Salamander v1 and v2 as layers of their own below T-038's four
+    assert_eq!(
+        m.velocity_layers().data(),
+        &[13.5, 30.5, 40.0, 60.5, 92.5, 124.0]
+    );
     // A0's fundamental: 27.5 Hz within its stretch (a few cents)
     let f = m.freq_hz().at(&[0, 0, 0, 0]);
     assert!((f / 27.5 - 1.0).abs() < 0.01, "A0 f1 = {f}");
@@ -886,19 +890,21 @@ fn committed_salamander_model_loads() {
     let t60 = 3.0 * 10f32.ln() / m.damped_decay().at(&[39, 1, 0]); // C4, slow component, partial 1
     assert!((1.0..3.0).contains(&t60), "C4 damped T60 = {t60}");
     assert_eq!(m.curves().len(), 8);
-    // hammer contact (T-042's law): 4 ms at A0 to 1 ms at C8, longer for the quietest layer
+    // hammer contact (T-042's law): 4 ms at A0 to 1 ms at C8, longer for the quietest fitted
+    // layer (v4, index 2; T-064's v1 and v2 below it hold its contact)
     let tc = m.contact_s();
-    assert_eq!(tc.shape(), &[4, 88]);
-    assert!(tc.at(&[0, 0]) > tc.at(&[3, 0]) && tc.at(&[1, 0]) > tc.at(&[1, 87]));
+    assert_eq!(tc.shape(), &[6, 88]);
+    assert!(tc.at(&[2, 0]) > tc.at(&[5, 0]) && tc.at(&[3, 0]) > tc.at(&[3, 87]));
+    assert!(tc.at(&[0, 0]) == tc.at(&[2, 0]) && tc.at(&[1, 0]) == tc.at(&[2, 0]));
     assert!(
-        (0.0025..=0.005).contains(&tc.at(&[1, 0])),
+        (0.0025..=0.005).contains(&tc.at(&[3, 0])),
         "A0 {}",
-        tc.at(&[1, 0])
+        tc.at(&[3, 0])
     );
     assert!(
-        (0.0007..=0.0015).contains(&tc.at(&[1, 87])),
+        (0.0007..=0.0015).contains(&tc.at(&[3, 87])),
         "C8 {}",
-        tc.at(&[1, 87])
+        tc.at(&[3, 87])
     );
 
     let g = PianoGolden::load(&dir, &m).unwrap();
@@ -907,7 +913,7 @@ fn committed_salamander_model_loads() {
     assert_eq!(g.spec().block_sizes, vec![1, 64, 513]);
     // T-063: the attack, 30 sampled keys, 28 third-octave bands, 0.5 s in 10 ms steps
     let a = m.attack().expect("the attack");
-    assert_eq!(a.power_db().shape(), &[4, 30, 2, 28, 51]);
+    assert_eq!(a.power_db().shape(), &[6, 30, 2, 28, 51]);
     assert_eq!(m.manifest().attack.as_ref().unwrap().step_s, 0.01);
     let peak = g.output().data().iter().fold(0f32, |a, x| a.max(x.abs()));
     // 1.08 since T-062 (the fast component gives back the bass's early fundamental, P-007;

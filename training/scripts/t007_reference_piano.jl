@@ -22,9 +22,15 @@ using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")
 const PARTIALS38 = joinpath(T006, "t038_partials.csv")
-const MODEL_VERSION = "2026-12-07-r2"           # format v5: T-063 parametric attack (2026-12-07: T-062 fast fourth component; 2026-12-04: T-035 tilt; 2026-12-03: T-050 level below the first layer; 2026-12-02: T-042 contact, T-039 dampers)
+const MODEL_VERSION = "2026-12-07-r3"           # format v5; r3: T-064 six layers (v1, v2 from T-051); r2: T-063 parametric attack (2026-12-07: T-062 fast fourth component; 2026-12-04: T-035 tilt; 2026-12-03: T-050 level below the first layer; 2026-12-02: T-042 contact, T-039 dampers)
 const MODEL_DIR = joinpath(ROOT, "models", "piano", "salamander-c5", MODEL_VERSION)
 const LAYER_VEL = [40.0, 60.5, 92.5, 124.0]        # H3: middle of each layer's MIDI range (SFZ)
+# T-051/T-064: Salamander v1 and v2 as excitation layers of their own (fitted with the rates held,
+# `t051_soft_layers.jl fit`) below LAYERS, which stay the modal basis
+const SOFT_LAYERS = [1, 2]
+const SOFT_VEL = [13.5, 30.5]
+const SOFT_PARTIALS = joinpath(T006, "t051_partials.csv")
+const SOFT_FAST = joinpath(T006, "t051_fast.csv")
 const FS = 48000
 const GOLDEN_SECONDS = 2.0
 # H9 (b): layers whose attack level is more than +6 dB above the recording's after the refit
@@ -176,6 +182,34 @@ function build_tables(samples = nothing, C = curves(); law = damper_law(), conta
     return T, resid
 end
 
+"""
+T-064: the shipped four-layer tables `shipped` (from `samples`) with T-051's `soft` samples as
+layers SOFT_LAYERS below them: the four layers keep their modal basis, the soft layers give
+excitation on it; the attack's soft rows are what `shipped` gives at those velocities.
+"""
+function with_soft_layers(samples, soft, C, shipped)
+    T, _ = build_tables(vcat(samples, soft), C; layers = [SOFT_LAYERS..., LAYERS...],
+                        layer_vel = [SOFT_VEL..., LAYER_VEL...], basis_layers = LAYERS)
+    shipped.attack === nothing && return T
+    A = shipped.attack
+    nsoft = length(SOFT_LAYERS)
+    power = Array{Float64}(undef, nsoft + size(A.power_db, 1), size(A.power_db)[2:end]...)
+    for (v, vel) in enumerate(SOFT_VEL), (j, key) in enumerate(A.keys)
+        power[v, j, :, :, :] .= attack_db(shipped, key, vel)
+    end
+    power[nsoft+1:end, :, :, :, :] .= A.power_db
+    return with_attack(T, AttackTable(A.keys, A.bands, A.step, power))
+end
+
+"T-064: the shipped model's tables, six layers (T-051's v1, v2 below T-038's four)."
+function build_tables6(; attack = has_attack())
+    C = curves()
+    samples = load_samples38(; fast = true)
+    T4, resid = build_tables(samples, C; attack)
+    soft = load_samples38(; fast = true, partials_path = SOFT_PARTIALS, fast_path = SOFT_FAST)
+    return with_soft_layers(samples, soft, C, T4), resid
+end
+
 "The damper law's a and b at every key (`curve.damper_a`, `curve.damper_b` in the model file)."
 function damper_curves(law = damper_law())
     law === nothing && return Dict{String,Any}()
@@ -267,7 +301,7 @@ function listening(T)
 end
 
 function build()
-    t = @elapsed (T, resid) = build_tables(; attack = has_attack())
+    t = @elapsed (T, resid) = build_tables6()
     @printf("tables: %d keys, up to %d partials × %d components, %.1f s\n", 88, size(T.freq, 3), ncomp(T), t)
     residual_table(resid)
     C = curves()

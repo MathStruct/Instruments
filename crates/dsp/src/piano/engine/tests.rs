@@ -261,7 +261,7 @@ fn segmented_host_block_keeps_the_same_coefficients_until_the_next_block() {
 fn worker_applies_the_last_request_and_coalesces_a_burst() {
     let model = PianoModelV5::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-07-r2"),
+            .join("../../models/piano/salamander-c5/2026-12-07-r3"),
     )
     .unwrap();
     let bound = Duration::from_millis(20);
@@ -533,7 +533,7 @@ fn worker_applies_note_edits_and_coalesces_a_drag() {
     let mut engine = PianoEngine::new(
         &PianoModelV5::load(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../models/piano/salamander-c5/2026-12-07-r2"),
+                .join("../../models/piano/salamander-c5/2026-12-07-r3"),
         )
         .unwrap(),
     )

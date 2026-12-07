@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-051-soft-layers-refit-experiment|T-051]] results in** (experiment, nothing shipped): Salamander v1 and v2 fitted as excitation layers of their own on T-037's 30 keys with the rates held (driver `training/scripts/t051_soft_layers.jl`, ~15 min on 8 threads), a six-layer model built to `data/t051/model/` (+37 %, no engine change), compared with the shipped tilt law. The six layers reach the fitted layers' accuracy at v1/v2; the tilt law is 3–7 dB worse per partial from A2 to F#5 (table on the page). Side fix: T-036's start values no longer take the log of a negative rate for soft partials.
+**[[t-051-soft-layers-refit-experiment|T-051]] and [[t-064-ship-six-layers|T-064]] done** (model `salamander-c5` **2026-12-07-r3**, format v5): Salamander v1 and v2 fitted as excitation layers of their own with the rates held (T-051, ~15 min), and shipped on the maintainer's word after listening: soft notes now play the recordings' own spectra and levels (3–7 dB per partial better than T-035's tilt law from A2 to F#5), the law below the first layer acts only below MIDI 13.5. +37 % model size, no engine change. Open point on T-064's page: under the soft pedal the attack (T-050's slope) falls faster than the soft layers' modes (C6 v30: 3.8 dB total for depth 3); the test now measures the modes. Still open from T-062: the soft pedal's strike level (depth 9 gives 8.3 dB on C4).
 
 ## Next task
 
-**The maintainer:** listen to `data/t051/renders/` (in the `Instruments-codex` worktree; C2, C4, A4, F#5 at MIDI 13 and 30, both models and the recordings) and decide on the page's recommendation (ship the six layers as a follow-up task, or keep the tilt law). Otherwise unblocked: T-056, T-057, T-058, T-030; worth doing soon: measure the attack bank on the Pi (T-028's `pi_passage`).
+No task is asked for. Unblocked: T-056, T-057 (mechanical noises; the attack's noise bank could carry them), T-058 (physical strings, format v6, the modal board from T-012), T-030. Worth doing soon: measure the attack bank on the Pi (T-028's `pi_passage`); possibly let the attack's soft rows follow each key's mode level, and rerun T-048's MAESTRO velocity fit against r3 (both T-064 *Outcome*).
 
-- **Read for that:** the chosen task's page, [[piano-notes|Piano notes]] for piano tasks. `data/t012/`, `data/t063/`, `data/t051/` are not in git: `t051_soft_layers.jl fit` rebuilds T-051's checkpoints from the committed curves (`model`, `compare` after it); the fitted tables are committed in `training/results/salamander/t051_*.csv`.
+- **Read for that:** the chosen task's page, [[piano-notes|Piano notes]] for piano tasks. `data/t012/`, `data/t063/`, `data/t051/` are not in git: refitting the attack needs the T-012 residual run (~4 h) and `t012_analyse.jl` first; `t051_soft_layers.jl fit` rebuilds the soft layers from the committed curves (~15 min); the fitted tables are committed in `training/results/salamander/`.
 
 ## Hints for the next session
 

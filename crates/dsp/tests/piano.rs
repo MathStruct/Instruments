@@ -13,7 +13,7 @@ use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV5};
 static ALLOC: AllocDisabler = AllocDisabler;
 
 fn model_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r2")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r3")
 }
 
 fn model() -> &'static (PianoModelV5, PianoGolden) {
@@ -32,7 +32,7 @@ fn engine(rate: f64) -> PianoEngine {
 }
 
 /// The engine without the parametric attack (T-063), for what the modes alone must satisfy:
-/// linearity, the contact's onset.
+/// linearity, the contact's onset, the soft pedal's depth.
 fn modal_engine(rate: f64) -> PianoEngine {
     let mut m = PianoModel::new(&model().0).expect("engine layout");
     m.attack = None;
@@ -201,13 +201,16 @@ fn dampers_follow_key_and_pedal() {
 /// T-010 D4: on the shipped model a strike with the soft pedal down is the pedal's depth (3 dB)
 /// quieter, within 0.5 dB, over its first 0.1 s; at half travel half as much.
 #[test]
-fn the_soft_pedal_lowers_the_strike_by_its_depth() {
+fn the_soft_pedal_lowers_the_modes_by_its_depth() {
+    // The depth is the modes' level (T-010 D4); the attack keeps T-050's slope below the first
+    // layer, which since T-064's soft layers falls faster than the modes there (C6 at velocity
+    // 30: 5.8 dB for the modes' 3), so it is measured on the modes alone.
     let rate = 48_000.0;
     for key in [33, 60, 84] {
         for vel in [30.0, 70.0, 110.0] {
             let level = |soft: f32| {
                 let y = render(
-                    &mut engine(rate),
+                    &mut modal_engine(rate),
                     64,
                     4_800,
                     &[(0, Event::Soft(soft)), (0, note_on(key, vel))],

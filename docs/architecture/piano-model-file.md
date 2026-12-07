@@ -5,7 +5,7 @@ title: "Piano model file — the contract between the Julia fit and the Rust eng
 
 The piano's instance of the general model file of [[model-pipeline|Model pipeline]] ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]). Julia writes it ([[piano-12-fitting-to-recordings|Piano 12]]); Rust reads and validates it ([[piano-13-real-time-implementation|Piano 13]]). Anything not in this file is not part of the model. The current format is **v5**: the stage-1 *measured modal* model of [[t-007-modal-reference-piano|T-007]] in the layout of v1 ([[t-015-piano-model-file-v1|T-015]]), with the hammer contact of [[t-042-hammer-contact-onset|T-042]] replacing v1's impulse excitation (v1 made every note click), and since [[t-050-shaped-velocity-response|T-050]] a level below the first layer that is linear in velocity, fitted on Salamander's soft layers (v2 had a guessed 40 dB per decade), and since [[t-035-velocity-timbre|T-035]] a spectral tilt there too: softer than the first layer, a note gets darker, as Salamander's v1–v3 are (v3 played the first layer's spectrum, only quieter); v5 adds an optional **parametric attack** ([[t-063-parametric-attack|T-063]]): after each strike, the knock and ring as noise in third-octave bands per mic, following measured envelopes.
 
-**Code:** writer and validator `InstrumentsTraining.PianoModelFile` (`write_piano_model`, `validate_piano_model`; `training/src/PianoModelFile.jl`, v5 only); reader `instruments-model-format` (`crates/model-format`: `piano::PianoModelV5`, `piano::PianoGolden`; v5 only). Both apply the checks under *Validation*; keep the two lists equal. The engine: `instruments_dsp::PianoEngine` ([[t-008-rust-engine-stage-1|T-008]], the contact: [[t-042-hammer-contact-onset|T-042]]), checked against the golden vectors. The model: `models/piano/salamander-c5/2026-12-07-r2/` (v5 with T-063's attack, S = 4 with T-062's fast component; `2026-12-07/` (v4, the same partials without the attack), `2026-12-04/` (v4, T-035, three components) and the earlier ones are in Git history). The engine's attack: `instruments_dsp::piano::attack`; a committed model directory never changes, a new fit gets a new directory.
+**Code:** writer and validator `InstrumentsTraining.PianoModelFile` (`write_piano_model`, `validate_piano_model`; `training/src/PianoModelFile.jl`, v5 only); reader `instruments-model-format` (`crates/model-format`: `piano::PianoModelV5`, `piano::PianoGolden`; v5 only). Both apply the checks under *Validation*; keep the two lists equal. The engine: `instruments_dsp::PianoEngine` ([[t-008-rust-engine-stage-1|T-008]], the contact: [[t-042-hammer-contact-onset|T-042]]), checked against the golden vectors. The model: `models/piano/salamander-c5/2026-12-07-r3/` (v5 with T-063's attack and, since [[t-064-ship-six-layers|T-064]], six layers: Salamander v1 and v2 at MIDI 13.5 and 30.5 below v4–v16 ([[t-051-soft-layers-refit-experiment|T-051]]), so the law below the first layer acts only below 13.5; S = 4 with T-062's fast component; `2026-12-07/` (v4, the same partials without the attack), `2026-12-04/` (v4, T-035, three components) and the earlier ones are in Git history). The engine's attack: `instruments_dsp::piano::attack`; a committed model directory never changes, a new fit gets a new directory.
 
 ## Layout
 
@@ -41,14 +41,14 @@ format = "piano-modal"
 format_version = 5                  # bump on any change that alters meaning or shapes
 model = "measured-modal"            # a later version adds "physical"
 name = "salamander-c5"
-model_version = "2026-12-07-r2"     # date of the fit, -rN for a revision of that date
+model_version = "2026-12-07-r3"     # date of the fit, -rN for a revision of that date
 units = "SI"                        # Hz, 1/s, s
 reference_rate_hz = 48000           # all frequencies are below its Nyquist
 keys = { first_midi = 21, count = 88 }
 max_strings = 4                     # S
 polarisations = 1                   # Q
 max_partials = 60                   # P: the most partials any key has
-velocity_layers = 4                 # V
+velocity_layers = 6                 # V
 channels = 2                        # C
 channel_names = ["Salamander mic 1", "Salamander mic 2"]
 components = ["prompt", "slow", "slow_partner", "fast"]   # one name per S
@@ -109,11 +109,11 @@ Row-major, little-endian, with the Julia shape ([[model-pipeline|Model pipeline]
 | `attack.power_db` | [V, K', C, B, T] `f32` | band power (dB re unit-power noise) per layer, sampled key, channel, band and time point; finite, ≤ 60 dB, T ≥ 2. Salamander: T = 51 (0–0.5 s in 10 ms steps, the last point silent), fitted by T-063 on the residual of the samples (T-012) |
 | `curve.<name>.knots`, `curve.<name>.values` | [J] `f32` | smooth per-key curves the tables came from (tuning, $\log_{10} B$, decay laws, the damper law's `damper_a`, `damper_b`: $\log\sigma_d = a + b \log f$); documentation and editing, the engine uses the tables |
 
-**Invalid partials** (index ≥ `n_partials`) are exactly zero in every table and never computed. Size of the Salamander model: 2.3 MB (0.9 MB without the attack), golden 0.8 MB.
+**Invalid partials** (index ≥ `n_partials`) are exactly zero in every table and never computed. Size of the Salamander model: 3.2 MB with six layers (T-064; 2.3 MB with four), golden 0.8 MB.
 
 ### Golden vectors (`golden.safetensors`)
 
-An event stream and the expected output of the Julia reference ([[t-007-modal-reference-piano|T-007]] H7: 25 events over 2 s at 48 kHz — notes across the keyboard at several velocities, a chord, a re-strike, releases with and without pedal, a key without damper, a velocity below the first layer; T-042: a re-strike and a release inside the hammer contact; T-035: two notes below the first layer where the tilt is not zero, A3 at velocity 15 and E1 at 8). Rust must match within `max_abs_error_rel_peak` at each of `block_sizes` (T-008).
+An event stream and the expected output of the Julia reference ([[t-007-modal-reference-piano|T-007]] H7: 25 events over 2 s at 48 kHz — notes across the keyboard at several velocities, a chord, a re-strike, releases with and without pedal, a key without damper, a velocity below the first layer; T-042: a re-strike and a release inside the hammer contact; T-035: two soft notes, A3 at velocity 15 and E1 at 8, both below the first layer until T-064, now only E1). Rust must match within `max_abs_error_rel_peak` at each of `block_sizes` (T-008).
 
 | Tensor | Shape, dtype | Meaning |
 | --- | --- | --- |

@@ -11,8 +11,8 @@ using .SoftLayerMeasures51: partials48, bands48, hw48, POST48, band_power, tilt3
 using InstrumentsTraining.ReferencePiano: ON, attack_db
 
 const OUT51 = joinpath(ROOT, "data", "t051")
-const SOFT_LAYERS51 = (1, 2)
-const SOFT_VEL51 = (13.5, 30.5)
+const SOFT_LAYERS51 = Tuple(SOFT_LAYERS)   # T-064 moved the layers and their build into t007
+const SOFT_VEL51 = Tuple(SOFT_VEL)
 const LAYERS51 = [SOFT_LAYERS51..., LAYERS...]
 const LAYER_VEL51 = [SOFT_VEL51..., LAYER_VEL...]
 const LAW_NAMES51 = ("log_alpha_s", "log_beta_s", "log_alpha_d", "log_beta_d")
@@ -144,21 +144,10 @@ function fit51(out, results, notes; iters37 = ITERS_B0, iters38 = ITERS_EB0, ref
     end
 end
 
-function soft_tables51(shipped_samples, soft_samples, C, shipped)
-    T, _ = build_tables(vcat(shipped_samples, soft_samples), C;
-                        layers = LAYERS51, layer_vel = LAYER_VEL51, basis_layers = LAYERS)
-    A = shipped.attack
-    power = Array{Float64}(undef, length(LAYERS51), size(A.power_db)[2:end]...)
-    for (v, vel) in enumerate(SOFT_VEL51), (j, key) in enumerate(A.keys)
-        power[v, j, :, :, :] .= attack_db(shipped, key, vel)
-    end
-    power[3:end, :, :, :, :] .= A.power_db
-    return with_attack(T, AttackTable(A.keys, A.bands, A.step, power))
-end
 
 function print_sizes51(model_dir)
     @printf("Safetensors size (model.safetensors): shipped %d bytes, six-layer %d bytes\n",
-            filesize(joinpath(MODEL_DIR, "model.safetensors")), filesize(joinpath(model_dir, "model.safetensors")))
+            filesize(joinpath(dirname(model_dir), "four", "model.safetensors")), filesize(joinpath(model_dir, "model.safetensors")))
 end
 
 function model51(out, results; smoke = false)
@@ -167,7 +156,12 @@ function model51(out, results; smoke = false)
     shipped, _ = build_tables(shipped_samples, C; attack = true)
     soft = load_samples38(; fast = true, partials_path = joinpath(results, "t051_partials.csv"),
                           fast_path = joinpath(results, "t051_fast.csv"))
-    T = soft_tables51(shipped_samples, soft, C, shipped)
+    T = with_soft_layers(shipped_samples, soft, C, shipped)
+    # the tilt-law model (the shipped one until T-064) beside it, for `compare`
+    four_dir = joinpath(out, "four")
+    golden4, _ = golden_set(shipped)
+    write_piano_model(four_dir; tensors = piano_tensors(shipped, C; extra_curves = damper_curves()),
+                      manifest = merge(manifest(shipped), Dict("model_version" => MODEL_VERSION * "-t051-four")), golden = golden4)
     model_dir = joinpath(out, "model")
     meta = manifest(T)
     meta["model_version"] *= smoke ? "-t051-smoke" : "-t051"
@@ -297,7 +291,7 @@ end
 
 function compare51(out, results, notes; render_notes = RENDER_KEYS51)
     model_dir = joinpath(out, "model")
-    shipped = read_tables51(MODEL_DIR, LAYERS)
+    shipped = read_tables51(joinpath(out, "four"), LAYERS)   # the tilt-law model
     models = (("shipped", shipped), ("six", read_tables51(model_dir, LAYERS51)))
     F = partials48(shipped)
     levels = recording_levels51(read_csv(joinpath(T006, "partials.csv")))

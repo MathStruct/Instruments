@@ -51,7 +51,7 @@ bands48(F, key) = [f for f in F[key][1:min(NH, end)] if f < FMAX]
 # ------------------------------------------------------------------------------ model
 
 function model48()
-    T, _ = build_tables()
+    T, _ = build_tables6()   # the shipped model (T-064: six layers)
     F = partials48(T)
     fs = T.fs_ref
     nsamp = round(Int, (POST48[2] + 0.01) * fs)

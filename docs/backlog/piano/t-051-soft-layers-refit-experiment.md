@@ -3,7 +3,7 @@ title: "T-051 — Experiment: Salamander's v1 and v2 as excitation layers of the
 ---
 # T-051 — Experiment: Salamander's v1 and v2 as excitation layers of their own, compared with T-035's tilt law
 
-**Status:** in progress — results in, waiting for the maintainer's listening and decision · **Area:** julia, piano · **Depends on:** T-035
+**Status:** done · **Area:** julia, piano · **Depends on:** T-035
 
 **Read for that:** [[t-035-velocity-timbre|T-035]] (D1, *Outcome*), [[t-050-shaped-velocity-response|T-050]] (D1 c), [[t-037-keyboard-wide-differentiable-fit|T-037]] and [[t-038-slow-tail-beyond-six-seconds|T-038]] (the refits this needs, their run times), [[t-007-modal-reference-piano|T-007]] H3.
 
@@ -23,7 +23,7 @@ The T-037/T-038 checkpoints (`data/t037/`, `data/t038/`) are not on every machin
 4. **The six-layer model**: layers v1, v2, v4, v8, v12, v16 at MIDI 13.5, 30.5, 40, 60.5, 92.5, 124; below v1 T-050's slope and T-035's tilt from v1; the attack (T-063), contact and dampers the same functions as the shipped model, so the two models differ only in the excitation below MIDI 40. Built to `data/t051/model/`, not committed.
 5. **Comparison** at v1 and v2, per key and mic, against T-006's `partials.csv` (onset level per partial; partials above their floor): the per-partial RMS error of both models, the tilt (slope of level against log2 n relative to v4) and the band level (harmonics 1–6, T-050's measure); renders of C2, C4, A4, F#5 at velocities 13 and 30 from both models beside the recordings (`data/t051/renders/`); the model's size and the engine's excitation table growth.
 
-Driver: `training/scripts/t051_soft_layers.jl` (`fit`, `model`, `compare`, `smoke`); checkpoints in `data/t051/`.
+Driver: `training/scripts/t051_soft_layers.jl` (`fit`, `model`, `compare`, `smoke`); checkpoints in `data/t051/`. Since T-064 `model` also writes the four-layer tilt-law model to `data/t051/four/` (version `…-t051-four`), which `compare` reads: run `model` before `compare`.
 
 **Deviations from the method, found while running it:** EB0 holds the onsets at B0's, as T-038 does (the method first said "free"). Three soft samples needed guards: T-036's start values took the log of a negative prompt-minus-slow rate when σs < 1e-3 (fixed in `t036_fit_real_note.jl`; every earlier case gives the same value), and for A0 v1 and F#7 v1 B0 put the onset ~0.25 ms before the window, so the fast refit starts at the window. The per-partial RMS uses only the partials the model has (a recorded partial above its count would add the same floor term to both models; GLM's review).
 
@@ -83,3 +83,7 @@ Per key (mean of the two mics, tilt law / six):
 **Listening** (open, the maintainer's): `data/t051/renders/` in the `Instruments-codex` worktree, C2, C4, A4 and F#5 at MIDI 13 and 30 from both models, beside the recordings v1/v2 (`<note>_midi<v>_{shipped,six}.wav`, `<note>v<l>_recording.wav`).
 
 **Recommendation (pending the listening):** replace the tilt law with the six layers in a follow-up task. They bring v1 and v2 to the accuracy the model has where it was fitted, at +37 % model size and no engine change. The tilt law is not far off in the low bass and at v2; its error is largest at v1 from A2 to F#5. The follow-up would commit the model (format unchanged, new model directory), refresh golden vectors and demos, and decide whether T-035's tilt stays below v1 (it acts only below MIDI 13.5 then).
+
+## Decision (maintainer, 2026-12-07)
+
+Listened to the renders: **ship the six layers.** Follow-up [[t-064-ship-six-layers|T-064]].

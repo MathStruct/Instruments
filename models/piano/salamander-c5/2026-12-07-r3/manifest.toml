@@ -7,12 +7,12 @@ license = "CC-BY-4.0"
 max_partials = 60
 max_strings = 4
 model = "measured-modal"
-model_version = "2026-12-07-r2"
+model_version = "2026-12-07-r3"
 name = "salamander-c5"
 polarisations = 1
 reference_rate_hz = 48000
 units = "SI"
-velocity_layers = 4
+velocity_layers = 6
 
 [attack]
 kind = "noise_bands"
@@ -29,7 +29,7 @@ below_first_layer_tilt_pivot_octaves = 0.244
 kind = "hann_contact"
 
 [fit]
-commit = "6ac2bd898dcbca8832ef371fb08c0ace6a3583e5"
+commit = "cf97ff3e57ac139e55351a0d80a63617522485ce"
 julia_manifest_sha256 = "d10a434766cc81aaa664429f62c757cf749b7a05963e7eb64728e27fa9000578"
 tasks = ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063"]
 
@@ -64,7 +64,7 @@ shape = [30]
 
 [tensors."attack.power_db"]
 dtype = "F32"
-shape = [4, 30, 2, 28, 51]
+shape = [6, 30, 2, 28, 51]
 
 [tensors."curve.cents_et.knots"]
 dtype = "F32"
@@ -132,7 +132,7 @@ shape = [88]
 
 [tensors."key.contact_s"]
 dtype = "F32"
-shape = [4, 88]
+shape = [6, 88]
 
 [tensors."key.has_damper"]
 dtype = "U8"
@@ -148,7 +148,7 @@ shape = [88, 4, 1, 60]
 
 [tensors."partial.excite_db"]
 dtype = "F32"
-shape = [4, 88, 4, 1, 60]
+shape = [6, 88, 4, 1, 60]
 
 [tensors."partial.freq_hz"]
 dtype = "F32"
@@ -164,4 +164,4 @@ shape = [88, 4]
 
 [tensors."velocity.layers"]
 dtype = "F32"
-shape = [4]
+shape = [6]
