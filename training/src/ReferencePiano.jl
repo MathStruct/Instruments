@@ -40,15 +40,18 @@ Build the tables with [`expand`](@ref), render with [`render_events`](@ref).
 module ReferencePiano
 
 using ..KeyboardFit: KeyboardFit, JointConfig, nglobal, nper, joint_index
+using ..Attack: BandFilter, xorshift32, noise_value, noise_seed, band_filter, band_active, filter_step!
 
 export SampleFit, PianoTables, Event, expand, render_events, excitation_db, onset_s, joint_theta,
        sample_amplitudes, mode_freq, ON, OFF, PEDAL_DOWN, PEDAL_UP, piano_tensors, golden_events,
        DAMPED_T60, FIRST_KEY, NKEYS, piano_manifest, golden_tensors, contact_s, contact_share,
-       hann_rise, with_contact
+       hann_rise, with_contact, AttackTable, with_attack, attack_db
 
 const FIRST_KEY = 21
 const NKEYS = 88
-const NCOMP = 3
+const NCOMP = 3                              # components of a T-037 joint θ (prompt, slow, partner)
+const FAST = 4                               # T-062: the fourth component, "fast", …
+const FAST_PARTIALS = 2                      # … on partials 1–2 only
 const DAMPED_T60 = 0.3                       # T-007 H5 placeholder (s), without a fitted law
 const BELOW_FIRST_DB_PER_VELOCITY = 0.36     # T-050 D1: E(first) + 0.36 (vel − first) below the first layer; the fit on Salamander v1–v3 gives 0.3598 (t050_below_first.toml), rounded; was H3's guessed 40 dB/decade
 # T-035 D1 (b), D3: below the first layer also a tilt of s(key) (vel − first) dB per octave of partial
@@ -57,7 +60,7 @@ const BELOW_FIRST_DB_PER_VELOCITY = 0.36     # T-050 D1: E(first) + 0.36 (vel �
 const BELOW_FIRST_TILT_KNOTS = [36.0, 48.0, 66.0, 78.0, 90.0]
 const BELOW_FIRST_TILT_DB_PER_OCTAVE_PER_VELOCITY = [0.115, 0.323, 0.298, 0.117, 0.0]
 const BELOW_FIRST_TILT_PIVOT_OCTAVES = 0.244
-const COMPONENTS = ["prompt", "slow", "slow_partner"]
+const COMPONENTS = ["prompt", "slow", "slow_partner", "fast"]
 const FIRST_UNDAMPED = 90                    # F#6: Yamaha C5, no dampers from here up
 const DB_FLOOR = -200.0
 const REF_ORDER = (8, 12, 16, 4)             # reference layer for phases and beat rates
@@ -147,6 +150,21 @@ end
 # Tables
 
 """
+    AttackTable(keys, bands, step, power_db)
+
+T-063's parametric attack: per velocity layer, sampled key (`keys`, MIDI, increasing), channel,
+band (`bands`, centres in Hz, the `Attack` module's filters) and time point (`0, step, 2step,
+…` s after the strike) the band noise's power in dB (re unit power): `power_db` [V, K', C, B, T].
+Linear in power between the time points, silent from the last one on.
+"""
+struct AttackTable
+    keys::Vector{Int}
+    bands::Vector{Float64}
+    step::Float64
+    power_db::Array{Float64,5}
+end
+
+"""
 The expanded instrument. Arrays over keys `k = 1 … 88` (MIDI `20 + k`), components
 `s = 1 … 3`, partials `n = 1 … pmax`, velocity layers `v`, channels `c`; entries beyond
 `npart[k]` are zero.
@@ -163,14 +181,27 @@ struct PianoTables
     excite_db::Array{Float64,4}         # [V, K, S, P] excitation E in dB
     out_gain::Array{ComplexF64,4}       # [C, K, S, P] G_c
     contact::Matrix{Float64}            # [V, K] hammer contact time T_c (s); 0 = impulse
+    attack::Union{Nothing,AttackTable}  # T-063: the knock and ring as band noise; nothing = none
 end
+
+PianoTables(fs_ref, layer_vel, layers, npart, has_damper, freq, decay, damped, excite_db, out_gain, contact) =
+    PianoTables(fs_ref, layer_vel, layers, npart, has_damper, freq, decay, damped, excite_db, out_gain, contact, nothing)
+
+"The tables `T` with the attack `A` (T-063; `nothing` for none)."
+with_attack(T, A::Union{Nothing,AttackTable}) =
+    PianoTables(T.fs_ref, T.layer_vel, T.layers, T.npart, T.has_damper, T.freq, T.decay, T.damped,
+                T.excite_db, T.out_gain, T.contact, A)
 
 "The tables `T` with the contact times `contact` [V, K] (s)."
 with_contact(T::PianoTables, contact::AbstractMatrix) =
     PianoTables(T.fs_ref, T.layer_vel, T.layers, T.npart, T.has_damper, T.freq, T.decay, T.damped,
-                T.excite_db, T.out_gain, Matrix{Float64}(contact))
+                T.excite_db, T.out_gain, Matrix{Float64}(contact), T.attack)
 
 nchannels(T::PianoTables) = size(T.out_gain, 1)
+"Number of components (strings S of the model file): 3, or 4 with T-062's fast one."
+ncomp(T::PianoTables) = size(T.freq, 2)
+"Partials of component `s` at key index `i`: `npart`, at most `FAST_PARTIALS` for the fast one."
+npart_of(T::PianoTables, i, s) = s == FAST ? min(T.npart[i], FAST_PARTIALS) : T.npart[i]
 pmax(T::PianoTables) = size(T.freq, 3)
 
 # per sampled key: layer → (Edb[s, n], fb[n], A[c, s, n])
@@ -190,21 +221,22 @@ function keyfit(samples::Vector{SampleFit}; nch = 2, factor = :partial)
     key = samples[1].key
     amps = Dict(s.layer => (s.A, s.fb) for s in samples)
     m = maximum(size(a[1], 3) for a in values(amps))
-    factor === :partial && return keyfit_partial(key, amps, m, nch)
-    Edb = Dict(L => [sum(db(A[c, s, n]) for c in 1:nch) / nch for s in 1:NCOMP, n in 1:size(A, 3)]
+    S = size(samples[1].A, 2)
+    factor === :partial && return keyfit_partial(key, amps, m, nch, S)
+    Edb = Dict(L => [sum(db(A[c, s, n]) for c in 1:nch) / nch for s in 1:S, n in 1:size(A, 3)]
                for (L, (A, _)) in amps)
-    Gdb = zeros(nch, NCOMP, m); Gph = zeros(nch, NCOMP, m); fb = zeros(m)
+    Gdb = zeros(nch, S, m); Gph = zeros(nch, S, m); fb = zeros(m)
     resid = NTuple{2,Float64}[]
     peak = Dict(L => maximum(db, A) for (L, (A, _)) in amps)
     for n in 1:m
         Ls = [L for L in keys(amps) if size(amps[L][1], 3) >= n]
         ref = first(L for L in (REF_ORDER..., sort(Ls)...) if L in Ls)
         fb[n] = amps[ref][2][n]
-        for s in 1:NCOMP, c in 1:nch
+        for s in 1:S, c in 1:nch
             Gdb[c, s, n] = sum(db(amps[L][1][c, s, n]) - Edb[L][s, n] for L in Ls) / length(Ls)
             Gph[c, s, n] = angle(amps[ref][1][c, s, n])
         end
-        for L in Ls, s in 1:NCOMP, c in 1:nch
+        for L in Ls, s in 1:S, c in 1:nch
             d = db(amps[L][1][c, s, n])
             d > DB_FLOOR + 100 && push!(resid, (d - Edb[L][s, n] - Gdb[c, s, n], d - peak[L]))
         end
@@ -215,10 +247,10 @@ end
 # `factor = :partial`: one excitation per partial and layer, E = the norm of the partial's
 # amplitudes over mics and components; G[c, s] = the reference layer's amplitudes / their norm.
 # Keeps each layer's balance of components (and their cancellations) as the reference layer has it.
-function keyfit_partial(key, amps, m, nch)
+function keyfit_partial(key, amps, m, nch, S)
     nrm(A, n) = sqrt(sum(abs2, view(A, :, :, n)))
-    Edb = Dict(L => [db(nrm(A, n)) for s in 1:NCOMP, n in 1:size(A, 3)] for (L, (A, _)) in amps)
-    Gdb = zeros(nch, NCOMP, m); Gph = zeros(nch, NCOMP, m); fb = zeros(m)
+    Edb = Dict(L => [db(nrm(A, n)) for s in 1:S, n in 1:size(A, 3)] for (L, (A, _)) in amps)
+    Gdb = zeros(nch, S, m); Gph = zeros(nch, S, m); fb = zeros(m)
     resid = NTuple{2,Float64}[]
     peak = Dict(L => maximum(db, A) for (L, (A, _)) in amps)
     for n in 1:m
@@ -226,11 +258,11 @@ function keyfit_partial(key, amps, m, nch)
         ref = first(L for L in (REF_ORDER..., sort(Ls)...) if L in Ls)
         fb[n] = amps[ref][2][n]
         Ar = amps[ref][1]
-        for s in 1:NCOMP, c in 1:nch
+        for s in 1:S, c in 1:nch
             g = Ar[c, s, n] / nrm(Ar, n)
             Gdb[c, s, n] = db(g); Gph[c, s, n] = angle(g)
         end
-        for L in Ls, s in 1:NCOMP, c in 1:nch
+        for L in Ls, s in 1:S, c in 1:nch
             d = db(amps[L][1][c, s, n])
             d > DB_FLOOR + 100 && push!(resid, (d - Edb[L][s, n] - Gdb[c, s, n], d - peak[L]))
         end
@@ -242,14 +274,14 @@ end
 function fill_partials(Edb::Dict{Int,Matrix{Float64}}, L, m, layers)
     E = Edb[L]
     size(E, 2) >= m && return E[:, 1:m]
-    out = zeros(NCOMP, m)
+    out = zeros(size(E, 1), m)
     out[:, 1:size(E, 2)] .= E
     louder = [L2 for L2 in sort(collect(keys(Edb))) if L2 > L && size(Edb[L2], 2) > size(E, 2)]
     src = isempty(louder) ? argmax(L2 -> size(Edb[L2], 2), collect(keys(Edb))) : first(louder)
     full = fill_partials(Edb, src, m, layers)
     mc = size(E, 2)
     top = max(1, mc - 4):mc
-    for s in 1:NCOMP
+    for s in axes(E, 1)
         shift = sum(E[s, top] .- full[s, top]) / length(top)
         out[s, mc+1:m] .= full[s, mc+1:m] .+ shift
     end
@@ -272,8 +304,10 @@ the per-key factorisation residuals (dB).
 """
 function expand(samples::Vector{SampleFit}, C::Curves; layers = [4, 8, 12, 16],
                 layer_vel = [40.0, 60.5, 92.5, 124.0], fs_ref = 48000.0, nch = 2, factor = :partial,
-                damped_rate = nothing)
+                damped_rate = nothing, fast_rate = nothing)
     skeys = sort(unique(s.key for s in samples))
+    S = size(samples[1].A, 2)
+    S == NCOMP || (S == FAST && fast_rate !== nothing) || throw(ArgumentError("$S components need fast_rate (T-062)"))
     kf = Dict(k => keyfit(filter(s -> s.key == k, samples); nch, factor) for k in skeys)
     # per sampled key, full excitation tables for every layer: [V][S, m]
     Efull = Dict{Int,Vector{Matrix{Float64}}}()
@@ -302,9 +336,9 @@ function expand(samples::Vector{SampleFit}, C::Curves; layers = [4, 8, 12, 16],
     K, V = NKEYS, length(layers)
     P = maximum(kf[k].m for k in skeys)
     npart = zeros(Int, K)
-    freq = zeros(K, NCOMP, P); decay = zeros(K, NCOMP, P); damped = zeros(K, NCOMP, P)
-    excite = fill(DB_FLOOR, V, K, NCOMP, P)
-    gain = zeros(ComplexF64, nch, K, NCOMP, P)
+    freq = zeros(K, S, P); decay = zeros(K, S, P); damped = zeros(K, S, P)
+    excite = fill(DB_FLOOR, V, K, S, P)
+    gain = zeros(ComplexF64, nch, K, S, P)
     has_damper = [FIRST_KEY + i - 1 < FIRST_UNDAMPED for i in 1:K]
     σd = log(1000) / DAMPED_T60
     for i in 1:K
@@ -325,9 +359,10 @@ function expand(samples::Vector{SampleFit}, C::Curves; layers = [4, 8, 12, 16],
             fb = kf[near].fb[n]
             both = n <= kf[far].m
             lerp(a1, a2) = both ? (k == k1 ? a1 : k == k2 ? a2 : (1 - w) * a1 + w * a2) : (near == k1 ? a1 : a2)
-            for s in 1:NCOMP
+            for s in 1:S
+                s == FAST && n > FAST_PARTIALS && continue     # fast: partials 1–2 only, the rest zero
                 f = s == 3 ? fn + fb : fn
-                σ = s == 1 ? σp : σs
+                σ = s == 1 ? σp : s == FAST ? fast_rate(k, n) : σs
                 freq[i, s, n] = f
                 decay[i, s, n] = σ
                 σdn = damped_rate === nothing ? σd : damped_rate(k, fn)    # one rate per partial (T-039 H4)
@@ -404,6 +439,32 @@ function contact_s(T::PianoTables, key, vel)
     return (1 - w) * T.contact[j, i] + w * T.contact[j+1, i]
 end
 
+"""
+    attack_db(T, key, vel) -> [C, B, T] dB
+
+The attack's band powers (T-063) of MIDI `key` at MIDI velocity `vel`: linear in dB over the
+keys between the table's keys (held outside), then over the velocity as the excitation (between
+the layers; held above the loudest; ``+ 0.36 (v - v_1)`` below the quietest, without the tilt).
+"""
+function attack_db(T::PianoTables, key, vel)
+    A = T.attack
+    kn = A.keys
+    function at_key(v)
+        P = A.power_db
+        key <= kn[1] && return P[v, 1, :, :, :]
+        key >= kn[end] && return P[v, end, :, :, :]
+        jk = findlast(<=(key), kn)
+        wk = (key - kn[jk]) / (kn[jk+1] - kn[jk])
+        return (1 - wk) .* P[v, jk, :, :, :] .+ wk .* P[v, jk+1, :, :, :]
+    end
+    lv = T.layer_vel
+    vel <= lv[1] && return at_key(1) .+ BELOW_FIRST_DB_PER_VELOCITY * (max(vel, 0.0) - lv[1])
+    vel >= lv[end] && return at_key(length(lv))
+    j = findlast(<=(vel), lv)
+    w = (vel - lv[j]) / (lv[j+1] - lv[j])
+    return (1 - w) .* at_key(j) .+ w .* at_key(j + 1)
+end
+
 "The running integral of a Hann pulse on [0, 1]: ``C(x) = x - \\sin(2\\pi x)/(2\\pi)``, clamped."
 hann_rise(x) = x <= 0 ? 0.0 : x >= 1 ? 1.0 : x - sinpi(2x) / (2π)
 
@@ -466,7 +527,7 @@ function advance!(y, ks::KeyState, T::PianoTables, i, a, b, fs)
     nsteps = contact_steps(ks.L)
     incontact = ks.k < nsteps
     r = incontact ? [contact_share(ks.k + (t - a), ks.L) for t in a:b] : Float64[]
-    @inbounds for n in 1:T.npart[i], s in 1:NCOMP
+    @inbounds for s in 1:ncomp(T), n in 1:npart_of(T, i, s)
         f = T.freq[i, s, n]
         f < fs / 2 || continue
         cr, ci = coeff(rate[i, s, n], f, fs)
@@ -499,6 +560,55 @@ function advance!(y, ks::KeyState, T::PianoTables, i, a, b, fs)
     return nothing
 end
 
+# T-063: the attack's voices (one per key) and its noise bands per channel
+mutable struct AttackState
+    n::Vector{Int}                  # [K] samples since the strike, −1 = silent
+    p::Array{Float64,4}             # [K, C, B, T] power (linear)
+    bands::Vector{Int}              # the bands played at this rate
+    filters::Vector{BandFilter}     # [B]
+    st::Array{Float64,3}            # [4, C, B] filter states
+    rng::Matrix{UInt32}             # [C, B] generator states
+    nend::Float64                   # a voice sounds while n < nend
+    step_n::Float64                 # time step in samples
+end
+
+function AttackState(A::AttackTable, nch, fs)
+    B = length(A.bands); Tn = size(A.power_db, 5)
+    return AttackState(fill(-1, NKEYS), zeros(NKEYS, nch, B, Tn), [b for b in 1:B if band_active(A.bands[b], fs)],
+                       [band_filter(fc, fs) for fc in A.bands], zeros(4, nch, B),
+                       [noise_seed(c, b) for c in 1:nch, b in 1:B], (Tn - 1) * A.step * fs, A.step * fs)
+end
+
+# the attack over samples a:b (1-based); a sample with no voice sounding advances nothing
+function attack_span!(y, S::AttackState, a, b)
+    nch = size(S.p, 2)
+    live = Int[]
+    @inbounds for t in a:b
+        empty!(live)
+        for i in 1:NKEYS
+            S.n[i] >= 0 && push!(live, i)
+        end
+        isempty(live) && continue
+        for c in 1:nch, bi in S.bands
+            fl = S.filters[bi]
+            S.rng[c, bi] = xorshift32(S.rng[c, bi])
+            z = filter_step!(view(S.st, :, c, bi), fl, noise_value(S.rng[c, bi]))
+            pw = 0.0
+            for i in live
+                u = S.n[i] / S.step_n
+                m = floor(Int, u); r = u - m
+                pw += (1 - r) * S.p[i, c, bi, m+1] + r * S.p[i, c, bi, m+2]
+            end
+            y[t, c] += sqrt(pw) * fl.scale * z
+        end
+        for i in live
+            S.n[i] += 1
+            S.n[i] < S.nend || (S.n[i] = -1)
+        end
+    end
+    return nothing
+end
+
 """
     render_events(T, events, nsamples; fs = T.fs_ref) -> y [nsamples, C]
 
@@ -511,9 +621,11 @@ function render_events(T::PianoTables, events::AbstractVector{Event}, nsamples::
     nch = nchannels(T)
     y = zeros(nsamples, nch)
     P = pmax(T)
-    st = [KeyState(zeros(NCOMP, P), zeros(NCOMP, P), zeros(NCOMP, P), zeros(NCOMP, P), 0, 0.0, false, false, false)
+    S = ncomp(T)
+    st = [KeyState(zeros(S, P), zeros(S, P), zeros(S, P), zeros(S, P), 0, 0.0, false, false, false)
           for _ in 1:NKEYS]
     pedal = false
+    att = T.attack === nothing ? nothing : AttackState(T.attack, nch, fs)
     ev = sort(collect(events); by = e -> e.t, alg = Base.Sort.DEFAULT_STABLE)
     t = 0
     j = 1
@@ -526,17 +638,21 @@ function render_events(T::PianoTables, events::AbstractVector{Event}, nsamples::
                 ks = st[i]
                 ks.L = contact_s(T, e.key, e.vel) * fs
                 if ks.L <= 0                                   # impulse (format v1)
-                    for n in 1:T.npart[i], s in 1:NCOMP
+                    for s in 1:S, n in 1:npart_of(T, i, s)
                         ks.zr[s, n] += exp10(E[s, n] / 20)
                     end
                     ks.k = typemax(Int) ÷ 2
                 else                                           # a re-strike takes what is still pending along
-                    for n in 1:T.npart[i], s in 1:NCOMP
+                    for s in 1:S, n in 1:npart_of(T, i, s)
                         ks.ur[s, n] += exp10(E[s, n] / 20)
                     end
                     ks.k = 0
                 end
                 ks.struck = true; ks.held = true
+                if att !== nothing                             # T-063: the attack's voice (re)starts
+                    att.p[i, :, :, :] .= exp10.(attack_db(T, e.key, e.vel) ./ 10)
+                    att.n[i] = 0
+                end
             elseif e.kind == OFF
                 st[e.key-FIRST_KEY+1].held = false
             elseif e.kind == PEDAL_DOWN
@@ -553,6 +669,7 @@ function render_events(T::PianoTables, events::AbstractVector{Event}, nsamples::
         for (i, ks) in enumerate(st)
             ks.struck && advance!(y, ks, T, i, t + 1, stop, fs)
         end
+        att === nothing || attack_span!(y, att, t + 1, stop)
         t = stop
     end
     return y
@@ -568,6 +685,7 @@ modes struck at `t_on` (s) of the window, the onset gate a step there. With
 curves, since θ carries the laws rather than the rates.
 """
 function joint_theta(T::PianoTables, C::Curves, key, vel, t_on; fs = T.fs_ref, m = T.npart[key-FIRST_KEY+1])
+    ncomp(T) == NCOMP || throw(ArgumentError("a joint θ has three components; the tables have $(ncomp(T))"))
     i = key - FIRST_KEY + 1
     nch = nchannels(T)
     cfg = JointConfig(fs, collect(1:m), nch)
@@ -619,12 +737,12 @@ function piano_tensors(T::PianoTables, C::Curves; extra_curves = Dict{String,Any
     G = zeros(Float32, nchannels(T), K, S, 1, P, 2)
     G[:, :, :, 1, :, 1] .= real.(T.out_gain); G[:, :, :, 1, :, 2] .= imag.(T.out_gain)
     E = q(T.excite_db)
-    for i in 1:K
-        E[:, i, :, :, T.npart[i]+1:end] .= 0      # invalid partials are zero in every table (v1)
+    for i in 1:K, s in 1:S
+        E[:, i, s, :, npart_of(T, i, s)+1:end] .= 0      # invalid partials are zero in every table (v1)
     end
     keys_ = collect(FIRST_KEY:FIRST_KEY+NKEYS-1)
     d = Dict{String,Array}(
-        "string.n_partials" => UInt16[T.npart[i] for i in 1:K, _ in 1:S],
+        "string.n_partials" => UInt16[npart_of(T, i, s) for i in 1:K, s in 1:S],
         "key.has_damper" => UInt8.(T.has_damper),
         "partial.freq_hz" => q(T.freq),
         "partial.decay" => q(T.decay),
@@ -660,9 +778,9 @@ function piano_manifest(T::PianoTables; name, model_version, channel_names, lice
         "name" => name, "model_version" => model_version, "units" => "SI",
         "reference_rate_hz" => round(Int, T.fs_ref),
         "keys" => Dict("first_midi" => FIRST_KEY, "count" => NKEYS),
-        "max_strings" => NCOMP, "polarisations" => 1, "max_partials" => pmax(T),
+        "max_strings" => ncomp(T), "polarisations" => 1, "max_partials" => pmax(T),
         "velocity_layers" => length(T.layer_vel),
-        "channels" => nchannels(T), "channel_names" => channel_names, "components" => COMPONENTS,
+        "channels" => nchannels(T), "channel_names" => channel_names, "components" => COMPONENTS[1:ncomp(T)],
         "excitation" => Dict("kind" => "hann_contact", "below_first_layer_db_per_velocity" => BELOW_FIRST_DB_PER_VELOCITY,
                              "below_first_layer_tilt_knots" => copy(BELOW_FIRST_TILT_KNOTS),
                              "below_first_layer_tilt_db_per_octave_per_velocity" => copy(BELOW_FIRST_TILT_DB_PER_OCTAVE_PER_VELOCITY),

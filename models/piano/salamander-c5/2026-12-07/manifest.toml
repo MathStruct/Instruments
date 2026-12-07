@@ -1,13 +1,13 @@
 channel_names = ["Salamander mic 1", "Salamander mic 2"]
 channels = 2
-components = ["prompt", "slow", "slow_partner"]
+components = ["prompt", "slow", "slow_partner", "fast"]
 format = "piano-modal"
 format_version = 4
 license = "CC-BY-4.0"
 max_partials = 60
-max_strings = 3
+max_strings = 4
 model = "measured-modal"
-model_version = "2026-12-04"
+model_version = "2026-12-07"
 name = "salamander-c5"
 polarisations = 1
 reference_rate_hz = 48000
@@ -25,9 +25,9 @@ below_first_layer_tilt_pivot_octaves = 0.244
 kind = "hann_contact"
 
 [fit]
-commit = "a7c84adc70634e339f5137d35913d49e77f6e932"
+commit = "bc688697868a56c0fe426b43a62b0d7acc63d66f"
 julia_manifest_sha256 = "d10a434766cc81aaa664429f62c757cf749b7a05963e7eb64728e27fa9000578"
-tasks = ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042"]
+tasks = ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062"]
 
 [golden]
 block_sizes = [1, 64, 513]
@@ -124,27 +124,27 @@ shape = [88]
 
 [tensors."partial.damped_decay"]
 dtype = "F32"
-shape = [88, 3, 60]
+shape = [88, 4, 60]
 
 [tensors."partial.decay"]
 dtype = "F32"
-shape = [88, 3, 1, 60]
+shape = [88, 4, 1, 60]
 
 [tensors."partial.excite_db"]
 dtype = "F32"
-shape = [4, 88, 3, 1, 60]
+shape = [4, 88, 4, 1, 60]
 
 [tensors."partial.freq_hz"]
 dtype = "F32"
-shape = [88, 3, 1, 60]
+shape = [88, 4, 1, 60]
 
 [tensors."partial.out_gain"]
 dtype = "F32"
-shape = [2, 88, 3, 1, 60, 2]
+shape = [2, 88, 4, 1, 60, 2]
 
 [tensors."string.n_partials"]
 dtype = "U16"
-shape = [88, 3]
+shape = [88, 4]
 
 [tensors."velocity.layers"]
 dtype = "F32"

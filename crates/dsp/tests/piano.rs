@@ -12,7 +12,7 @@ use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV4};
 static ALLOC: AllocDisabler = AllocDisabler;
 
 fn model_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-04")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07")
 }
 
 fn model() -> &'static (PianoModelV4, PianoGolden) {

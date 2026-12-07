@@ -5,7 +5,7 @@ title: "Piano model file — the contract between the Julia fit and the Rust eng
 
 The piano's instance of the general model file of [[model-pipeline|Model pipeline]] ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]). Julia writes it ([[piano-12-fitting-to-recordings|Piano 12]]); Rust reads and validates it ([[piano-13-real-time-implementation|Piano 13]]). Anything not in this file is not part of the model. The current format is **v4**: the stage-1 *measured modal* model of [[t-007-modal-reference-piano|T-007]] in the layout of v1 ([[t-015-piano-model-file-v1|T-015]]), with the hammer contact of [[t-042-hammer-contact-onset|T-042]] replacing v1's impulse excitation (v1 made every note click), and since [[t-050-shaped-velocity-response|T-050]] a level below the first layer that is linear in velocity, fitted on Salamander's soft layers (v2 had a guessed 40 dB per decade), and since [[t-035-velocity-timbre|T-035]] a spectral tilt there too: softer than the first layer, a note gets darker, as Salamander's v1–v3 are (v3 played the first layer's spectrum, only quieter).
 
-**Code:** writer and validator `InstrumentsTraining.PianoModelFile` (`write_piano_model`, `validate_piano_model`; `training/src/PianoModelFile.jl`, v4 only); reader `instruments-model-format` (`crates/model-format`: `piano::PianoModelV4`, `piano::PianoGolden`; v4 only). Both apply the checks under *Validation*; keep the two lists equal. The engine: `instruments_dsp::PianoEngine` ([[t-008-rust-engine-stage-1|T-008]], the contact: [[t-042-hammer-contact-onset|T-042]]), checked against the golden vectors. The model: `models/piano/salamander-c5/2026-12-04/` (v4, T-035; its tables are byte-identical to the v3 model `2026-12-03/` and the v2 model `2026-12-02/`, which with the v1 model `2026-12-01-r2/` are in Git history); a committed model directory never changes, a new fit gets a new directory.
+**Code:** writer and validator `InstrumentsTraining.PianoModelFile` (`write_piano_model`, `validate_piano_model`; `training/src/PianoModelFile.jl`, v4 only); reader `instruments-model-format` (`crates/model-format`: `piano::PianoModelV4`, `piano::PianoGolden`; v4 only). Both apply the checks under *Validation*; keep the two lists equal. The engine: `instruments_dsp::PianoEngine` ([[t-008-rust-engine-stage-1|T-008]], the contact: [[t-042-hammer-contact-onset|T-042]]), checked against the golden vectors. The model: `models/piano/salamander-c5/2026-12-07/` (v4, S = 4 with T-062's fast component; the v4 model `2026-12-04/` (T-035, three components) and the earlier ones are in Git history); a committed model directory never changes, a new fit gets a new directory.
 
 ## Layout
 
@@ -22,7 +22,7 @@ models/piano/<name>/<version>/
 
 v2 = v1 plus the hammer contact: `excitation.kind = "hann_contact"` and the table `key.contact_s`. v3 = v2 with `excitation.below_first_layer_db_per_velocity` in place of `below_first_layer_db_per_decade` (T-050 D1). v4 = v3 with the tilt below the first layer: `excitation.below_first_layer_tilt_knots`, `below_first_layer_tilt_db_per_octave_per_velocity` and `below_first_layer_tilt_pivot_octaves` (T-035 D1 b, D3). Everything else means what it meant in v1.
 
-Each key has S "strings" that are the **fitted components** of each partial (T-007 H2: `prompt` at $f_n$, `slow` at $f_n$, `slow_partner` at $f_n + f_b$), Q = 1 polarisation. A note-on adds a real **excitation** $10^{E/20}$ to each mode's complex state $z$; the mode rings at its frequency and decay; channel $c$ hears $\operatorname{Re}(G_c z)$. Hammer, mode shapes, bridge and radiation are all folded into $E$ and $G_c$ (T-007 H1).
+Each key has S "strings" that are the **fitted components** of each partial (T-007 H2: `prompt` at $f_n$, `slow` at $f_n$, `slow_partner` at $f_n + f_b$; since model 2026-12-07 also `fast` at $f_n$ for partials 1–2 only ([[t-062-fast-fourth-component|T-062]]): `string.n_partials` is 2 for it, and it is silent (excitation at the floor) at keys where it is not used), Q = 1 polarisation. A note-on adds a real **excitation** $10^{E/20}$ to each mode's complex state $z$; the mode rings at its frequency and decay; channel $c$ hears $\operatorname{Re}(G_c z)$. Hammer, mode shapes, bridge and radiation are all folded into $E$ and $G_c$ (T-007 H1).
 
 **Mechanisms fixed by the format** (the manifest carries only their parameters):
 
@@ -40,17 +40,17 @@ format = "piano-modal"
 format_version = 4                  # bump on any change that alters meaning or shapes
 model = "measured-modal"            # a later version adds "physical"
 name = "salamander-c5"
-model_version = "2026-12-04"        # date of the fit, -rN for a revision of that date
+model_version = "2026-12-07"        # date of the fit, -rN for a revision of that date
 units = "SI"                        # Hz, 1/s, s
 reference_rate_hz = 48000           # all frequencies are below its Nyquist
 keys = { first_midi = 21, count = 88 }
-max_strings = 3                     # S
+max_strings = 4                     # S
 polarisations = 1                   # Q
 max_partials = 60                   # P: the most partials any key has
 velocity_layers = 4                 # V
 channels = 2                        # C
 channel_names = ["Salamander mic 1", "Salamander mic 2"]
-components = ["prompt", "slow", "slow_partner"]   # one name per S
+components = ["prompt", "slow", "slow_partner", "fast"]   # one name per S
 license = "CC-BY-4.0"               # ADR-0007: most restrictive source
 
 [excitation]

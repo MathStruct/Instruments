@@ -15,14 +15,14 @@ include(joinpath(@__DIR__, "t038_slow_tail.jl"))
 using InstrumentsTraining: write_model, read_model
 using InstrumentsTraining.PianoModelFile: write_piano_model, validate_piano_model
 using InstrumentsTraining.ReferencePiano
-using InstrumentsTraining.ReferencePiano: Curves, PianoTables, onset_s, NCOMP, FIRST_KEY
+using InstrumentsTraining.ReferencePiano: Curves, PianoTables, onset_s, NCOMP, FAST, FAST_PARTIALS, FIRST_KEY, ncomp
 using InstrumentsTraining.Wav: write_wav
 using InstrumentsTraining.ReleaseFit: ReleaseFit, DamperLaw, damper_rate
 using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")
 const PARTIALS38 = joinpath(T006, "t038_partials.csv")
-const MODEL_VERSION = "2026-12-04"              # format v4: T-035 tilt below the first layer (2026-12-03: T-050 level below it; 2026-12-02: T-042 contact, T-039 dampers)
+const MODEL_VERSION = "2026-12-07"              # format v4: T-062 fast fourth component of partials 1–2 (2026-12-04: T-035 tilt below the first layer; 2026-12-03: T-050 level below it; 2026-12-02: T-042 contact, T-039 dampers)
 const MODEL_DIR = joinpath(ROOT, "models", "piano", "salamander-c5", MODEL_VERSION)
 const LAYER_VEL = [40.0, 60.5, 92.5, 124.0]        # H3: middle of each layer's MIDI range (SFZ)
 const FS = 48000
@@ -60,17 +60,35 @@ function export_partials()
     println("wrote $(PARTIALS38): $(length(ks)) samples")
 end
 
-"The fitted samples from `t038_partials.csv`."
-function load_samples38()
+# T-062: the fast fourth component of partials 1–2 (`t062_fast.jl fit`): its rate over the keys
+# and the amplitudes of all four components of those partials, refitted with that rate held
+const FAST_TOML = joinpath(T006, "t062_fast.toml")
+const FAST_CSV = joinpath(T006, "t062_fast.csv")
+has_fast() = isfile(FAST_TOML) && isfile(FAST_CSV)
+
+"The fast rate σf(key, n) (1/s) of `t062_fast.toml`: log σ linear between the sampled keys, held outside."
+function fast_law(law = TOML.parsefile(FAST_TOML))
+    return function (k, n)
+        d = law["partial_$n"]; kn = Float64.(d["knots"]); v = Float64.(d["log_sigma"])
+        k <= kn[1] && return exp(v[1])
+        k >= kn[end] && return exp(v[end])
+        j = findlast(<=(k), kn); w = (k - kn[j]) / (kn[j+1] - kn[j])
+        return exp((1 - w) * v[j] + w * v[j+1])
+    end
+end
+
+"The fitted samples from `t038_partials.csv`; with `fast`, partials 1–2 from `t062_fast.csv` with four components (T-062)."
+function load_samples38(; fast = has_fast())
     rows = read_csv(PARTIALS38)
     groups = Dict{Tuple{String,Int},Vector{Dict{SubString{String},SubString{String}}}}()
     for r in rows
         push!(get!(groups, (r["note"], parse(Int, r["velocity"])), []), r)
     end
+    fast_amplitudes = fast ? load_fast() : nothing
     out = SampleFit[]
     for ((note, vel), rs) in sort(collect(groups); by = g -> (note_midi(g[1][1]), g[1][2]))
         m = maximum(parse(Int, r["n"]) for r in rs)
-        A = zeros(ComplexF64, 2, NCOMP, m); fb = zeros(m)
+        A = zeros(ComplexF64, 2, fast ? FAST : NCOMP, m); fb = zeros(m)
         for r in rs
             n = parse(Int, r["n"]); c = parse(Int, r["channel"])
             A[c, 1, n] = exp10(num(r, "a_p_db") / 20) * cis(num(r, "phi_p"))
@@ -79,9 +97,33 @@ function load_samples38()
             fb[n] = num(r, "beat_hz")
         end
         (note, vel) in EXCLUDED && continue
+        if fast       # the fits held T-038's beat, so `fb` stays
+            Af, use = fast_amplitudes[(note, vel)]
+            for n in 1:min(m, FAST_PARTIALS)
+                use[n] && (A[:, :, n] .= Af[:, :, n])
+            end
+        end
         push!(out, SampleFit(note_midi(note), vel, A, fb))
     end
     return out
+end
+
+"""
+`t062_fast.csv`: per sample the amplitudes [c, s, n] of the four components of partials 1–2 at
+the strike (fitted with T-038's beat held) and whether partial n uses them (`use`: the fit describes its band and the fast component helps; otherwise T-038's three
+components stay, with no fast one).
+"""
+function load_fast()
+    d = Dict{Tuple{String,Int},Tuple{Array{ComplexF64,3},Vector{Bool}}}()
+    for r in read_csv(FAST_CSV)
+        A, use = get!(d, (r["note"], parse(Int, r["velocity"])), (zeros(ComplexF64, 2, FAST, FAST_PARTIALS), falses(FAST_PARTIALS)))
+        c = parse(Int, r["channel"]); n = parse(Int, r["n"])
+        use[n] = r["use"] == "1"
+        for (s, a) in enumerate(("p", "s", "b", "f"))
+            A[c, s, n] = exp10(num(r, "a_$(a)_db") / 20) * cis(num(r, "phi_$a"))
+        end
+    end
+    return d
 end
 
 # T-039: the damper law (`t039_release_fit.jl fit`); without it, T-007's placeholder dampers
@@ -107,9 +149,11 @@ end
 "The contact table [V, K] at the layers' velocities, rounded to `Float32` as the model file holds it."
 contact_table() = [Float64(Float32(contact_law(k, v))) for v in LAYER_VEL, k in FIRST_KEY:FIRST_KEY+87]
 
-function build_tables(samples = load_samples38(), C = curves(); law = damper_law(), contact = true)
+function build_tables(samples = nothing, C = curves(); law = damper_law(), contact = true, fast = has_fast())
+    samples === nothing && (samples = load_samples38(; fast))
     rate = law === nothing ? nothing : (k, f) -> damper_rate(law, k, f)
-    T, resid = expand(samples, C; layers = LAYERS, layer_vel = LAYER_VEL, fs_ref = FS, damped_rate = rate)
+    T, resid = expand(samples, C; layers = LAYERS, layer_vel = LAYER_VEL, fs_ref = FS, damped_rate = rate,
+                      fast_rate = size(samples[1].A, 2) == FAST ? fast_law() : nothing)
     return (contact ? with_contact(T, contact_table()) : T), resid
 end
 
@@ -154,7 +198,7 @@ function manifest(T)
                         "url" => "https://sfzinstruments.github.io/pianos/salamander",
                         "sha256" => "ae30854d2cb686f81dbfae3c0475173838b0053454feb28df0ec425fdc64ad1e",
                         "attribution" => "Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)")],
-        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042"],
+        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062"],
                    "julia_manifest_sha256" => file_sha(joinpath(ROOT, "training", "Manifest.toml"))),
         golden = Dict("rate_hz" => FS, "seconds" => GOLDEN_SECONDS, "max_abs_error_rel_peak" => 1e-4,
                       "block_sizes" => [1, 64, 513]),
@@ -205,7 +249,7 @@ end
 
 function build()
     t = @elapsed (T, resid) = build_tables()
-    @printf("tables: %d keys, up to %d partials × %d components, %.1f s\n", 88, size(T.freq, 3), NCOMP, t)
+    @printf("tables: %d keys, up to %d partials × %d components, %.1f s\n", 88, size(T.freq, 3), ncomp(T), t)
     residual_table(resid)
     C = curves()
     golden, y = golden_set(T)
@@ -283,7 +327,7 @@ function check()
     d38 = load_thetas(joinpath(OUT38, "env_b.csv"))
     d37 = load_thetas(joinpath(OUT37, "stage_b.csv"))
     C = curves()
-    samples = load_samples38()
+    samples = load_samples38(; fast = false)        # the joint θ that scores the reference has three components (T-062)
     T, _ = build_tables(samples, C)
     loo = Dict(note => first(build_tables(filter(s -> s.key != note_midi(note), samples), C)) for note in LOO_KEYS)
     ks = sort(collect(keys(d38)); by = k -> (note_midi(k[1]), k[2]))

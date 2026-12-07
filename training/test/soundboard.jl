@@ -82,6 +82,49 @@ using Random: Xoshiro
         @test isempty(f2)
     end
 
+    @testset "fast_refit: a fourth, fast component with the other rates held (T-062)" begin
+        n = 96000; t0 = 150.3; L = 120.0
+        f, b, σp, σs, σf = 130.4, 0.45, 1.1, 0.26, 7.5
+        a = (0.3cis(0.4), 0.5cis(-0.8), 0.2cis(1.9), 0.6cis(2.6))
+        ss = (complex(-σp, 2π * f), complex(-σs, 2π * f), complex(-σs, 2π * (f + b)), complex(-σf, 2π * f))
+        x = [let m = t - t0
+            m < 0 ? 0.0 : hann_rise(m / L) * sum(real(a[j] * exp(ss[j] * m / fs)) for j in 1:4)
+        end for t in 1:n]
+        x .+= 1e-4 .* randn(Xoshiro(7), n)
+        q = fast_refit(x, fs, t0, L, f, b, σp, σs; halfwidth = 65.0)
+        @test isapprox(q.σf, σf; rtol = 0.01)
+        @test all(abs(q.a[j] - a[j]) < 5e-3 for j in 1:4)
+        @test q.resid_db < q.resid3_db - 30                       # the fast component is needed …
+        q2 = fast_refit(x, fs, t0, L, f, b, σp, σs; halfwidth = 65.0, σf = σf)
+        @test q2.σf == σf && all(abs(q2.a[j] - a[j]) < 5e-3 for j in 1:4)    # the ridge biases them by ~0.3 %
+        # … and without one in the signal, its amplitude stays small and the gain is slight
+        x3 = [let m = t - t0
+            m < 0 ? 0.0 : hann_rise(m / L) * sum(real(a[j] * exp(ss[j] * m / fs)) for j in 1:3)
+        end for t in 1:n] .+ 1e-4 .* randn(Xoshiro(8), n)
+        q3 = fast_refit(x3, fs, t0, L, f, b, σp, σs; halfwidth = 65.0)
+        @test abs(q3.a[4]) < 0.01
+        @test q3.resid_db > q3.resid3_db - 3
+        # the fast rate stays above the prompt's
+        @test q3.σf > σp
+        # with the frequency and beat free (maxdf): from a start 0.2 Hz and 30 % off, as a smooth tuning curve's
+        q4 = fast_refit(x, fs, t0, L, f - 0.2, 1.3b, σp, σs; halfwidth = 65.0, maxdf = 0.5)
+        @test abs(q4.f - f) < 0.005 && abs(q4.beat - b) < 0.01
+        @test isapprox(q4.σf, σf; rtol = 0.02)
+        @test all(abs(q4.a[j] - a[j]) < 0.01 for j in 1:4)
+        @test q4.resid_db < q.resid_db + 1
+        # held at the wrong frequency the same band is barely fitted
+        @test fast_refit(x, fs, t0, L, f - 0.2, 1.3b, σp, σs; halfwidth = 65.0).resid_db > q4.resid_db + 10
+        # a partner at (almost) the slow component's frequency: the ridge keeps the two from
+        # cancelling at huge amplitudes (C2's second partial without it: both +48 dB)
+        x5 = [let m = t - t0
+            m < 0 ? 0.0 : hann_rise(m / L) * sum(real(a[j] * exp(ss[j] * m / fs)) for j in (1, 2, 4))
+        end for t in 1:n] .+ 1e-4 .* randn(Xoshiro(9), n)
+        q5 = fast_refit(x5, fs, t0, L, f, 0.002, σp, σs; halfwidth = 65.0, maxdf = 0.5)
+        @test all(abs(q5.a[j]) < 2 for j in 1:4)
+        @test abs(q5.a[2] + q5.a[3] - a[2]) < 0.05                   # together the slow pair is the slow component
+        @test q5.resid_db < -40
+    end
+
     @testset "partial_refit keeps a fast ring in its band out of the partial (D3′ bounds)" begin
         n = 48000; t0 = 100.0; L = 100.0
         f, b, σp, σs = 110.13, 0.31, 6.0, 0.9
@@ -168,6 +211,22 @@ using Random: Xoshiro
         s, o = smooth_with_offsets(x, y, grp, collect(0.0:2.0:10.0))
         @test o ≈ [0.0, 3.0, -1.0, 7.0] atol = 1e-8
         @test s ≈ 2 .- 0.5 .* (0.0:2.0:10.0) atol = 1e-8
+    end
+
+    @testset "masked_band_envelopes: the noise between the partials" begin
+        n = 48000
+        noise = 0.01 .* randn(Xoshiro(3), n)
+        s = [0.02sin(2π * 1000 * t / fs) for t in 0:n-1] .+ noise
+        c = third_octaves(500.0, 2000.0)
+        E = masked_band_envelopes(s, fs, 24000, 3, c, [1000.0]; hop = 480, win = 2048, halfwidth = 75.0)    # past the Hann leakage
+        En = band_envelopes(noise, fs, 24000, 3, c; hop = 480, win = 2048)
+        # the tone is gone, the noise kept (to the scatter of a few bins per band)
+        @test all(abs.(10log10.(sum(E; dims = 2) ./ sum(En; dims = 2))) .< 3)
+        Ef = band_envelopes(s, fs, 24000, 3, c; hop = 480, win = 2048)
+        @test maximum(10log10.(Ef ./ En)) > 15
+        # a band the partials fill entirely: its full energy
+        E2 = masked_band_envelopes(s, fs, 24000, 1, [1000.0], 900.0:10.0:1100.0; hop = 480, win = 2048, halfwidth = 50.0)
+        @test E2[1, 1] ≈ band_envelopes(s, fs, 24000, 1, [1000.0]; hop = 480, win = 2048)[1, 1]
     end
 
     @testset "partial_share" begin

@@ -109,4 +109,5 @@ end
     include("pianomodelfile.jl")
     include("velocityfit.jl")
     include("soundboard.jl")
+    include("attack.jl")
 end

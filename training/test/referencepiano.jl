@@ -270,4 +270,96 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
         @test r.golden["events.velocity"] == Float32[e.vel for e in ev]
         @test r.golden["output"] == Float32.(y)
     end
+
+    @testset "fast fourth component (T-062)" begin
+        RP = InstrumentsTraining.ReferencePiano
+        σf(k, n) = 6.0 + n
+        s4 = map(samples) do s
+            A = zeros(ComplexF64, 2, 4, size(s.A, 3))
+            A[:, 1:3, :] .= s.A
+            A[:, 4, 1:2] .= 0.8 .* s.A[:, 2, 1:2] .* cis(0.7)
+            SampleFit(s.key, s.layer, A, s.fb)
+        end
+        @test_throws ArgumentError expand(s4, C; layers = LAYERS, layer_vel = LVEL)
+        T4, _ = expand(s4, C; layers = LAYERS, layer_vel = LVEL, fast_rate = σf)
+        i = 60 - 20
+        @test RP.ncomp(T4) == 4 && RP.ncomp(T) == 3
+        @test T4.decay[i, 4, 1] == 7.0 && T4.decay[i, 4, 2] == 8.0
+        @test T4.freq[i, 4, 2] == T4.freq[i, 1, 2]
+        @test T4.freq[i, 4, 3] == 0 && T4.out_gain[1, i, 4, 3] == 0 && T4.excite_db[2, i, 4, 3] == RP.DB_FLOOR
+        @test T4.decay[i, 1:3, :] == T.decay[i, :, :] && T4.freq[i, 1:3, :] == T.freq[i, :, :]
+        @test RP.npart_of(T4, i, 4) == 2 && RP.npart_of(T4, i, 3) == 5
+        # at the reference layer (8) the four components play the sample's amplitudes: the
+        # difference to the three-component tables is the fast component alone
+        k0 = 10; N = 3000
+        y3 = render_events(with_contact(T, zeros(4, 88)), [Event(k0, ON, 60, LVEL[2])], N)   # impulses, as T4
+        y4 = render_events(T4, [Event(k0, ON, 60, LVEL[2])], N)
+        s8 = s4[findfirst(s -> s.key == 60 && s.layer == 8, s4)]
+        for c in 1:2
+            d = [sum(real(s8.A[c, 4, n] * exp(complex(-σf(60, n), 2π * T4.freq[i, 4, n]) * m / 48000)) for n in 1:2) for m in 0:N-k0-1]
+            @test maximum(abs.(y4[k0+1:end, c] .- y3[k0+1:end, c] .- d)) < 1e-9 * maximum(abs, d)
+        end
+        @test_throws ArgumentError joint_theta(T4, C, 60, 60.0, 0.001)
+        T4 = with_contact(T4, fill(0.002, 4, 88))
+        d4 = piano_tensors(T4, C)
+        @test d4["string.n_partials"][i, :] == UInt16[5, 5, 5, 2]
+        @test all(==(0), d4["partial.excite_db"][:, i, 4, 1, 3:end]) && all(==(0), d4["partial.freq_hz"][i, 4, 1, 3:end])
+        man = piano_manifest(T4; name = "t", model_version = "0", channel_names = ["a", "b"], license = "CC-BY-4.0",
+                             sources = [Dict("name" => "t", "license" => "CC0-1.0")],
+                             fit = Dict("commit" => "x", "julia_manifest_sha256" => "y", "tasks" => ["T-062"]))
+        @test man["max_strings"] == 4 && man["components"] == ["prompt", "slow", "slow_partner", "fast"]
+        dir = mktempdir()
+        write_piano_model(dir; tensors = d4, manifest = man)
+        @test validate_piano_model(dir).manifest["max_strings"] == 4
+    end
+
+    @testset "parametric attack (T-063)" begin
+        RP = InstrumentsTraining.ReferencePiano
+        AT = InstrumentsTraining.Attack
+        Tn = 6; step = 0.002
+        P = [-40.0 - 3v - 0.5k - 2c - 4b - 3(t - 1) for v in 1:4, k in 1:2, c in 1:2, b in 1:2, t in 1:Tn]
+        P[:, :, :, :, Tn] .= -200
+        A = AttackTable([57, 63], [1000.0, 4000.0], step, P)
+        T0 = with_contact(T, zeros(4, 88))
+        Ta = with_attack(T0, A)
+        @test with_contact(Ta, fill(0.001, 4, 88)).attack === A
+        # over the keys, then the velocity, in dB; below the first layer the excitation's slope
+        @test attack_db(Ta, 60, LVEL[2]) ≈ (P[2, 1, :, :, :] .+ P[2, 2, :, :, :]) ./ 2
+        @test attack_db(Ta, 50, 1000.0) == P[4, 1, :, :, :]
+        @test attack_db(Ta, 57, (LVEL[1] + LVEL[2]) / 2) ≈ (P[1, 1, :, :, :] .+ P[2, 1, :, :, :]) ./ 2
+        @test attack_db(Ta, 63, 20.0) ≈ P[1, 2, :, :, :] .+ 0.36 * (20 - LVEL[1])
+        # the attack adds the band noise, from the strike, with the generators' own sequence
+        fs = 48000.0; N = 2000
+        function manual(notes)                    # notes: (sample, key, vel); the generators run only while one sounds
+            y = zeros(N, 2)
+            F = [AT.band_filter(fc, fs) for fc in A.bands]
+            rng = [AT.noise_seed(c, b) for c in 1:2, b in 1:2]; st = zeros(4, 2, 2)
+            nend = (Tn - 1) * step * fs
+            pw = Dict(k => exp10.(attack_db(Ta, k, v) ./ 10) for (_, k, v) in notes)
+            for t in 0:N-1
+                live = [(t - t0, k) for (t0, k, _) in notes if 0 <= t - t0 < nend]
+                isempty(live) && continue
+                for c in 1:2, b in 1:2
+                    rng[c, b] = AT.xorshift32(rng[c, b])
+                    z = AT.filter_step!(view(st, :, c, b), F[b], AT.noise_value(rng[c, b]))
+                    p = sum(let u = n / (step * fs), m = floor(Int, u), r = u - m
+                                (1 - r) * pw[k][c, b, m+1] + r * pw[k][c, b, m+2]
+                            end for (n, k) in live)
+                    y[t+1, c] += sqrt(p) * F[b].scale * z
+                end
+            end
+            return y
+        end
+        for notes in ([(30, 60, 70.0)], [(30, 60, 70.0), (100, 57, 110.0)], [(10, 60, 70.0), (1500, 63, 30.0)])
+            ev = [Event(t0, ON, k, v) for (t0, k, v) in notes]
+            d = render_events(Ta, ev, N) .- render_events(T0, ev, N)
+            m = manual(notes)
+            @test maximum(abs, m) > 1e-4
+            @test maximum(abs.(d .- m)) < 1e-12
+        end
+        # a re-strike restarts the key's voice
+        ev = [Event(10, ON, 60, 70.0), Event(200, ON, 60, 70.0)]
+        d = render_events(Ta, ev, N) .- render_events(T0, ev, N)
+        @test maximum(abs, d[201:end, :]) > 0 && all(isfinite, d)
+    end
 end

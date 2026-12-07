@@ -8,6 +8,7 @@
 //! renders it (`ReferencePiano.render_events`),
 //! checked against the model's golden vectors.
 
+pub mod attack;
 mod coeffs;
 pub mod contact;
 mod edits;

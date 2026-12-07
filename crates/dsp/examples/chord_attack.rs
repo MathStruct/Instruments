@@ -24,7 +24,7 @@ fn render(e: &mut PianoEngine, n: usize, l: &mut [f32; BLOCK], r: &mut [f32; BLO
 
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5/2026-12-04");
+        .join("../../models/piano/salamander-c5/2026-12-07");
     let model = PianoModelV4::load(&dir).expect("model");
     let mut e = PianoEngine::new(&model).expect("engine");
     e.prepare(RATE, BLOCK);

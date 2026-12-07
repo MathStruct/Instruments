@@ -10,8 +10,8 @@ description = "Velocity curve and Hardest touch fitted so that Disklavier (MAEST
 
 [model]
 name = "salamander-c5"
-version = "2026-12-04"
+version = "2026-12-07"
 
 [params]
-"4" = -48.5 # Velocity curve
-"9" = 85.4 # Hardest touch (T-050)
+"4" = -45.4 # Velocity curve
+"9" = 84.1 # Hardest touch (T-050)

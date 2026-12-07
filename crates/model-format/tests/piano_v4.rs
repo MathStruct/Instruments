@@ -715,7 +715,7 @@ fn malformed_safetensors_is_refused() {
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-04")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07")
 }
 
 #[test]
@@ -725,13 +725,17 @@ fn committed_salamander_model_loads() {
     let man = m.manifest();
     assert_eq!(
         (man.name.as_str(), man.max_strings, man.polarisations),
-        ("salamander-c5", 3, 1)
+        ("salamander-c5", 4, 1)
     );
     assert_eq!(
         (man.max_partials, man.velocity_layers, man.channels),
         (60, 4, 2)
     );
-    assert_eq!(m.excite_db().shape(), &[4, 88, 3, 1, 60]);
+    assert_eq!(m.excite_db().shape(), &[4, 88, 4, 1, 60]);
+    // T-062's fast fourth component: partials 1–2 at most, at C3 (MIDI 48) both
+    let np = m.n_partials();
+    assert!((0..88).all(|k| np.at(&[k, 3]) <= 2));
+    assert_eq!(np.at(&[27, 3]), 2);
     assert_eq!(m.velocity_layers().data(), &[40.0, 60.5, 92.5, 124.0]);
     // A0's fundamental: 27.5 Hz within its stretch (a few cents)
     let f = m.freq_hz().at(&[0, 0, 0, 0]);
@@ -765,7 +769,8 @@ fn committed_salamander_model_loads() {
     assert_eq!(g.output().shape(), &[96000, 2]);
     assert_eq!(g.spec().block_sizes, vec![1, 64, 513]);
     let peak = g.output().data().iter().fold(0f32, |a, x| a.max(x.abs()));
-    assert!((0.8..0.9).contains(&peak), "golden peak {peak}");
+    // 1.08 since T-062: the fast component gives back the bass's early fundamental (P-007), 0.85 before
+    assert!((1.0..1.2).contains(&peak), "golden peak {peak}");
 }
 
 #[test]

@@ -12,6 +12,8 @@ driver is `training/scripts/t012_soundboard.jl`.
   least squares.
 - [`partial_refit`](@ref): the residual's model (D3′): every partial refitted on its own band
   with free frequency, beat rate and decay rates.
+- [`fast_refit`](@ref) (T-062): one partial's three components with their rates held and a
+  fourth, fast one.
 - [`span_levels`](@ref) and [`band_levels`](@ref): energy by time span and by third-octave band;
   [`partial_share`](@ref): how much of a residual lies at the partials' frequencies.
 - What 2–6: [`masked_band_levels`](@ref) (the bands between the partials), [`band_envelopes`](@ref)
@@ -25,7 +27,7 @@ using FFTW: rfft, irfft, fft, ifft
 using LinearAlgebra: Symmetric, cholesky, tr, I
 
 export fine_shift, frac_shift, mode_refit, span_db, span_levels, third_octaves, band_levels,
-       PartialStart, PartialFit, partial_refit, partial_share, masked_band_levels, band_envelopes,
+       PartialStart, PartialFit, partial_refit, fast_refit, partial_share, masked_band_levels, band_envelopes, masked_band_envelopes,
        envelope_error, band_coherence, hann_pulse, resonator_bank, smooth_with_offsets
 
 """
@@ -273,10 +275,10 @@ function corrs_at(p, ks, M, fs, gL)
     return [(risecorr(s, ks, M, fs, gL), risecorr(conj(s), ks, M, fs, gL)) for s in ss]
 end
 
-function solve(A, z)
+function solve(A, z; ridge = 1e-10)
     R = vcat(real(A), imag(A)); y = vcat(real(z), imag(z))
     G = R' * R
-    c = (G + 1e-10 * tr(G) / 6 * I) \ (R' * y)
+    c = (G + ridge * tr(G) / size(G, 1) * I) \ (R' * y)
     return sum(abs2, y - R * c), c
 end
 
@@ -354,6 +356,107 @@ function partial_refit(x::AbstractVector, fs, t0, L, starts::AbstractVector{Part
     return y, fits
 end
 
+# columns (Re c, Im c) of components with the complex rates `ss` at the bins, as `columns`; the
+# contact rise's corrections `corrs` (one pair per rate) at the rates themselves unless given
+corrs_s(ss, ks, M, fs, gL) = [(risecorr(s, ks, M, fs, gL), risecorr(conj(s), ks, M, fs, gL)) for s in ss]
+function columns_s(ss, ks, M, fs, τ0, gL; corrs = corrs_s(ss, ks, M, fs, gL))
+    A = Matrix{ComplexF64}(undef, length(ks), 2length(ss))
+    for (j, s) in enumerate(ss)
+        U = expdft(s, ks, M, fs, τ0, corrs[j][1])
+        V = expdft(conj(s), ks, M, fs, τ0, corrs[j][2])
+        A[:, 2j-1] .= (U .+ V) ./ 2
+        A[:, 2j] .= im .* (U .- V) ./ 2
+    end
+    return A
+end
+
+"""
+    fast_refit(x, fs, t0, L, f, b, σp, σs; halfwidth, σf = nothing, σf_max = 80.0, maxdf = 0.0, beat_free = true, ridge = 1e-4)
+        -> (; f, beat, σf, a, resid_db, resid3_db)
+
+One partial of `x` (T-062) as four components rising with the contact's Hann rise over `L`
+samples from the strike at the fractional sample `t0`: prompt at `f` with `σp`, slow at `f`
+with `σs`, partner at `f + b` with `σs`, and **fast** at `f` with `σf`. Fitted, as
+[`partial_refit`](@ref), to the DFT of `x` from the strike on the bins within `f ±`
+`halfwidth`, with `σp`, `σs` held: the four complex amplitudes `a` (at the strike) by least
+squares; `σf`, unless given, by a search in log σ from just above the prompt's rate
+(`1.2σp + 0.3`) to `σf_max`; with `maxdf > 0` also the frequency (within `maxdf` Hz of `f`)
+and, with `beat_free`, the beat (within `maxdf` plus `|b|`), by Nelder–Mead from the start (a partial's frequency
+must be right to a fraction of a hertz over seconds, closer than a smooth tuning curve puts
+it). `resid_db` and `resid3_db`: the band's residual relative to the band (dB) with the four
+components and with the best three alone (the same search without the fast one). The amplitudes'
+least squares carry a relative `ridge` (of the columns' mean energy): with the beat free, the
+partner can come close to the slow component, and without it the two then cancel at huge
+amplitudes, which no smoothed table reproduces. Held (`beat_free = false`), the beat stays the
+one a table renders: the amplitudes of slow and partner are only right for their own beat.
+"""
+function fast_refit(x::AbstractVector, fs, t0, L, f, b, σp, σs; halfwidth, σf = nothing, σf_max = 80.0, maxdf = 0.0, beat_free = true, ridge = 1e-4)
+    n0 = ceil(Int, t0)
+    seg = Float64.(x[n0:end]); M = length(seg)
+    τ0 = (n0 - t0) / fs
+    rise(t) = L <= 0 ? 1.0 : (u = t * fs / L; u >= 1 ? 1.0 : u - sinpi(2u) / (2π))
+    nL = L <= 0 ? 0 : clamp(ceil(Int, L - τ0 * fs) + 1, 0, M)
+    gL = [rise(τ0 + n / fs) for n in 0:nL-1]
+    ks = collect(max(1, ceil(Int, (f - halfwidth) * M / fs)):floor(Int, (f + halfwidth) * M / fs))
+    X = fft(seg); z = X[ks .+ 1]; Z = sum(abs2, z)
+    lo, hi = log(1.2σp + 0.3), log(σf_max)
+    rates(ff, bb, ℓs) = (complex(-σp, 2π * ff), complex(-σs, 2π * ff), complex(-σs, 2π * (ff + bb)),
+                         (complex(-exp(ℓ), 2π * ff) for ℓ in ℓs)...)
+    cols(ff, bb, ℓs; corrs = corrs_s(rates(ff, bb, ℓs), ks, M, fs, gL)) = columns_s(rates(ff, bb, ℓs), ks, M, fs, τ0, gL; corrs)
+    ok(ff, bb) = abs(ff - f) <= maxdf && (!beat_free || abs(bb) <= maxdf + abs(b))
+    hold(bb) = beat_free ? bb : b
+    err(ff, bb, ℓs; kw...) = !ok(ff, bb) || any(ℓ -> !(lo <= ℓ <= hi), ℓs) ? Inf : first(solve(cols(ff, hold(bb), ℓs; kw...), z; ridge))
+    # Nelder–Mead over (f, b[, ℓ]) restarted with shrinking steps; the rise's corrections (slow to
+    # compute, and changing little) held at each restart's start, as in `fit_partial`
+    function polish(p, nℓ)
+        par(q) = (q[1], q[2], Tuple(q[3:2+nℓ]))
+        step0 = [0.3maxdf, beat_free ? 0.2abs(p[2]) + 0.3maxdf : 0.0, 0.3][1:length(p)]   # a zero step holds the beat
+        v = err(par(p)...)
+        for scale in (1.0, 0.3, 0.1, 0.03)
+            cr = corrs_s(rates(par(p)...), ks, M, fs, gL)
+            p = nelder_mead(q -> err(par(q)...; corrs = cr), p, scale .* step0; iters = 200)
+            vn = err(par(p)...); vn > 0.9999v && scale < 0.3 && break
+            v = min(v, vn)
+        end
+        return p
+    end
+    free = maxdf > 0
+    # the best three components alone
+    f3, b3 = free ? Tuple(polish([f, b], 0)) : (f, b)
+    e3 = err(f3, b3, ())
+    ff, bb = f3, b3
+    if σf === nothing
+        grid = range(lo, hi; length = 25)
+        cr3 = corrs_s(rates(ff, bb, ()), ks, M, fs, gL)
+        ℓ = grid[argmin([err(ff, bb, (g,); corrs = vcat(cr3, corrs_s((complex(-exp(g), 2π * ff),), ks, M, fs, gL))) for g in grid])]
+        if free
+            ff, bb, ℓ = polish([ff, bb, ℓ], 1)
+        else
+            j = findfirst(==(ℓ), grid)
+            a_, c_ = grid[max(1, j - 1)], grid[min(end, j + 1)]
+            φ = (sqrt(5) - 1) / 2                        # golden section on the bracket
+            p, q = c_ - φ * (c_ - a_), a_ + φ * (c_ - a_); fp, fq = err(ff, bb, (p,)), err(ff, bb, (q,))
+            for _ in 1:40
+                if fp < fq
+                    c_, q, fq = q, p, fp; p = c_ - φ * (c_ - a_); fp = err(ff, bb, (p,))
+                else
+                    a_, p, fp = p, q, fq; q = a_ + φ * (c_ - a_); fq = err(ff, bb, (q,))
+                end
+            end
+            ℓ = fp < fq ? p : q
+        end
+        σf = exp(ℓ)
+    elseif free
+        ℓf = log(σf)
+        cr = corrs_s(rates(ff, bb, (ℓf,)), ks, M, fs, gL)
+        ff, bb = Tuple(nelder_mead(q -> err(q[1], q[2], (ℓf,); corrs = cr), [ff, bb], [0.1maxdf, beat_free ? 0.1maxdf : 0.0]; iters = 200))
+    end
+    bb = hold(bb)
+    e, c = solve(cols(ff, bb, (log(σf),)), z; ridge)
+    a = ntuple(k -> complex(c[2k-1], c[2k]), 4)
+    return (; f = ff, beat = bb, σf = Float64(σf), a, resid_db = 10log10(e / Z), resid3_db = 10log10(e3 / Z))
+end
+
 """
     partial_share(r, fs, rng, freqs; halfwidth) -> fraction
 
@@ -423,6 +526,44 @@ function band_envelopes(x::AbstractVector, fs, start::Integer, nframes::Integer,
         P = abs2.(rfft(seg))
         for (b, s) in enumerate(sel)
             E[b, j] = isempty(s) ? NaN : sum(P[s])
+        end
+    end
+    return E
+end
+
+"""
+    masked_band_envelopes(x, fs, start, nframes, centres, freqs; hop, win, halfwidth, minshare = 0.2)
+        -> Matrix (bands × frames), energy
+
+As [`band_envelopes`](@ref), but each band's energy from its bins farther than `halfwidth` Hz
+from every frequency in `freqs` (their mean power times the band's number of bins, as
+[`masked_band_levels`](@ref)); where fewer than `minshare` of a band's bins (or fewer than 3)
+are left, the band's full energy (T-063: the residual's noise between the partials, and where
+the partials leave no gaps, all of it).
+"""
+function masked_band_envelopes(x::AbstractVector, fs, start::Integer, nframes::Integer, centres, freqs; hop::Integer,
+                               win::Integer, halfwidth, minshare = 0.2)
+    w = hann(win)
+    f = (0:win÷2) .* (fs / win)
+    fq = sort(collect(Float64, freqs))
+    free = map(f) do v
+        i = searchsortedfirst(fq, v)
+        min(i <= length(fq) ? fq[i] - v : Inf, i > 1 ? v - fq[i-1] : Inf) > halfwidth
+    end
+    sel = [findall(v -> fc * 2^(-1 / 6) <= v < fc * 2^(1 / 6), f) for fc in centres]
+    keep = [filter(i -> free[i], s_) for s_ in sel]
+    use = [length(k) >= 3 && length(k) >= minshare * length(s_) for (k, s_) in zip(keep, sel)]
+    E = zeros(length(centres), nframes)
+    seg = zeros(win)
+    for j in 1:nframes
+        a = start + (j - 1) * hop - win ÷ 2
+        for i in 1:win
+            t = a + i - 1
+            seg[i] = 1 <= t <= length(x) ? w[i] * x[t] : 0.0
+        end
+        P = abs2.(rfft(seg))
+        for b in eachindex(sel)
+            E[b, j] = isempty(sel[b]) ? NaN : use[b] ? sum(P[keep[b]]) / length(keep[b]) * length(sel[b]) : sum(P[sel[b]])
         end
     end
     return E

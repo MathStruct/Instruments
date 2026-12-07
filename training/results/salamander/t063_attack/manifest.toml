@@ -1,0 +1,23 @@
+architecture = "t063-attack"
+description = "T-063: band powers (dB re unit-power noise) of the residual's attack, [V, K', C, B, T]"
+layers = [4, 8, 12, 16]
+license = "CC-BY-4.0"
+step_s = 0.01
+
+[[sources]]
+author = "Alexander Holm"
+license = "CC-BY-3.0"
+name = "Salamander Grand Piano V3"
+url = "https://sfzinstruments.github.io/pianos/salamander"
+
+[tensors."attack.band_hz"]
+dtype = "F32"
+shape = [28]
+
+[tensors."attack.keys"]
+dtype = "U8"
+shape = [30]
+
+[tensors."attack.power_db"]
+dtype = "F16"
+shape = [4, 30, 2, 28, 51]
