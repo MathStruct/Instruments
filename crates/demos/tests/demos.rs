@@ -348,7 +348,8 @@ fn demo_set_reads() {
             .iter()
             .filter(|e| matches!(e.event, Event::NoteOn { .. }))
             .count();
-        let seconds = score.end as f64 / RATE;
+        // what is rendered: the whole file, or the excerpt up to the cut
+        let seconds = (score.end as f64 / RATE).min(piece.cut_s.unwrap_or(f64::INFINITY));
         assert!(notes > 50, "{}: {notes} notes", piece.name);
         assert!(
             (25.0..200.0).contains(&seconds),

@@ -103,7 +103,7 @@ fn render_all(args: &[String]) -> Result<(), String> {
     let mut listing = String::new();
     writeln!(
         listing,
-        "| Piece | File | Length | Peak |\n| --- | --- | --- | --- |"
+        "| Piece | File | Length | Peak | Licence |\n| --- | --- | --- | --- | --- |"
     )
     .unwrap();
     for (piece, l, r) in &renders {
@@ -118,11 +118,12 @@ fn render_all(args: &[String]) -> Result<(), String> {
         );
         writeln!(
             listing,
-            "| {} | [{name}.ogg]({name}.ogg) | {}:{:02} | {:.1} dBFS |",
+            "| {} | [{name}.ogg]({name}.ogg) | {}:{:02} | {:.1} dBFS | {} |",
             piece.title,
             seconds as u32 / 60,
             seconds as u32 % 60,
             peak_db,
+            piece.licence,
             name = piece.name
         )
         .unwrap();

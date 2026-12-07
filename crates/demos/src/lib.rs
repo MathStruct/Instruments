@@ -24,6 +24,12 @@ pub const GAIN_DB: f32 = -6.0;
 /// The highest peak allowed after [`GAIN_DB`]; above it every piece is lowered by the same amount.
 pub const CEILING_DBFS: f32 = -1.0;
 
+/// Licence line of the renders made from a MAESTRO performance (ADR-0007 point 5).
+pub const MAESTRO: &str =
+    "CC BY-NC-SA 4.0: performance from MAESTRO v3.0.0 (Hawthorne et al. 2019)";
+/// Licence line of the renders made from a piece written in the repo.
+pub const OWN: &str = "CC BY 4.0: written for the demos";
+
 /// A piece of the demo set.
 #[derive(Debug, Clone, Copy)]
 pub struct Piece {
@@ -32,44 +38,60 @@ pub struct Piece {
     pub title: &'static str,
     /// Where the render stops, in seconds (the keys are let go there); `None` plays it all.
     pub cut_s: Option<f64>,
+    /// Licence of the render and where its MIDI comes from (the piano's own attribution is
+    /// added once for the whole listing).
+    pub licence: &'static str,
 }
 
 /// The demo set, in the order it is listed.
 pub const SET: &[Piece] = &[
     Piece {
-        name: "bach-prelude-c",
-        title: "J. S. Bach: Prelude in C major, BWV 846",
+        name: "schubert-impromptu-op90-3",
+        title: "F. Schubert: Impromptu in G-flat major, Op. 90 No. 3, D. 899",
         cut_s: Some(90.0),
+        licence: MAESTRO,
     },
     Piece {
-        name: "chopin-prelude-op28-4",
-        title: "F. Chopin: Prelude in E minor, Op. 28 No. 4",
+        name: "chopin-nocturne-op27-2",
+        title: "F. Chopin: Nocturne in D-flat major, Op. 27 No. 2",
         cut_s: Some(90.0),
+        licence: MAESTRO,
     },
     Piece {
-        name: "satie-gymnopedie-1",
-        title: "E. Satie: Gymnopédie No. 1",
+        name: "debussy-reflets-dans-leau",
+        title: "C. Debussy: Reflets dans l'eau (Images, Book I)",
         cut_s: Some(90.0),
+        licence: MAESTRO,
     },
     Piece {
-        name: "joplin-maple-leaf-rag",
-        title: "S. Joplin: Maple Leaf Rag",
-        cut_s: Some(75.0),
+        name: "bach-wtc1-prelude-fugue-a-bwv864",
+        title: "J. S. Bach: Prelude and Fugue in A major, BWV 864 (WTC I)",
+        cut_s: Some(90.0),
+        licence: MAESTRO,
+    },
+    Piece {
+        name: "chopin-etude-op10-4",
+        title: "F. Chopin: Étude in C-sharp minor, Op. 10 No. 4",
+        cut_s: Some(60.0),
+        licence: MAESTRO,
     },
     Piece {
         name: "boogie",
         title: "Boogie in C (written for the demos)",
         cut_s: None,
+        licence: OWN,
     },
     Piece {
         name: "ballad",
         title: "Ballad and jazz voicings (written for the demos)",
         cut_s: None,
+        licence: OWN,
     },
     Piece {
         name: "test-velocity-register",
         title: "Test: velocity ladder, register A0–C8, repeated notes, pedal",
         cut_s: None,
+        licence: OWN,
     },
 ];
 
