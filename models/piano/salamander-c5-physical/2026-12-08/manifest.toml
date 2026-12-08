@@ -1,0 +1,199 @@
+channel_names = ["Salamander mic 1", "Salamander mic 2"]
+channels = 2
+coupled_soundboard_modes = 11
+format = "piano-modal"
+format_version = 7
+license = "CC-BY-4.0"
+max_partials = 60
+max_strings = 3
+model = "physical"
+model_version = "2026-12-08"
+name = "salamander-c5-physical"
+polarisations = 2
+reference_rate_hz = 48000
+soundboard_modes = 334
+units = "SI"
+
+[attack]
+below_first_db_per_velocity = 0.36
+kind = "noise_bands"
+step_s = 0.01
+
+[bridge]
+direct_gain = [0.0007990135721667937, 0.0019092897557931045]
+y0 = 0.002
+
+[damper]
+placeholder = false
+
+[fit]
+commit = "edc1edcea5eac66cb3b65ebd32f48a6df842c132"
+julia_manifest_sha256 = "d10a434766cc81aaa664429f62c757cf749b7a05963e7eb64728e27fa9000578"
+tasks = ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-067"]
+
+[golden]
+block_sizes = [1, 64, 513]
+max_abs_error_rel_peak = 0.0001
+rate_hz = 48000
+seconds = 2.0
+
+[keys]
+count = 88
+first_midi = 21
+
+[noises]
+kind = "noise_bands"
+pedal_breath_rise_s = 0.03
+release_hold_decay_db_per_s = 2.0
+release_max_hold_decay_db = 12.0
+release_vel_track = 0.82
+step_s = 0.01
+
+[[sources]]
+attribution = "Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)"
+author = "Alexander Holm"
+license = "CC-BY-3.0"
+name = "Salamander Grand Piano V3"
+sha256 = "ae30854d2cb686f81dbfae3c0475173838b0053454feb28df0ec425fdc64ad1e"
+url = "https://sfzinstruments.github.io/pianos/salamander"
+
+[tensors."attack.band_hz"]
+dtype = "F32"
+shape = [28]
+
+[tensors."attack.keys"]
+dtype = "U8"
+shape = [30]
+
+[tensors."attack.power_db"]
+dtype = "F32"
+shape = [6, 30, 2, 28, 51]
+
+[tensors."attack.velocities"]
+dtype = "F32"
+shape = [6]
+
+[tensors."curve.cents_et.knots"]
+dtype = "F32"
+shape = [88]
+
+[tensors."curve.cents_et.values"]
+dtype = "F32"
+shape = [88]
+
+[tensors."curve.log10_B.knots"]
+dtype = "F32"
+shape = [88]
+
+[tensors."curve.log10_B.values"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.felt_alpha"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.felt_k"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.felt_p"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.hammer_mass_kg"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.has_damper"]
+dtype = "U8"
+shape = [88]
+
+[tensors."key.modal_mass_kg"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.n_strings"]
+dtype = "U8"
+shape = [88]
+
+[tensors."key.pol_angle"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.strike_pos"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.uc_felt_scale"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.width_ratio"]
+dtype = "F32"
+shape = [88]
+
+[tensors."noise.band_hz"]
+dtype = "F32"
+shape = [28]
+
+[tensors."noise.pedal_breath_excite_db"]
+dtype = "F32"
+shape = [88, 3, 2, 60]
+
+[tensors."noise.pedal_down_power_db"]
+dtype = "F32"
+shape = [2, 28, 51]
+
+[tensors."noise.pedal_up_power_db"]
+dtype = "F32"
+shape = [2, 28, 51]
+
+[tensors."noise.release_keys"]
+dtype = "U8"
+shape = [30]
+
+[tensors."noise.release_power_db"]
+dtype = "F32"
+shape = [30, 2, 28, 26]
+
+[tensors."partial.bridge_gamma"]
+dtype = "F32"
+shape = [88, 3, 2, 60]
+
+[tensors."partial.freq_hz"]
+dtype = "F32"
+shape = [88, 3, 2, 60]
+
+[tensors."partial.sigma_damped"]
+dtype = "F32"
+shape = [88, 3, 2, 60]
+
+[tensors."partial.sigma_int"]
+dtype = "F32"
+shape = [88, 3, 2, 60]
+
+[tensors."soundboard.bridge_mu"]
+dtype = "F32"
+shape = [334]
+
+[tensors."soundboard.freq_hz"]
+dtype = "F32"
+shape = [334]
+
+[tensors."soundboard.out_gain"]
+dtype = "F32"
+shape = [2, 334, 2]
+
+[tensors."soundboard.sigma"]
+dtype = "F32"
+shape = [334]
+
+[tensors."string.n_partials"]
+dtype = "U16"
+shape = [88, 3]
+
+[velocity]
+gamma = 0.26
+v_max = 19.41089809170191
+v_min = 0.07727617717189729

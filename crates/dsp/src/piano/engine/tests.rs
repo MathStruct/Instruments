@@ -263,7 +263,7 @@ fn segmented_host_block_keeps_the_same_coefficients_until_the_next_block() {
 /// attempts (a scheduler stall on a loaded machine is not the worker's); the rest holds in each.
 #[test]
 fn worker_applies_the_last_request_and_coalesces_a_burst() {
-    let model = PianoModelV6::load(
+    let model = PianoModelV7::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../models/piano/salamander-c5/2026-12-08"),
     )
@@ -538,7 +538,7 @@ fn the_worker_follows_an_external_tuning_while_a_note_sounds() {
 fn worker_applies_note_edits_and_coalesces_a_drag() {
     use crate::piano::edits::{NoteEdits, NoteField};
     let mut engine = PianoEngine::new(
-        &PianoModelV6::load(
+        &PianoModelV7::load(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../models/piano/salamander-c5/2026-12-08"),
         )
@@ -603,7 +603,7 @@ fn contact_factor_scales_the_contact_length() {
 /// contact factor included.
 #[test]
 fn attack_follows_the_edited_contact_length() {
-    let model = PianoModelV6::load(
+    let model = PianoModelV7::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../models/piano/salamander-c5/2026-12-08"),
     )

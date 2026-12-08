@@ -113,13 +113,19 @@ pub(super) fn recorded_hz(model: &PianoModel, key: usize) -> f64 {
     )
 }
 
-/// First-partial offsets from 12-TET, in cents at A4 = 440 Hz. Under *Scala* (T-049 D5) a key
-/// without a target plays as *Recorded*, without the temperament.
-pub(super) fn key_cents(model: &PianoModel, settings: &Settings) -> [f64; KEYS] {
+/// First-partial offsets from 12-TET, in cents at A4 = 440 Hz, from a table of each key's
+/// recorded first-partial cents (`recorded_cents` of the measured model, the physical model's
+/// own fundamentals). Under *Scala* (T-049 D5) a key without a target plays as *Recorded*,
+/// without the temperament.
+pub(super) fn key_cents_from(
+    log10_b: Option<&[f64; KEYS]>,
+    recorded: &[f64],
+    settings: &Settings,
+) -> [f64; KEYS] {
     let mut cents = if settings.tuning == Settings::TUNING_STRETCHED {
-        stretched_cents(model.log10_b.as_ref(), f64::from(settings.stretch) / 100.0)
+        stretched_cents(log10_b, f64::from(settings.stretch) / 100.0)
     } else {
-        std::array::from_fn(|key| recorded_cents(model, key))
+        std::array::from_fn(|key| recorded[key])
     };
     if settings.tuning == Settings::TUNING_SCALA {
         return cents;
@@ -132,6 +138,12 @@ pub(super) fn key_cents(model: &PianoModel, settings: &Settings) -> [f64; KEYS] 
         *cents += offsets[relative_pc(key)] - a;
     }
     cents
+}
+
+/// The measured model's [`key_cents_from`](Self::key_cents_from) input.
+pub(super) fn key_cents(model: &PianoModel, settings: &Settings) -> [f64; KEYS] {
+    let recorded: [f64; KEYS] = std::array::from_fn(|key| recorded_cents(model, key));
+    key_cents_from(model.log10_b.as_ref(), &recorded, settings)
 }
 
 fn stretched_cents(log10_b: Option<&[f64; KEYS]>, amount: f64) -> [f64; KEYS] {

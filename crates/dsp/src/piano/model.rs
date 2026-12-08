@@ -1,8 +1,8 @@
-//! The engine's own copy of a v6 model: per key, the list of its modes with everything the
-//! engine needs, independent of the sample rate. Built off the audio thread from
-//! `instruments_model_format::piano::PianoModelV6` (T-015), which has already validated it.
+//! The engine's own copy of a v7 measured-modal model: per key, the list of its modes with
+//! everything the engine needs, independent of the sample rate. Built off the audio thread from
+//! `instruments_model_format::piano::PianoModelV7` (T-015 / T-067), which has already validated it.
 
-use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, PianoModelV6};
+use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, ModelData, PianoModelV7};
 
 use super::attack::{AttackModel, NoisesModel};
 
@@ -11,6 +11,8 @@ use super::attack::{AttackModel, NoisesModel};
 pub enum ModelError {
     /// The engine renders stereo; a model with more than two channels needs a mixdown rule.
     TooManyChannels(usize),
+    /// Expected a `measured-modal` model where a `physical` model was supplied (or vice versa).
+    WrongModelKind(&'static str),
 }
 
 impl core::fmt::Display for ModelError {
@@ -21,6 +23,9 @@ impl core::fmt::Display for ModelError {
                     f,
                     "the piano engine plays 1 or 2 channels, the model has {c}"
                 )
+            }
+            Self::WrongModelKind(expected) => {
+                write!(f, "expected a {expected} piano model")
             }
         }
     }
@@ -82,13 +87,16 @@ pub struct PianoModel {
 }
 
 impl PianoModel {
-    /// Copies a validated v5 model into the engine's layout. Allocates.
-    pub fn new(m: &PianoModelV6) -> Result<Self, ModelError> {
+    /// Copies a validated v7 `measured-modal` model into the engine's layout. Allocates.
+    pub fn new(m: &PianoModelV7) -> Result<Self, ModelError> {
         let man = m.manifest();
+        let (Some(mm), ModelData::Measured(dm)) = (man.measured(), m.data()) else {
+            return Err(ModelError::WrongModelKind("measured-modal"));
+        };
         let (s_n, q_n, v_n, c_n) = (
             man.max_strings,
             man.polarisations,
-            man.velocity_layers,
+            mm.velocity_layers,
             man.channels,
         );
         if c_n > 2 {
@@ -103,14 +111,15 @@ impl PianoModel {
                     let np = usize::from(m.n_partials().at(&[k, s]));
                     for q in 0..q_n {
                         for n in 0..np {
-                            let g = |c: usize, part: usize| m.out_gain().at(&[c, k, s, q, n, part]);
-                            let decay = f64::from(m.decay().at(&[k, s, q, n]));
+                            let g =
+                                |c: usize, part: usize| dm.out_gain().at(&[c, k, s, q, n, part]);
+                            let decay = f64::from(dm.decay().at(&[k, s, q, n]));
                             let bridge_decay = if s == 0
                                 && q == 0
                                 && s_n > 1
                                 && n < usize::from(m.n_partials().at(&[k, 1]))
                             {
-                                let slow_decay = f64::from(m.decay().at(&[k, 1, q, n]));
+                                let slow_decay = f64::from(dm.decay().at(&[k, 1, q, n]));
                                 (decay - slow_decay).max(0.0)
                             } else {
                                 0.0
@@ -119,7 +128,7 @@ impl PianoModel {
                                 freq: f64::from(m.freq_hz().at(&[k, s, q, n])),
                                 decay,
                                 bridge_decay,
-                                damped: f64::from(m.damped_decay().at(&[k, s, n])),
+                                damped: f64::from(dm.damped_decay().at(&[k, s, n])),
                                 gain: [g(0, 0), g(0, 1), g(right, 0), g(right, 1)],
                             });
                             index.push((s, q, n));
@@ -128,12 +137,12 @@ impl PianoModel {
                 }
                 let excite_db = (0..v_n)
                     .flat_map(|v| index.iter().map(move |&(s, q, n)| (v, s, q, n)))
-                    .map(|(v, s, q, n)| m.excite_db().at(&[v, k, s, q, n]))
+                    .map(|(v, s, q, n)| dm.excite_db().at(&[v, k, s, q, n]))
                     .collect();
-                let slope = man.excitation.tilt_at(f64::from(FIRST_MIDI) + k as f64);
+                let slope = mm.excitation.tilt_at(f64::from(FIRST_MIDI) + k as f64);
                 let tilt_db_per_velocity = index
                     .iter()
-                    .map(|&(_, _, n)| man.excitation.partial_tilt(slope, n + 1))
+                    .map(|&(_, _, n)| mm.excitation.partial_tilt(slope, n + 1))
                     .collect();
                 let breath_excite_db = m.noises().map_or_else(Vec::new, |noises| {
                     index
@@ -148,7 +157,7 @@ impl PianoModel {
                     excite_db,
                     tilt_db_per_velocity,
                     contact_s: (0..v_n)
-                        .map(|v| f64::from(m.contact_s().at(&[v, k])))
+                        .map(|v| f64::from(dm.contact_s().at(&[v, k])))
                         .collect(),
                     partial: index.iter().map(|&(_, _, n)| (n + 1) as u16).collect(),
                 }
@@ -159,13 +168,13 @@ impl PianoModel {
             log10_b: m.curves().get("log10_B").map(|curve| {
                 std::array::from_fn(|key| curve_at(curve, f32::from(FIRST_MIDI) + key as f32))
             }),
-            layers: m
+            layers: dm
                 .velocity_layers()
                 .data()
                 .iter()
                 .map(|&v| f64::from(v))
                 .collect(),
-            below_first_db_per_velocity: man.excitation.below_first_layer_db_per_velocity,
+            below_first_db_per_velocity: mm.excitation.below_first_layer_db_per_velocity,
             attack: m.attack().map(|a| {
                 let shape = a.power_db().shape();
                 AttackModel {
@@ -289,7 +298,7 @@ mod tests {
     fn committed_model_tilts_each_mode_by_its_partial_number() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../models/piano/salamander-c5/2026-12-08");
-        let file = PianoModelV6::load(&dir).unwrap();
+        let file = PianoModelV7::load(&dir).unwrap();
         let m = PianoModel::new(&file).unwrap();
         // (MIDI key, s)
         for (midi, slope) in [

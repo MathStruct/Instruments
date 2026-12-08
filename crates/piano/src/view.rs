@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use instruments_dsp::PianoEngine;
-use instruments_model_format::piano::{KEYS, PianoModelV6};
+use instruments_model_format::piano::{KEYS, PianoModelV7};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct KeyBits([u64; 2]);
@@ -65,7 +65,7 @@ pub(crate) struct EngineView {
 }
 
 impl EngineView {
-    pub(crate) fn new(model: &PianoModelV6) -> Self {
+    pub(crate) fn new(model: &PianoModelV7) -> Self {
         let view = Self::default();
         let mut undamped = KeyBits::default();
         for index in 0..KEYS {

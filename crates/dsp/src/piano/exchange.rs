@@ -10,9 +10,8 @@ use std::time::Duration;
 
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use super::coeffs::{CoeffSet, Settings};
+use super::coeffs::Settings;
 use super::edits::NoteEdits;
-use super::model::PianoModel;
 use super::tuning::KeyTargets;
 use instruments_tuning::MtsClient;
 use instruments_tuning::mts::NOTES;
@@ -315,15 +314,17 @@ impl SettingsRequests {
     }
 }
 
-/// The only part of the exchange touched by rendering.
+/// The only part of the exchange touched by rendering, generic over the coefficient set it
+/// carries (the measured engine's [`CoeffSet`], the physical engine's
+/// [`PhysicalCoeffSet`](super::physical::PhysicalCoeffSet)).
 #[derive(Debug)]
-pub(super) struct AudioExchange {
-    incoming: Consumer<Box<CoeffSet>>,
-    retired: Producer<Box<CoeffSet>>,
+pub(super) struct AudioExchange<T> {
+    incoming: Consumer<Box<T>>,
+    retired: Producer<Box<T>>,
 }
 
-impl AudioExchange {
-    pub fn new() -> (Self, Producer<Box<CoeffSet>>, Consumer<Box<CoeffSet>>) {
+impl<T> AudioExchange<T> {
+    pub fn new() -> (Self, Producer<Box<T>>, Consumer<Box<T>>) {
         let (send_new, incoming) = RingBuffer::new(1);
         let (retired, receive_retired) = RingBuffer::new(2);
         (Self { incoming, retired }, send_new, receive_retired)
@@ -331,7 +332,7 @@ impl AudioExchange {
 
     /// Swap once if both rings permit it. The audio thread owns the only retire producer, so
     /// after checking for space only the consumer can change availability, by making more room.
-    pub fn swap(&mut self, current: &mut Box<CoeffSet>) -> bool {
+    pub fn swap(&mut self, current: &mut Box<T>) -> bool {
         if self.retired.is_full() {
             return false;
         }
@@ -345,8 +346,8 @@ impl AudioExchange {
 }
 
 #[derive(Debug)]
-pub(super) struct Worker {
-    shutdown: Sender<Shutdown>,
+pub(super) struct Worker<T> {
+    shutdown: Sender<Shutdown<T>>,
     thread: JoinHandle<()>,
     #[cfg(test)]
     pub stats: Arc<WorkerStats>,
@@ -354,23 +355,35 @@ pub(super) struct Worker {
 
 /// Transferred only after rendering ends. Giving the worker both audio endpoints lets it reclaim
 /// the current set, any waiting set, and retired sets, including a set sent just before shutdown.
-struct Shutdown {
-    exchange: AudioExchange,
-    current: Box<CoeffSet>,
+struct Shutdown<T> {
+    exchange: AudioExchange<T>,
+    current: Box<T>,
 }
 
-impl Worker {
+/// What the worker hands the coefficient builder.
+pub(super) struct BuildRequest<'a> {
+    pub settings: &'a Settings,
+    pub targets: Option<&'a KeyTargets>,
+    pub edits: &'a NoteEdits,
+    /// The worker's test counters (present only in test builds).
+    #[cfg(test)]
+    pub stats: &'a Arc<WorkerStats>,
+}
+
+impl<T: Send + 'static> Worker<T> {
+    /// Starts the background thread that polls `requests` every 5 ms and builds the latest
+    /// settings' coefficient set with `build`. The engine keeps the returned exchange.
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
-        model: Arc<PianoModel>,
-        rate: f64,
         requests: Arc<SettingsRequests>,
         mut seen: usize,
         mut applied: Settings,
         mut applied_targets: Option<KeyTargets>,
         mut applied_edits: NoteEdits,
-    ) -> io::Result<(Self, AudioExchange)> {
+        build: impl Fn(&BuildRequest<'_>) -> Box<T> + Send + 'static,
+    ) -> io::Result<(Self, AudioExchange<T>)> {
         let (exchange, mut incoming, mut retired) = AudioExchange::new();
-        let (shutdown, quit) = mpsc::channel::<Shutdown>();
+        let (shutdown, quit) = mpsc::channel::<Shutdown<T>>();
         #[cfg(test)]
         let stats = Arc::new(WorkerStats::default());
         #[cfg(test)]
@@ -415,23 +428,13 @@ impl Worker {
                     if latest == applied && !moved && edits == applied_edits {
                         continue;
                     }
-                    let next = Box::new(CoeffSet::build(
-                        &model,
-                        rate,
-                        &latest,
-                        targets.as_ref(),
-                        Some(&edits),
-                    ));
-                    #[cfg(test)]
-                    let next = {
-                        let mut next = next;
-                        thread_stats.built.fetch_add(1, Ordering::Relaxed);
-                        next.drop_probe = Some(DropProbe {
-                            stats: Arc::clone(&thread_stats),
-                            worker: thread::current().id(),
-                        });
-                        next
-                    };
+                    let next = build(&BuildRequest {
+                        settings: &latest,
+                        targets: targets.as_ref(),
+                        edits: &edits,
+                        #[cfg(test)]
+                        stats: &thread_stats,
+                    });
                     incoming.push(next).expect("new coefficient slot reserved");
                     applied = latest;
                     applied_targets = targets;
@@ -449,7 +452,7 @@ impl Worker {
         ))
     }
 
-    pub fn stop(self, exchange: AudioExchange, current: Box<CoeffSet>) {
+    pub fn stop(self, exchange: AudioExchange<T>, current: Box<T>) {
         let _ = self.shutdown.send(Shutdown { exchange, current });
         let _ = self.thread.join();
     }
@@ -468,6 +471,18 @@ pub(super) struct WorkerStats {
 pub(super) struct DropProbe {
     stats: Arc<WorkerStats>,
     worker: thread::ThreadId,
+}
+
+#[cfg(test)]
+impl DropProbe {
+    /// Records the building worker thread and counts the build.
+    pub(super) fn build(stats: &Arc<WorkerStats>) -> Self {
+        stats.built.fetch_add(1, Ordering::Relaxed);
+        Self {
+            stats: Arc::clone(stats),
+            worker: thread::current().id(),
+        }
+    }
 }
 
 #[cfg(test)]

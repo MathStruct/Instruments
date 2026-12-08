@@ -992,7 +992,7 @@ golden file is written.
 function piano_manifest(T::PianoTables; name, model_version, channel_names, license, sources, fit,
         golden = nothing, damper = Dict("placeholder" => true, "damped_t60_s" => DAMPED_T60))
     m = Dict{String,Any}(
-        "format" => "piano-modal", "format_version" => 6, "model" => "measured-modal",
+        "format" => "piano-modal", "format_version" => 7, "model" => "measured-modal",
         "name" => name, "model_version" => model_version, "units" => "SI",
         "reference_rate_hz" => round(Int, T.fs_ref),
         "keys" => Dict("first_midi" => FIRST_KEY, "count" => NKEYS),

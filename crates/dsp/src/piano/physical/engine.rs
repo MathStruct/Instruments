@@ -1,0 +1,1107 @@
+//! [`PhysicalEngine`]: the state and the per-sample physics of the format-v7 physical piano —
+//! the Rust counterpart of `PhysicalPiano.PhysicalState` and `step_sample!`. All buffers are
+//! preallocated in [`Self::prepare`]; `render_chunk` (at most [`MAX_BLOCK`] samples) never
+//! allocates, locks or does I/O.
+//!
+//! Per chunk it derives each key's damping weight from the pedals, blends the intrinsic and
+//! damped coefficients exactly where the weight moved, and collects the active keys (those
+//! with vibration energy, plus — while the bridge is on — every key whose damper is lifted).
+//! Per sample it then runs the reference's coupled step: the coupled board modes' free force,
+//! every active key's free force, up to three hammer/bridge sweeps over the keys in contact,
+//! the resulting bridge force and velocity, the strings' advance, the hammers' advance, and
+//! the board's radiation.
+
+use std::sync::Arc;
+
+use instruments_model_format::piano::{FIRST_MIDI, KEYS};
+
+use super::super::attack::AttackBank;
+use super::super::coeffs::Settings;
+use super::super::edits::NoteEdits;
+use super::super::engine::{PedalSettings, PianoKeyState};
+use super::super::exchange::{AudioExchange, Worker};
+use super::super::resonator::MAX_BLOCK;
+use super::super::tuning::KeyTargets;
+use super::coeffs::{PhysicalCoeffSet, coeff_trapezoid_f32};
+use super::hammer;
+use super::kernel::{self, ActiveRun, RunDecay};
+use super::model::PhysicalModelData;
+
+/// A key's state falls silent when this bound on its modes' `|u| + |p|` is underrun and the
+/// bridge has nothing left to feed it (checked about every [`CHECK_INTERVAL`] samples).
+const PRUNE_BOUND: f64 = 1e-8;
+/// Samples between two activity checks.
+const CHECK_INTERVAL: usize = 512;
+/// The hammer separates from the string below this position (m), as in the reference.
+const RELEASE_POS: f64 = -0.002;
+
+/// The hammer of one key: position (m), velocity (m/s) and the felt force (N) the last sweep
+/// settled on, with the contact's cached geometry.
+#[derive(Clone, Copy, Debug, Default)]
+struct HammerState {
+    pos: f64,
+    vel: f64,
+    force: f64,
+    stiffness: f64,
+    /// Samples since the strike.
+    count: u64,
+    /// `Σ c γ g` — the string velocity's share of the bridge velocity.
+    cross: f64,
+    /// `Σ c g²` — the strings' compliance at the strike point.
+    compliance: f64,
+    in_contact: bool,
+    /// The soft pedal travel latched at the strike (una corda is a property of the strike).
+    latched_soft: f32,
+    /// The una corda weights of the strings, latched at the strike.
+    uc_w: [f64; 3],
+    /// Their total.
+    uc_total: f64,
+}
+
+/// One key's playing state, besides its modes' `(u, p)` in the bank.
+#[derive(Clone, Copy, Debug, Default)]
+struct PhysicalKeyState {
+    held: bool,
+    caught: bool,
+    /// The key was struck and its sound has not been pruned yet (shows as *sounding*).
+    struck: bool,
+    /// The strings carry vibration energy and join the bridge loop.
+    live: bool,
+    strike_vel: f64,
+    hold_samples: u64,
+    hammer: HammerState,
+}
+
+/// The physical piano engine, the core [`PianoEngine`](super::engine::PianoEngine) dispatches to.
+#[derive(Debug)]
+pub struct PhysicalEngine {
+    pub(crate) model: Arc<PhysicalModelData>,
+    pub(crate) coeff: Box<PhysicalCoeffSet>,
+    pub(in crate::piano) exchange: Option<AudioExchange<PhysicalCoeffSet>>,
+    pub(in crate::piano) worker: Option<Worker<PhysicalCoeffSet>>,
+    keys: [PhysicalKeyState; KEYS],
+    /// The strings' velocity-like state, in bank order.
+    u: Vec<f32>,
+    /// The strings' displacement-like state.
+    p: Vec<f32>,
+    /// The free update's `dp`, kept for the hammer probe between a sample's phases.
+    delta: Vec<f32>,
+    /// The strike shape under the latched una corda weights (zero outside a contact's use).
+    g: Vec<f32>,
+    /// `g h / (2θ)` — the displacement probe of the strike point.
+    gdisp: Vec<f32>,
+    /// `c g` — the felt force's drive of the strings.
+    c_g: Vec<f32>,
+    /// The half-pedal blend of the coefficients, written when a key's damping weight moves.
+    a_blend: Vec<f32>,
+    b_blend: Vec<f32>,
+    c_blend: Vec<f32>,
+    c_gamma_blend: Vec<f32>,
+    /// Per key, `Σ c γ²` of the blend (free and damped live in the coefficient set).
+    gs_blend: [f64; KEYS],
+    /// The damping weight each key's blend was built for (−1: none yet, or after a swap).
+    last_w: [f32; KEYS],
+    /// The current chunk's damping weights.
+    w: [f32; KEYS],
+    /// The coupled board modes' state, `f64` as in the reference.
+    coupled_u: Vec<f64>,
+    coupled_p: Vec<f64>,
+    /// The feed-forward board modes' state.
+    ff_u: Vec<f32>,
+    ff_p: Vec<f32>,
+    /// The bridge force of the chunk's samples.
+    f_board: [f32; MAX_BLOCK],
+    /// The chunk's active keys, merged runs and keys in hammer contact.
+    active: [usize; KEYS],
+    force_runs: [ActiveRun; KEYS],
+    adv_runs: [ActiveRun; KEYS],
+    contacts: [usize; KEYS],
+    /// The shared attack and mechanical noise filterbank.
+    pub(crate) noise_bank: Option<Box<AttackBank>>,
+    /// Whether the board can still radiate (its state's bound was above [`PRUNE_BOUND`]).
+    board_live: bool,
+    since_check: usize,
+    arch: pulp::Arch,
+    /// `1 / f_s`.
+    h: f64,
+}
+
+impl Clone for PhysicalEngine {
+    fn clone(&self) -> Self {
+        Self {
+            model: Arc::clone(&self.model),
+            coeff: self.coeff.clone(),
+            exchange: None,
+            worker: None,
+            keys: self.keys,
+            u: self.u.clone(),
+            p: self.p.clone(),
+            delta: self.delta.clone(),
+            g: self.g.clone(),
+            gdisp: self.gdisp.clone(),
+            c_g: self.c_g.clone(),
+            a_blend: self.a_blend.clone(),
+            b_blend: self.b_blend.clone(),
+            c_blend: self.c_blend.clone(),
+            c_gamma_blend: self.c_gamma_blend.clone(),
+            gs_blend: self.gs_blend,
+            last_w: self.last_w,
+            w: self.w,
+            coupled_u: self.coupled_u.clone(),
+            coupled_p: self.coupled_p.clone(),
+            ff_u: self.ff_u.clone(),
+            ff_p: self.ff_p.clone(),
+            f_board: self.f_board,
+            active: self.active,
+            force_runs: self.force_runs,
+            adv_runs: self.adv_runs,
+            contacts: self.contacts,
+            noise_bank: self.noise_bank.clone(),
+            board_live: self.board_live,
+            since_check: self.since_check,
+            arch: self.arch,
+            h: self.h,
+        }
+    }
+}
+
+impl PhysicalEngine {
+    /// An engine for a model in the engine's layout, unprepared until [`Self::prepare`].
+    pub(crate) fn new(model: Arc<PhysicalModelData>) -> Self {
+        Self {
+            model,
+            coeff: Box::default(),
+            exchange: None,
+            worker: None,
+            keys: [PhysicalKeyState::default(); KEYS],
+            u: Vec::new(),
+            p: Vec::new(),
+            delta: Vec::new(),
+            g: Vec::new(),
+            gdisp: Vec::new(),
+            c_g: Vec::new(),
+            a_blend: Vec::new(),
+            b_blend: Vec::new(),
+            c_blend: Vec::new(),
+            c_gamma_blend: Vec::new(),
+            gs_blend: [0.0; KEYS],
+            last_w: [-1.0; KEYS],
+            w: [1.0; KEYS],
+            coupled_u: Vec::new(),
+            coupled_p: Vec::new(),
+            ff_u: Vec::new(),
+            ff_p: Vec::new(),
+            f_board: [0.0; MAX_BLOCK],
+            active: [0; KEYS],
+            force_runs: [ActiveRun::default(); KEYS],
+            adv_runs: [ActiveRun::default(); KEYS],
+            contacts: [0; KEYS],
+            noise_bank: None,
+            board_live: false,
+            since_check: 0,
+            arch: pulp::Arch::new(),
+            h: 1.0 / 48_000.0,
+        }
+    }
+
+    /// Builds the coefficients for `rate`, (re)allocates the state and silences everything.
+    /// Allocates. Off the audio thread.
+    pub(crate) fn prepare(
+        &mut self,
+        rate: f64,
+        settings: &Settings,
+        targets: Option<&KeyTargets>,
+        edits: Option<&NoteEdits>,
+    ) {
+        self.h = 1.0 / rate;
+        *self.coeff = PhysicalCoeffSet::build(&self.model, rate, settings, targets, edits);
+        let total = self.coeff.total;
+        let zeros32 = |n: usize| vec![0.0f32; n];
+        let zeros64 = |n: usize| vec![0.0f64; n];
+        self.u = zeros32(total);
+        self.p = zeros32(total);
+        self.delta = zeros32(total);
+        self.g = zeros32(total);
+        self.gdisp = zeros32(total);
+        self.c_g = zeros32(total);
+        self.a_blend = zeros32(total);
+        self.b_blend = zeros32(total);
+        self.c_blend = zeros32(total);
+        self.c_gamma_blend = zeros32(total);
+        let nc = self.coeff.board.nc;
+        self.coupled_u = zeros64(nc);
+        self.coupled_p = zeros64(nc);
+        let ff = self.coeff.board.ff.len;
+        self.ff_u = zeros32(ff);
+        self.ff_p = zeros32(ff);
+        self.noise_bank =
+            AttackBank::new(self.model.attack.as_ref(), self.model.noises.as_ref(), rate)
+                .map(Box::new);
+        self.silence();
+    }
+
+    /// Silences the strings, the hammers, the board and every noise voice. Never allocates.
+    pub(crate) fn silence(&mut self) {
+        for array in [
+            &mut self.u,
+            &mut self.p,
+            &mut self.delta,
+            &mut self.g,
+            &mut self.gdisp,
+            &mut self.c_g,
+            &mut self.a_blend,
+            &mut self.b_blend,
+            &mut self.c_blend,
+            &mut self.c_gamma_blend,
+            &mut self.ff_u,
+            &mut self.ff_p,
+        ] {
+            array.fill(0.0);
+        }
+        self.coupled_u.fill(0.0);
+        self.coupled_p.fill(0.0);
+        self.keys = [PhysicalKeyState::default(); KEYS];
+        self.gs_blend = [0.0; KEYS];
+        self.last_w = [-1.0; KEYS];
+        self.board_live = false;
+        self.since_check = 0;
+        if let Some(bank) = &mut self.noise_bank {
+            bank.silence();
+        }
+    }
+
+    /// Number of struck keys whose sound has not been pruned yet.
+    pub(crate) fn active_keys(&self) -> usize {
+        self.keys.iter().filter(|k| k.struck).count()
+    }
+
+    /// Whether the strings, the board or a noise voice can still contribute.
+    pub(crate) fn is_active(&self, release_amount: f64, pedal_amount: f64) -> bool {
+        self.keys.iter().any(|k| k.live)
+            || self.board_live
+            || self
+                .noise_bank
+                .as_ref()
+                .is_some_and(|a| a.is_active(release_amount, pedal_amount))
+    }
+
+    /// The keys' states, for display, at the sustain travel's current damper rest.
+    pub(crate) fn key_states(&self, rest: f32) -> [PianoKeyState; KEYS] {
+        std::array::from_fn(|k| {
+            let ks = &self.keys[k];
+            let w = if ks.held || ks.caught || !self.coeff.has_damper[k] {
+                0.0
+            } else {
+                rest
+            };
+            PianoKeyState {
+                held: ks.held,
+                sounding: ks.struck,
+                undamped: w == 0.0,
+            }
+        })
+    }
+
+    /// Going down, the sostenuto pedal catches the dampers the keys hold up now; going up it
+    /// releases them (T-010 D3).
+    pub(crate) fn catch_keys(&mut self, catch: bool) {
+        for ks in &mut self.keys {
+            if catch {
+                ks.caught = ks.held;
+            } else {
+                ks.caught = false;
+            }
+        }
+    }
+
+    /// Immediately silences one key without touching the pedal state.
+    pub(crate) fn choke(&mut self, k: usize) {
+        let (s, e) = (self.coeff.spans[k].start, self.coeff.spans[k].end);
+        self.u[s..e].fill(0.0);
+        self.p[s..e].fill(0.0);
+        self.delta[s..e].fill(0.0);
+        self.g[s..e].fill(0.0);
+        self.gdisp[s..e].fill(0.0);
+        self.c_g[s..e].fill(0.0);
+        self.keys[k] = PhysicalKeyState {
+            caught: self.keys[k].caught,
+            ..PhysicalKeyState::default()
+        };
+        if let Some(bank) = &mut self.noise_bank {
+            bank.stop_key(k);
+        }
+    }
+
+    /// A strike: latches the una corda weights, resets the hammer and its contact geometry,
+    /// and starts the attack's voice (the knock) at the strike's velocity and level. The
+    /// strings keep whatever they hold; the hammer restarts without force, so a re-strike is
+    /// continuous (`PhysicalPiano.apply_event!`, `PHYS_ON`).
+    pub(crate) fn note_on(&mut self, k: usize, midi_vel: f64, soft: f32) {
+        let law = self.model.velocity;
+        let level_scale = self.coeff.level_scale[k];
+        let n_strings = self.coeff.n_strings[k];
+        let v = hammer::hammer_speed(law.v_min, law.v_max, law.gamma, midi_vel) * level_scale;
+        if !v.is_finite() || v <= 0.0 {
+            return;
+        }
+        let soft = if soft.is_nan() {
+            0.0
+        } else {
+            soft.clamp(0.0, 1.0)
+        };
+        let n = usize::from(n_strings);
+        let (uc_w, uc_total) = hammer::una_corda_weights(n, f64::from(soft));
+        self.keys[k] = PhysicalKeyState {
+            held: true,
+            caught: self.keys[k].caught,
+            struck: true,
+            live: true,
+            strike_vel: midi_vel,
+            hold_samples: 0,
+            hammer: HammerState {
+                vel: v,
+                force: 0.0,
+                count: 0,
+                in_contact: true,
+                latched_soft: soft,
+                uc_w,
+                uc_total,
+                ..HammerState::default()
+            },
+        };
+        self.last_w[k] = -1.0;
+        self.fill_strike_geometry(k, true);
+        if let (Some(bank), Some(attack)) = (&mut self.noise_bank, &self.model.attack)
+            && !self.model.attack_layers.is_empty()
+        {
+            let weights = PhysicalModelData::velocity_weights(&self.model.attack_layers, midi_vel);
+            attack.power(
+                f64::from(FIRST_MIDI) + k as f64,
+                weights,
+                self.model.attack_below_first_db,
+                self.coeff.level_db[k],
+                bank.powers_mut(k),
+            );
+            bank.start(k, 0.0);
+        }
+    }
+
+    /// Refills the strike geometry of key `k` from the current coefficients and the latched
+    /// una corda weights: `g`, `g_disp`, `c_g`, `cross`, `compliance` and the felt stiffness.
+    /// With `reset_pos`, the hammer position starts at the strings' displacement at the
+    /// strike point (a strike); without it the hammer keeps its position (a coefficient swap).
+    fn fill_strike_geometry(&mut self, k: usize, reset_pos: bool) {
+        let coeff = &*self.coeff;
+        let (s, e) = (coeff.spans[k].start, coeff.spans[k].end);
+        let hammer = &self.keys[k].hammer;
+        let soft = f64::from(hammer.latched_soft);
+        let mut pos = 0.0;
+        let mut cross = 0.0;
+        let mut compliance = 0.0;
+        for i in s..e {
+            if coeff.muted[i] {
+                self.g[i] = 0.0;
+                self.gdisp[i] = 0.0;
+                self.c_g[i] = 0.0;
+                continue;
+            }
+            let gv =
+                coeff.base_g[i] * hammer.uc_w[usize::from(coeff.string_idx[i])] / hammer.uc_total;
+            self.g[i] = gv as f32;
+            self.gdisp[i] = (gv * self.h / (2.0 * coeff.theta[i])) as f32;
+            pos += f64::from(self.gdisp[i]) * f64::from(self.u[i]);
+            let c = f64::from(coeff.c_free[i]);
+            self.c_g[i] = (c * gv) as f32;
+            cross += c * f64::from(coeff.gamma[i]) * gv;
+            compliance += c * gv * gv;
+        }
+        let n = usize::from(coeff.n_strings[k]);
+        let hammer = &mut self.keys[k].hammer;
+        if reset_pos {
+            hammer.pos = pos;
+        }
+        hammer.cross = cross;
+        hammer.compliance = compliance;
+        hammer.stiffness = coeff.felt_k[k]
+            * (hammer.uc_total / n as f64)
+            * (1.0 - soft * (1.0 - coeff.uc_felt_scale[k]));
+    }
+
+    /// A release: the key's damper follows the pedal again; the release noise, if any.
+    pub(crate) fn note_off(&mut self, k: usize, release_amount: f64) {
+        let ks = &mut self.keys[k];
+        if !ks.held {
+            return;
+        }
+        ks.held = false;
+        let (vel, hold) = (ks.strike_vel, ks.hold_samples);
+        if release_amount > 0.0
+            && let (Some(noises), Some(bank)) = (&self.model.noises, &mut self.noise_bank)
+        {
+            bank.start_release(noises, k, vel, hold as f64 * self.h, self.coeff.level_db[k]);
+        }
+    }
+
+    /// Adds the shared attack and mechanical noise to a rendered chunk.
+    pub(crate) fn process_noises(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        release_amount: f64,
+        pedal_amount: f64,
+    ) {
+        if let Some(bank) = &mut self.noise_bank {
+            bank.process(left, right, release_amount, pedal_amount);
+        }
+    }
+
+    /// Applies a freshly swapped coefficient set: the modes the new tuning mutes lose their
+    /// state, every key's blend rebuilds from scratch, and a key in hammer contact takes the
+    /// new strike geometry (its hammer keeps position and velocity). Never allocates.
+    pub(crate) fn apply_swap(&mut self) {
+        for i in 0..self.coeff.total {
+            if self.coeff.muted[i] {
+                self.u[i] = 0.0;
+                self.p[i] = 0.0;
+                self.delta[i] = 0.0;
+            }
+        }
+        self.last_w.fill(-1.0);
+        for k in 0..KEYS {
+            if self.keys[k].hammer.in_contact {
+                self.fill_strike_geometry(k, false);
+            }
+        }
+    }
+
+    /// The damping weight of every key at the current sustain rest.
+    fn damping_weights(&mut self, rest: f32) {
+        for k in 0..KEYS {
+            let ks = &self.keys[k];
+            self.w[k] = if ks.held || ks.caught || !self.coeff.has_damper[k] {
+                0.0
+            } else {
+                rest
+            };
+        }
+    }
+
+    /// Writes the blended coefficients of key `k` for the damping weight `w` (the exact
+    /// trapezoidal triple of `σ_int + w (σ_damped − σ_int)`), its `gs`, and — while the hammer
+    /// is in contact — the contact geometry that depends on them.
+    fn refresh_blend(&mut self, k: usize, w: f32) {
+        let coeff = &*self.coeff;
+        let (s, e) = (coeff.spans[k].start, coeff.spans[k].end);
+        let h = self.h;
+        let mut gs = 0.0;
+        for i in s..e {
+            if coeff.muted[i] {
+                self.a_blend[i] = 0.0;
+                self.b_blend[i] = 0.0;
+                self.c_blend[i] = 0.0;
+                self.c_gamma_blend[i] = 0.0;
+                continue;
+            }
+            let si = coeff.sigma_int[i];
+            let sd = coeff.sigma_damped[i];
+            let (a, b, c) = coeff_trapezoid_f32(coeff.theta[i], h, si + f64::from(w) * (sd - si));
+            let gamma = f64::from(coeff.gamma[i]);
+            self.a_blend[i] = a;
+            self.b_blend[i] = b;
+            self.c_blend[i] = c as f32;
+            self.c_gamma_blend[i] = (c * gamma) as f32;
+            gs += c * gamma * gamma;
+        }
+        self.gs_blend[k] = gs;
+    }
+
+    /// Refreshes a key in hammer contact after its damping weight moved: `c_g`, `cross` and
+    /// `compliance` follow the new coefficients (as the reference's `refresh!` does).
+    fn refresh_contact(&mut self, k: usize, w: f32) {
+        let coeff = &*self.coeff;
+        let (s, e) = (coeff.spans[k].start, coeff.spans[k].end);
+        let mut cross = 0.0;
+        let mut compliance = 0.0;
+        for i in s..e {
+            let c = if w <= 0.0 {
+                f64::from(coeff.c_free[i])
+            } else if w >= 1.0 {
+                f64::from(coeff.c_damped[i])
+            } else {
+                f64::from(self.c_blend[i])
+            };
+            let gv = f64::from(self.g[i]);
+            self.c_g[i] = (c * gv) as f32;
+            cross += c * f64::from(coeff.gamma[i]) * gv;
+            compliance += c * gv * gv;
+        }
+        self.keys[k].hammer.cross = cross;
+        self.keys[k].hammer.compliance = compliance;
+    }
+
+    /// Derives the damping weights, refreshes the blends whose weight moved, and collects the
+    /// chunk's active keys and hammer contacts. Returns `(active, contacts)` counts.
+    fn prepare_chunk(&mut self, rest: f32, sympathetic: bool) -> (usize, usize) {
+        self.damping_weights(rest);
+        let mut active_n = 0;
+        let mut contact_n = 0;
+        for k in 0..KEYS {
+            let w = self.w[k];
+            if !self.keys[k].live && !(sympathetic && w < 1.0) {
+                continue;
+            }
+            if w != self.last_w[k] {
+                if w > 0.0 && w < 1.0 {
+                    self.refresh_blend(k, w);
+                }
+                if self.keys[k].hammer.in_contact {
+                    self.refresh_contact(k, w);
+                }
+                self.last_w[k] = w;
+            }
+            self.active[active_n] = k;
+            active_n += 1;
+            if self.keys[k].hammer.in_contact {
+                self.contacts[contact_n] = k;
+                contact_n += 1;
+            }
+        }
+        (active_n, contact_n)
+    }
+
+    /// Renders one chunk of at most [`MAX_BLOCK`] samples. Never allocates.
+    pub(crate) fn render_chunk(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        sustain: f32,
+        pedal_settings: &PedalSettings,
+        sympathetic: bool,
+    ) {
+        let n = left.len();
+        debug_assert_eq!(n, right.len());
+        let rest = pedal_settings.rest(sustain);
+        let (active_n, contact_n) = self.prepare_chunk(rest, sympathetic);
+        // Held keys always age (for release-noise hold decay), even after strings decay to silence.
+        let samples = n as u64;
+        for ks in self.keys.iter_mut() {
+            if ks.held {
+                ks.hold_samples = ks.hold_samples.saturating_add(samples);
+            }
+        }
+        // Zero CPU at rest: nothing is live, the board is silent and no hammer touches.
+        if !self.keys.iter().any(|k| k.live) && !self.board_live {
+            return;
+        }
+        // Merge contiguous active keys with the same damping mode into runs, and compute the
+        // constant chunk bridge conductance `gsum` once per chunk.
+        let mut force_runs_n = 0usize;
+        let mut adv_runs_n = 0usize;
+        let mut gsum = 0.0f64;
+        for idx in 0..active_n {
+            let k = self.active[idx];
+            let w_k = self.w[k];
+            let decay = if w_k <= 0.0 {
+                gsum += self.coeff.gs_free[k];
+                RunDecay::Free
+            } else if w_k >= 1.0 {
+                gsum += self.coeff.gs_damped[k];
+                RunDecay::Damped
+            } else {
+                gsum += self.gs_blend[k];
+                RunDecay::Blended
+            };
+            let span = &self.coeff.spans[k];
+            if force_runs_n > 0
+                && self.force_runs[force_runs_n - 1].end == span.start
+                && self.force_runs[force_runs_n - 1].decay == decay
+            {
+                self.force_runs[force_runs_n - 1].end = span.end;
+            } else {
+                self.force_runs[force_runs_n] = ActiveRun {
+                    start: span.start,
+                    end: span.end,
+                    decay,
+                };
+                force_runs_n += 1;
+            }
+            if !self.keys[k].hammer.in_contact {
+                if adv_runs_n > 0
+                    && self.adv_runs[adv_runs_n - 1].end == span.start
+                    && self.adv_runs[adv_runs_n - 1].decay == decay
+                {
+                    self.adv_runs[adv_runs_n - 1].end = span.end;
+                } else {
+                    self.adv_runs[adv_runs_n] = ActiveRun {
+                        start: span.start,
+                        end: span.end,
+                        decay,
+                    };
+                    adv_runs_n += 1;
+                }
+            }
+        }
+        let Self {
+            coeff,
+            keys,
+            u,
+            p,
+            delta,
+            g,
+            gdisp,
+            c_g,
+            a_blend,
+            b_blend,
+            c_gamma_blend,
+            gs_blend,
+            coupled_u,
+            coupled_p,
+            ff_u,
+            ff_p,
+            f_board,
+            active,
+            force_runs,
+            adv_runs,
+            contacts,
+            w,
+            board_live,
+            arch,
+            h,
+            ..
+        } = self;
+        let bridge_any_moved = arch.dispatch(StepChunk {
+            coeff,
+            keys,
+            u,
+            p,
+            delta,
+            g,
+            gdisp,
+            c_g,
+            a_blend,
+            b_blend,
+            c_gamma_blend,
+            coupled_u,
+            coupled_p,
+            ff_u,
+            ff_p,
+            f_board: &mut f_board[..n],
+            force_runs: &force_runs[..force_runs_n],
+            adv_runs: &adv_runs[..adv_runs_n],
+            contacts: &contacts[..contact_n],
+            w,
+            gsum,
+            h: *h,
+            left,
+            right,
+            board_live,
+        });
+        if bridge_any_moved {
+            for &k in &active[..active_n] {
+                let w_k = w[k];
+                let gs_k = if w_k <= 0.0 {
+                    coeff.gs_free[k]
+                } else if w_k >= 1.0 {
+                    coeff.gs_damped[k]
+                } else {
+                    gs_blend[k]
+                };
+                if gs_k > 0.0 {
+                    keys[k].live = true;
+                }
+            }
+        }
+        self.since_check += n;
+        if self.since_check >= CHECK_INTERVAL {
+            self.since_check = 0;
+            self.check_activity();
+        }
+    }
+
+    /// Retires keys whose state fell silent and the board with them. Never allocates.
+    fn check_activity(&mut self) {
+        let mut bounds = [0.0f64; KEYS];
+        let mut total = 0.0f64;
+        for k in 0..KEYS {
+            let ks = &self.keys[k];
+            if ks.hammer.in_contact {
+                total = f64::INFINITY;
+                continue;
+            }
+            if !ks.live {
+                continue;
+            }
+            let (s, e) = (self.coeff.spans[k].start, self.coeff.spans[k].end);
+            let mut bound = 0.0f64;
+            for i in s..e {
+                bound = bound
+                    .max(f64::from(self.u[i]).abs())
+                    .max(f64::from(self.p[i]).abs());
+            }
+            bounds[k] = bound;
+            total += bound;
+        }
+        for k in 0..KEYS {
+            let ks = &mut self.keys[k];
+            if !ks.live || ks.hammer.in_contact {
+                continue;
+            }
+            // A key whose damper rests may still be building up from the bridge; only the
+            // bridge's own silence releases it.
+            if bounds[k] < PRUNE_BOUND && (self.w[k] >= 1.0 || total < PRUNE_BOUND) {
+                let (s, e) = (self.coeff.spans[k].start, self.coeff.spans[k].end);
+                self.u[s..e].fill(0.0);
+                self.p[s..e].fill(0.0);
+                self.delta[s..e].fill(0.0);
+                ks.live = false;
+                ks.struck = false;
+            }
+        }
+        let mut board_bound = 0.0f64;
+        for j in 0..self.coeff.board.nc {
+            board_bound = board_bound
+                .max(self.coupled_u[j].abs())
+                .max(self.coupled_p[j].abs());
+        }
+        for i in 0..self.coeff.board.ff.len {
+            board_bound = board_bound
+                .max(f64::from(self.ff_u[i]).abs())
+                .max(f64::from(self.ff_p[i]).abs());
+        }
+        self.board_live = board_bound >= PRUNE_BOUND;
+        if !self.board_live {
+            self.coupled_u.fill(0.0);
+            self.coupled_p.fill(0.0);
+            self.ff_u.fill(0.0);
+            self.ff_p.fill(0.0);
+        }
+    }
+}
+
+/// One chunk's coupled physical step dispatched once into the active SIMD target.
+struct StepChunk<'a> {
+    coeff: &'a PhysicalCoeffSet,
+    keys: &'a mut [PhysicalKeyState; KEYS],
+    u: &'a mut [f32],
+    p: &'a mut [f32],
+    delta: &'a mut [f32],
+    g: &'a [f32],
+    gdisp: &'a [f32],
+    c_g: &'a [f32],
+    a_blend: &'a [f32],
+    b_blend: &'a [f32],
+    c_gamma_blend: &'a [f32],
+    coupled_u: &'a mut [f64],
+    coupled_p: &'a mut [f64],
+    ff_u: &'a mut [f32],
+    ff_p: &'a mut [f32],
+    f_board: &'a mut [f32],
+    force_runs: &'a [ActiveRun],
+    adv_runs: &'a [ActiveRun],
+    contacts: &'a [usize],
+    w: &'a [f32; KEYS],
+    gsum: f64,
+    h: f64,
+    left: &'a mut [f32],
+    right: &'a mut [f32],
+    board_live: &'a mut bool,
+}
+
+impl pulp::WithSimd for StepChunk<'_> {
+    type Output = bool;
+
+    #[inline(always)]
+    fn with_simd<S: pulp::Simd>(self, simd: S) -> bool {
+        let coeff = self.coeff;
+        let board = &coeff.board;
+        let d = 1.0 + self.gsum * board.y;
+        let sweeps = if self.contacts.len() <= 1 { 1 } else { 3 };
+        let mut bridge_any_moved = false;
+        let n = self.left.len();
+        for t in 0..n {
+            // Coupled board modes' free velocity on the bridge.
+            let mut vfree = 0.0f64;
+            for j in 0..board.nc {
+                vfree += board.feedback[j]
+                    * (self.coupled_p[j]
+                        + (board.a[j] * self.coupled_p[j] + board.b[j] * self.coupled_u[j]));
+            }
+            // Active string runs' free force into a single SIMD accumulator.
+            let mut acc = simd.splat_f32s(0.0);
+            for run in self.force_runs {
+                let (s, e) = (run.start, run.end);
+                let (a, b) = match run.decay {
+                    RunDecay::Free => (&coeff.a_free[s..e], &coeff.b_free[s..e]),
+                    RunDecay::Damped => (&coeff.a_damped[s..e], &coeff.b_damped[s..e]),
+                    RunDecay::Blended => (&self.a_blend[s..e], &self.b_blend[s..e]),
+                };
+                kernel::free_force_simd(
+                    simd,
+                    a,
+                    b,
+                    &coeff.gamma[s..e],
+                    &self.u[s..e],
+                    &self.p[s..e],
+                    &mut self.delta[s..e],
+                    &mut acc,
+                );
+            }
+            let ffree = f64::from(simd.reduce_sum_f32s(acc));
+            // Hammer/bridge Gauss-Seidel sweeps over keys in contact.
+            let mut extra = 0.0f64;
+            for &k in self.contacts {
+                if self.keys[k].hammer.in_contact {
+                    extra += self.keys[k].hammer.cross * self.keys[k].hammer.force;
+                }
+            }
+            if !self.contacts.is_empty() {
+                for _ in 0..sweeps {
+                    let mut change = 0.0f64;
+                    for &k in self.contacts {
+                        let ks = &mut self.keys[k];
+                        if !ks.hammer.in_contact {
+                            continue;
+                        }
+                        let (s, e) = (coeff.spans[k].start, coeff.spans[k].end);
+                        extra -= ks.hammer.cross * ks.hammer.force;
+                        let v = (vfree + board.y * (ffree + extra)) / d;
+                        let (probe_v, probe_y) = kernel::contact_probe_simd(
+                            simd,
+                            &self.g[s..e],
+                            &self.gdisp[s..e],
+                            &self.u[s..e],
+                            &self.p[s..e],
+                            &self.delta[s..e],
+                        );
+                        let string_v = probe_v - ks.hammer.cross * v;
+                        let rel = ks.hammer.vel - string_v;
+                        let deformation = ks.hammer.pos - probe_y + self.h / 2.0 * rel;
+                        let compliance = self.h / (2.0 * coeff.hammer_mass[k])
+                            + (ks.hammer.compliance
+                                - (board.y / d) * ks.hammer.cross * ks.hammer.cross)
+                                .max(0.0);
+                        let f = hammer::solve_hammer_force(
+                            deformation,
+                            rel,
+                            self.h / 2.0 * compliance,
+                            compliance,
+                            ks.hammer.stiffness,
+                            coeff.felt_p[k],
+                            coeff.felt_alpha[k],
+                        )
+                        .0;
+                        change = change.max((f - ks.hammer.force).abs());
+                        ks.hammer.force = f;
+                        extra += ks.hammer.cross * f;
+                    }
+                    if change < 1e-12 {
+                        break;
+                    }
+                }
+            }
+            // Bridge force and velocity.
+            let big_f = (ffree - self.gsum * vfree + extra) / d;
+            let vbridge = vfree + board.y * big_f;
+            self.f_board[t] = big_f as f32;
+            if big_f != 0.0 {
+                *self.board_live = true;
+            }
+            let vb = vbridge as f32;
+            if vbridge != 0.0 {
+                bridge_any_moved = true;
+            }
+            // Non-contact active string runs.
+            for run in self.adv_runs {
+                let (s, e) = (run.start, run.end);
+                let c_gamma = match run.decay {
+                    RunDecay::Free => &coeff.c_gamma_free[s..e],
+                    RunDecay::Damped => &coeff.c_gamma_damped[s..e],
+                    RunDecay::Blended => &self.c_gamma_blend[s..e],
+                };
+                kernel::advance_strings_free_simd(
+                    simd,
+                    &coeff.two_theta[s..e],
+                    c_gamma,
+                    &self.delta[s..e],
+                    &mut self.u[s..e],
+                    &mut self.p[s..e],
+                    vb,
+                );
+            }
+            // Contact keys (including any that released mid-chunk).
+            for &k in self.contacts {
+                let (s, e) = (coeff.spans[k].start, coeff.spans[k].end);
+                let w_k = self.w[k];
+                let c_gamma = if w_k <= 0.0 {
+                    &coeff.c_gamma_free[s..e]
+                } else if w_k >= 1.0 {
+                    &coeff.c_gamma_damped[s..e]
+                } else {
+                    &self.c_gamma_blend[s..e]
+                };
+                let ks = &mut self.keys[k];
+                if ks.hammer.in_contact {
+                    kernel::advance_strings_contact_simd(
+                        simd,
+                        &coeff.two_theta[s..e],
+                        c_gamma,
+                        &self.c_g[s..e],
+                        &self.delta[s..e],
+                        &mut self.u[s..e],
+                        &mut self.p[s..e],
+                        ks.hammer.force as f32,
+                        vb,
+                    );
+                    let dv = -self.h * ks.hammer.force / coeff.hammer_mass[k];
+                    ks.hammer.pos += self.h * (ks.hammer.vel + dv / 2.0);
+                    ks.hammer.vel += dv;
+                    ks.hammer.count += 1;
+                    if (ks.hammer.force == 0.0
+                        && ks.hammer.vel < 0.0
+                        && ks.hammer.pos < RELEASE_POS)
+                        || ks.hammer.count >= coeff.max_contact_samples
+                    {
+                        ks.hammer.in_contact = false;
+                        ks.hammer.force = 0.0;
+                    }
+                } else {
+                    kernel::advance_strings_free_simd(
+                        simd,
+                        &coeff.two_theta[s..e],
+                        c_gamma,
+                        &self.delta[s..e],
+                        &mut self.u[s..e],
+                        &mut self.p[s..e],
+                        vb,
+                    );
+                }
+            }
+            // Coupled board modes and direct radiation.
+            let mut l = board.direct_gain[0] * big_f;
+            let mut r = board.direct_gain[1] * big_f;
+            for j in 0..board.nc {
+                let dw = board.a[j] * self.coupled_p[j]
+                    + board.b[j] * self.coupled_u[j]
+                    + board.drive[j] * big_f;
+                let wv = self.coupled_p[j] + dw;
+                let du = board.theta[j] * wv;
+                let u_mid = self.coupled_u[j] + du;
+                l += board.re1[j] * wv + board.im1[j] * u_mid;
+                r += board.re2[j] * wv + board.im2[j] * u_mid;
+                self.coupled_p[j] += 2.0 * dw;
+                self.coupled_u[j] += 2.0 * du;
+            }
+            self.left[t] += l as f32;
+            self.right[t] += r as f32;
+        }
+        // Feed-forward soundboard modes, block-wise inside the same SIMD dispatch.
+        kernel::ff_board_block_simd(
+            simd,
+            &board.ff,
+            self.ff_u,
+            self.ff_p,
+            self.f_board,
+            self.left,
+            self.right,
+        );
+        bridge_any_moved
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn physical_engine() -> PhysicalEngine {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../models/piano/salamander-c5-physical/2026-12-08");
+        let file = instruments_model_format::piano::PianoModelV7::load(&dir).unwrap();
+        let data = Arc::new(PhysicalModelData::new(&file).unwrap());
+        let mut e = PhysicalEngine::new(data);
+        e.prepare(48_000.0, &Settings::default(), None, None);
+        e
+    }
+
+    /// Review regression (Opus #2): a same-sample NoteOn + NoteOff when `last_w` is already 1.0
+    /// must still refresh the contact's `cross`/`compliance` to the damped coefficients.
+    #[test]
+    fn same_sample_strike_and_release_uses_damped_contact_geometry() {
+        let mut e = physical_engine();
+        let k = 39; // C4
+        let ps = PedalSettings::default();
+        let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+        // First settle `last_w[k] = 1.0` on a released sounding note.
+        e.note_on(k, 80.0, 0.0);
+        e.render_chunk(&mut l, &mut r, 0.0, &ps, false);
+        e.note_off(k, 0.0);
+        e.render_chunk(&mut l, &mut r, 0.0, &ps, false);
+        assert_eq!(e.last_w[k], 1.0);
+        // Now strike and immediately release before any chunk renders.
+        e.note_on(k, 80.0, 0.0);
+        e.note_off(k, 0.0);
+        let free_cross = e.keys[k].hammer.cross;
+        e.prepare_chunk(1.0, false);
+        let (s, end) = (e.coeff.spans[k].start, e.coeff.spans[k].end);
+        let damped_cross: f64 = (s..end)
+            .map(|i| {
+                f64::from(e.coeff.c_damped[i]) * f64::from(e.coeff.gamma[i]) * f64::from(e.g[i])
+            })
+            .sum();
+        assert!(
+            (free_cross - damped_cross).abs() > 1e-12,
+            "test fixture must distinguish free and damped cross"
+        );
+        assert!(
+            (e.keys[k].hammer.cross - damped_cross).abs() < 1e-12,
+            "contact cross stayed on free ({}) instead of damped ({damped_cross})",
+            e.keys[k].hammer.cross
+        );
+    }
+
+    /// Review regression (Opus #3): a held key continues ageing `hold_samples` even after its
+    /// strings and board have decayed to silence.
+    #[test]
+    fn held_key_ages_even_when_engine_is_silent() {
+        let mut e = physical_engine();
+        let k = 39;
+        let ps = PedalSettings::default();
+        e.keys[k].held = true;
+        e.keys[k].hold_samples = 0;
+        let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+        e.render_chunk(&mut l, &mut r, 0.0, &ps, false);
+        assert_eq!(e.keys[k].hold_samples, 64);
+    }
+
+    /// Review regression (Opus #4): a sequence of tiny half-pedal moves (`<= 1e-7`) must not
+    /// let `last_w` drift away from the actual blended coefficients.
+    #[test]
+    fn tiny_half_pedal_steps_do_not_leave_blend_stale() {
+        let mut e = physical_engine();
+        let k = 39;
+        e.keys[k].live = true;
+        // Start blend at w = 0.25.
+        e.prepare_chunk(0.25, false);
+        let start_gs = e.gs_blend[k];
+        // Creep w from 0.25 to 0.75 in steps of 5e-8 (10_000 steps would move 5e-4, enough to check).
+        let mut w = 0.25f32;
+        for _ in 0..2000 {
+            w += 5e-8;
+            e.prepare_chunk(w, false);
+        }
+        let drifted_gs = e.gs_blend[k];
+        let mut fresh = physical_engine();
+        fresh.keys[k].live = true;
+        fresh.prepare_chunk(w, false);
+        let want_gs = fresh.gs_blend[k];
+        assert!(
+            (want_gs - start_gs).abs() > 1e-12,
+            "gs_blend should move across w"
+        );
+        assert!(
+            (drifted_gs - want_gs).abs() < 1e-9 * want_gs.abs().max(1.0),
+            "blend stayed stale: got {drifted_gs}, start {start_gs}, want {want_gs}"
+        );
+    }
+}

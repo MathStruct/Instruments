@@ -118,27 +118,35 @@ The engine is single-threaded: [[t-011-spike-cpu-benchmark-of-the-modal-strings|
 
 ## Structure in `crates/dsp`
 
-Built by [[t-008-rust-engine-stage-1|T-008]] for format v1: `model.rs`, `coeffs.rs`, `key.rs` (held, active; no strings or hammer yet), `resonator.rs`, `engine.rs` (`PianoEngine`, a `Processor`), and `ftz.rs` (`DenormalGuard`) beside `piano/`. The others come with format v2 and T-017/T-018.
+`PianoEngine` (`engine.rs`, a `Processor`) dispatches internally between the measured-modal core (built by [[t-008-rust-engine-stage-1|T-008]] through [[t-057-mechanical-noises|T-057]]) and the physical core (`physical/`, built by [[t-067-rust-physical-engine|T-067]]), both loaded from `PianoModelV7` (`instruments-model-format`) and sharing `tuning.rs`, `edits.rs`, `attack.rs`, `noises.rs`, `exchange.rs` (generic `Worker<T>`), and `ftz.rs` (`DenormalGuard`).
 
 ```text
 piano/
-  model.rs        the engine's layout (SoA per key), built from instruments-model-format's PianoModelV3
-  coeffs.rs       CoeffSet: per-sample-rate coefficients; built off the audio thread
-  key.rs          KeyState: strings (SoA partials), hammer, damper, activity
-  resonator.rs    complex one-pole banks (SIMD), precision tests
-  sympathetic.rs  sample-by-sample passive resistive bridge on the compact sympathetic prefix (T-056)
-  hammer.rs       precomputed pulses (stage 1) → coupled nonlinear hammer (stage 2)
-  bridge.rs       sum of string forces; phantom partials (stage 2)
-  soundboard.rs   non-uniform partitioned convolution (stage 1) → modal soundboard (stage 3)
-  noises.rs       key, hammer, damper, pedal excitations
-  tuning.rs       stretch from B, temperaments
-  engine.rs       events at sample offsets, pedals, activity tracking, block processing
+  model.rs          measured-modal layout (SoA per key) from PianoModelV7
+  coeffs.rs         measured CoeffSet: per-sample-rate coefficients; built off the audio thread
+  key.rs            measured KeyState: damper, contact, activity
+  resonator.rs      complex one-pole banks (pulp SIMD), precision tests
+  sympathetic.rs    measured passive resistive bridge on compact sympathetic prefix (T-056)
+  attack.rs         shared 28-band RBJ noise filterbank (T-063 attack + T-057 noises)
+  noises.rs         continuous pedal noise tracker + hysteresis (T-057)
+  tuning.rs         stretch from B, temperaments, Scala, MTS-ESP (T-018, T-049)
+  edits.rs          per-note edits (T-047)
+  exchange.rs       generic wait-free rtrb coefficient swap + background Worker<T> (T-016)
+  engine.rs         PianoEngine facade: measured core + internal dispatch to physical/
+  physical/         coupled physical piano engine (T-058, T-067):
+    model.rs          PhysicalModelData from PianoModelV7 (15,930 string + 334 board modes)
+    hammer.rs         velocity-to-speed law, real una corda weights, f64 Hunt–Crossley Newton solver
+    coeffs.rs         PhysicalCoeffSet: exact f32 contractive trapezoidal coeffs + tuning/edits
+    kernel.rs         pulp SIMD f32 string/board kernels (single-dispatch per 64-sample chunk)
+    engine.rs         PhysicalEngine: global passive bridge, coupled/FF board, pedals, noises
 ```
 
-Real-time rules from [[plugin-formats|Plugin formats]] apply: everything preallocated at `activate`, nothing allocated, freed or locked in `process`.
+Real-time rules from [[plugin-formats|Plugin formats]] apply to both cores: everything preallocated at `prepare`/`activate`, nothing allocated, freed or locked in `process`, `#![deny(unsafe_code)]`.
+
+**Measured desktop CPU ([[t-067-rust-physical-engine|T-067]], 8 demo pieces = 594.5 s stereo 48 kHz, 64-sample blocks, release build):** `measured-modal` takes **6.7 %** of one core (14.9× real-time); `physical` (15,930 string modes + 334 soundboard modes + coupled Newton hammer + full 88-key passive sympathetic bridge) takes **24.9 %** of one core (**4.0× real-time**).
 
 ## Stages
 
-1. **Stage 1 — "it sounds like a piano":** (first reached as the *measured modal* reference of [[t-007-modal-reference-piano|T-007]]: each partial struck by an impulse whose size depends on velocity, its components heard by two mics through fixed complex gains; hammer pulses and the convolution soundboard replace these gains later) 88 key states with separate strings filled from fitted mode pairs; precomputed velocity-dependent hammer pulses; dampers; zero-latency convolution soundboard; stereo virtual mics; stretched tuning.
-2. **Stage 2 — "it plays like a piano":** coupled nonlinear hammer; sympathetic resonance and pedals through the key states; noises; phantom partials in the bass. Pedals built by [[t-010-pedals|T-010]] (continuous sustain with half-pedalling, sostenuto, a measured soft pedal) and sympathetic resonance by [[t-056-sympathetic-resonance|T-056]] (passive resistive bridge on `ModeState`, compact contiguous prefix); the rest is T-057–T-061 ([[backlog-piano|Piano]]).
-3. **Stage 3 — refinements:** modal soundboard with feedback into the strings; una corda through the string count (T-058); frequency-dependent half-pedalling; duplex; multithreading if needed.
+1. **Stage 1 — "it sounds like a piano":** (done: *measured modal* reference [[t-007-modal-reference-piano|T-007]] … [[t-065-attack-rises-with-the-contact|T-065]], still shipped in the CLAP plugin) 88 key states with fitted components, Hann-contact excitation, dampers, stereo complex gains, stretched tuning, parametric attack, mechanical noises.
+2. **Stage 2 — "it plays like a piano":** (done in `crates/dsp` for `physical`, [[t-058-coupled-physical-strings|T-058]] & [[t-067-rust-physical-engine|T-067]]) coupled nonlinear Hunt–Crossley hammer, passive resistive + modal bridge with two-way string coupling and full sympathetic resonance, continuous sustain/half-pedal and sostenuto, real una corda (string weights + felt softness), refitted D5 residual knock and T-057 mechanical noises. Phantom partials (T-060) and differentiable refinement before switching the shipped plugin (T-061) remain.
+3. **Stage 3 — refinements:** phantom partials (T-060), differentiable refinement (T-061), inspector *String* scope (T-068), frequency-dependent half-pedalling, duplex, multithreading if needed on Pi.

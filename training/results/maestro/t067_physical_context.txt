@@ -1,0 +1,30 @@
+# T-067 MAESTRO validation (CC BY-NC-SA 4.0, validation only — never fitted, ADR-0007).
+# Model: salamander-c5-physical/2026-12-08 (format v7 physical, 50 pieces, mean |err| = 6.05 dB).
+
+Regression over all frames (per-piece intercepts): cost in dB over one note sounding, pedal up, no onset
+baseline-like frames (isolated, no onset): 187
+context         frames   cost |dB|   cost signed dB
+notes_2to3       36026       0.20          -1.30
+notes_4to7       54725       0.17          -1.31
+notes_8plus     100855       0.10          -1.42
+silent            3906      -0.31           1.11
+onset           109952      -2.28           3.51
+restrike         78810      -0.22          -0.02
+half_pedal       44135       0.40          -1.19
+pedal_down       93252       0.95          -2.46
+soft_pedal       51716      -0.15           0.58
+after_release    69337      -1.73           2.99
+
+Signed cost split by frequency band and on/off sounding partials (dB; negative = model too quiet):
+valid frames: all 202711, on-partial 197234, off-partial 162124
+context            all   <250Hz   250-1k     1-4k     >=4k   on-prt  off-prt  on250-1k off250-1k  on1-4k  off1-4k
+notes_2to3       -1.30   -1.30   -1.36   -0.87   -0.84   -0.59   -0.07    -0.56     0.09   -0.14   -0.80
+notes_4to7       -1.31   -2.08   -1.40   -1.11   -1.25   -0.28    0.87    -0.25     1.13   -0.20   -0.60
+notes_8plus      -1.42   -2.35   -1.40   -1.40   -1.75   -0.07    1.00     0.20     1.54   -0.37   -0.74
+silent            1.11   -0.34    2.31    1.80    2.51     NaN   -0.61      NaN    -0.39     NaN    0.13
+onset             3.51    4.36    3.07    0.61   -0.32    3.07    0.18     2.72    -0.32    0.35    0.02
+restrike         -0.02   -0.09    0.04   -0.69    0.04    0.08    0.22     0.16     0.46   -0.64   -0.30
+half_pedal       -1.19   -0.84   -1.38   -0.88   -0.17   -1.05   -0.04    -1.08     0.05   -0.78   -0.32
+pedal_down       -2.46   -2.65   -2.69   -1.59   -0.84   -2.38   -0.53    -2.42    -0.22   -1.50   -0.63
+soft_pedal        0.58    0.49    0.69    0.60   -0.13    0.64    1.45     0.74     1.40    0.56    1.09
+after_release     2.99    3.13    2.62    0.36    0.12    2.59    0.79     2.25     0.59    0.22    0.30

@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 
 use clack_plugin::prelude::PluginError;
-use instruments_model_format::piano::PianoModelV6;
+use instruments_model_format::piano::PianoModelV7;
 
 /// The model directory, relative to this file.
 macro_rules! model_dir {
@@ -18,11 +18,11 @@ const TENSORS: &[u8] = include_bytes!(concat!(model_dir!(), "model.safetensors")
 
 /// The parsed and validated model. Parsed on the first call (main thread, `new_shared`); an
 /// invalid model fails the plugin's instantiation, with the cause on stderr for the host's log.
-pub fn model() -> Result<&'static PianoModelV6, PluginError> {
-    static MODEL: OnceLock<Option<PianoModelV6>> = OnceLock::new();
+pub fn model() -> Result<&'static PianoModelV7, PluginError> {
+    static MODEL: OnceLock<Option<PianoModelV7>> = OnceLock::new();
     MODEL
         .get_or_init(|| {
-            PianoModelV6::from_bytes(MANIFEST, TENSORS)
+            PianoModelV7::from_bytes(MANIFEST, TENSORS)
                 .inspect_err(|e| {
                     eprintln!(
                         "{}: the built-in piano model is invalid: {e}",
@@ -37,7 +37,7 @@ pub fn model() -> Result<&'static PianoModelV6, PluginError> {
 
 /// The attribution the model's licence asks for (CC BY): "<model> (<licence>), fitted from
 /// <source attribution>; …".
-pub fn attribution(model: &PianoModelV6) -> String {
+pub fn attribution(model: &PianoModelV7) -> String {
     let m = model.manifest();
     let sources: Vec<String> = m
         .sources

@@ -3,9 +3,9 @@ title: "Piano model file — the contract between the Julia fit and the Rust eng
 ---
 # Piano model file — the contract between the Julia fit and the Rust engine
 
-The piano's instance of the general model file of [[model-pipeline|Model pipeline]] ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]). Julia writes it ([[piano-12-fitting-to-recordings|Piano 12]]); Rust reads and validates it ([[piano-13-real-time-implementation|Piano 13]]). Anything not in this file is not part of the model. The current format is **v6**: the stage-1 *measured modal* model of [[t-007-modal-reference-piano|T-007]] in the layout of v1 ([[t-015-piano-model-file-v1|T-015]]), with the hammer contact of [[t-042-hammer-contact-onset|T-042]] replacing v1's impulse excitation (v1 made every note click), and since [[t-050-shaped-velocity-response|T-050]] a level below the first layer that is linear in velocity, fitted on Salamander's soft layers (v2 had a guessed 40 dB per decade), and since [[t-035-velocity-timbre|T-035]] a spectral tilt there too: softer than the first layer, a note gets darker, as Salamander's v1–v3 are (v3 played the first layer's spectrum, only quieter); v5 added an optional **parametric attack** ([[t-063-parametric-attack|T-063]]): after each strike, the knock and ring as noise in third-octave bands per mic, following measured envelopes; **v6** adds optional **mechanical noises** ([[t-057-mechanical-noises|T-057]]): key-release, pedal-down and pedal-up band-noise envelopes sharing the attack's filterbank, plus physical pedal-down string "breath" excitation on damped low partials.
+The piano's instance of the general model file of [[model-pipeline|Model pipeline]] ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]). Julia writes it ([[piano-12-fitting-to-recordings|Piano 12]]); Rust reads and validates it ([[piano-13-real-time-implementation|Piano 13]]). Anything not in this file is not part of the model. The current format is **v7**, carrying either `model = "measured-modal"` (v1–v6's stage-1 measured modal model: [[t-007-modal-reference-piano|T-007]], [[t-015-piano-model-file-v1|T-015]], [[t-042-hammer-contact-onset|T-042]], [[t-050-shaped-velocity-response|T-050]], [[t-035-velocity-timbre|T-035]], [[t-063-parametric-attack|T-063]], [[t-057-mechanical-noises|T-057]]) or `model = "physical"` ([[t-058-coupled-physical-strings|T-058]], [[t-067-rust-physical-engine|T-067]]: coupled physical strings with two polarisations, nonlinear Hunt–Crossley hammer, passive modal soundboard with two-way bridge coupling, real una corda, optional refitted parametric knock and mechanical noises).
 
-**Code:** writer and validator `InstrumentsTraining.PianoModelFile` (`write_piano_model`, `validate_piano_model`; `training/src/PianoModelFile.jl`, v6 only); reader `instruments-model-format` (`crates/model-format`: `piano::PianoModelV6`, `piano::PianoGolden`; v6 only). Both apply the checks under *Validation*; keep the two lists equal. The engine: `instruments_dsp::PianoEngine` ([[t-008-rust-engine-stage-1|T-008]], the contact: [[t-042-hammer-contact-onset|T-042]]), checked against the golden vectors. The model: `models/piano/salamander-c5/2026-12-08/` (v6 with T-057's mechanical noises on top of T-065's attack onset, T-064's six layers at MIDI 13.5 and 30.5 below v4–v16, and S = 4 with T-062's fast component; earlier directories `2026-12-07-r4/` … `2026-12-04/` are in Git history, deleted from the tree per T-039 H5 so only the active model is tracked). The engine's shared noise filterbank: `instruments_dsp::piano::attack`; a committed model directory never changes in place, a new fit gets a new directory and supersedes the old one.
+**Code:** writer and validator `InstrumentsTraining.PianoModelFile` (`write_piano_model`, `validate_piano_model`; `training/src/PianoModelFile.jl`, v7 only); reader `instruments-model-format` (`crates/model-format`: `piano::PianoModelV7`, `piano::PianoGolden`; v7 only). Both apply the checks under *Validation*; keep the two lists equal. The engine: `instruments_dsp::PianoEngine` ([[t-008-rust-engine-stage-1|T-008]], [[t-042-hammer-contact-onset|T-042]], [[t-067-rust-physical-engine|T-067]]), checked against the golden vectors for both model kinds. Committed models: `models/piano/salamander-c5/2026-12-08/` (v7 `measured-modal`, still compiled into the shipped CLAP plugin) and `models/piano/salamander-c5-physical/2026-12-08/` (v7 `physical`, CC BY 4.0, with D5 residual knock and T-057 mechanical noises). Earlier `salamander-c5` directories are in Git history (deleted per T-039 H5); a committed model directory never changes in place, a new fit gets a new directory and supersedes the old one.
 
 ## Layout
 
@@ -18,9 +18,11 @@ models/piano/<name>/<version>/
   ATTRIBUTION.md        sources and credits
 ```
 
-## Format v6: the measured modal model with hammer contact, attack and mechanical noises
+## Format v7: `measured-modal` and `physical`
 
-v2 = v1 plus the hammer contact: `excitation.kind = "hann_contact"` and the table `key.contact_s`. v3 = v2 with `excitation.below_first_layer_db_per_velocity` in place of `below_first_layer_db_per_decade` (T-050 D1). v4 = v3 with the tilt below the first layer: `excitation.below_first_layer_tilt_knots`, `below_first_layer_tilt_db_per_octave_per_velocity` and `below_first_layer_tilt_pivot_octaves` (T-035 D1 b, D3). v5 = v4 plus the optional `[attack]` table and `attack.*` tensors (T-063). v6 = v5 plus the optional `[noises]` table and `noise.*` tensors (T-057; *Mechanical noises* below). Everything else means what it meant in v1.
+v2 = v1 plus the hammer contact (`excitation.kind = "hann_contact"` and `key.contact_s`). v3 = v2 with `excitation.below_first_layer_db_per_velocity` (T-050 D1). v4 = v3 with the tilt below the first layer (T-035 D1 b, D3). v5 = v4 plus optional `[attack]` and `attack.*` (T-063). v6 = v5 plus optional `[noises]` and `noise.*` (T-057). **v7** ([[t-067-rust-physical-engine|T-067]]) keeps `model = "measured-modal"` with v6's exact tables and semantics, adds `model = "physical"` (below), and extends `golden.safetensors` `events.kind` with continuous pedal and sostenuto events (kinds 5–7).
+
+### `model = "measured-modal"`
 
 Each key has S "strings" that are the **fitted components** of each partial (T-007 H2: `prompt` at $f_n$, `slow` at $f_n$, `slow_partner` at $f_n + f_b$; since model 2026-12-07 also `fast` at $f_n$ for partials 1–2 only ([[t-062-fast-fourth-component|T-062]]): `string.n_partials` is 2 for it, and it is silent (excitation at the floor) at keys where it is not used), Q = 1 polarisation. A note-on adds a real **excitation** $10^{E/20}$ to each mode's complex state $z$; the mode rings at its frequency and decay; channel $c$ hears $\operatorname{Re}(G_c z)$. Hammer, mode shapes, bridge and radiation are all folded into $E$ and $G_c$ (T-007 H1).
 
@@ -39,8 +41,8 @@ Unknown fields are refused, so a typo cannot pass silently. Values of the Salama
 
 ```toml
 format = "piano-modal"
-format_version = 6                  # bump on any change that alters meaning or shapes
-model = "measured-modal"            # a later version adds "physical"
+format_version = 7                  # bump on any change that alters meaning or shapes
+model = "measured-modal"            # or "physical" (below)
 name = "salamander-c5"
 model_version = "2026-12-08"        # date of the fit, -rN for a revision of that date
 units = "SI"                        # Hz, 1/s, s
@@ -133,36 +135,48 @@ An event stream and the expected output of the Julia reference ([[t-007-modal-re
 | Tensor | Shape, dtype | Meaning |
 | --- | --- | --- |
 | `events.sample` | [E] `u32` | sample index (0-based), non-decreasing; events at a sample apply before its output |
-| `events.kind` | [E] `u8` | 1 note-on, 2 note-off, 3 sustain pedal down, 4 pedal up |
+| `events.kind` | [E] `u8` | 1 note-on, 2 note-off, 3 sustain pedal down, 4 pedal up, 5 sustain travel (`[0, 1]` in `velocity`), 6 soft travel (`[0, 1]`), 7 sostenuto (`[0, 1]`, `≥ 0.5` down) |
 | `events.key` | [E] `u8` | MIDI key (21–108) for notes, 0 for pedal events |
-| `events.velocity` | [E] `f32` | MIDI velocity of a note-on, fractional allowed (CLAP), in (0, 127] |
-| `output` | [N, C] `f32` | expected output, N = `rate_hz · seconds` |
+| `events.velocity` | [E] `f32` | MIDI velocity in (0, 127] for kind 1; travel/state in [0, 1] for kinds 5–7; 0 for kinds 2–4 |
+| `output` | [N, C] `f32` | expected output, N = `round(rate_hz · seconds)` (round-half-away in both Julia and Rust) |
 
 ### Validation
 
 A model that fails any check is refused with an error, never half-loaded:
 
-- **Structure:** `format`, `format_version = 6` (v1–v5 are refused, naming the version), `model`; all manifest fields present with the right types, no unknown ones; K = 88 from MIDI 21; dimensions positive; `channel_names` and `components` one per channel and string; `excitation.kind`, `output.kind` as above; `format_version` an integer and checked before the other fields (an older manifest is refused for its version); `below_first_layer_db_per_velocity` finite and in [0, 10]; `below_first_layer_tilt_knots` a non-empty, strictly increasing list of MIDI keys 21–108, `below_first_layer_tilt_db_per_octave_per_velocity` one finite value in [0, 10] per knot (the bounds keep the engine's `f32` tables finite), `below_first_layer_tilt_pivot_octaves` finite and in [0, log2 `max_partials`]; `license` and `sources` (ADR-0007); every table present with its dtype and the shape the dimensions give, no other tensor than `curve.*` pairs (equal length ≥ 2, knots strictly increasing, finite); the manifest's `[tensors]` equal to the file's header; `[golden]` present exactly when the golden file is; `[attack]` present exactly when the three `attack.*` tensors are, with `kind = "noise_bands"` and `step_s` in (0, 0.1], `attack.keys` `u8` and `attack.band_hz` `f32` non-empty vectors, `attack.power_db` `f32` of shape [V, K', C, B, T ≥ 2]; `[noises]` present exactly when the six `noise.*` tensors are, with `kind = "noise_bands"`, `step_s` in (0, 0.1], `release_vel_track` in [0, 1], `release_hold_decay_db_per_s` in [0, 20], `release_max_hold_decay_db` in [0, 60], `pedal_breath_rise_s` in [0, 0.2], and exact tensor shapes/dtypes as above.
-- **Values:** `has_damper` ∈ {0, 1}; 1 ≤ `n_partials` ≤ P; for valid partials 0 < `freq_hz` < `reference_rate_hz`/2, `decay` > 0 and finite, `damped_decay` ≥ `decay` and finite, `excite_db` and `out_gain` finite; each mode’s excitation amplitude is within the `f32` limit at the stored layers and at the velocity-zero endpoint of the extrapolation; invalid partials zero; `velocity.layers` as above; every `key.contact_s` finite and in (0, 0.01] s; `attack.keys` strictly increasing within 21–108, `attack.band_hz` strictly increasing within (0, `reference_rate_hz`/2), `attack.power_db` finite and at most 60 dB; `noise.band_hz` strictly increasing within (0, `reference_rate_hz`/2) and equal to `attack.band_hz` when both exist, `noise.release_keys` strictly increasing within 21–108, `noise.release_power_db`/`pedal_down_power_db`/`pedal_up_power_db` finite and at most 60 dB, `noise.pedal_breath_excite_db` finite and at most 60 dB on valid partials and exact 0.0 beyond `n_partials`.
-- **Golden:** the five tensors with their dtypes and no others, equal event counts, events in time order and inside the output, kinds 1–4, note keys on the keyboard, note-on velocities in (0, 127], output finite with shape [N, C].
+- **Structure (common):** `format = "piano-modal"`, `format_version = 7` (v1–v6 are refused, naming the version, checked before other fields), `model ∈ {"measured-modal", "physical"}`; all manifest fields present with the right types, no unknown ones (strict per model kind); K = 88 from MIDI 21; dimensions positive; `channel_names` one per channel; `license` and `sources` (ADR-0007); every required table present with its dtype and shape, no other tensor than `curve.*` pairs (equal length ≥ 2, knots strictly increasing, finite); the manifest's `[tensors]` equal to the file's header; `[golden]` present exactly when `golden.safetensors` is; `[noises]` (optional) as above (`step_s` ∈ (0, 0.1], `release_vel_track` ∈ [0, 1], `release_hold_decay_db_per_s` ∈ [0, 20], `release_max_hold_decay_db` ∈ [0, 60], `pedal_breath_rise_s` ∈ [0, 0.2]).
+- **Structure & values (`measured-modal`):** `components` one per string; `excitation.kind = "hann_contact"`, `output.kind = "re_complex_gain"`; `below_first_layer_db_per_velocity` finite in [0, 10]; `below_first_layer_tilt_knots` non-empty, strictly increasing in 21–108, `below_first_layer_tilt_db_per_octave_per_velocity` finite in [0, 10], `below_first_layer_tilt_pivot_octaves` finite in [0, log2 `max_partials`]; `[attack]` present iff the 3 `attack.*` tensors (`keys`, `band_hz`, `power_db` [V, K', C, B, T ≥ 2]) are present. `has_damper` ∈ {0, 1}; 1 ≤ `n_partials` ≤ P; valid partials: 0 < `freq_hz` < `reference_rate_hz`/2, `decay` > 0, `damped_decay` ≥ `decay`, `excite_db` and `out_gain` finite and within `f32` amplitude bounds at layers and velocity 0; invalid partials exact 0; `velocity.layers` strictly increasing in (0, 127]; `key.contact_s` in (0, 0.01].
+- **Structure & values (`physical`):** `max_strings` ∈ 1..=3, `polarisations = 2`, `channels = 2`, `soundboard_modes` > 0, `coupled_soundboard_modes` ≤ `soundboard_modes`; `[velocity]` `0 < v_min < v_max`, `gamma > 0`; `[bridge]` `y0 ≥ 0`, `direct_gain` length `C` finite; `[attack]` present iff the 4 `attack.*` tensors (`velocities` [Va], `keys`, `band_hz`, `power_db` [Va, K', C, B, T ≥ 2]) are present, with `below_first_db_per_velocity` finite in [0, 10] and `attack.velocities` non-empty strictly increasing in (0, 127]. Per key: `has_damper` ∈ {0, 1}, `1 ≤ n_strings ≤ max_strings`, `modal_mass_kg > 0`, `strike_pos ∈ (0, 1)`, `width_ratio ∈ (0, 1)`, `pol_angle ∈ [0, π/2]`, `hammer_mass_kg > 0`, `felt_k > 0`, `felt_p > 1`, `felt_alpha ≥ 0`, `uc_felt_scale > 0`. Per string: `1 ≤ n_partials ≤ P` for `s < n_strings` and `0` for `s ≥ n_strings`. Valid partials: `0 < freq_hz < reference_rate_hz/2`, `sigma_int ≥ 0`, `sigma_damped ≥ sigma_int`, `bridge_gamma ≥ 0`; invalid partials exact 0. Soundboard: `0 < freq_hz < reference_rate_hz/2`, `sigma > 0`, `bridge_mu ≥ 0` for `m < coupled_soundboard_modes` and exact 0 beyond, `out_gain` finite.
+- **Noises & attack values (both kinds):** `attack.keys` / `noise.release_keys` strictly increasing in 21–108, `attack.band_hz` / `noise.band_hz` strictly increasing in (0, `reference_rate_hz`/2) and equal when both exist, all `*_power_db` finite ≤ 60 dB, `noise.pedal_breath_excite_db` finite ≤ 60 dB on valid partials (≤ −199 dB silent; silent on `physical`) and exact 0 beyond `n_partials`.
+- **Golden:** the five tensors with their dtypes and no others, equal event counts, events in time order and inside the output, kinds 1–7, note keys in 21–108 (0 for pedal events), note-on velocities in (0, 127] and kinds 5–7 travel in [0, 1], output finite with shape [N, C].
 
-A partial above a lower host rate's Nyquist is not an error: the engine culls it at `activate` (T-008). Partial tables are rate-independent; the format has no sampled tables, so nothing is resampled ($T_c$ is a time, converted at the engine's rate).
+A partial or soundboard mode above a lower host rate's Nyquist is not an error: the engine culls it at `prepare` / `activate` (T-008, T-067). Both model kinds are 100 % sample-rate-independent: the format holds only continuous-time physical parameters, so nothing is resampled.
 
-The physical model below becomes format v7 (v5 is the parametric attack, T-063; v6 is mechanical noises, T-057).
+### `model = "physical"` (v7, T-058 / T-067)
 
-## Planned: the physical model
+Each key has `key.n_strings` ∈ {1, 2, 3} real strings and Q = 2 polarisations (vertical $q = 0$, horizontal $q = 1$), coupled via a passive resistive + modal bridge and struck by a coupled Hunt–Crossley nonlinear hammer ([[piano-05-the-hammer|05]], [[piano-06-bridge-and-soundboard|06]], [[t-058-coupled-physical-strings|T-058]]).
 
-When [[piano-13-real-time-implementation|Piano 13]]'s physical stage 1 replaces the measured excitation and gains (T-035 hammer felt and strike position, T-012 soundboard responses, T-010), `model = "physical"` adds real strings and polarisations on the S and Q axes and these tables; until then they are not part of any format:
+**Manifest additions** (replacing `velocity_layers`, `components`, `[excitation]`, `[output]`):
+- `soundboard_modes` ($M$, e.g. 334), `coupled_soundboard_modes` ($M_c \le M$, e.g. 11).
+- `[velocity]`: `v_min`, `v_max`, `gamma` — hammer strike speed $v_H = v_{\min}(v_{\max}/v_{\min})^{(\text{vel}/127)^\gamma}$ (m/s).
+- `[bridge]`: `y0` (flat resistive bridge admittance $Y_0$, s/kg), `direct_gain` ($[C]$, broadband bridge velocity to mic channels).
+- `[attack]` (optional): adds `below_first_db_per_velocity` (dB per MIDI step below `attack.velocities[0]`); played with $L = 0$ (no Hann rise, since the physical hammer already ramps the string onset).
 
-| Tensor | Shape | Meaning |
+**Tables in `model.safetensors`** (K = 88, S = `max_strings` ≤ 3, Q = 2, P = `max_partials`, M = `soundboard_modes`, C = 2):
+
+| Tensor | Shape, dtype | Meaning |
 | --- | --- | --- |
-| `key.n_strings` | [K] `u8` | strings per key (1–3) |
-| `key.strike_pos` | [K] | $x_0/L$ |
-| `key.hammer_mass`, `key.felt_k`, `key.felt_p`, `key.felt_alpha` | [K] | hammer ([[piano-05-the-hammer\|05]]); stage 2 |
-| `partial.gain` | [K, S, Q, P] | coupling of the hammer force into the mode (mode shape at $x_0$, polarisation share) |
-| `partial.bridge_gain` | [K, S, Q, P] | contribution of the mode to the bridge force |
-| `hammer.velocities`, `hammer.pulse` | [V], [V, K', N] | precomputed force pulses (stage 1) for K' key regions, at `reference_rate_hz` |
-| `soundboard.ir` | [C, M] | radiation responses per virtual mic channel ([[piano-06-bridge-and-soundboard\|06]]) |
-| `noise.<kind>` | [N] | key, knock, damper, pedal excitations ([[piano-10-mechanical-noises\|10]]) |
+| `key.has_damper`, `key.n_strings` | [K] `u8` | damper presence {0, 1}; real strings per key (1–3) |
+| `key.modal_mass_kg` | [K] `f32` | string modal mass $M_s$ (kg) |
+| `key.strike_pos`, `key.width_ratio`, `key.pol_angle` | [K] `f32` | $x_0/L$, hammer width $w/L$, polarisation strike angle $\theta$ (rad) |
+| `key.hammer_mass_kg`, `key.felt_k`, `key.felt_p`, `key.felt_alpha`, `key.uc_felt_scale` | [K] `f32` | Hunt–Crossley hammer ($m_H$, $K_H$, $p_H$, $\alpha_H$) and una corda felt softness scale |
+| `string.n_partials` | [K, S] `u16` | valid partials per string (1…P for $s < n_s$, 0 beyond) |
+| `partial.freq_hz`, `partial.sigma_int`, `partial.sigma_damped` | [K, S, Q, P] `f32` | mode frequency $f$ (Hz), intrinsic free decay $\sigma_{\text{int}}$ (1/s), damped decay $\sigma_d \ge \sigma_{\text{int}}$ (1/s) |
+| `partial.bridge_gamma` | [K, S, Q, P] `f32` | mode-to-bridge coupling $\gamma = 2/(M_s Z_b)$ scaled by radiation share (1/(kg·s)) |
+| `soundboard.freq_hz`, `soundboard.sigma`, `soundboard.bridge_mu` | [M] `f32` | soundboard modal frequency (Hz), decay (1/s), bridge coupling $\mu_m$ (0 for $m \ge M_c$) |
+| `soundboard.out_gain` | [C, M, 2] `f32` | complex radiation gain `(re, im)` per channel and board mode |
+| `attack.velocities`, `attack.keys`, `attack.band_hz`, `attack.power_db` | [Va], [K'], [B], [Va, K', C, B, T] | optional D5 residual parametric knock (`Va` velocity knots) |
+| `noise.*` | same 6 tensors as `measured-modal` | optional T-057 key-release and pedal noises (`pedal_breath_excite_db` silent `≤ −199` dB) |
+| `curve.log10_B.*`, `curve.cents_et.*` | [J] `f32` | per-key inharmonicity and recorded tuning curves (used by `tuning.rs`) |
 
-Sampled tables (pulses, IRs, noises) will be **resampled at `activate`** when the host rate differs from `reference_rate_hz`. Sizes: a partial table at P = 400, S = 3, Q = 2 is 0.8 MB; Git LFS if a model exceeds a few MB. Rust supports the current `format_version` only and states which one it needs.
+Size of `models/piano/salamander-c5-physical/2026-12-08/`: 2.8 MB `model.safetensors` (15,930 string modes, 334 soundboard modes, D5 knock, T-057 noises), 751 KB `golden.safetensors` (25 events over 2 s including una corda, half-pedal, sostenuto, sympathetic resonance, and releases).

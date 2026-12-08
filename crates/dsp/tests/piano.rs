@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use instruments_dsp::piano::PianoModel;
 use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV6};
+use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV7};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -16,10 +16,10 @@ fn model_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-08")
 }
 
-fn model() -> &'static (PianoModelV6, PianoGolden) {
-    static M: OnceLock<(PianoModelV6, PianoGolden)> = OnceLock::new();
+fn model() -> &'static (PianoModelV7, PianoGolden) {
+    static M: OnceLock<(PianoModelV7, PianoGolden)> = OnceLock::new();
     M.get_or_init(|| {
-        let m = PianoModelV6::load(&model_dir()).expect("committed model loads");
+        let m = PianoModelV7::load(&model_dir()).expect("committed model loads");
         let g = PianoGolden::load(&model_dir(), &m).expect("golden vectors load");
         (m, g)
     })
@@ -88,6 +88,9 @@ fn golden_events() -> Vec<(usize, Event)> {
                 EventKind::NoteOff => Event::NoteOff { key: g.key },
                 EventKind::PedalDown => Event::Sustain(1.0),
                 EventKind::PedalUp => Event::Sustain(0.0),
+                EventKind::SustainTravel => Event::Sustain(g.velocity),
+                EventKind::SoftTravel => Event::Soft(g.velocity),
+                EventKind::Sostenuto => Event::Sostenuto(g.velocity >= 0.5),
             };
             (g.sample as usize, ev)
         })
@@ -372,9 +375,10 @@ fn notes_start_without_a_click() {
                 100.0 * first / pk
             );
             // the contact time of this note, from the layers (as the engine interpolates)
-            let layers = j.velocity_layers().data();
+            let jm = j.measured().unwrap();
+            let layers = jm.velocity_layers().data();
             let vel = f64::from(velocity) * 127.0;
-            let tc = |l: usize| f64::from(j.contact_s().at(&[l, k]));
+            let tc = |l: usize| f64::from(jm.contact_s().at(&[l, k]));
             let i = layers.iter().rposition(|&l| f64::from(l) <= vel);
             let contact = match i {
                 None => tc(0),

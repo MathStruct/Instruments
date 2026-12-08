@@ -5,12 +5,15 @@
 //!   `DIR/ogg/<name>.ogg`; writes `DIR/listing.md` (the table the `listening` branch shows).
 //!   `DIR` defaults to `target/demos`.
 //! * `render-demos compose` — writes the pieces written in the repository to `demos/midi/`.
-//! * `render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H]` — one MIDI file, whole,
-//!   through the engine with the plugin's *Velocity curve* `C` (%) and *Hardest touch* `H` applied
-//!   to every strike (T-066: MAESTRO performances against their recordings). Writes
-//!   `OUT_DIR/render.wav` (peak at −1 dBFS; the gain is printed) and `OUT_DIR/events.csv`, the
-//!   engine events as played (`sample,event,key,value`; a strike's value is the shaped velocity).
-//!   Its output is CC BY-NC-SA 4.0 when the MIDI is MAESTRO's: keep it in `data/`.
+//! * `render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR]` — one MIDI
+//!   file, whole, through the engine with the plugin's *Velocity curve* `C` (%) and *Hardest
+//!   touch* `H` applied to every strike (T-066: MAESTRO performances against their
+//!   recordings). Writes `OUT_DIR/render.wav` (peak at −1 dBFS; the gain is printed) and
+//!   `OUT_DIR/events.csv`, the engine events as played (`sample,event,key,value`; a strike's
+//!   value is the shaped velocity). Its output is CC BY-NC-SA 4.0 when the MIDI is MAESTRO's:
+//!   keep it in `data/`.
+//! * Both `render` and `measure` accept `--model DIR` to play a model directory (for instance
+//!   the format-v7 `physical` model) instead of the plugin's built-in `measured-modal` one.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -22,6 +25,7 @@ use instruments_demos::{
     CEILING_DBFS, GAIN_DB, SAMPLE_RATE, SET, compose, midi, render, render_score, wav,
 };
 use instruments_dsp::{Event, PianoEngine, Processor, db_to_gain};
+use instruments_model_format::piano::PianoModelV7;
 use instruments_piano::shape_velocity;
 
 fn main() -> ExitCode {
@@ -31,8 +35,9 @@ fn main() -> ExitCode {
         Some("compose") => compose_all(),
         Some("measure") => measure(&args[1..]),
         _ => Err(
-            "usage: render-demos render [--out DIR] [--no-ogg] | render-demos compose \
-                  | render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H]"
+            "usage: render-demos render [--out DIR] [--no-ogg] [--model DIR] \
+                  | render-demos compose \
+                  | render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR]"
                 .into(),
         ),
     };
@@ -66,17 +71,21 @@ fn compose_all() -> Result<(), String> {
 fn render_all(args: &[String]) -> Result<(), String> {
     let mut out = root().join("target/demos");
     let mut ogg = true;
+    let mut model_dir = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--out" => out = PathBuf::from(it.next().ok_or("--out needs a directory")?),
             "--no-ogg" => ogg = false,
+            "--model" => {
+                model_dir = Some(PathBuf::from(it.next().ok_or("--model needs a directory")?))
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
     let start = Instant::now();
-    let model = instruments_piano::model::model().map_err(|e| format!("model: {e:?}"))?;
-    let mut engine = PianoEngine::new(model).map_err(|e| format!("engine: {e:?}"))?;
+    let model = load_model(model_dir.as_deref())?;
+    let mut engine = PianoEngine::new(&model).map_err(|e| format!("engine: {e:?}"))?;
     engine.prepare(f64::from(SAMPLE_RATE), render::BLOCK);
 
     let rate = f64::from(SAMPLE_RATE);
@@ -145,7 +154,7 @@ fn render_all(args: &[String]) -> Result<(), String> {
         "\nGain {:.1} dB; {} Hz, rendered in 64-sample blocks with `{}`.",
         db(gain),
         SAMPLE_RATE,
-        instruments_piano::model::attribution(model)
+        instruments_piano::model::attribution(&model)
     )
     .unwrap();
     fs::write(out.join("listing.md"), listing).map_err(|e| e.to_string())?;
@@ -177,8 +186,20 @@ fn render_all(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The model to play: the plugin's built-in one, or the directory given with `--model`
+/// (a format-v7 `measured-modal` or `physical` model).
+fn load_model(dir: Option<&Path>) -> Result<PianoModelV7, String> {
+    match dir {
+        None => instruments_piano::model::model()
+            .cloned()
+            .map_err(|e| format!("model: {e:?}")),
+        Some(dir) => PianoModelV7::load(dir).map_err(|e| format!("{}: {e}", dir.display())),
+    }
+}
+
 fn measure(args: &[String]) -> Result<(), String> {
     let mut paths = Vec::new();
+    let mut model_dir = None;
     let (mut curve, mut hardest) = (0.0f32, 127.0f32);
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -190,6 +211,9 @@ fn measure(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--curve" => curve = value("--curve")?,
             "--hardest" => hardest = value("--hardest")?,
+            "--model" => {
+                model_dir = Some(PathBuf::from(it.next().ok_or("--model needs a directory")?))
+            }
             other => paths.push(PathBuf::from(other)),
         }
     }
@@ -206,8 +230,8 @@ fn measure(args: &[String]) -> Result<(), String> {
                 .max(f32::MIN_POSITIVE);
         }
     }
-    let model = instruments_piano::model::model().map_err(|e| format!("model: {e:?}"))?;
-    let mut engine = PianoEngine::new(model).map_err(|e| format!("engine: {e:?}"))?;
+    let model = load_model(model_dir.as_deref())?;
+    let mut engine = PianoEngine::new(&model).map_err(|e| format!("engine: {e:?}"))?;
     engine.prepare(rate, render::BLOCK);
     let (l, r) = render_score(&mut engine, &score, None);
     let gain = db_to_gain(CEILING_DBFS) / render::peak(&l, &r).max(1e-12);

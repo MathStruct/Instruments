@@ -1,11 +1,11 @@
-//! The piano model file, `format = "piano-modal"`, `format_version = 6`,
-//! `model = "measured-modal"` (docs/architecture/piano-model-file.md; T-015, v2: T-042, v3: T-050,
-//! v4: T-035, v5: T-063's optional parametric attack, v6: T-057's optional mechanical noises).
+//! The piano model file, `format = "piano-modal"`, `format_version = 7`, supporting both
+//! `model = "measured-modal"` (T-015, v2: T-042, v3: T-050, v4: T-035, v5: T-063, v6: T-057)
+//! and `model = "physical"` (T-058 / T-067: coupled physical strings, nonlinear hammer, passive
+//! modal soundboard, optional refitted parametric knock and mechanical noises;
+//! `docs/architecture/piano-model-file.md`).
 //!
 //! The Julia writer (`InstrumentsTraining.PianoModelFile`) applies the same checks; keep the two
-//! lists equal. Dimensions: K = 88 keys, S = `max_strings` (the fitted components), Q =
-//! `polarisations`, P = `max_partials`, V = `velocity_layers`, C = `channels`; the attack's K' sampled
-//! keys, B bands and T time points.
+//! lists equal.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -19,23 +19,26 @@ use crate::{Error, GOLDEN_FILE, MANIFEST_FILE, MODEL_FILE, Result};
 /// The format name this module reads.
 pub const FORMAT: &str = "piano-modal";
 /// The only `format_version` this module reads.
-pub const FORMAT_VERSION: i64 = 6;
-/// Upper bound of `below_first_layer_db_per_velocity` (dB per velocity step): far above any fit
-/// (T-050: 0.36), low enough that the engine's `f32` tables cannot overflow.
+pub const FORMAT_VERSION: i64 = 7;
+/// Upper bound of `below_first_layer_db_per_velocity` and `attack.below_first_db_per_velocity`.
 pub const MAX_BELOW_FIRST_DB_PER_VELOCITY: f64 = 10.0;
 /// Upper bound of the tilt's slope (dB per octave per velocity step; T-035's fit: at most 0.33).
 pub const MAX_TILT_DB_PER_OCTAVE_PER_VELOCITY: f64 = 10.0;
 
-/// `attack.kind`: the knock and ring as noise in bands (T-063).
+/// `attack.kind`: the knock and ring as noise in bands (T-063 / T-058 D5).
 pub const ATTACK_KIND: &str = "noise_bands";
 /// Longest `attack.step_s` (s).
 pub const MAX_ATTACK_STEP_S: f64 = 0.1;
 /// Loudest `attack.power_db` (dB re unit-power noise).
 pub const MAX_ATTACK_DB: f32 = 60.0;
 
-/// The model kind of format v6.
-pub const MODEL_KIND: &str = "measured-modal";
-/// The excitation of format v6: the strike spread over a hammer contact (T-042).
+/// `model` value for the measured-modal piano.
+pub const MODEL_MEASURED: &str = "measured-modal";
+/// `model` value for the physical piano.
+pub const MODEL_PHYSICAL: &str = "physical";
+/// Backward-compatible alias for [`MODEL_MEASURED`].
+pub const MODEL_KIND: &str = MODEL_MEASURED;
+/// The excitation of `measured-modal`: the strike spread over a hammer contact (T-042).
 pub const EXCITATION_KIND: &str = "hann_contact";
 /// Longest hammer contact `key.contact_s` may hold (s).
 pub const MAX_CONTACT_S: f32 = 0.010;
@@ -43,16 +46,17 @@ pub const MAX_CONTACT_S: f32 = 0.010;
 pub const FIRST_MIDI: u8 = 21;
 /// Number of keys.
 pub const KEYS: usize = 88;
+/// Maximum strings per key for a physical piano.
+pub const MAX_PHYSICAL_STRINGS: usize = 3;
 
-/// `manifest.toml` of a v6 piano model. Unknown fields are refused.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `manifest.toml` of a v7 piano model. Unknown fields are refused.
+#[derive(Debug, Clone, PartialEq)]
 pub struct PianoManifest {
     /// `"piano-modal"`.
     pub format: String,
-    /// `6`.
+    /// `7`.
     pub format_version: i64,
-    /// `"measured-modal"`.
+    /// `"measured-modal"` or `"physical"`.
     pub model: String,
     /// Model name, e.g. `"salamander-c5"`.
     pub name: String,
@@ -64,24 +68,18 @@ pub struct PianoManifest {
     pub reference_rate_hz: u32,
     /// The keyboard: `first_midi = 21`, `count = 88`.
     pub keys: Keys,
-    /// S: components per partial (stage 1: the fitted components on the string axis).
+    /// S: strings (physical) or fitted components (measured-modal).
     pub max_strings: usize,
-    /// Q.
+    /// Q: polarisations (2 for physical, 1 for measured-modal).
     pub polarisations: usize,
-    /// P.
+    /// P: maximum partials per string.
     pub max_partials: usize,
-    /// V.
-    pub velocity_layers: usize,
     /// C: output channels (virtual mics).
     pub channels: usize,
     /// One name per channel.
     pub channel_names: Vec<String>,
-    /// One name per component (S).
-    pub components: Vec<String>,
-    /// How a note-on excites the modes.
-    pub excitation: Excitation,
-    /// How the modes reach the channels.
-    pub output: Output,
+    /// Model-kind-specific manifest fields.
+    pub kind: ManifestKind,
     /// Damper parameters.
     pub damper: Damper,
     /// SPDX licence of the model (ADR-0007).
@@ -91,16 +89,172 @@ pub struct PianoManifest {
     /// Provenance of the fit.
     pub fit: Fit,
     /// Present exactly when the directory has `golden.safetensors`.
-    #[serde(default)]
     pub golden: Option<GoldenSpec>,
-    /// The parametric attack (T-063), present exactly when the file has the `attack.*` tensors.
-    #[serde(default)]
+    /// The parametric attack (T-063 / T-058 D5), present exactly when the file has the `attack.*` tensors.
     pub attack: Option<AttackSpec>,
-    /// Mechanical noises (T-057), present exactly when the file has the noise tensors.
-    #[serde(default)]
+    /// Mechanical noises (T-057), present exactly when the file has the `noise.*` tensors.
     pub noises: Option<NoisesSpec>,
     /// Generated by the writer: every tensor of `model.safetensors`.
     pub tensors: BTreeMap<String, TensorEntry>,
+}
+
+impl PianoManifest {
+    /// Returns the measured-modal manifest fields when `model == "measured-modal"`.
+    pub fn measured(&self) -> Option<&MeasuredManifest> {
+        match &self.kind {
+            ManifestKind::Measured(m) => Some(m),
+            ManifestKind::Physical(_) => None,
+        }
+    }
+
+    /// Returns the physical manifest fields when `model == "physical"`.
+    pub fn physical(&self) -> Option<&PhysicalManifest> {
+        match &self.kind {
+            ManifestKind::Physical(p) => Some(p),
+            ManifestKind::Measured(_) => None,
+        }
+    }
+
+    /// Whether this manifest describes a physical piano model.
+    pub fn is_physical(&self) -> bool {
+        matches!(self.kind, ManifestKind::Physical(_))
+    }
+}
+
+/// Model-kind-specific manifest fields.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ManifestKind {
+    Measured(MeasuredManifest),
+    Physical(PhysicalManifest),
+}
+
+/// Manifest fields specific to `model = "measured-modal"`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeasuredManifest {
+    /// V: velocity layers.
+    pub velocity_layers: usize,
+    /// One name per component (S).
+    pub components: Vec<String>,
+    /// How a note-on excites the modes.
+    pub excitation: Excitation,
+    /// How the modes reach the channels.
+    pub output: Output,
+}
+
+/// Manifest fields specific to `model = "physical"`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhysicalManifest {
+    /// M: total soundboard modes.
+    pub soundboard_modes: usize,
+    /// Number of low soundboard modes two-way coupled to the bridge (`0..=M`).
+    pub coupled_soundboard_modes: usize,
+    /// Velocity-to-hammer-speed law `[velocity]`.
+    pub velocity: VelocitySpec,
+    /// Bridge admittance and broadband continuum radiation `[bridge]`.
+    pub bridge: BridgeSpec,
+}
+
+/// `[velocity]` for `model = "physical"`: `v_H = v_min * (v_max / v_min)^((vel/127)^gamma)`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VelocitySpec {
+    /// Hammer speed at minimal positive velocity (m/s, > 0).
+    pub v_min: f64,
+    /// Hammer speed at MIDI velocity 127 (m/s, > v_min).
+    pub v_max: f64,
+    /// Curve exponent (> 0).
+    pub gamma: f64,
+}
+
+/// `[bridge]` for `model = "physical"`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BridgeSpec {
+    /// Flat resistive bridge admittance `Y_0` (s/kg, >= 0).
+    pub y0: f64,
+    /// Broadband direct bridge-to-mic gain per channel.
+    pub direct_gain: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMeasuredManifest {
+    format: String,
+    format_version: i64,
+    model: String,
+    name: String,
+    model_version: String,
+    units: String,
+    reference_rate_hz: u32,
+    keys: Keys,
+    max_strings: usize,
+    polarisations: usize,
+    max_partials: usize,
+    velocity_layers: usize,
+    channels: usize,
+    channel_names: Vec<String>,
+    components: Vec<String>,
+    excitation: Excitation,
+    output: Output,
+    damper: Damper,
+    license: String,
+    sources: Vec<Source>,
+    fit: Fit,
+    #[serde(default)]
+    golden: Option<GoldenSpec>,
+    #[serde(default)]
+    attack: Option<RawMeasuredAttackSpec>,
+    #[serde(default)]
+    noises: Option<NoisesSpec>,
+    tensors: BTreeMap<String, TensorEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMeasuredAttackSpec {
+    kind: String,
+    step_s: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPhysicalManifest {
+    format: String,
+    format_version: i64,
+    model: String,
+    name: String,
+    model_version: String,
+    units: String,
+    reference_rate_hz: u32,
+    keys: Keys,
+    max_strings: usize,
+    polarisations: usize,
+    max_partials: usize,
+    channels: usize,
+    channel_names: Vec<String>,
+    soundboard_modes: usize,
+    coupled_soundboard_modes: usize,
+    velocity: VelocitySpec,
+    bridge: BridgeSpec,
+    damper: Damper,
+    license: String,
+    sources: Vec<Source>,
+    fit: Fit,
+    #[serde(default)]
+    golden: Option<GoldenSpec>,
+    #[serde(default)]
+    attack: Option<RawPhysicalAttackSpec>,
+    #[serde(default)]
+    noises: Option<NoisesSpec>,
+    tensors: BTreeMap<String, TensorEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPhysicalAttackSpec {
+    kind: String,
+    step_s: f64,
+    below_first_db_per_velocity: f64,
 }
 
 /// `[keys]`.
@@ -113,14 +267,7 @@ pub struct Keys {
     pub count: i64,
 }
 
-/// `[excitation]`: a note-on adds `10^(E/20)` (real) to each mode's *pending* state, `E` from
-/// `partial.excite_db` interpolated in dB linearly in velocity between `velocity.layers`, held
-/// above the last layer, and `E(first) + below_first_layer_db_per_velocity · (vel − first)`
-/// below the first (v3, T-050; v2 had a slope per decade of velocity), there plus a tilt
-/// `s(key) · (vel − first) · (log2 p − pivot)` for partial number `p` (v4, T-035), `s` linear
-/// in the key between `below_first_layer_tilt_knots`, held outside; the pending state passes to
-/// the mode over the hammer contact `key.contact_s` (the page's *Excitation* has the exact
-/// recurrence).
+/// `[excitation]` for `model = "measured-modal"`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Excitation {
@@ -160,7 +307,7 @@ impl Excitation {
     }
 }
 
-/// `[output]`: channel `c` = Σ over modes of `Re(out_gain[c] · z)`.
+/// `[output]` for `model = "measured-modal"`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Output {
@@ -168,8 +315,7 @@ pub struct Output {
     pub kind: String,
 }
 
-/// `[damper]`: a key with a damper that is not held, with the sustain pedal up, decays at
-/// `partial.damped_decay`.
+/// `[damper]`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Damper {
@@ -238,28 +384,32 @@ impl GoldenSpec {
     }
 }
 
-/// `[attack]`: after each note-on, noise in bands per channel, its power following
-/// `attack.power_db` (docs/architecture/piano-model-file.md, *Attack*).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `[attack]`: after each note-on, noise in bands per channel.
+#[derive(Debug, Clone, PartialEq)]
 pub struct AttackSpec {
     /// `"noise_bands"`.
     pub kind: String,
     /// Time between the envelope's points (s), in (0, 0.1].
     pub step_s: f64,
+    /// Velocity extrapolation slope below the first layer (dB per MIDI step): `Some` for
+    /// `physical`, `None` for `measured-modal` (which uses `[excitation]`).
+    pub below_first_db_per_velocity: Option<f64>,
 }
 
-/// The attack's tables: `attack.keys` [K'] (MIDI, strictly increasing), `attack.band_hz` [B]
-/// (band centres, strictly increasing below the reference Nyquist), `attack.power_db`
-/// [V, K', C, B, T] (dB re unit-power noise, finite, at most [`MAX_ATTACK_DB`], T ≥ 2).
+/// The attack's tables.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Attack {
+    velocities: Option<Array<f32>>,
     keys: Array<u8>,
     band_hz: Array<f32>,
     power_db: Array<f32>,
 }
 
 impl Attack {
+    /// `attack.velocities` [Va], present on `model = "physical"`.
+    pub fn velocities(&self) -> Option<&Array<f32>> {
+        self.velocities.as_ref()
+    }
     /// `attack.keys` [K'].
     pub fn keys(&self) -> &Array<u8> {
         &self.keys
@@ -339,19 +489,153 @@ pub struct Curve {
     pub values: Vec<f32>,
 }
 
-/// A validated v6 piano model. Indices are 0-based: key `k` is MIDI `21 + k`.
+/// Tensors specific to `model = "measured-modal"`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PianoModelV6 {
-    manifest: PianoManifest,
-    has_damper: Array<u8>,
+pub struct MeasuredModel {
     contact_s: Array<f32>,
-    n_partials: Array<u16>,
-    freq_hz: Array<f32>,
     decay: Array<f32>,
     damped_decay: Array<f32>,
     excite_db: Array<f32>,
     out_gain: Array<f32>,
     velocity_layers: Array<f32>,
+}
+
+impl MeasuredModel {
+    /// `key.contact_s` [V, K]: hammer contact time (s) per velocity layer and key.
+    pub fn contact_s(&self) -> &Array<f32> {
+        &self.contact_s
+    }
+    /// `partial.decay` [K, S, Q, P]: free decay rate (1/s).
+    pub fn decay(&self) -> &Array<f32> {
+        &self.decay
+    }
+    /// `partial.damped_decay` [K, S, P]: decay rate with the damper down (1/s).
+    pub fn damped_decay(&self) -> &Array<f32> {
+        &self.damped_decay
+    }
+    /// `partial.excite_db` [V, K, S, Q, P]: excitation per velocity layer (dB).
+    pub fn excite_db(&self) -> &Array<f32> {
+        &self.excite_db
+    }
+    /// `partial.out_gain` [C, K, S, Q, P, 2]: complex response per channel (re, im).
+    pub fn out_gain(&self) -> &Array<f32> {
+        &self.out_gain
+    }
+    /// `velocity.layers` [V]: MIDI velocity of each layer, strictly increasing.
+    pub fn velocity_layers(&self) -> &Array<f32> {
+        &self.velocity_layers
+    }
+}
+
+/// Tensors specific to `model = "physical"`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhysicalModel {
+    n_strings: Array<u8>,
+    modal_mass_kg: Array<f32>,
+    hammer_mass_kg: Array<f32>,
+    felt_k: Array<f32>,
+    felt_p: Array<f32>,
+    felt_alpha: Array<f32>,
+    strike_pos: Array<f32>,
+    width_ratio: Array<f32>,
+    pol_angle: Array<f32>,
+    uc_felt_scale: Array<f32>,
+    sigma_int: Array<f32>,
+    sigma_damped: Array<f32>,
+    bridge_gamma: Array<f32>,
+    soundboard_freq_hz: Array<f32>,
+    soundboard_sigma: Array<f32>,
+    soundboard_bridge_mu: Array<f32>,
+    soundboard_out_gain: Array<f32>,
+}
+
+impl PhysicalModel {
+    /// `key.n_strings` [K]: strings per key (1..=S).
+    pub fn n_strings(&self) -> &Array<u8> {
+        &self.n_strings
+    }
+    /// `key.modal_mass_kg` [K]: string modal mass (kg).
+    pub fn modal_mass_kg(&self) -> &Array<f32> {
+        &self.modal_mass_kg
+    }
+    /// `key.hammer_mass_kg` [K]: hammer mass (kg).
+    pub fn hammer_mass_kg(&self) -> &Array<f32> {
+        &self.hammer_mass_kg
+    }
+    /// `key.felt_k` [K]: nonlinear felt stiffness `K`.
+    pub fn felt_k(&self) -> &Array<f32> {
+        &self.felt_k
+    }
+    /// `key.felt_p` [K]: felt stiffness exponent `p > 1`.
+    pub fn felt_p(&self) -> &Array<f32> {
+        &self.felt_p
+    }
+    /// `key.felt_alpha` [K]: Hunt–Crossley hysteresis parameter `α >= 0`.
+    pub fn felt_alpha(&self) -> &Array<f32> {
+        &self.felt_alpha
+    }
+    /// `key.strike_pos` [K]: relative strike position `x_0 / L ∈ (0, 0.5)`.
+    pub fn strike_pos(&self) -> &Array<f32> {
+        &self.strike_pos
+    }
+    /// `key.width_ratio` [K]: hammer width ratio `w_H / L >= 0`.
+    pub fn width_ratio(&self) -> &Array<f32> {
+        &self.width_ratio
+    }
+    /// `key.pol_angle` [K]: vertical/horizontal strike angle `[0, π/2]`.
+    pub fn pol_angle(&self) -> &Array<f32> {
+        &self.pol_angle
+    }
+    /// `key.uc_felt_scale` [K]: una corda soft-felt stiffness scale `(0, 1]`.
+    pub fn uc_felt_scale(&self) -> &Array<f32> {
+        &self.uc_felt_scale
+    }
+    /// `partial.sigma_int` [K, S, Q, P]: intrinsic wire decay rate (1/s).
+    pub fn sigma_int(&self) -> &Array<f32> {
+        &self.sigma_int
+    }
+    /// `partial.sigma_damped` [K, S, Q, P]: damped decay rate (1/s).
+    pub fn sigma_damped(&self) -> &Array<f32> {
+        &self.sigma_damped
+    }
+    /// `partial.bridge_gamma` [K, S, Q, P]: bridge coupling coefficient.
+    pub fn bridge_gamma(&self) -> &Array<f32> {
+        &self.bridge_gamma
+    }
+    /// `soundboard.freq_hz` [M]: soundboard mode frequencies (Hz).
+    pub fn soundboard_freq_hz(&self) -> &Array<f32> {
+        &self.soundboard_freq_hz
+    }
+    /// `soundboard.sigma` [M]: soundboard mode decay rates (1/s).
+    pub fn soundboard_sigma(&self) -> &Array<f32> {
+        &self.soundboard_sigma
+    }
+    /// `soundboard.bridge_mu` [M]: soundboard bridge-coupling mobilities (0 beyond `n_coupled`).
+    pub fn soundboard_bridge_mu(&self) -> &Array<f32> {
+        &self.soundboard_bridge_mu
+    }
+    /// `soundboard.out_gain` [C, M, 2]: complex radiation gains (re, im).
+    pub fn soundboard_out_gain(&self) -> &Array<f32> {
+        &self.soundboard_out_gain
+    }
+}
+
+/// Model-kind-specific validated tensors.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelData {
+    Measured(Box<MeasuredModel>),
+    Physical(Box<PhysicalModel>),
+}
+
+/// A validated v7 piano model (`measured-modal` or `physical`). Indices are 0-based: key `k` is
+/// MIDI `21 + k`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PianoModelV7 {
+    manifest: PianoManifest,
+    has_damper: Array<u8>,
+    n_partials: Array<u16>,
+    freq_hz: Array<f32>,
+    data: ModelData,
     curves: BTreeMap<String, Curve>,
     attack: Option<Attack>,
     noises: Option<NoisesTables>,
@@ -361,14 +645,10 @@ fn read(path: PathBuf) -> Result<Vec<u8>> {
     std::fs::read(&path).map_err(|source| Error::Io { path, source })
 }
 
-/// Parses a manifest: first the format and version (so an old file gets a clear message), then
-/// the full v6 schema, then the field values.
+/// Parses a manifest: first the format, version and model kind (so an old file gets a clear
+/// message), then the full v7 schema for that kind, then the field values.
 pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
     let table: toml::Table = toml::from_str(text).map_err(Error::Manifest)?;
-    match table.get("format").and_then(|v| v.as_str()) {
-        Some(FORMAT) => {}
-        other => return invalid!("format must be \"{FORMAT}\", got {other:?}"),
-    }
     match table.get("format_version").and_then(|v| v.as_integer()) {
         Some(FORMAT_VERSION) => {}
         other => {
@@ -377,7 +657,89 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
             );
         }
     }
-    let m: PianoManifest = toml::from_str(text).map_err(Error::Manifest)?;
+    match table.get("format").and_then(|v| v.as_str()) {
+        Some(FORMAT) => {}
+        other => return invalid!("format must be \"{FORMAT}\", got {other:?}"),
+    }
+    let m = match table.get("model").and_then(|v| v.as_str()) {
+        Some(MODEL_MEASURED) => {
+            let raw: RawMeasuredManifest = toml::from_str(text).map_err(Error::Manifest)?;
+            PianoManifest {
+                format: raw.format,
+                format_version: raw.format_version,
+                model: raw.model,
+                name: raw.name,
+                model_version: raw.model_version,
+                units: raw.units,
+                reference_rate_hz: raw.reference_rate_hz,
+                keys: raw.keys,
+                max_strings: raw.max_strings,
+                polarisations: raw.polarisations,
+                max_partials: raw.max_partials,
+                channels: raw.channels,
+                channel_names: raw.channel_names,
+                kind: ManifestKind::Measured(MeasuredManifest {
+                    velocity_layers: raw.velocity_layers,
+                    components: raw.components,
+                    excitation: raw.excitation,
+                    output: raw.output,
+                }),
+                damper: raw.damper,
+                license: raw.license,
+                sources: raw.sources,
+                fit: raw.fit,
+                golden: raw.golden,
+                attack: raw.attack.map(|a| AttackSpec {
+                    kind: a.kind,
+                    step_s: a.step_s,
+                    below_first_db_per_velocity: None,
+                }),
+                noises: raw.noises,
+                tensors: raw.tensors,
+            }
+        }
+        Some(MODEL_PHYSICAL) => {
+            let raw: RawPhysicalManifest = toml::from_str(text).map_err(Error::Manifest)?;
+            PianoManifest {
+                format: raw.format,
+                format_version: raw.format_version,
+                model: raw.model,
+                name: raw.name,
+                model_version: raw.model_version,
+                units: raw.units,
+                reference_rate_hz: raw.reference_rate_hz,
+                keys: raw.keys,
+                max_strings: raw.max_strings,
+                polarisations: raw.polarisations,
+                max_partials: raw.max_partials,
+                channels: raw.channels,
+                channel_names: raw.channel_names,
+                kind: ManifestKind::Physical(PhysicalManifest {
+                    soundboard_modes: raw.soundboard_modes,
+                    coupled_soundboard_modes: raw.coupled_soundboard_modes,
+                    velocity: raw.velocity,
+                    bridge: raw.bridge,
+                }),
+                damper: raw.damper,
+                license: raw.license,
+                sources: raw.sources,
+                fit: raw.fit,
+                golden: raw.golden,
+                attack: raw.attack.map(|a| AttackSpec {
+                    kind: a.kind,
+                    step_s: a.step_s,
+                    below_first_db_per_velocity: Some(a.below_first_db_per_velocity),
+                }),
+                noises: raw.noises,
+                tensors: raw.tensors,
+            }
+        }
+        other => {
+            return invalid!(
+                "model must be \"{MODEL_MEASURED}\" or \"{MODEL_PHYSICAL}\", got {other:?}"
+            );
+        }
+    };
     check_manifest(&m)?;
     Ok(m)
 }
@@ -390,10 +752,11 @@ fn finite_pos(x: f64) -> bool {
     x.is_finite() && x > 0.0
 }
 
+fn finite_nonneg(x: f64) -> bool {
+    x.is_finite() && x >= 0.0
+}
+
 fn check_manifest(m: &PianoManifest) -> Result<()> {
-    if m.model != MODEL_KIND {
-        return invalid!("model must be \"{MODEL_KIND}\", got {:?}", m.model);
-    }
     if !nonempty(&m.name) || !nonempty(&m.model_version) {
         return invalid!("name and model_version must be non-empty");
     }
@@ -410,7 +773,6 @@ fn check_manifest(m: &PianoManifest) -> Result<()> {
         ("max_strings", m.max_strings),
         ("polarisations", m.polarisations),
         ("max_partials", m.max_partials),
-        ("velocity_layers", m.velocity_layers),
         ("channels", m.channels),
     ] {
         if n == 0 {
@@ -423,57 +785,105 @@ fn check_manifest(m: &PianoManifest) -> Result<()> {
             m.channels
         );
     }
-    if m.components.len() != m.max_strings || !m.components.iter().all(|s| nonempty(s)) {
-        return invalid!("components must name each of the {} strings", m.max_strings);
+
+    match &m.kind {
+        ManifestKind::Measured(mm) => {
+            if mm.velocity_layers == 0 {
+                return invalid!("velocity_layers must be positive");
+            }
+            if mm.components.len() != m.max_strings || !mm.components.iter().all(|s| nonempty(s)) {
+                return invalid!("components must name each of the {} strings", m.max_strings);
+            }
+            if mm.excitation.kind != EXCITATION_KIND {
+                return invalid!(
+                    "excitation.kind must be \"{EXCITATION_KIND}\", got {:?}",
+                    mm.excitation.kind
+                );
+            }
+            let slope = mm.excitation.below_first_layer_db_per_velocity;
+            if !(slope.is_finite() && (0.0..=MAX_BELOW_FIRST_DB_PER_VELOCITY).contains(&slope)) {
+                return invalid!(
+                    "excitation.below_first_layer_db_per_velocity must be finite and in [0, {MAX_BELOW_FIRST_DB_PER_VELOCITY}]"
+                );
+            }
+            let knots = &mm.excitation.below_first_layer_tilt_knots;
+            let last_midi = f64::from(FIRST_MIDI) + (KEYS - 1) as f64;
+            if knots.is_empty()
+                || !knots
+                    .iter()
+                    .all(|&k| k.is_finite() && (f64::from(FIRST_MIDI)..=last_midi).contains(&k))
+                || !knots.windows(2).all(|w| w[0] < w[1])
+            {
+                return invalid!(
+                    "excitation.below_first_layer_tilt_knots must be a non-empty, strictly increasing list of MIDI keys {FIRST_MIDI}-{last_midi}"
+                );
+            }
+            let tilt = &mm
+                .excitation
+                .below_first_layer_tilt_db_per_octave_per_velocity;
+            if tilt.len() != knots.len()
+                || !tilt.iter().all(|&t| {
+                    t.is_finite() && (0.0..=MAX_TILT_DB_PER_OCTAVE_PER_VELOCITY).contains(&t)
+                })
+            {
+                return invalid!(
+                    "excitation.below_first_layer_tilt_db_per_octave_per_velocity must be one finite value in [0, {MAX_TILT_DB_PER_OCTAVE_PER_VELOCITY}] per knot"
+                );
+            }
+            let pivot = mm.excitation.below_first_layer_tilt_pivot_octaves;
+            if !(pivot.is_finite() && pivot >= 0.0 && pivot <= (m.max_partials as f64).log2()) {
+                return invalid!(
+                    "excitation.below_first_layer_tilt_pivot_octaves must be finite and in [0, log2(max_partials)]"
+                );
+            }
+            if mm.output.kind != "re_complex_gain" {
+                return invalid!(
+                    "output.kind must be \"re_complex_gain\", got {:?}",
+                    mm.output.kind
+                );
+            }
+        }
+        ManifestKind::Physical(pm) => {
+            if !(1..=MAX_PHYSICAL_STRINGS).contains(&m.max_strings) {
+                return invalid!(
+                    "max_strings for physical model must be in 1..={MAX_PHYSICAL_STRINGS}"
+                );
+            }
+            if m.polarisations != 2 {
+                return invalid!("polarisations for physical model must be 2");
+            }
+            if m.channels != 2 {
+                return invalid!("channels for physical model must be 2");
+            }
+            if pm.soundboard_modes == 0 {
+                return invalid!("soundboard_modes must be positive");
+            }
+            if pm.coupled_soundboard_modes > pm.soundboard_modes {
+                return invalid!(
+                    "coupled_soundboard_modes must be in 0..=soundboard_modes ({})",
+                    pm.soundboard_modes
+                );
+            }
+            if !finite_pos(pm.velocity.v_min) {
+                return invalid!("velocity.v_min must be positive");
+            }
+            if !(finite_pos(pm.velocity.v_max) && pm.velocity.v_max > pm.velocity.v_min) {
+                return invalid!("velocity.v_max must be finite and > velocity.v_min");
+            }
+            if !finite_pos(pm.velocity.gamma) {
+                return invalid!("velocity.gamma must be positive");
+            }
+            if !finite_nonneg(pm.bridge.y0) {
+                return invalid!("bridge.y0 must be finite and >= 0");
+            }
+            if pm.bridge.direct_gain.len() != m.channels
+                || !pm.bridge.direct_gain.iter().all(|x| x.is_finite())
+            {
+                return invalid!("bridge.direct_gain must have one finite value per channel");
+            }
+        }
     }
-    if m.excitation.kind != EXCITATION_KIND {
-        return invalid!(
-            "excitation.kind must be \"{EXCITATION_KIND}\", got {:?}",
-            m.excitation.kind
-        );
-    }
-    let slope = m.excitation.below_first_layer_db_per_velocity;
-    if !(slope.is_finite() && (0.0..=MAX_BELOW_FIRST_DB_PER_VELOCITY).contains(&slope)) {
-        return invalid!(
-            "excitation.below_first_layer_db_per_velocity must be finite and in [0, {MAX_BELOW_FIRST_DB_PER_VELOCITY}]"
-        );
-    }
-    let knots = &m.excitation.below_first_layer_tilt_knots;
-    let last_midi = f64::from(FIRST_MIDI) + (KEYS - 1) as f64;
-    if knots.is_empty()
-        || !knots
-            .iter()
-            .all(|&k| k.is_finite() && (f64::from(FIRST_MIDI)..=last_midi).contains(&k))
-        || !knots.windows(2).all(|w| w[0] < w[1])
-    {
-        return invalid!(
-            "excitation.below_first_layer_tilt_knots must be a non-empty, strictly increasing list of MIDI keys {FIRST_MIDI}-{last_midi}"
-        );
-    }
-    let tilt = &m
-        .excitation
-        .below_first_layer_tilt_db_per_octave_per_velocity;
-    if tilt.len() != knots.len()
-        || !tilt
-            .iter()
-            .all(|&t| t.is_finite() && (0.0..=MAX_TILT_DB_PER_OCTAVE_PER_VELOCITY).contains(&t))
-    {
-        return invalid!(
-            "excitation.below_first_layer_tilt_db_per_octave_per_velocity must be one finite value in [0, {MAX_TILT_DB_PER_OCTAVE_PER_VELOCITY}] per knot"
-        );
-    }
-    let pivot = m.excitation.below_first_layer_tilt_pivot_octaves;
-    if !(pivot.is_finite() && pivot >= 0.0 && pivot <= (m.max_partials as f64).log2()) {
-        return invalid!(
-            "excitation.below_first_layer_tilt_pivot_octaves must be finite and in [0, log2(max_partials)]"
-        );
-    }
-    if m.output.kind != "re_complex_gain" {
-        return invalid!(
-            "output.kind must be \"re_complex_gain\", got {:?}",
-            m.output.kind
-        );
-    }
+
     if m.damper.damped_t60_s.is_some_and(|t| !finite_pos(t)) {
         return invalid!("damper.damped_t60_s must be positive");
     }
@@ -493,12 +903,25 @@ fn check_manifest(m: &PianoManifest) -> Result<()> {
     if !nonempty(&m.fit.commit) || !nonempty(&m.fit.julia_manifest_sha256) {
         return invalid!("fit.commit and fit.julia_manifest_sha256 must be non-empty");
     }
+    if !m.fit.tasks.iter().all(|s| nonempty(s)) {
+        return invalid!("fit.tasks entries must be non-empty");
+    }
     if let Some(a) = &m.attack {
         if a.kind != ATTACK_KIND {
             return invalid!("attack.kind must be \"{ATTACK_KIND}\", got {:?}", a.kind);
         }
         if !(finite_pos(a.step_s) && a.step_s <= MAX_ATTACK_STEP_S) {
             return invalid!("attack.step_s must be in (0, {MAX_ATTACK_STEP_S}]");
+        }
+        if m.is_physical() {
+            let slope = a
+                .below_first_db_per_velocity
+                .expect("physical attack spec parsed with below_first_db_per_velocity");
+            if !(slope.is_finite() && (0.0..=MAX_BELOW_FIRST_DB_PER_VELOCITY).contains(&slope)) {
+                return invalid!(
+                    "attack.below_first_db_per_velocity must be finite and in [0, {MAX_BELOW_FIRST_DB_PER_VELOCITY}]"
+                );
+            }
         }
     }
     if let Some(n) = &m.noises {
@@ -540,7 +963,7 @@ fn check_manifest(m: &PianoManifest) -> Result<()> {
     Ok(())
 }
 
-const TABLES: [&str; 9] = [
+const MEASURED_TABLES: [&str; 9] = [
     "key.has_damper",
     "key.contact_s",
     "string.n_partials",
@@ -552,7 +975,36 @@ const TABLES: [&str; 9] = [
     "velocity.layers",
 ];
 
-const ATTACK_TABLES: [&str; 3] = ["attack.keys", "attack.band_hz", "attack.power_db"];
+const PHYSICAL_TABLES: [&str; 20] = [
+    "key.n_strings",
+    "key.has_damper",
+    "key.modal_mass_kg",
+    "key.hammer_mass_kg",
+    "key.felt_k",
+    "key.felt_p",
+    "key.felt_alpha",
+    "key.strike_pos",
+    "key.width_ratio",
+    "key.pol_angle",
+    "key.uc_felt_scale",
+    "string.n_partials",
+    "partial.freq_hz",
+    "partial.sigma_int",
+    "partial.sigma_damped",
+    "partial.bridge_gamma",
+    "soundboard.freq_hz",
+    "soundboard.sigma",
+    "soundboard.bridge_mu",
+    "soundboard.out_gain",
+];
+
+const ATTACK_TABLES_MEASURED: [&str; 3] = ["attack.keys", "attack.band_hz", "attack.power_db"];
+const ATTACK_TABLES_PHYSICAL: [&str; 4] = [
+    "attack.velocities",
+    "attack.keys",
+    "attack.band_hz",
+    "attack.power_db",
+];
 
 const NOISE_TABLES: [&str; 6] = [
     "noise.band_hz",
@@ -572,7 +1024,7 @@ fn curve_part(tensor: &str) -> Option<(&str, &str)> {
     (ok && (part == "knots" || part == "values")).then_some((name, part))
 }
 
-impl PianoModelV6 {
+impl PianoModelV7 {
     /// Loads and validates `dir/manifest.toml` and `dir/model.safetensors`. Also checks that the
     /// manifest has a `[golden]` table exactly when `dir/golden.safetensors` exists.
     pub fn load(dir: &Path) -> Result<Self> {
@@ -595,12 +1047,26 @@ impl PianoModelV6 {
         if file.header() != m.tensors {
             return invalid!("the manifest's [tensors] table does not match {MODEL_FILE}");
         }
+        let phys = m.is_physical();
+        let tables: &[&str] = if phys {
+            &PHYSICAL_TABLES
+        } else {
+            &MEASURED_TABLES
+        };
+        let attack_tables: &[&str] = if phys {
+            &ATTACK_TABLES_PHYSICAL
+        } else {
+            &ATTACK_TABLES_MEASURED
+        };
         for name in file.names() {
-            if ATTACK_TABLES.contains(&name) {
+            if ATTACK_TABLES_PHYSICAL.contains(&name) {
                 if m.attack.is_none() {
                     return invalid!(
                         "{MODEL_FILE}: tensor `{name}` without [attack] in the manifest"
                     );
+                }
+                if !attack_tables.contains(&name) {
+                    return invalid!("{MODEL_FILE}: unexpected tensor `{name}`");
                 }
             } else if NOISE_TABLES.contains(&name) {
                 if m.noises.is_none() {
@@ -608,7 +1074,7 @@ impl PianoModelV6 {
                         "{MODEL_FILE}: tensor `{name}` without [noises] in the manifest"
                     );
                 }
-            } else if !TABLES.contains(&name) && curve_part(name).is_none() {
+            } else if !tables.contains(&name) && curve_part(name).is_none() {
                 return invalid!("{MODEL_FILE}: unexpected tensor `{name}`");
             }
         }
@@ -618,16 +1084,29 @@ impl PianoModelV6 {
             Some(m.polarisations),
             Some(m.max_partials),
         );
-        let (v, c) = (Some(m.velocity_layers), Some(m.channels));
+        let c = Some(m.channels);
         let attack = match m.attack {
             None => None,
             Some(_) => {
+                let velocities = if phys {
+                    Some(file.take::<f32>("attack.velocities", &[None])?)
+                } else {
+                    None
+                };
+                let v_len = match (&m.kind, &velocities) {
+                    (ManifestKind::Measured(mm), _) => mm.velocity_layers,
+                    (ManifestKind::Physical(_), Some(av)) => av.shape()[0],
+                    _ => unreachable!(),
+                };
                 let keys = file.take::<u8>("attack.keys", &[None])?;
                 let band_hz = file.take::<f32>("attack.band_hz", &[None])?;
                 let (kn, nb) = (keys.shape()[0], band_hz.shape()[0]);
-                let power_db =
-                    file.take::<f32>("attack.power_db", &[v, Some(kn), c, Some(nb), None])?;
+                let power_db = file.take::<f32>(
+                    "attack.power_db",
+                    &[Some(v_len), Some(kn), c, Some(nb), None],
+                )?;
                 Some(Attack {
+                    velocities,
                     keys,
                     band_hz,
                     power_db,
@@ -650,16 +1129,49 @@ impl PianoModelV6 {
         } else {
             None
         };
+        let has_damper = file.take("key.has_damper", &[k])?;
+        let n_partials = file.take("string.n_partials", &[k, s])?;
+        let freq_hz = file.take("partial.freq_hz", &[k, s, q, p])?;
+        let data = match &m.kind {
+            ManifestKind::Measured(mm) => {
+                let v = Some(mm.velocity_layers);
+                ModelData::Measured(Box::new(MeasuredModel {
+                    contact_s: file.take("key.contact_s", &[v, k])?,
+                    decay: file.take("partial.decay", &[k, s, q, p])?,
+                    damped_decay: file.take("partial.damped_decay", &[k, s, p])?,
+                    excite_db: file.take("partial.excite_db", &[v, k, s, q, p])?,
+                    out_gain: file.take("partial.out_gain", &[c, k, s, q, p, Some(2)])?,
+                    velocity_layers: file.take("velocity.layers", &[v])?,
+                }))
+            }
+            ManifestKind::Physical(pm) => {
+                let nm = Some(pm.soundboard_modes);
+                ModelData::Physical(Box::new(PhysicalModel {
+                    n_strings: file.take("key.n_strings", &[k])?,
+                    modal_mass_kg: file.take("key.modal_mass_kg", &[k])?,
+                    hammer_mass_kg: file.take("key.hammer_mass_kg", &[k])?,
+                    felt_k: file.take("key.felt_k", &[k])?,
+                    felt_p: file.take("key.felt_p", &[k])?,
+                    felt_alpha: file.take("key.felt_alpha", &[k])?,
+                    strike_pos: file.take("key.strike_pos", &[k])?,
+                    width_ratio: file.take("key.width_ratio", &[k])?,
+                    pol_angle: file.take("key.pol_angle", &[k])?,
+                    uc_felt_scale: file.take("key.uc_felt_scale", &[k])?,
+                    sigma_int: file.take("partial.sigma_int", &[k, s, q, p])?,
+                    sigma_damped: file.take("partial.sigma_damped", &[k, s, q, p])?,
+                    bridge_gamma: file.take("partial.bridge_gamma", &[k, s, q, p])?,
+                    soundboard_freq_hz: file.take("soundboard.freq_hz", &[nm])?,
+                    soundboard_sigma: file.take("soundboard.sigma", &[nm])?,
+                    soundboard_bridge_mu: file.take("soundboard.bridge_mu", &[nm])?,
+                    soundboard_out_gain: file.take("soundboard.out_gain", &[c, nm, Some(2)])?,
+                }))
+            }
+        };
         let model = Self {
-            has_damper: file.take("key.has_damper", &[k])?,
-            contact_s: file.take("key.contact_s", &[v, k])?,
-            n_partials: file.take("string.n_partials", &[k, s])?,
-            freq_hz: file.take("partial.freq_hz", &[k, s, q, p])?,
-            decay: file.take("partial.decay", &[k, s, q, p])?,
-            damped_decay: file.take("partial.damped_decay", &[k, s, p])?,
-            excite_db: file.take("partial.excite_db", &[v, k, s, q, p])?,
-            out_gain: file.take("partial.out_gain", &[c, k, s, q, p, Some(2)])?,
-            velocity_layers: file.take("velocity.layers", &[v])?,
+            has_damper,
+            n_partials,
+            freq_hz,
+            data,
             curves: read_curves(&file)?,
             attack,
             noises,
@@ -676,122 +1188,27 @@ impl PianoModelV6 {
         if self.has_damper.data().iter().any(|&d| d > 1) {
             return invalid!("key.has_damper must be 0 or 1");
         }
-        if self
-            .n_partials
-            .data()
-            .iter()
-            .any(|&n| n == 0 || usize::from(n) > np)
-        {
-            return invalid!("string.n_partials must be in 1..={np}");
-        }
-        let layers = self.velocity_layers.data();
-        let in_range = layers.iter().all(|&l| l > 0.0 && l <= 127.0);
-        if !in_range || layers.windows(2).any(|w| w[1] <= w[0]) {
-            return invalid!("velocity.layers must increase strictly within (0, 127]");
-        }
-        let max_excitation_db = 20.0 * f64::from(f32::MAX).log10();
-        let excitation = &m.excitation;
-        let (v, c) = (m.velocity_layers, m.channels);
-        for k in 0..KEYS {
-            let slope = excitation.tilt_at(f64::from(FIRST_MIDI) + k as f64);
-            for s in 0..ns {
-                let n = usize::from(self.n_partials.at(&[k, s]));
-                for p in 0..np {
-                    let at = || {
-                        format!(
-                            "key {}, string {}, partial {}",
-                            usize::from(FIRST_MIDI) + k,
-                            s + 1,
-                            p + 1
-                        )
-                    };
-                    let excite = (0..v).flat_map(|l| (0..nq).map(move |qq| (l, qq)));
-                    let excite: Vec<f32> = excite
-                        .map(|(l, qq)| self.excite_db.at(&[l, k, s, qq, p]))
-                        .collect();
-                    let gains: Vec<f32> = (0..c)
-                        .flat_map(|cc| {
-                            (0..nq).flat_map(move |qq| (0..2).map(move |r| [cc, k, s, qq, p, r]))
-                        })
-                        .map(|i| self.out_gain.at(&i))
-                        .collect();
-                    let damped = self.damped_decay.at(&[k, s, p]);
-                    if p < n {
-                        for qq in 0..nq {
-                            let f = self.freq_hz.at(&[k, s, qq, p]);
-                            let d = self.decay.at(&[k, s, qq, p]);
-                            if !(f > 0.0 && f64::from(f) < nyquist) {
-                                return invalid!(
-                                    "partial.freq_hz at {} is {f}; must be in (0, {nyquist})",
-                                    at()
-                                );
-                            }
-                            if !(d.is_finite() && d > 0.0) {
-                                return invalid!("partial.decay at {} must be positive", at());
-                            }
-                            if damped.is_nan() || damped < d {
-                                return invalid!(
-                                    "partial.damped_decay at {} is below the free decay",
-                                    at()
-                                );
-                            }
-                        }
-                        if !damped.is_finite() {
-                            return invalid!("partial.damped_decay at {} must be finite", at());
-                        }
-                        if !excite.iter().all(|x| x.is_finite()) {
-                            return invalid!("partial.excite_db at {} must be finite", at());
-                        }
-                        // Between layers the dB values are linear. The remaining endpoint
-                        // is velocity zero, the limit of arbitrarily soft positive strikes.
-                        let tilt = excitation.partial_tilt(slope, p + 1);
-                        let below =
-                            (excitation.below_first_layer_db_per_velocity + f64::from(tilt)) as f32;
-                        let soft_gain_db = (f64::from(layers[0]) * -f64::from(below)).max(0.0);
-                        if excite.iter().any(|&db| f64::from(db) > max_excitation_db)
-                            || excite[..nq]
-                                .iter()
-                                .any(|&db| f64::from(db) + soft_gain_db > max_excitation_db)
-                        {
-                            return invalid!(
-                                "partial.excite_db at {}: excitation exceeds the f32 amplitude limit",
-                                at()
-                            );
-                        }
-                        if !gains.iter().all(|x| x.is_finite()) {
-                            return invalid!("partial.out_gain at {} must be finite", at());
-                        }
-                    } else {
-                        let zero = (0..nq).all(|qq| {
-                            self.freq_hz.at(&[k, s, qq, p]) == 0.0
-                                && self.decay.at(&[k, s, qq, p]) == 0.0
-                        }) && damped == 0.0
-                            && excite.iter().chain(&gains).all(|&x| x == 0.0);
-                        if !zero {
-                            return invalid!(
-                                "invalid partial at {} (beyond n_partials) must be zero in every table",
-                                at()
-                            );
-                        }
-                    }
-                }
+        match (&m.kind, &self.data) {
+            (ManifestKind::Measured(mm), ModelData::Measured(dm)) => {
+                self.check_measured_values(mm, dm, nyquist)?;
             }
-        }
-        if let Some(i) = self
-            .contact_s
-            .data()
-            .iter()
-            .position(|&t| !(t > 0.0 && t <= MAX_CONTACT_S))
-        {
-            let (l, k) = (i / KEYS, i % KEYS);
-            return invalid!(
-                "key.contact_s at layer {}, key {} is {}; must be in (0, {MAX_CONTACT_S}] s",
-                l + 1,
-                usize::from(FIRST_MIDI) + k,
-                self.contact_s.data()[i]
-            );
+            (ManifestKind::Physical(pm), ModelData::Physical(dp)) => {
+                self.check_physical_values(pm, dp, nyquist)?;
+            }
+            _ => unreachable!(),
         }
         if let Some(a) = &self.attack {
+            if let Some(av) = &a.velocities {
+                let layers = av.data();
+                if layers.is_empty()
+                    || !layers
+                        .iter()
+                        .all(|&l| l.is_finite() && l > 0.0 && l <= 127.0)
+                    || layers.windows(2).any(|w| w[1] <= w[0])
+                {
+                    return invalid!("attack.velocities must increase strictly within (0, 127]");
+                }
+            }
             let last = FIRST_MIDI + (KEYS - 1) as u8;
             let keys = a.keys.data();
             if keys.is_empty()
@@ -888,6 +1305,322 @@ impl PianoModelV6 {
                 }
             }
         }
+        let _ = np;
+        Ok(())
+    }
+
+    fn check_measured_values(
+        &self,
+        mm: &MeasuredManifest,
+        dm: &MeasuredModel,
+        nyquist: f64,
+    ) -> Result<()> {
+        let m = &self.manifest;
+        let (ns, nq, np) = (m.max_strings, m.polarisations, m.max_partials);
+        if self
+            .n_partials
+            .data()
+            .iter()
+            .any(|&n| n == 0 || usize::from(n) > np)
+        {
+            return invalid!("string.n_partials must be in 1..={np}");
+        }
+        let layers = dm.velocity_layers.data();
+        let in_range = layers
+            .iter()
+            .all(|&l| l.is_finite() && l > 0.0 && l <= 127.0);
+        if !in_range || layers.windows(2).any(|w| w[1] <= w[0]) {
+            return invalid!("velocity.layers must increase strictly within (0, 127]");
+        }
+        let max_excitation_db = 20.0 * f64::from(f32::MAX).log10();
+        let excitation = &mm.excitation;
+        let (v, c) = (mm.velocity_layers, m.channels);
+        for k in 0..KEYS {
+            let slope = excitation.tilt_at(f64::from(FIRST_MIDI) + k as f64);
+            for s in 0..ns {
+                let n = usize::from(self.n_partials.at(&[k, s]));
+                for p in 0..np {
+                    let at = || {
+                        format!(
+                            "key {}, string {}, partial {}",
+                            usize::from(FIRST_MIDI) + k,
+                            s + 1,
+                            p + 1
+                        )
+                    };
+                    let excite: Vec<f32> = (0..v)
+                        .flat_map(|l| (0..nq).map(move |qq| (l, qq)))
+                        .map(|(l, qq)| dm.excite_db.at(&[l, k, s, qq, p]))
+                        .collect();
+                    let gains: Vec<f32> = (0..c)
+                        .flat_map(|cc| {
+                            (0..nq).flat_map(move |qq| (0..2).map(move |r| [cc, k, s, qq, p, r]))
+                        })
+                        .map(|i| dm.out_gain.at(&i))
+                        .collect();
+                    let damped = dm.damped_decay.at(&[k, s, p]);
+                    if p < n {
+                        for qq in 0..nq {
+                            let f = self.freq_hz.at(&[k, s, qq, p]);
+                            let d = dm.decay.at(&[k, s, qq, p]);
+                            if !(f > 0.0 && f64::from(f) < nyquist) {
+                                return invalid!(
+                                    "partial.freq_hz at {} is {f}; must be in (0, {nyquist})",
+                                    at()
+                                );
+                            }
+                            if !(d.is_finite() && d > 0.0) {
+                                return invalid!("partial.decay at {} must be positive", at());
+                            }
+                            if damped.is_nan() || damped < d {
+                                return invalid!(
+                                    "partial.damped_decay at {} is below the free decay",
+                                    at()
+                                );
+                            }
+                        }
+                        if !damped.is_finite() {
+                            return invalid!("partial.damped_decay at {} must be finite", at());
+                        }
+                        if !excite.iter().all(|x| x.is_finite()) {
+                            return invalid!("partial.excite_db at {} must be finite", at());
+                        }
+                        let tilt = excitation.partial_tilt(slope, p + 1);
+                        let below =
+                            (excitation.below_first_layer_db_per_velocity + f64::from(tilt)) as f32;
+                        let soft_gain_db = (f64::from(layers[0]) * -f64::from(below)).max(0.0);
+                        if excite.iter().any(|&db| f64::from(db) > max_excitation_db)
+                            || excite[..nq]
+                                .iter()
+                                .any(|&db| f64::from(db) + soft_gain_db > max_excitation_db)
+                        {
+                            return invalid!(
+                                "partial.excite_db at {}: excitation exceeds the f32 amplitude limit",
+                                at()
+                            );
+                        }
+                        if !gains.iter().all(|x| x.is_finite()) {
+                            return invalid!("partial.out_gain at {} must be finite", at());
+                        }
+                    } else {
+                        let zero = (0..nq).all(|qq| {
+                            self.freq_hz.at(&[k, s, qq, p]) == 0.0
+                                && dm.decay.at(&[k, s, qq, p]) == 0.0
+                        }) && damped == 0.0
+                            && excite.iter().chain(&gains).all(|&x| x == 0.0);
+                        if !zero {
+                            return invalid!(
+                                "invalid partial at {} (beyond n_partials) must be zero in every table",
+                                at()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(i) = dm
+            .contact_s
+            .data()
+            .iter()
+            .position(|&t| !(t > 0.0 && t <= MAX_CONTACT_S))
+        {
+            let (l, k) = (i / KEYS, i % KEYS);
+            return invalid!(
+                "key.contact_s at layer {}, key {} is {}; must be in (0, {MAX_CONTACT_S}] s",
+                l + 1,
+                usize::from(FIRST_MIDI) + k,
+                dm.contact_s.data()[i]
+            );
+        }
+        Ok(())
+    }
+
+    fn check_physical_values(
+        &self,
+        pm: &PhysicalManifest,
+        dp: &PhysicalModel,
+        nyquist: f64,
+    ) -> Result<()> {
+        let m = &self.manifest;
+        let (ns, nq, np) = (m.max_strings, m.polarisations, m.max_partials);
+        if dp
+            .n_strings
+            .data()
+            .iter()
+            .any(|&n| n == 0 || usize::from(n) > ns)
+        {
+            return invalid!("key.n_strings must be in 1..={ns}");
+        }
+        if !dp
+            .modal_mass_kg
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && x > 0.0)
+        {
+            return invalid!("key.modal_mass_kg must be finite and > 0");
+        }
+        if !dp
+            .hammer_mass_kg
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && x > 0.0)
+        {
+            return invalid!("key.hammer_mass_kg must be finite and > 0");
+        }
+        if !dp.felt_k.data().iter().all(|&x| x.is_finite() && x > 0.0) {
+            return invalid!("key.felt_k must be finite and > 0");
+        }
+        if !dp.felt_p.data().iter().all(|&x| x.is_finite() && x > 1.0) {
+            return invalid!("key.felt_p must be finite and > 1");
+        }
+        if !dp
+            .felt_alpha
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && x >= 0.0)
+        {
+            return invalid!("key.felt_alpha must be finite and >= 0");
+        }
+        if !dp
+            .strike_pos
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && x > 0.0 && x < 0.5)
+        {
+            return invalid!("key.strike_pos must be finite and in (0, 0.5)");
+        }
+        if !dp
+            .width_ratio
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && x >= 0.0)
+        {
+            return invalid!("key.width_ratio must be finite and >= 0");
+        }
+        if !dp
+            .pol_angle
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && (0.0..=core::f32::consts::FRAC_PI_2).contains(&x))
+        {
+            return invalid!("key.pol_angle must be finite and in [0, pi/2]");
+        }
+        if !dp
+            .uc_felt_scale
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && x > 0.0 && x <= 1.0)
+        {
+            return invalid!("key.uc_felt_scale must be finite and in (0, 1]");
+        }
+
+        for k in 0..KEYS {
+            let ns_k = usize::from(dp.n_strings.at(&[k]));
+            for s in 0..ns {
+                let n = usize::from(self.n_partials.at(&[k, s]));
+                if s < ns_k {
+                    if n == 0 || n > np {
+                        return invalid!(
+                            "string.n_partials at key {}, string {} must be in 1..={np}",
+                            usize::from(FIRST_MIDI) + k,
+                            s + 1
+                        );
+                    }
+                } else if n != 0 {
+                    return invalid!(
+                        "string.n_partials at key {}, unused string {} must be 0",
+                        usize::from(FIRST_MIDI) + k,
+                        s + 1
+                    );
+                }
+                for p in 0..np {
+                    let valid = s < ns_k && p < n;
+                    let at = || {
+                        format!(
+                            "key {}, string {}, partial {}",
+                            usize::from(FIRST_MIDI) + k,
+                            s + 1,
+                            p + 1
+                        )
+                    };
+                    if valid {
+                        for qq in 0..nq {
+                            let f = self.freq_hz.at(&[k, s, qq, p]);
+                            let si = dp.sigma_int.at(&[k, s, qq, p]);
+                            let sd = dp.sigma_damped.at(&[k, s, qq, p]);
+                            let bg = dp.bridge_gamma.at(&[k, s, qq, p]);
+                            if !(f > 0.0 && f64::from(f) < nyquist) {
+                                return invalid!(
+                                    "partial.freq_hz at {} is {f}; must be in (0, {nyquist})",
+                                    at()
+                                );
+                            }
+                            if !(si.is_finite() && si >= 0.0) {
+                                return invalid!(
+                                    "partial.sigma_int at {} must be finite and >= 0",
+                                    at()
+                                );
+                            }
+                            if !(sd.is_finite() && sd >= si) {
+                                return invalid!(
+                                    "partial.sigma_damped at {} must be finite and >= partial.sigma_int",
+                                    at()
+                                );
+                            }
+                            if !(bg.is_finite() && bg >= 0.0) {
+                                return invalid!(
+                                    "partial.bridge_gamma at {} must be finite and >= 0",
+                                    at()
+                                );
+                            }
+                        }
+                    } else {
+                        let zero = (0..nq).all(|qq| {
+                            self.freq_hz.at(&[k, s, qq, p]) == 0.0
+                                && dp.sigma_int.at(&[k, s, qq, p]) == 0.0
+                                && dp.sigma_damped.at(&[k, s, qq, p]) == 0.0
+                                && dp.bridge_gamma.at(&[k, s, qq, p]) == 0.0
+                        });
+                        if !zero {
+                            return invalid!(
+                                "invalid partial at {} (beyond n_strings/n_partials) must be zero in every table",
+                                at()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if !dp
+            .soundboard_freq_hz
+            .data()
+            .iter()
+            .all(|&f| f.is_finite() && f > 0.0 && f64::from(f) < nyquist)
+        {
+            return invalid!("soundboard.freq_hz must be in (0, {nyquist})");
+        }
+        if !dp
+            .soundboard_sigma
+            .data()
+            .iter()
+            .all(|&x| x.is_finite() && x >= 0.0)
+        {
+            return invalid!("soundboard.sigma must be finite and >= 0");
+        }
+        let mu = dp.soundboard_bridge_mu.data();
+        if !mu.iter().all(|&x| x.is_finite() && x >= 0.0) {
+            return invalid!("soundboard.bridge_mu must be finite and >= 0");
+        }
+        if mu[pm.coupled_soundboard_modes..].iter().any(|&x| x != 0.0) {
+            return invalid!(
+                "soundboard.bridge_mu beyond coupled_soundboard_modes ({}) must be 0",
+                pm.coupled_soundboard_modes
+            );
+        }
+        if !dp.soundboard_out_gain.data().iter().all(|x| x.is_finite()) {
+            return invalid!("soundboard.out_gain must be finite");
+        }
         Ok(())
     }
 
@@ -899,11 +1632,7 @@ impl PianoModelV6 {
     pub fn has_damper(&self) -> &Array<u8> {
         &self.has_damper
     }
-    /// `key.contact_s` [V, K]: hammer contact time (s) per velocity layer and key.
-    pub fn contact_s(&self) -> &Array<f32> {
-        &self.contact_s
-    }
-    /// `string.n_partials` [K, S]: valid partials per string (1..=P).
+    /// `string.n_partials` [K, S]: valid partials per string (0 for unused physical strings).
     pub fn n_partials(&self) -> &Array<u16> {
         &self.n_partials
     }
@@ -911,31 +1640,29 @@ impl PianoModelV6 {
     pub fn freq_hz(&self) -> &Array<f32> {
         &self.freq_hz
     }
-    /// `partial.decay` [K, S, Q, P]: free decay rate (1/s).
-    pub fn decay(&self) -> &Array<f32> {
-        &self.decay
+    /// Model-kind-specific tables (`Measured` or `Physical`).
+    pub fn data(&self) -> &ModelData {
+        &self.data
     }
-    /// `partial.damped_decay` [K, S, P]: decay rate with the damper down (1/s).
-    pub fn damped_decay(&self) -> &Array<f32> {
-        &self.damped_decay
+    /// Returns the measured-modal tables when `model == "measured-modal"`.
+    pub fn measured(&self) -> Option<&MeasuredModel> {
+        match &self.data {
+            ModelData::Measured(m) => Some(m),
+            ModelData::Physical(_) => None,
+        }
     }
-    /// `partial.excite_db` [V, K, S, Q, P]: excitation per velocity layer (dB).
-    pub fn excite_db(&self) -> &Array<f32> {
-        &self.excite_db
-    }
-    /// `partial.out_gain` [C, K, S, Q, P, 2]: complex response per channel (re, im).
-    pub fn out_gain(&self) -> &Array<f32> {
-        &self.out_gain
-    }
-    /// `velocity.layers` [V]: MIDI velocity of each layer, strictly increasing.
-    pub fn velocity_layers(&self) -> &Array<f32> {
-        &self.velocity_layers
+    /// Returns the physical tables when `model == "physical"`.
+    pub fn physical(&self) -> Option<&PhysicalModel> {
+        match &self.data {
+            ModelData::Physical(p) => Some(p),
+            ModelData::Measured(_) => None,
+        }
     }
     /// `curve.<name>.*` by name.
     pub fn curves(&self) -> &BTreeMap<String, Curve> {
         &self.curves
     }
-    /// The parametric attack's tables (T-063), if the model has one.
+    /// The parametric attack's tables (T-063 / T-058 D5), if the model has one.
     pub fn attack(&self) -> Option<&Attack> {
         self.attack.as_ref()
     }
@@ -986,14 +1713,20 @@ fn read_curves(file: &TensorFile) -> Result<BTreeMap<String, Curve>> {
 /// Kind of a golden event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
-    /// 1: note-on with velocity.
+    /// 1: note-on with MIDI velocity in `(0, 127]`.
     NoteOn,
     /// 2: note-off.
     NoteOff,
-    /// 3: sustain pedal down.
+    /// 3: sustain pedal down (travel = 1.0).
     PedalDown,
-    /// 4: sustain pedal up.
+    /// 4: sustain pedal up (travel = 0.0).
     PedalUp,
+    /// 5: continuous sustain pedal travel in `[0, 1]`.
+    SustainTravel,
+    /// 6: continuous soft (una corda) pedal travel in `[0, 1]`.
+    SoftTravel,
+    /// 7: sostenuto pedal (`value >= 0.5` down, `< 0.5` up).
+    Sostenuto,
 }
 
 /// One golden event. Events at a sample apply before that sample's output.
@@ -1005,11 +1738,11 @@ pub struct GoldenEvent {
     pub kind: EventKind,
     /// MIDI key (note events; 0 for pedal events).
     pub key: u8,
-    /// MIDI velocity, fractional (note-on; 0 otherwise).
+    /// MIDI velocity for note-on, pedal travel/state in `[0, 1]` for kinds 5–7, 0 otherwise.
     pub velocity: f32,
 }
 
-/// Validated golden vectors of a v6 piano model.
+/// Validated golden vectors of a v7 piano model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PianoGolden {
     spec: GoldenSpec,
@@ -1027,7 +1760,7 @@ const GOLDEN_TENSORS: [&str; 5] = [
 
 impl PianoGolden {
     /// Loads and validates `dir/golden.safetensors` against `model`'s manifest.
-    pub fn load(dir: &Path, model: &PianoModelV6) -> Result<Self> {
+    pub fn load(dir: &Path, model: &PianoModelV7) -> Result<Self> {
         Self::from_bytes(&read(dir.join(GOLDEN_FILE))?, model.manifest())
     }
 
@@ -1065,6 +1798,9 @@ impl PianoGolden {
                 2 => EventKind::NoteOff,
                 3 => EventKind::PedalDown,
                 4 => EventKind::PedalUp,
+                5 => EventKind::SustainTravel,
+                6 => EventKind::SoftTravel,
+                7 => EventKind::Sostenuto,
                 _ => return invalid!("{GOLDEN_FILE}: event {} has kind {kd}", i + 1),
             };
             if events
@@ -1080,11 +1816,21 @@ impl PianoGolden {
                 );
             }
             let note = matches!(kind, EventKind::NoteOn | EventKind::NoteOff);
-            if note && PianoModelV6::key_index(ky).is_none() {
+            if note && PianoModelV7::key_index(ky).is_none() {
                 return invalid!("{GOLDEN_FILE}: event {} has key {ky}", i + 1);
             }
-            if kind == EventKind::NoteOn && !(vel > 0.0 && vel <= 127.0) {
+            if kind == EventKind::NoteOn && !(vel.is_finite() && vel > 0.0 && vel <= 127.0) {
                 return invalid!("{GOLDEN_FILE}: note-on {} has velocity {vel}", i + 1);
+            }
+            if matches!(
+                kind,
+                EventKind::SustainTravel | EventKind::SoftTravel | EventKind::Sostenuto
+            ) && !(vel.is_finite() && (0.0..=1.0).contains(&vel))
+            {
+                return invalid!(
+                    "{GOLDEN_FILE}: pedal event {} has value {vel}; must be in [0, 1]",
+                    i + 1
+                );
             }
             events.push(GoldenEvent {
                 sample: t,

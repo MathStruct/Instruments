@@ -1,0 +1,654 @@
+//! The physical coefficient set for one sample rate: the modal string bank in
+//! structure-of-arrays form (free and damped, spans padded to [`PAD`] so the SIMD kernels need
+//! no scalar tails), the hammer and una corda parameters, and the soundboard's coupled (scalar
+//! `f64`) and feed-forward (SIMD `f32`) banks. Built off the audio thread.
+//!
+//! Layout invariance: a mode belongs to the bank when its **untuned** frequency is below
+//! `0.49 f_s`; tuning that moves a mode's tuned frequency to or above `0.49 f_s` mutes it in
+//! place (zero coefficients, its state cleared at the swap), exactly one layout for a rate.
+
+use core::ops::Range;
+use std::f64::consts::PI;
+
+use instruments_model_format::piano::KEYS;
+
+use super::super::coeffs::Settings;
+use super::super::edits::{NoteEdits, NoteField};
+use super::super::resonator::PAD;
+use super::super::tuning::{KeyTargets, key_cents_from};
+use super::model::{PhysicalMode, PhysicalModelData};
+
+/// Everything rate-dependent the physical engine needs.
+#[derive(Debug, Clone)]
+pub struct PhysicalCoeffSet {
+    /// Each key's padded span in the bank.
+    pub spans: Vec<Range<usize>>,
+    /// Real (unpadded) modes per key.
+    pub n_modes: Vec<usize>,
+    /// Total bank length including padding.
+    pub total: usize,
+    /// Free coefficients `a` (per mode, `f32`).
+    pub a_free: Vec<f32>,
+    /// Free coefficients `b`.
+    pub b_free: Vec<f32>,
+    /// Free midpoint response to a unit force `c`.
+    pub c_free: Vec<f32>,
+    /// Free `c · γ` (bridge term of the advance).
+    pub c_gamma_free: Vec<f32>,
+    /// Damped coefficients, as `a_free` and friends.
+    pub a_damped: Vec<f32>,
+    /// Damped `b`.
+    pub b_damped: Vec<f32>,
+    /// Damped `c`.
+    pub c_damped: Vec<f32>,
+    /// Damped `c · γ`.
+    pub c_gamma_damped: Vec<f32>,
+    /// `2θ` of the advance (`f32`).
+    pub two_theta: Vec<f32>,
+    /// Bridge coupling `γ_b √(1 + θ²)` (`f32`; zero when muted).
+    pub gamma: Vec<f32>,
+    /// The tuned `tan(π f / f_s)` (`f64`, zero when muted), for the half-pedal blend.
+    pub theta: Vec<f64>,
+    /// Effective intrinsic decay rate (settings applied, `f64`).
+    pub sigma_int: Vec<f64>,
+    /// Effective damped decay rate (settings applied, `f64`).
+    pub sigma_damped: Vec<f64>,
+    /// The strike shape `g` at una corda weights 1 (before the string weights; `f64`).
+    pub base_g: Vec<f64>,
+    /// The mode's string index (una corda weight's index).
+    pub string_idx: Vec<u8>,
+    /// Modes muted by the tuning.
+    pub muted: Vec<bool>,
+    /// Per key, `Σ c γ²` of the free state (`f64`).
+    pub gs_free: Vec<f64>,
+    /// Per key, `Σ c γ²` of the damped state.
+    pub gs_damped: Vec<f64>,
+    /// Per key: strings, damper, hammer and voicing.
+    pub n_strings: [u8; KEYS],
+    pub has_damper: [bool; KEYS],
+    pub hammer_mass: [f64; KEYS],
+    pub felt_p: [f64; KEYS],
+    pub felt_alpha: [f64; KEYS],
+    pub uc_felt_scale: [f64; KEYS],
+    /// The stiffness base `K` with brightness and contact applied (T-067 D4 a).
+    pub felt_k: [f64; KEYS],
+    /// The key's level edit (dB).
+    pub level_db: [f64; KEYS],
+    /// `10^(level_db/20)`.
+    pub level_scale: [f64; KEYS],
+    /// Samples after which a hammer contact ends whatever the force (`0.025 s`).
+    pub max_contact_samples: u64,
+    /// The soundboard.
+    pub board: BoardCoeffs,
+}
+
+/// The soundboard's coefficients: the low modes two-way coupled to the bridge (scalar `f64`,
+/// advanced per sample) and the feed-forward rest (SIMD `f32`, advanced per block).
+#[derive(Debug, Clone, Default)]
+pub struct BoardCoeffs {
+    /// The bridge admittance `Y_0 + Σ c μ² (1 + θ²)`.
+    pub y: f64,
+    /// Broadband direct bridge-to-mic gain per channel.
+    pub direct_gain: [f64; 2],
+    /// Coupled modes kept below `0.49 f_s`.
+    pub nc: usize,
+    pub theta: Vec<f64>,
+    pub a: Vec<f64>,
+    pub b: Vec<f64>,
+    /// `c μ √(1 + θ²)` — the bridge force's drive of the mode.
+    pub drive: Vec<f64>,
+    /// `μ √(1 + θ²)` — the mode's force on the bridge.
+    pub feedback: Vec<f64>,
+    /// Radiation gains of the coupled modes, compensated by `√(1 + θ²)`.
+    pub re1: Vec<f64>,
+    pub im1: Vec<f64>,
+    pub re2: Vec<f64>,
+    pub im2: Vec<f64>,
+    /// The feed-forward modes, padded to [`PAD`].
+    pub ff: FfBank,
+}
+
+/// The feed-forward soundboard modes in `f32` structure-of-arrays form.
+#[derive(Debug, Clone, Default)]
+pub struct FfBank {
+    /// Padded length.
+    pub len: usize,
+    pub a: Vec<f32>,
+    pub b: Vec<f32>,
+    pub theta: Vec<f32>,
+    /// `c (1 + θ²)`.
+    pub drive: Vec<f32>,
+    pub re1: Vec<f32>,
+    pub im1: Vec<f32>,
+    pub re2: Vec<f32>,
+    pub im2: Vec<f32>,
+}
+
+/// The trapezoidal prewarped coefficient triple of `PhysicalPiano.coeff!` in `f64`:
+/// `θ = tan(π f/f_s)`, `d = (1 + θ²) tanh(h σ)`.
+#[inline]
+pub fn coeff_trapezoid(theta: f64, h: f64, sigma: f64) -> (f64, f64, f64) {
+    let t2 = theta * theta;
+    let d = (1.0 + t2) * (h * sigma).tanh();
+    let invden = 1.0 / (1.0 + t2 + d);
+    (-(d + t2) * invden, -theta * invden, 0.5 * h * invden)
+}
+
+/// Rounds `(a, b)` of [`coeff_trapezoid`] to `f32` while preserving discrete contractivity
+/// `1 + 2 a - (2θ)_f32 · b <= 1` even when `σ = 0` (at most 1–2 ULPs downward on `a`).
+#[inline]
+pub fn coeff_trapezoid_f32(theta: f64, h: f64, sigma: f64) -> (f32, f32, f64) {
+    let (a, b, c) = coeff_trapezoid(theta, h, sigma);
+    let mut a32 = a as f32;
+    let b32 = b as f32;
+    let tt32 = (2.0 * theta) as f32;
+    while 1.0 + 2.0 * f64::from(a32) - f64::from(tt32) * f64::from(b32) > 1.0 {
+        a32 = a32.next_down();
+    }
+    (a32, b32, c)
+}
+
+/// Julia's normalized `sinc`: `sin(πx) / (πx)`, 1 at zero.
+#[inline]
+fn sinc_norm(x: f64) -> f64 {
+    if x == 0.0 {
+        1.0
+    } else {
+        (PI * x).sin() / (PI * x)
+    }
+}
+
+/// The strike shape of a mode at una corda weights 1 (`PhysicalPiano.StringBank`'s `g`):
+/// `sin(π n x_0) sinc(n w) cos/sin(φ) / √m`.
+fn base_g(mode: &PhysicalMode, hammer: &super::model::HammerParams, modal_mass_kg: f64) -> f64 {
+    let n = f64::from(mode.partial);
+    let pol = if mode.pol_idx == 0 {
+        hammer.pol_angle.cos()
+    } else {
+        hammer.pol_angle.sin()
+    };
+    (PI * n * hammer.strike_pos).sin() * sinc_norm(n * hammer.width_ratio) * pol
+        / modal_mass_kg.sqrt()
+}
+
+impl Default for PhysicalCoeffSet {
+    fn default() -> Self {
+        Self {
+            spans: Vec::new(),
+            n_modes: Vec::new(),
+            total: 0,
+            a_free: Vec::new(),
+            b_free: Vec::new(),
+            c_free: Vec::new(),
+            c_gamma_free: Vec::new(),
+            a_damped: Vec::new(),
+            b_damped: Vec::new(),
+            c_damped: Vec::new(),
+            c_gamma_damped: Vec::new(),
+            two_theta: Vec::new(),
+            gamma: Vec::new(),
+            theta: Vec::new(),
+            sigma_int: Vec::new(),
+            sigma_damped: Vec::new(),
+            base_g: Vec::new(),
+            string_idx: Vec::new(),
+            muted: Vec::new(),
+            gs_free: vec![0.0; KEYS],
+            gs_damped: vec![0.0; KEYS],
+            n_strings: [1; KEYS],
+            has_damper: [false; KEYS],
+            hammer_mass: [0.0; KEYS],
+            felt_p: [3.0; KEYS],
+            felt_alpha: [0.0; KEYS],
+            uc_felt_scale: [1.0; KEYS],
+            felt_k: [0.0; KEYS],
+            level_db: [0.0; KEYS],
+            level_scale: [1.0; KEYS],
+            max_contact_samples: 0,
+            board: BoardCoeffs::default(),
+        }
+    }
+}
+
+impl PhysicalCoeffSet {
+    /// Builds for `fs` and `settings`. Untuned frequencies decide the layout; tuning mutes in
+    /// it. With neutral settings every value equals the raw model's. Allocates.
+    pub fn build(
+        model: &PhysicalModelData,
+        fs: f64,
+        settings: &Settings,
+        targets: Option<&KeyTargets>,
+        edits: Option<&NoteEdits>,
+    ) -> Self {
+        let h = 1.0 / fs;
+        let edit =
+            |k: usize, field: NoteField| edits.map_or(field.neutral(), |e| e.key_value(k, field));
+        let recorded = recorded_cents(&model.keys);
+        let target = key_cents_from(model.log10_b.as_ref(), &recorded, settings);
+        let a4 = f64::from(settings.a4_hz) / f64::from(Settings::A4_DEFAULT);
+
+        // The layout: untuned membership, spans padded to PAD.
+        let mut spans = Vec::with_capacity(KEYS);
+        let mut n_modes = Vec::with_capacity(KEYS);
+        let mut total = 0usize;
+        for key in &model.keys {
+            let n = key.modes.iter().filter(|m| m.freq_hz < 0.49 * fs).count();
+            let padded = n.div_ceil(PAD) * PAD;
+            spans.push(total..total + padded);
+            n_modes.push(n);
+            total += padded;
+        }
+
+        let mut set = Self {
+            spans,
+            n_modes,
+            total,
+            a_free: vec![0.0; total],
+            b_free: vec![0.0; total],
+            c_free: vec![0.0; total],
+            c_gamma_free: vec![0.0; total],
+            a_damped: vec![0.0; total],
+            b_damped: vec![0.0; total],
+            c_damped: vec![0.0; total],
+            c_gamma_damped: vec![0.0; total],
+            two_theta: vec![0.0; total],
+            gamma: vec![0.0; total],
+            theta: vec![0.0; total],
+            sigma_int: vec![0.0; total],
+            sigma_damped: vec![0.0; total],
+            base_g: vec![0.0; total],
+            string_idx: vec![0; total],
+            muted: vec![true; total],
+            gs_free: vec![0.0; KEYS],
+            gs_damped: vec![0.0; KEYS],
+            n_strings: [1; KEYS],
+            has_damper: [false; KEYS],
+            hammer_mass: [0.0; KEYS],
+            felt_p: [3.0; KEYS],
+            felt_alpha: [0.0; KEYS],
+            uc_felt_scale: [1.0; KEYS],
+            felt_k: [0.0; KEYS],
+            level_db: [0.0; KEYS],
+            level_scale: [1.0; KEYS],
+            max_contact_samples: (0.025 * fs).ceil() as u64,
+            board: BoardCoeffs::default(),
+        };
+
+        for (k, key) in model.keys.iter().enumerate() {
+            // The tuning: the target's cents on the recorded fundamental, the external target's
+            // ratio, and the note's tune edit — the same law as the measured model's.
+            let shift = target[k] - recorded[k];
+            let external = targets.and_then(|t| t.key_hz(k, f64::from(settings.a4_hz)));
+            let mut ratio = if let Some(hz) = external {
+                hz / recorded_hz_from(&model.keys, k)
+            } else if shift == 0.0 {
+                a4
+            } else {
+                (shift / 1200.0).exp2() * a4
+            };
+            let cents = f64::from(edit(k, NoteField::Tune));
+            if cents != 0.0 {
+                ratio *= (cents / 1200.0).exp2();
+            }
+            // The voicing (T-067 D4 a): neutral values keep the raw model exact.
+            let sustain_k = f64::from(
+                NoteField::Sustain.compose(settings.sustain, edit(k, NoteField::Sustain)),
+            );
+            let release_k = f64::from(
+                NoteField::Release.compose(settings.release, edit(k, NoteField::Release)),
+            );
+            let brightness_k = f64::from(
+                NoteField::Brightness.compose(settings.brightness, edit(k, NoteField::Brightness)),
+            );
+            let contact_k = f64::from(
+                NoteField::Contact.compose(settings.contact, edit(k, NoteField::Contact)),
+            );
+            let level = f64::from(edit(k, NoteField::Level));
+            set.n_strings[k] = key.n_strings;
+            set.has_damper[k] = key.has_damper;
+            set.hammer_mass[k] = key.hammer.mass_kg;
+            set.felt_p[k] = key.hammer.felt_p;
+            set.felt_alpha[k] = key.hammer.felt_alpha;
+            set.uc_felt_scale[k] = key.hammer.uc_felt_scale;
+            set.felt_k[k] = key.hammer.felt_k
+                * 10f64.powf(0.25 * brightness_k)
+                * contact_k.powf(-(key.hammer.felt_p + 1.0));
+            set.level_db[k] = level;
+            set.level_scale[k] = 10f64.powf(level / 20.0);
+
+            let mut i = set.spans[k].start;
+            for mode in &key.modes {
+                if mode.freq_hz >= 0.49 * fs {
+                    continue;
+                }
+                let tuned = mode.freq_hz * ratio;
+                let muted = tuned >= 0.49 * fs;
+                set.muted[i] = muted;
+                set.string_idx[i] = mode.string_idx;
+                set.base_g[i] = base_g(mode, &key.hammer, key.modal_mass_kg);
+                if muted {
+                    i += 1;
+                    continue;
+                }
+                let theta = (PI * tuned / fs).tan();
+                let sigma_int = mode.sigma_int / sustain_k;
+                let sigma_damped = (mode.sigma_damped / release_k).max(sigma_int);
+                let gamma = mode.bridge_gamma * (1.0 + theta * theta).sqrt();
+                let (a, b, c) = coeff_trapezoid_f32(theta, h, sigma_int);
+                let (ad, bd, cd) = coeff_trapezoid_f32(theta, h, sigma_damped);
+                set.theta[i] = theta;
+                set.sigma_int[i] = sigma_int;
+                set.sigma_damped[i] = sigma_damped;
+                set.a_free[i] = a;
+                set.b_free[i] = b;
+                set.c_free[i] = c as f32;
+                set.c_gamma_free[i] = (c * gamma) as f32;
+                set.a_damped[i] = ad;
+                set.b_damped[i] = bd;
+                set.c_damped[i] = cd as f32;
+                set.c_gamma_damped[i] = (cd * gamma) as f32;
+                set.two_theta[i] = (2.0 * theta) as f32;
+                set.gamma[i] = gamma as f32;
+                set.gs_free[k] += c * gamma * gamma;
+                set.gs_damped[k] += cd * gamma * gamma;
+                i += 1;
+            }
+        }
+
+        set.board = board_coeffs(&model.soundboard, fs);
+        set
+    }
+}
+
+/// The soundboard's coefficients (`PhysicalPiano.BoardBank`): modes below `0.49 f_s`, the low
+/// `n_coupled` ones two-way coupled with their radiation compensated by `√(1 + θ²)`, the rest
+/// feed-forward, padded to [`PAD`].
+fn board_coeffs(board: &super::model::SoundboardData, fs: f64) -> BoardCoeffs {
+    let h = 1.0 / fs;
+    let keep: Vec<usize> = (0..board.modes.len())
+        .filter(|&j| board.modes[j].freq_hz < 0.49 * fs)
+        .collect();
+    let coupled: Vec<usize> = keep
+        .iter()
+        .copied()
+        .filter(|&j| j < board.n_coupled)
+        .collect();
+    let feed: Vec<usize> = keep
+        .iter()
+        .copied()
+        .filter(|&j| j >= board.n_coupled)
+        .collect();
+    let nc = coupled.len();
+    let mut out = BoardCoeffs {
+        y: board.y0,
+        direct_gain: board.direct_gain,
+        nc,
+        theta: vec![0.0; nc],
+        a: vec![0.0; nc],
+        b: vec![0.0; nc],
+        drive: vec![0.0; nc],
+        feedback: vec![0.0; nc],
+        re1: vec![0.0; nc],
+        im1: vec![0.0; nc],
+        re2: vec![0.0; nc],
+        im2: vec![0.0; nc],
+        ff: FfBank {
+            len: feed.len().div_ceil(PAD) * PAD,
+            a: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            b: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            theta: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            drive: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            re1: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            im1: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            re2: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            im2: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+        },
+    };
+    for (i, &j) in coupled.iter().enumerate() {
+        let mode = &board.modes[j];
+        let theta = (PI * mode.freq_hz / fs).tan();
+        let (a, b, c) = coeff_trapezoid(theta, h, mode.sigma);
+        let feedback = mode.bridge_mu * (1.0 + theta * theta).sqrt();
+        out.theta[i] = theta;
+        out.a[i] = a;
+        out.b[i] = b;
+        out.feedback[i] = feedback;
+        if feedback > 0.0 {
+            // Compensate the output radiation for the coupled modes' passive √(1+θ²) drive
+            // without altering passivity (PhysicalPiano.jl lines 290–296).
+            out.drive[i] = c * feedback;
+            let s = (1.0 + theta * theta).sqrt();
+            out.re1[i] = mode.out[0] * s;
+            out.im1[i] = mode.out[1] * s;
+            out.re2[i] = mode.out[2] * s;
+            out.im2[i] = mode.out[3] * s;
+        } else {
+            out.drive[i] = c * (1.0 + theta * theta);
+            out.re1[i] = mode.out[0];
+            out.im1[i] = mode.out[1];
+            out.re2[i] = mode.out[2];
+            out.im2[i] = mode.out[3];
+        }
+        out.y += out.drive[i] * out.feedback[i];
+    }
+    for (i, &j) in feed.iter().enumerate() {
+        let mode = &board.modes[j];
+        let theta = (PI * mode.freq_hz / fs).tan();
+        let (a, b, c) = coeff_trapezoid_f32(theta, h, mode.sigma);
+        let theta32 = theta as f32;
+        let mut a32 = a;
+        while 1.0 + 2.0 * f64::from(a32) - 2.0 * f64::from(theta32) * f64::from(b) > 1.0 {
+            a32 = a32.next_down();
+        }
+        out.ff.a[i] = a32;
+        out.ff.b[i] = b;
+        out.ff.theta[i] = theta32;
+        out.ff.drive[i] = (c * (1.0 + theta * theta)) as f32;
+        out.ff.re1[i] = mode.out[0] as f32;
+        out.ff.im1[i] = mode.out[1] as f32;
+        out.ff.re2[i] = mode.out[2] as f32;
+        out.ff.im2[i] = mode.out[3] as f32;
+    }
+    out
+}
+
+/// The recorded first-partial cents of every key, from the physical model's own fundamentals
+/// (the same law as the measured model's `tuning::recorded_cents`).
+fn recorded_cents(keys: &[super::model::PhysicalKeyModel]) -> Vec<f64> {
+    (0..keys.len())
+        .map(|k| 1200.0 * (first_hz(keys, k) / equal_hz(k)).log2())
+        .collect()
+}
+
+/// The key's recorded fundamental as the model holds it (12-TET without modes).
+fn recorded_hz_from(keys: &[super::model::PhysicalKeyModel], k: usize) -> f64 {
+    first_hz(keys, k)
+}
+
+fn first_hz(keys: &[super::model::PhysicalKeyModel], k: usize) -> f64 {
+    keys[k]
+        .modes
+        .first()
+        .map_or_else(|| equal_hz(k), |m| m.freq_hz)
+}
+
+/// 12-TET at A4 = 440 of key `k` (0-based, A0 = 0).
+fn equal_hz(k: usize) -> f64 {
+    440.0
+        * ((k as f64 + f64::from(instruments_model_format::piano::FIRST_MIDI) - 69.0) / 12.0).exp2()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn model() -> PhysicalModelData {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../models/piano/salamander-c5-physical/2026-12-08");
+        PhysicalModelData::new(&instruments_model_format::piano::PianoModelV7::load(&dir).unwrap())
+            .unwrap()
+    }
+
+    /// At neutral settings the coefficients equal the raw model's values exactly, and no mode
+    /// is muted: the tuned frequency is the recorded one.
+    #[test]
+    fn neutral_settings_reproduce_the_raw_model() {
+        let m = model();
+        let set = PhysicalCoeffSet::build(&m, 48_000.0, &Settings::default(), None, None);
+        for k in 0..KEYS {
+            let start = set.spans[k].start;
+            let n = set.n_modes[k];
+            assert!(set.muted[start..start + n].iter().all(|&m| !m), "key {k}");
+            assert!(
+                set.muted[start + n..set.spans[k].end].iter().all(|&m| m),
+                "padding muted for key {k}"
+            );
+        }
+        for k in 0..KEYS {
+            let key = &m.keys[k];
+            let mut i = set.spans[k].start;
+            for mode in &key.modes {
+                if mode.freq_hz >= 0.49 * 48_000.0 {
+                    continue;
+                }
+                let theta = (PI * mode.freq_hz / 48_000.0).tan();
+                assert_eq!(set.theta[i], theta, "key {k}");
+                assert_eq!(set.sigma_int[i], mode.sigma_int, "key {k}");
+                assert_eq!(set.sigma_damped[i], mode.sigma_damped, "key {k}");
+                let gamma = mode.bridge_gamma * (1.0 + theta * theta).sqrt();
+                assert_eq!(set.gamma[i], gamma as f32, "key {k}");
+                let (a, b, c) = coeff_trapezoid_f32(theta, 1.0 / 48_000.0, mode.sigma_int);
+                assert_eq!(set.a_free[i], a, "key {k}");
+                assert_eq!(set.b_free[i], b, "key {k}");
+                assert_eq!(set.c_free[i], c as f32, "key {k}");
+                assert_eq!(set.c_gamma_free[i], (c * gamma) as f32, "key {k}");
+                let (a, _, c) = coeff_trapezoid_f32(theta, 1.0 / 48_000.0, mode.sigma_damped);
+                assert_eq!(set.a_damped[i], a, "key {k}");
+                assert_eq!(set.c_damped[i], c as f32, "key {k}");
+                i += 1;
+            }
+            assert_eq!(i, set.spans[k].start + set.n_modes[k]);
+            let hammer = &key.hammer;
+            assert_eq!(set.felt_k[k], hammer.felt_k);
+            assert_eq!(set.hammer_mass[k], hammer.mass_kg);
+            assert_eq!(set.level_scale[k], 1.0);
+        }
+        // spans are padded and the padding is silent
+        for k in 0..KEYS {
+            let span = &set.spans[k];
+            assert_eq!(span.len() % PAD, 0);
+            for &x in &set.a_free[span.start + set.n_modes[k]..span.end] {
+                assert_eq!(x, 0.0);
+            }
+        }
+    }
+
+    /// Tuning above the layout's Nyquist mutes modes without changing the layout; membership
+    /// is decided on the untuned frequency.
+    #[test]
+    fn tuning_mutes_but_never_reshuffles() {
+        let m = model();
+        let plain = PhysicalCoeffSet::build(&m, 44_100.0, &Settings::default(), None, None);
+        let sharp = PhysicalCoeffSet::build(
+            &m,
+            44_100.0,
+            &Settings {
+                a4_hz: 466.0,
+                ..Settings::default()
+            },
+            None,
+            None,
+        );
+        assert_eq!(plain.total, sharp.total);
+        for k in 0..KEYS {
+            assert_eq!(plain.n_modes[k], sharp.n_modes[k]);
+        }
+        assert!(sharp.muted.iter().any(|&m| m));
+        for k in 0..KEYS {
+            let start = plain.spans[k].start;
+            let n = plain.n_modes[k];
+            for (&p, &s) in plain.muted[start..start + n]
+                .iter()
+                .zip(&sharp.muted[start..start + n])
+            {
+                assert!(!p || s, "tuning unmuted a mode that a4 440 muted");
+            }
+        }
+        for i in 0..sharp.total {
+            if sharp.muted[i] {
+                assert_eq!(sharp.a_free[i], 0.0);
+                assert_eq!(sharp.gamma[i], 0.0);
+            }
+        }
+    }
+
+    /// The voicing mappings of T-067 D4 a.
+    #[test]
+    fn voicing_maps_onto_the_physical_parameters() {
+        let m = model();
+        let plain = PhysicalCoeffSet::build(&m, 48_000.0, &Settings::default(), None, None);
+        let build =
+            |settings: &Settings| PhysicalCoeffSet::build(&m, 48_000.0, settings, None, None);
+        let sustained = build(&Settings {
+            sustain: 2.0,
+            ..Settings::default()
+        });
+        for i in 0..plain.total {
+            assert_eq!(sustained.sigma_int[i], 0.5 * plain.sigma_int[i]);
+        }
+        let released = build(&Settings {
+            release: 2.0,
+            ..Settings::default()
+        });
+        for i in 0..plain.total {
+            assert!(released.sigma_damped[i] >= released.sigma_int[i]);
+            assert!(released.sigma_damped[i] <= plain.sigma_damped[i]);
+        }
+        let bright = build(&Settings {
+            brightness: 4.0,
+            ..Settings::default()
+        });
+        for k in 0..KEYS {
+            let want = m.keys[k].hammer.felt_k * 10.0;
+            assert!((bright.felt_k[k] / want - 1.0).abs() < 1e-9, "key {k}");
+        }
+        let contacted = build(&Settings {
+            contact: 2.0,
+            ..Settings::default()
+        });
+        for k in 0..KEYS {
+            let want = m.keys[k].hammer.felt_k * 2f64.powf(-(m.keys[k].hammer.felt_p + 1.0));
+            assert!((contacted.felt_k[k] / want - 1.0).abs() < 1e-9, "key {k}");
+        }
+        // sustain never lifts the damped rate above the free one
+        let long_release = build(&Settings {
+            release: 4.0,
+            ..Settings::default()
+        });
+        for i in 0..plain.total {
+            assert!(long_release.sigma_damped[i] >= long_release.sigma_int[i]);
+        }
+    }
+
+    /// Review regression (Opus #5): independently rounded f32 `(a, b, 2θ)` must never have
+    /// discrete determinant `1 + 2a - 2θ·b > 1` even for lossless modes (`σ = 0`).
+    #[test]
+    fn f32_trapezoidal_rounding_remains_contractive_at_zero_damping() {
+        let fs = 48_000.0;
+        let h = 1.0 / fs;
+        for idx in 1..=2000 {
+            let f = 20.0 + (idx as f64) * 10.0;
+            let theta = (PI * f / fs).tan();
+            let (a, b, _c) = coeff_trapezoid_f32(theta, h, 0.0);
+            let tt = (2.0 * theta) as f32;
+            let det = 1.0 + 2.0 * f64::from(a) - f64::from(tt) * f64::from(b);
+            assert!(
+                det <= 1.0,
+                "non-contractive f32 rounding at f = {f} Hz: det - 1 = {:e}",
+                det - 1.0
+            );
+        }
+    }
+}

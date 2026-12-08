@@ -27,7 +27,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
 - **T-029** Quality levels and cost settings — after T-008, T-025
 - **T-030** Settings export/import from the GUI — after T-019, T-020
-- **T-067** Format v7, Rust physical engine (with coupled nonlinear hammer, absorbing T-059) & real una corda — after T-058
 - **T-068** Editor inspector *String* scope (`Instrument → Note → String`) — after T-067, T-047
 - **T-060** Phantom partials in the bass — after T-067
 - **T-061** Fit and validate (M5): differentiable refinement, MAESTRO validation — after T-067, T-022
@@ -56,3 +55,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: listen to T-056's clips in `data/t056/*.wav` ([[t-056-sympathetic-resonance|T-056]]): single C4 up vs down, C-major chord up/half/down, silent-key C4 over staccato C3, sostenuto under staccato, and judge default *Sympathetic resonance* (100 %, $\eta_0 = 0.25$) vs stronger (up to 200 %) in the plugin and refreshed demos.
 - Maintainer: listen to T-057's clips in `data/t057/*.wav` ([[t-057-mechanical-noises|T-057]]): `pedal_down_then_up.wav`, `releases_off_then_on.wav`, `repeated_c4.wav`, and judge default *Key release noise* (id 18, 100 %) and *Pedal noise* (id 19, 100 %) in the plugin and refreshed demos.
 - Maintainer: listen to T-058's physical-strings clips in `data/t058/*.wav` ([[t-058-physical-strings|T-058]]): single notes `*_rec_v6_physical.wav` (`A0`, `C2`, `C3`, `C4`, `C6` × `v2/v8/v16`), `C4/C6_sweep_*.wav`, `C4/A4_una_corda_off_on.wav`, and `pedalled_phrase.wav`.
+- Maintainer: listen to T-067's A/B demo pairs in `data/t067/bench_measured/wav/` vs `data/t067/bench_physical/wav/` ([[t-067-rust-physical-engine|T-067]]): all 8 repertoire/composed pieces rendered in Rust with `salamander-c5` (`measured-modal`) vs `salamander-c5-physical` (`physical`, coupled nonlinear hammer, modal soundboard, real una corda, D5 knock, T-057 noises).

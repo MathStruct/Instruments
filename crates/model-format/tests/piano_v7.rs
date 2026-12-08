@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV6};
+use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV7};
 use instruments_model_format::{Error, Result};
 use safetensors::Dtype;
 use safetensors::tensor::TensorView;
@@ -68,7 +68,7 @@ struct Fixture {
 
 const MANIFEST: &str = r#"
 format = "piano-modal"
-format_version = 6
+format_version = 7
 model = "measured-modal"
 name = "small"
 model_version = "2026-12-01"
@@ -245,8 +245,8 @@ impl Fixture {
         toml::to_string(&m).unwrap()
     }
 
-    fn model(&self) -> Result<PianoModelV6> {
-        PianoModelV6::from_bytes(&self.manifest_text(), &serialize(&self.model))
+    fn model(&self) -> Result<PianoModelV7> {
+        PianoModelV7::from_bytes(&self.manifest_text(), &serialize(&self.model))
     }
 
     fn golden(&self) -> Result<PianoGolden> {
@@ -272,23 +272,25 @@ fn serialize(tensors: &BTreeMap<String, Tensor>) -> Vec<u8> {
 fn small_model_loads() {
     let fx = Fixture::small();
     let m = fx.model().unwrap();
+    let dm = m.measured().unwrap();
+    let mm = m.manifest().measured().unwrap();
     assert_eq!(m.manifest().max_partials, P);
-    assert_eq!(m.out_gain().shape(), &[C, K, S, Q, P, 2]);
+    assert_eq!(dm.out_gain().shape(), &[C, K, S, Q, P, 2]);
     assert_eq!(m.n_partials().at(&[0, 0]), 4);
     assert_eq!(m.n_partials().at(&[87, 2]), 2);
     // A0, partial 2, string 1: 2 · 27.5 + 0.1
     assert!((m.freq_hz().at(&[0, 0, 0, 1]) - 55.1).abs() < 1e-4);
-    assert_eq!(m.out_gain().at(&[1, 5, 2, 0, 0, 1]), -0.2);
+    assert_eq!(dm.out_gain().at(&[1, 5, 2, 0, 0, 1]), -0.2);
     assert_eq!(
-        m.excite_db().row(&[1, 0, 0, 0]),
+        dm.excite_db().row(&[1, 0, 0, 0]),
         &[-13.0, -16.0, -19.0, -22.0]
     );
-    assert_eq!(m.velocity_layers().data(), &[40.0, 100.0]);
-    assert_eq!(m.contact_s().shape(), &[V, K]);
-    assert_eq!(m.contact_s().at(&[1, 0]), 0.004);
+    assert_eq!(dm.velocity_layers().data(), &[40.0, 100.0]);
+    assert_eq!(dm.contact_s().shape(), &[V, K]);
+    assert_eq!(dm.contact_s().at(&[1, 0]), 0.004);
     assert_eq!(m.curves()["cents_et"].knots.len(), K);
     // T-035: the tilt's slope, linear between the knots and held outside them
-    let e = &m.manifest().excitation;
+    let e = &mm.excitation;
     assert_eq!(e.below_first_layer_tilt_pivot_octaves, 0.25);
     for (midi, s) in [
         (21.0, 0.1),
@@ -305,8 +307,8 @@ fn small_model_loads() {
             e.tilt_at(midi)
         );
     }
-    assert_eq!(PianoModelV6::key_index(21), Some(0));
-    assert_eq!(PianoModelV6::key_index(109), None);
+    assert_eq!(PianoModelV7::key_index(21), Some(0));
+    assert_eq!(PianoModelV7::key_index(109), None);
     let g = fx.golden().unwrap();
     assert_eq!(g.events().len(), 4);
     assert_eq!(g.events()[1].kind, EventKind::NoteOn);
@@ -379,6 +381,9 @@ const BROKEN: &[(&str, bool, Mutation)] = &[
     }),
     ("version 5", false, |f| {
         f.manifest.insert("format_version".into(), 5.into());
+    }),
+    ("version 6", false, |f| {
+        f.manifest.insert("format_version".into(), 6.into());
     }),
     // T-063: the attack
     ("attack table without tensors", false, |f| {
@@ -515,7 +520,7 @@ const BROKEN: &[(&str, bool, Mutation)] = &[
         f.set_f32("key.contact_s", &[0, 87], f32::NAN)
     }),
     ("wrong model kind", false, |f| {
-        f.manifest.insert("model".into(), "physical".into());
+        f.manifest.insert("model".into(), "waveguide".into());
     }),
     ("unknown field", true, |f| {
         f.manifest.insert("status".into(), "draft".into());
@@ -591,7 +596,7 @@ const BROKEN: &[(&str, bool, Mutation)] = &[
 
 /// Golden fixtures that must be refused (the model itself is valid).
 const BROKEN_GOLDEN: &[(&str, Mutation)] = &[
-    ("golden kind", |f| f.set_golden_u8("events.kind", 1, 5)),
+    ("golden kind", |f| f.set_golden_u8("events.kind", 1, 8)),
     ("golden key", |f| f.set_golden_u8("events.key", 1, 10)),
     ("golden velocity", |f| {
         f.golden
@@ -638,12 +643,13 @@ const EXPECT: &[(&str, &str)] = &[
     ),
     ("manifest/header mismatch", "[tensors] table"),
     ("wrong format", "format must be"),
-    ("wrong version", "format_version must be 6"),
-    ("version 1", "format_version must be 6"),
-    ("version 2", "format_version must be 6"),
-    ("version 3", "format_version must be 6"),
-    ("version 4", "format_version must be 6"),
-    ("version 5", "format_version must be 6"),
+    ("wrong version", "format_version must be 7"),
+    ("version 1", "format_version must be 7"),
+    ("version 2", "format_version must be 7"),
+    ("version 3", "format_version must be 7"),
+    ("version 4", "format_version must be 7"),
+    ("version 5", "format_version must be 7"),
+    ("version 6", "format_version must be 7"),
     (
         "attack table without tensors",
         "missing tensor `attack.power_db`",
@@ -770,7 +776,7 @@ const EXPECT: &[(&str, &str)] = &[
     ("layers not increasing", "velocity.layers"),
     ("layer above 127", "velocity.layers"),
     ("has_damper 2", "key.has_damper"),
-    ("golden kind", "has kind 5"),
+    ("golden kind", "has kind 8"),
     ("golden key", "has key 10"),
     ("golden velocity", "has velocity 0"),
     ("golden order", "time order"),
@@ -851,7 +857,7 @@ fn malformed_safetensors_is_refused() {
     let mut bytes = serialize(&fx.model);
     bytes.truncate(bytes.len() - 1);
     assert!(matches!(
-        PianoModelV6::from_bytes(&fx.manifest_text(), &bytes),
+        PianoModelV7::from_bytes(&fx.manifest_text(), &bytes),
         Err(Error::SafeTensors { .. })
     ));
 }
@@ -863,24 +869,26 @@ fn salamander() -> PathBuf {
 #[test]
 fn committed_salamander_model_loads() {
     let dir = salamander();
-    let m = PianoModelV6::load(&dir).unwrap();
+    let m = PianoModelV7::load(&dir).unwrap();
     let man = m.manifest();
+    let mm = man.measured().unwrap();
+    let dm = m.measured().unwrap();
     assert_eq!(
         (man.name.as_str(), man.max_strings, man.polarisations),
         ("salamander-c5", 4, 1)
     );
     assert_eq!(
-        (man.max_partials, man.velocity_layers, man.channels),
+        (man.max_partials, mm.velocity_layers, man.channels),
         (60, 6, 2)
     );
-    assert_eq!(m.excite_db().shape(), &[6, 88, 4, 1, 60]);
+    assert_eq!(dm.excite_db().shape(), &[6, 88, 4, 1, 60]);
     // T-062's fast fourth component: partials 1–2 at most, at C3 (MIDI 48) both
     let np = m.n_partials();
     assert!((0..88).all(|k| np.at(&[k, 3]) <= 2));
     assert_eq!(np.at(&[27, 3]), 2);
     // T-064: Salamander v1 and v2 as layers of their own below T-038's four
     assert_eq!(
-        m.velocity_layers().data(),
+        dm.velocity_layers().data(),
         &[13.5, 30.5, 40.0, 60.5, 92.5, 124.0]
     );
     // A0's fundamental: 27.5 Hz within its stretch (a few cents)
@@ -892,12 +900,12 @@ fn committed_salamander_model_loads() {
     // fitted dampers (T-039): damped T60 of about 1–3 s, and the law's curves
     assert!(!m.manifest().damper.placeholder);
     assert_eq!(m.manifest().damper.damped_t60_s, None);
-    let t60 = 3.0 * 10f32.ln() / m.damped_decay().at(&[39, 1, 0]); // C4, slow component, partial 1
+    let t60 = 3.0 * 10f32.ln() / dm.damped_decay().at(&[39, 1, 0]); // C4, slow component, partial 1
     assert!((1.0..3.0).contains(&t60), "C4 damped T60 = {t60}");
     assert_eq!(m.curves().len(), 8);
     // hammer contact (T-042's law): 4 ms at A0 to 1 ms at C8, longer for the quietest fitted
     // layer (v4, index 2; T-064's v1 and v2 below it hold its contact)
-    let tc = m.contact_s();
+    let tc = dm.contact_s();
     assert_eq!(tc.shape(), &[6, 88]);
     assert!(tc.at(&[2, 0]) > tc.at(&[5, 0]) && tc.at(&[3, 0]) > tc.at(&[3, 87]));
     assert!(tc.at(&[0, 0]) == tc.at(&[2, 0]) && tc.at(&[1, 0]) == tc.at(&[2, 0]));
@@ -929,7 +937,7 @@ fn committed_salamander_model_loads() {
 #[test]
 fn missing_directory_is_an_io_error() {
     assert!(matches!(
-        PianoModelV6::load(&salamander().join("nope")),
+        PianoModelV7::load(&salamander().join("nope")),
         Err(Error::Io { .. })
     ));
 }
@@ -1041,4 +1049,316 @@ pedal_breath_rise_s = 0.02
         mutate(&mut f);
         assert!(f.model().is_err(), "accepted invalid noise case {i}");
     }
+}
+
+const PHYS_MANIFEST: &str = r#"
+format = "piano-modal"
+format_version = 7
+model = "physical"
+name = "small-phys"
+model_version = "2026-12-08"
+units = "SI"
+reference_rate_hz = 48000
+max_strings = 3
+polarisations = 2
+max_partials = 4
+channels = 2
+channel_names = ["l", "r"]
+soundboard_modes = 8
+coupled_soundboard_modes = 2
+license = "CC-BY-4.0"
+[keys]
+first_midi = 21
+count = 88
+[velocity]
+v_min = 0.08
+v_max = 19.0
+gamma = 0.26
+[bridge]
+y0 = 0.002
+direct_gain = [0.001, 0.002]
+[damper]
+placeholder = false
+[[sources]]
+name = "test"
+license = "CC0-1.0"
+[fit]
+commit = "abc"
+julia_manifest_sha256 = "def"
+tasks = ["T-058", "T-067"]
+[golden]
+rate_hz = 48000
+seconds = 0.01
+max_abs_error_rel_peak = 1e-4
+block_sizes = [1, 64, 513]
+[attack]
+kind = "noise_bands"
+step_s = 0.01
+below_first_db_per_velocity = 0.36
+[noises]
+kind = "noise_bands"
+step_s = 0.01
+release_vel_track = 0.82
+release_hold_decay_db_per_s = 2.0
+release_max_hold_decay_db = 12.0
+pedal_breath_rise_s = 0.03
+"#;
+
+fn physical_fixture() -> Fixture {
+    const PS: usize = 3;
+    const PQ: usize = 2;
+    const PP: usize = 4;
+    const PM: usize = 8;
+    const PMC: usize = 2;
+    let n_strings: Vec<u8> = (0..K)
+        .map(|k| {
+            if k < 8 {
+                1
+            } else if k < 20 {
+                2
+            } else {
+                3
+            }
+        })
+        .collect();
+    let mut n_partials = vec![0u16; K * PS];
+    let mut freq = vec![0.0f32; K * PS * PQ * PP];
+    let mut sigma_int = vec![0.0f32; K * PS * PQ * PP];
+    let mut sigma_damped = vec![0.0f32; K * PS * PQ * PP];
+    let mut bridge_gamma = vec![0.0f32; K * PS * PQ * PP];
+    let mut breath = vec![0.0f32; K * PS * PQ * PP];
+    for k in 0..K {
+        let ns = usize::from(n_strings[k]);
+        for s in 0..ns {
+            let np = if k < 40 { 4 } else { 2 };
+            n_partials[k * PS + s] = np as u16;
+            let f0 = 27.5 * 2.0f32.powf(k as f32 / 12.0);
+            for q in 0..PQ {
+                for p in 0..np {
+                    let idx = offset(&[K, PS, PQ, PP], &[k, s, q, p]);
+                    freq[idx] = ((p + 1) as f32 * f0 + 0.1 * (s + 1) as f32).min(20000.0);
+                    sigma_int[idx] = 0.2 + 0.05 * (p + 1) as f32;
+                    sigma_damped[idx] = 6.0 + 0.1 * (p + 1) as f32;
+                    bridge_gamma[idx] = if q == 0 { 10.0 } else { 1.5 };
+                    breath[idx] = -200.0;
+                }
+            }
+        }
+    }
+    let mut model = BTreeMap::new();
+    model.insert("key.n_strings".into(), u8s(&[K], &n_strings));
+    model.insert(
+        "key.has_damper".into(),
+        u8s(
+            &[K],
+            &(0..K).map(|k| u8::from(k + 21 < 90)).collect::<Vec<_>>(),
+        ),
+    );
+    model.insert("key.modal_mass_kg".into(), f32s(&[K], &[0.01; K]));
+    model.insert("key.hammer_mass_kg".into(), f32s(&[K], &[0.008; K]));
+    model.insert("key.felt_k".into(), f32s(&[K], &[1.0e9; K]));
+    model.insert("key.felt_p".into(), f32s(&[K], &[2.5; K]));
+    model.insert("key.felt_alpha".into(), f32s(&[K], &[0.05; K]));
+    model.insert("key.strike_pos".into(), f32s(&[K], &[0.12; K]));
+    model.insert("key.width_ratio".into(), f32s(&[K], &[0.01; K]));
+    model.insert("key.pol_angle".into(), f32s(&[K], &[0.25; K]));
+    model.insert("key.uc_felt_scale".into(), f32s(&[K], &[0.75; K]));
+    model.insert("string.n_partials".into(), u16s(&[K, PS], &n_partials));
+    model.insert("partial.freq_hz".into(), f32s(&[K, PS, PQ, PP], &freq));
+    model.insert(
+        "partial.sigma_int".into(),
+        f32s(&[K, PS, PQ, PP], &sigma_int),
+    );
+    model.insert(
+        "partial.sigma_damped".into(),
+        f32s(&[K, PS, PQ, PP], &sigma_damped),
+    );
+    model.insert(
+        "partial.bridge_gamma".into(),
+        f32s(&[K, PS, PQ, PP], &bridge_gamma),
+    );
+    model.insert(
+        "soundboard.freq_hz".into(),
+        f32s(
+            &[PM],
+            &[50.0, 125.0, 300.0, 500.0, 900.0, 1500.0, 3000.0, 6000.0],
+        ),
+    );
+    model.insert("soundboard.sigma".into(), f32s(&[PM], &[12.0; PM]));
+    model.insert(
+        "soundboard.bridge_mu".into(),
+        f32s(
+            &[PM],
+            &(0..PM)
+                .map(|m| if m < PMC { 0.25 } else { 0.0 })
+                .collect::<Vec<_>>(),
+        ),
+    );
+    model.insert(
+        "soundboard.out_gain".into(),
+        f32s(&[C, PM, 2], &[0.1; C * PM * 2]),
+    );
+    model.insert("attack.velocities".into(), f32s(&[2], &[40.0, 100.0]));
+    model.insert("attack.keys".into(), u8s(&[3], &[36, 60, 96]));
+    model.insert(
+        "attack.band_hz".into(),
+        f32s(&[3], &[100.0, 1000.0, 8000.0]),
+    );
+    model.insert(
+        "attack.power_db".into(),
+        f32s(&[2, 3, C, 3, 5], &[-40.0; 2 * 3 * C * 3 * 5]),
+    );
+    model.insert("noise.band_hz".into(), f32s(&[3], &[100.0, 1000.0, 8000.0]));
+    model.insert("noise.release_keys".into(), u8s(&[3], &[36, 60, 96]));
+    model.insert(
+        "noise.release_power_db".into(),
+        f32s(&[3, C, 3, 4], &[-50.0; 3 * C * 3 * 4]),
+    );
+    model.insert(
+        "noise.pedal_down_power_db".into(),
+        f32s(&[C, 3, 5], &[-55.0; C * 3 * 5]),
+    );
+    model.insert(
+        "noise.pedal_up_power_db".into(),
+        f32s(&[C, 3, 4], &[-58.0; C * 3 * 4]),
+    );
+    model.insert(
+        "noise.pedal_breath_excite_db".into(),
+        f32s(&[K, PS, PQ, PP], &breath),
+    );
+
+    let mut golden = BTreeMap::new();
+    golden.insert(
+        "events.sample".into(),
+        u32s(&[6], &[0, 10, 50, 100, 150, 200]),
+    );
+    golden.insert("events.kind".into(), u8s(&[6], &[6, 1, 5, 7, 2, 5]));
+    golden.insert("events.key".into(), u8s(&[6], &[0, 60, 0, 0, 60, 0]));
+    golden.insert(
+        "events.velocity".into(),
+        f32s(&[6], &[1.0, 80.0, 0.5, 1.0, 0.0, 0.0]),
+    );
+    golden.insert("output".into(), f32s(&[480, 2], &[0.0; 960]));
+
+    Fixture {
+        model,
+        golden,
+        manifest: PHYS_MANIFEST.parse().unwrap(),
+        generate_table: true,
+    }
+}
+
+#[test]
+fn physical_v7_model_loads_and_refuses_invalid() {
+    let fx = physical_fixture();
+    let m = fx.model().unwrap();
+    assert!(m.manifest().is_physical());
+    assert!(m.measured().is_none());
+    let pm = m.manifest().physical().unwrap();
+    let dp = m.physical().unwrap();
+    assert_eq!((pm.soundboard_modes, pm.coupled_soundboard_modes), (8, 2));
+    assert_eq!(dp.n_strings().at(&[0]), 1);
+    assert_eq!(dp.n_strings().at(&[10]), 2);
+    assert_eq!(dp.n_strings().at(&[39]), 3);
+    assert_eq!(
+        m.attack().unwrap().velocities().unwrap().data(),
+        &[40.0, 100.0]
+    );
+    let g = fx.golden().unwrap();
+    assert_eq!(g.events()[0].kind, EventKind::SoftTravel);
+    assert_eq!(g.events()[2].kind, EventKind::SustainTravel);
+    assert_eq!(g.events()[3].kind, EventKind::Sostenuto);
+
+    let broken: &[Mutation] = &[
+        |f| {
+            f.manifest
+                .insert("excitation".into(), toml::Value::Table(toml::Table::new()));
+        },
+        |f| {
+            f.manifest.insert("polarisations".into(), 1.into());
+        },
+        |f| {
+            f.manifest
+                .insert("coupled_soundboard_modes".into(), 9.into());
+        },
+        |f| {
+            f.manifest["velocity"]["v_max"] = 0.05.into();
+        },
+        |f| {
+            f.manifest["bridge"]["y0"] = (-0.1).into();
+        },
+        |f| {
+            f.model.get_mut("key.n_strings").unwrap().bytes[0] = 0;
+        },
+        |f| f.set_f32("key.felt_p", &[0], 1.0),
+        |f| f.set_f32("key.strike_pos", &[0], 0.5),
+        |f| f.set_f32("key.uc_felt_scale", &[0], 1.1),
+        |f| {
+            let mut np = vec![0u16; K * 3];
+            for i in 0..K * 3 {
+                let b = &f.model["string.n_partials"].bytes[2 * i..2 * i + 2];
+                np[i] = u16::from_le_bytes([b[0], b[1]]);
+            }
+            np[1] = 1; // key 0 has 1 string, so string 2 must be 0
+            f.model
+                .insert("string.n_partials".into(), u16s(&[K, 3], &np));
+        },
+        |f| f.set_f32("partial.freq_hz", &[0, 1, 0, 0], 100.0),
+        |f| f.set_f32("partial.sigma_damped", &[0, 0, 0, 0], 0.05),
+        |f| f.set_f32("soundboard.bridge_mu", &[2], 0.1),
+        |f| {
+            f.model.remove("attack.velocities");
+        },
+        |f| {
+            f.model
+                .insert("attack.velocities".into(), f32s(&[2], &[100.0, 40.0]));
+        },
+    ];
+    for (i, mutate) in broken.iter().enumerate() {
+        let mut f = physical_fixture();
+        mutate(&mut f);
+        assert!(f.model().is_err(), "accepted invalid physical case {i}");
+    }
+
+    let mut bad_g = physical_fixture();
+    bad_g.golden.insert(
+        "events.velocity".into(),
+        f32s(&[6], &[1.0, 80.0, 1.5, 1.0, 0.0, 0.0]),
+    );
+    assert!(bad_g.golden().is_err(), "accepted sustain travel > 1");
+}
+
+#[test]
+fn committed_physical_salamander_model_loads() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical/2026-12-08");
+    let m = PianoModelV7::load(&dir).expect("committed physical v7 model loads");
+    let man = m.manifest();
+    assert!(man.is_physical());
+    assert_eq!(
+        (
+            man.name.as_str(),
+            man.max_strings,
+            man.polarisations,
+            man.max_partials,
+            man.channels
+        ),
+        ("salamander-c5-physical", 3, 2, 60, 2)
+    );
+    let pm = man.physical().unwrap();
+    assert_eq!(
+        (pm.soundboard_modes, pm.coupled_soundboard_modes),
+        (334, 11)
+    );
+    let dp = m.physical().unwrap();
+    assert_eq!(dp.n_strings().at(&[0]), 1);
+    assert_eq!(dp.n_strings().at(&[10]), 2);
+    assert_eq!(dp.n_strings().at(&[39]), 3);
+    assert!(m.attack().is_some());
+    assert!(m.noises().is_some());
+    let g = PianoGolden::load(&dir, &m).expect("committed physical golden loads");
+    assert_eq!(g.events().len(), 25);
+    assert_eq!(g.output().shape(), &[96000, 2]);
+    let peak = g.output().data().iter().fold(0.0f32, |a, x| a.max(x.abs()));
+    assert!(peak > 0.5 && peak < 5.0, "physical golden peak {peak}");
 }
