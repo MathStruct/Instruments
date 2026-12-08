@@ -79,6 +79,8 @@ fn process_without_allocating(master: Option<&Master>) {
         (15, 60.0),
         (16, 6.0),
         (17, 200.0),
+        (18, 175.0),
+        (19, 50.0),
     ] {
         events.push(&ParamValueEvent::new(
             215,
@@ -100,6 +102,10 @@ fn process_without_allocating(master: Option<&Master>) {
     let mut pedal_up = EventBuffer::with_capacity(2);
     pedal_up.push(&MidiEvent::new(0, 0, [0xB0, 64, 0]));
     pedal_up.push(&MidiEvent::new(1, 0, [0xB0, 121, 0]));
+    let mut sweep = EventBuffer::with_capacity(3);
+    for (sample, travel) in [(16, 25), (32, 55), (48, 36)] {
+        sweep.push(&MidiEvent::new(sample, 0, [0xB0, 64, travel]));
+    }
     let empty = EventBuffer::new();
 
     let mut out = [vec![0f32; BLOCK], vec![0f32; BLOCK]];
@@ -133,6 +139,7 @@ fn process_without_allocating(master: Option<&Master>) {
         let input = match b {
             0 => &events,
             1 => &pedal_up,
+            12 => &sweep,
             _ => &empty,
         };
         match b {

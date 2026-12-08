@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_model_format::piano::PianoModelV5;
+use instruments_model_format::piano::PianoModelV6;
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 64;
@@ -24,8 +24,8 @@ fn render(e: &mut PianoEngine, n: usize, l: &mut [f32; BLOCK], r: &mut [f32; BLO
 
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5/2026-12-07-r4");
-    let model = PianoModelV5::load(&dir).expect("model");
+        .join("../../models/piano/salamander-c5/2026-12-08");
+    let model = PianoModelV6::load(&dir).expect("model");
     let mut e = PianoEngine::new(&model).expect("engine");
     e.prepare(RATE, BLOCK);
     let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);

@@ -1,10 +1,10 @@
-//! The engine's own copy of a v5 model: per key, the list of its modes with everything the
+//! The engine's own copy of a v6 model: per key, the list of its modes with everything the
 //! engine needs, independent of the sample rate. Built off the audio thread from
-//! `instruments_model_format::piano::PianoModelV5` (T-015), which has already validated it.
+//! `instruments_model_format::piano::PianoModelV6` (T-015), which has already validated it.
 
-use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, PianoModelV5};
+use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, PianoModelV6};
 
-use super::attack::AttackModel;
+use super::attack::{AttackModel, NoisesModel};
 
 /// Why a model cannot be played by this engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +60,8 @@ pub struct KeyModel {
     /// Per mode, its partial number (1 = the fundamental), for edits by partial (T-047).
     /// Empty means every mode counts as partial 1.
     pub partial: Vec<u16>,
+    /// Per-mode pedal-down string excitation in dB. Empty for models without noises.
+    pub breath_excite_db: Vec<f32>,
 }
 
 /// The rate-independent model the engine plays.
@@ -75,11 +77,13 @@ pub struct PianoModel {
     pub below_first_db_per_velocity: f64,
     /// The parametric attack (format v5, T-063), if the model has one.
     pub attack: Option<AttackModel>,
+    /// Mechanical noise envelopes and trigger settings, if present.
+    pub noises: Option<NoisesModel>,
 }
 
 impl PianoModel {
     /// Copies a validated v5 model into the engine's layout. Allocates.
-    pub fn new(m: &PianoModelV5) -> Result<Self, ModelError> {
+    pub fn new(m: &PianoModelV6) -> Result<Self, ModelError> {
         let man = m.manifest();
         let (s_n, q_n, v_n, c_n) = (
             man.max_strings,
@@ -131,9 +135,16 @@ impl PianoModel {
                     .iter()
                     .map(|&(_, _, n)| man.excitation.partial_tilt(slope, n + 1))
                     .collect();
+                let breath_excite_db = m.noises().map_or_else(Vec::new, |noises| {
+                    index
+                        .iter()
+                        .map(|&(s, q, n)| noises.pedal_breath_excite_db().at(&[k, s, q, n]))
+                        .collect()
+                });
                 KeyModel {
                     has_damper: m.has_damper().at(&[k]) == 1,
                     modes,
+                    breath_excite_db,
                     excite_db,
                     tilt_db_per_velocity,
                     contact_s: (0..v_n)
@@ -167,6 +178,25 @@ impl PianoModel {
                     power_db: a.power_db().data().to_vec(),
                 }
             }),
+            noises: m
+                .noises()
+                .zip(man.noises.as_ref())
+                .map(|(n, spec)| NoisesModel {
+                    bands: n.band_hz().data().iter().map(|&f| f64::from(f)).collect(),
+                    release_keys: n.release_keys().data().to_vec(),
+                    step_s: spec.step_s,
+                    channels: c_n,
+                    release_points: n.release_power_db().shape()[3],
+                    release_power_db: n.release_power_db().data().to_vec(),
+                    pedal_down_points: n.pedal_down_power_db().shape()[2],
+                    pedal_down_power_db: n.pedal_down_power_db().data().to_vec(),
+                    pedal_up_points: n.pedal_up_power_db().shape()[2],
+                    pedal_up_power_db: n.pedal_up_power_db().data().to_vec(),
+                    release_vel_track: spec.release_vel_track,
+                    release_hold_decay_db_per_s: spec.release_hold_decay_db_per_s,
+                    release_max_hold_decay_db: spec.release_max_hold_decay_db,
+                    pedal_breath_rise_s: spec.pedal_breath_rise_s,
+                }),
         })
     }
 
@@ -229,6 +259,7 @@ mod tests {
             layers: vec![40.0, 60.5, 92.5, 124.0],
             below_first_db_per_velocity: slope,
             attack: None,
+            noises: None,
         }
     }
 
@@ -257,8 +288,8 @@ mod tests {
     #[test]
     fn committed_model_tilts_each_mode_by_its_partial_number() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-07-r4");
-        let file = PianoModelV5::load(&dir).unwrap();
+            .join("../../models/piano/salamander-c5/2026-12-08");
+        let file = PianoModelV6::load(&dir).unwrap();
         let m = PianoModel::new(&file).unwrap();
         // (MIDI key, s)
         for (midi, slope) in [

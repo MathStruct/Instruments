@@ -27,8 +27,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
 - **T-029** Quality levels and cost settings — after T-008, T-025
 - **T-030** Settings export/import from the GUI — after T-019, T-020
-- **T-057** Mechanical noises: release, pedal, key-bottom and hammer-knock noises — after T-010
-- **T-058** Physical strings: `model = "physical"`, format v6, fitted in Julia, from T-012's modal soundboard design — after T-035
+- **T-058** Physical strings: `model = "physical"`, format v7, fitted in Julia, from T-012's modal soundboard design — after T-035
 - **T-059** Coupled nonlinear hammer in the engine — after T-058
 - **T-060** Phantom partials in the bass — after T-059
 - **T-061** Fit and validate (M5): differentiable refinement, MAESTRO validation — after T-058, T-022
@@ -56,3 +55,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: MAPS checksums ([[t-014-dataset-download-scripts|T-014]]): registered 2026-12-04, waiting for the access mail; then download ENSTDkCl + ENSTDkAm (ISOL) into `data/maps/`, `download.jl record maps`, paste into `data-sources.toml`.
 - Maintainer: listen to T-066's MAESTRO excerpts in `data/t066/excerpts/*_pair.wav` ([[t-066-performance-error-measure|T-066]]): `onset`, `after_release`, `pedal_down`, `notes_8plus`, `soft_pedal` (recording → 0.6 s silence → render), and confirm whether T-065's refreshed demos click.
 - Maintainer: listen to T-056's clips in `data/t056/*.wav` ([[t-056-sympathetic-resonance|T-056]]): single C4 up vs down, C-major chord up/half/down, silent-key C4 over staccato C3, sostenuto under staccato, and judge default *Sympathetic resonance* (100 %, $\eta_0 = 0.25$) vs stronger (up to 200 %) in the plugin and refreshed demos.
+- Maintainer: listen to T-057's clips in `data/t057/*.wav` ([[t-057-mechanical-noises|T-057]]): `pedal_down_then_up.wav`, `releases_off_then_on.wav`, `repeated_c4.wav`, and judge default *Key release noise* (id 18, 100 %) and *Pedal noise* (id 19, 100 %) in the plugin and refreshed demos.

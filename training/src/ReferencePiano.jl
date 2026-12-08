@@ -45,7 +45,7 @@ using ..Attack: BandFilter, xorshift32, noise_value, noise_seed, band_filter, ba
 export SampleFit, PianoTables, Event, expand, render_events, excitation_db, onset_s, joint_theta,
        sample_amplitudes, mode_freq, ON, OFF, PEDAL_DOWN, PEDAL_UP, piano_tensors, golden_events,
        DAMPED_T60, FIRST_KEY, NKEYS, piano_manifest, golden_tensors, contact_s, contact_share,
-       hann_rise, with_contact, AttackTable, with_attack, attack_db
+       hann_rise, with_contact, AttackTable, with_attack, attack_db, NoisesTable, with_noises, release_db
 
 const FIRST_KEY = 21
 const NKEYS = 88
@@ -165,6 +165,29 @@ struct AttackTable
 end
 
 """
+    NoisesTable(bands, release_keys, step, release_power_db, pedal_down_power_db, pedal_up_power_db,
+                pedal_breath_excite_db, release_vel_track, release_hold_decay_db_per_s,
+                release_max_hold_decay_db, pedal_breath_rise_s)
+
+T-057's mechanical noises: key-release, pedal-down thump, pedal-up thump (band powers in dB re
+unit-power noise on the shared filterbank `bands`) plus physical pedal-down string breath
+`pedal_breath_excite_db` [K, S, Q, P].
+"""
+struct NoisesTable
+    bands::Vector{Float64}
+    release_keys::Vector{Int}
+    step::Float64
+    release_power_db::Array{Float64,4}        # [Kr, C, B, Tr]
+    pedal_down_power_db::Array{Float64,3}     # [C, B, Tpd]
+    pedal_up_power_db::Array{Float64,3}       # [C, B, Tpu]
+    pedal_breath_excite_db::Array{Float64,4}  # [K, S, Q, P]
+    release_vel_track::Float64
+    release_hold_decay_db_per_s::Float64
+    release_max_hold_decay_db::Float64
+    pedal_breath_rise_s::Float64
+end
+
+"""
 The expanded instrument. Arrays over keys `k = 1 … 88` (MIDI `20 + k`), components
 `s = 1 … 3`, partials `n = 1 … pmax`, velocity layers `v`, channels `c`; entries beyond
 `npart[k]` are zero.
@@ -182,20 +205,28 @@ struct PianoTables
     out_gain::Array{ComplexF64,4}       # [C, K, S, P] G_c
     contact::Matrix{Float64}            # [V, K] hammer contact time T_c (s); 0 = impulse
     attack::Union{Nothing,AttackTable}  # T-063: the knock and ring as band noise; nothing = none
+    noises::Union{Nothing,NoisesTable}  # T-057: release & pedal noises; nothing = none
 end
 
 PianoTables(fs_ref, layer_vel, layers, npart, has_damper, freq, decay, damped, excite_db, out_gain, contact) =
-    PianoTables(fs_ref, layer_vel, layers, npart, has_damper, freq, decay, damped, excite_db, out_gain, contact, nothing)
+    PianoTables(fs_ref, layer_vel, layers, npart, has_damper, freq, decay, damped, excite_db, out_gain, contact, nothing, nothing)
+PianoTables(fs_ref, layer_vel, layers, npart, has_damper, freq, decay, damped, excite_db, out_gain, contact, attack) =
+    PianoTables(fs_ref, layer_vel, layers, npart, has_damper, freq, decay, damped, excite_db, out_gain, contact, attack, nothing)
 
 "The tables `T` with the attack `A` (T-063; `nothing` for none)."
 with_attack(T, A::Union{Nothing,AttackTable}) =
     PianoTables(T.fs_ref, T.layer_vel, T.layers, T.npart, T.has_damper, T.freq, T.decay, T.damped,
-                T.excite_db, T.out_gain, T.contact, A)
+                T.excite_db, T.out_gain, T.contact, A, T.noises)
+
+"The tables `T` with mechanical noises `N` (T-057; `nothing` for none)."
+with_noises(T, N::Union{Nothing,NoisesTable}) =
+    PianoTables(T.fs_ref, T.layer_vel, T.layers, T.npart, T.has_damper, T.freq, T.decay, T.damped,
+                T.excite_db, T.out_gain, T.contact, T.attack, N)
 
 "The tables `T` with the contact times `contact` [V, K] (s)."
 with_contact(T::PianoTables, contact::AbstractMatrix) =
     PianoTables(T.fs_ref, T.layer_vel, T.layers, T.npart, T.has_damper, T.freq, T.decay, T.damped,
-                T.excite_db, T.out_gain, Matrix{Float64}(contact), T.attack)
+                T.excite_db, T.out_gain, Matrix{Float64}(contact), T.attack, T.noises)
 
 nchannels(T::PianoTables) = size(T.out_gain, 1)
 "Number of components (strings S of the model file): 3, or 4 with T-062's fast one."
@@ -484,6 +515,29 @@ function attack_db(T::PianoTables, key, vel)
     return (1 - w) .* at_key(j) .+ w .* at_key(j + 1)
 end
 
+"Key-release band powers [C, B, Tr] (dB) at MIDI `key`, strike velocity `vel` (0..127), and hold time `hold_s` (s)."
+function release_db(T::PianoTables, key, vel, hold_s)
+    N = T.noises
+    N === nothing && throw(ArgumentError("the tables have no mechanical noises"))
+    kn = N.release_keys
+    P = N.release_power_db
+    base = if key <= kn[1]
+        P[1, :, :, :]
+    elseif key >= kn[end]
+        P[end, :, :, :]
+    else
+        jk = findlast(<=(key), kn)
+        wk = (key - kn[jk]) / (kn[jk+1] - kn[jk])
+        (1 - wk) .* P[jk, :, :, :] .+ wk .* P[jk+1, :, :, :]
+    end
+    vn = clamp(vel / 127.0, 0.0, 1.0)
+    vt = N.release_vel_track
+    amp_vel = (1.0 - vt) + vt * vn * vn
+    hold_atten = min(N.release_hold_decay_db_per_s * max(hold_s, 0.0), N.release_max_hold_decay_db)
+    dyn_db = 20.0 * log10(max(amp_vel, 1e-12)) - hold_atten
+    return base .+ dyn_db
+end
+
 "The running integral of a Hann pulse on [0, 1]: ``C(x) = x - \\sin(2\\pi x)/(2\\pi)``, clamped."
 hann_rise(x) = x <= 0 ? 0.0 : x >= 1 ? 1.0 : x - sinpi(2x) / (2π)
 
@@ -531,6 +585,8 @@ mutable struct KeyState
     struck::Bool
     held::Bool
     damped::Bool
+    strike_vel::Float64      # MIDI velocity of last NoteOn (T-057)
+    hold_samples::Int        # samples held since last NoteOn (T-057)
 end
 
 # delta-form coefficient c = e^{(−σ + iω)/fs} − 1, without cancellation (as NoteFit.resonate!)
@@ -579,54 +635,123 @@ function advance!(y, ks::KeyState, T::PianoTables, i, a, b, fs)
     return nothing
 end
 
-# T-063: the attack's voices (one per key) and its noise bands per channel
+# T-063 + T-057: shared noise filterbank for attack, key-release, pedal-down, and pedal-up voices
 mutable struct AttackState
-    n::Vector{Int}                  # [K] samples since the strike, −1 = silent
-    p::Array{Float64,4}             # [K, C, B, T] power (linear)
+    has_attack::Bool
+    n::Vector{Int}                  # [K] attack samples since strike, −1 = silent
+    p::Array{Float64,4}             # [K, C, B, Ta] attack power (linear)
     L::Vector{Float64}              # [K] hammer contact length (samples; ≤ 0 = none), T-065
+    att_nend::Float64
+    att_step_n::Float64
+    has_noises::Bool
+    rel_n::Vector{Int}              # [K] release samples since note-off, −1 = silent
+    rel_p::Array{Float64,4}         # [K, C, B, Tr] release power (linear)
+    rel_nend::Float64
+    pd_n::Int                       # pedal-down voice sample counter, −1 = silent
+    pd_p::Array{Float64,3}          # [C, B, Tpd]
+    pd_nend::Float64
+    pu_n::Int                       # pedal-up voice sample counter, −1 = silent
+    pu_p::Array{Float64,3}          # [C, B, Tpu]
+    pu_nend::Float64
+    noise_step_n::Float64
     bands::Vector{Int}              # the bands played at this rate
     filters::Vector{BandFilter}     # [B]
     st::Array{Float64,3}            # [4, C, B] filter states
     rng::Matrix{UInt32}             # [C, B] generator states
-    nend::Float64                   # a voice sounds while n < nend
-    step_n::Float64                 # time step in samples
 end
 
-function AttackState(A::AttackTable, nch, fs)
-    B = length(A.bands); Tn = size(A.power_db, 5)
-    return AttackState(fill(-1, NKEYS), zeros(NKEYS, nch, B, Tn), zeros(NKEYS), [b for b in 1:B if band_active(A.bands[b], fs)],
-                       [band_filter(fc, fs) for fc in A.bands], zeros(4, nch, B),
-                       [noise_seed(c, b) for c in 1:nch, b in 1:B], (Tn - 1) * A.step * fs, A.step * fs)
+function AttackState(A::Union{Nothing,AttackTable}, N::Union{Nothing,NoisesTable}, nch, fs)
+    band_hz = A !== nothing ? A.bands : N.bands
+    B = length(band_hz)
+    Ta = A === nothing ? 0 : size(A.power_db, 5)
+    att_step_n = A === nothing ? 1.0 : A.step * fs
+    att_nend = A === nothing ? 0.0 : (Ta - 1) * att_step_n
+    Tr = N === nothing ? 0 : size(N.release_power_db, 4)
+    Tpd = N === nothing ? 0 : size(N.pedal_down_power_db, 3)
+    Tpu = N === nothing ? 0 : size(N.pedal_up_power_db, 3)
+    noise_step_n = N === nothing ? 1.0 : N.step * fs
+    return AttackState(
+        A !== nothing,
+        fill(-1, NKEYS), zeros(NKEYS, nch, B, max(Ta, 0)), zeros(NKEYS), att_nend, att_step_n,
+        N !== nothing,
+        fill(-1, NKEYS), zeros(NKEYS, nch, B, max(Tr, 0)), N === nothing ? 0.0 : (Tr - 1) * noise_step_n,
+        -1, N === nothing ? zeros(nch, B, 0) : exp10.(N.pedal_down_power_db ./ 10), N === nothing ? 0.0 : (Tpd - 1) * noise_step_n,
+        -1, N === nothing ? zeros(nch, B, 0) : exp10.(N.pedal_up_power_db ./ 10), N === nothing ? 0.0 : (Tpu - 1) * noise_step_n,
+        noise_step_n,
+        [b for b in 1:B if band_active(band_hz[b], fs)],
+        [band_filter(fc, fs) for fc in band_hz],
+        zeros(4, nch, B),
+        [noise_seed(c, b) for c in 1:nch, b in 1:B],
+    )
 end
 
 # T-065: a voice's power factor at `n` samples since its strike, over a contact `L` samples long
 attack_gate(n, L) = L > 0 && n < L ? hann_rise(n / L)^2 : 1.0
 
-# the attack over samples a:b (1-based); a sample with no voice sounding advances nothing
+# the shared noise filterbank over samples a:b (1-based); a sample with no voice sounding advances nothing
 function attack_span!(y, S::AttackState, a, b)
-    nch = size(S.p, 2)
-    live = Int[]
+    nch = size(S.rng, 1)
+    live_att = Int[]
+    live_rel = Int[]
     @inbounds for t in a:b
-        empty!(live)
-        for i in 1:NKEYS
-            S.n[i] >= 0 && push!(live, i)
+        empty!(live_att); empty!(live_rel)
+        if S.has_attack
+            for i in 1:NKEYS
+                S.n[i] >= 0 && push!(live_att, i)
+            end
         end
-        isempty(live) && continue
+        if S.has_noises
+            for i in 1:NKEYS
+                S.rel_n[i] >= 0 && push!(live_rel, i)
+            end
+        end
+        pd_on = S.has_noises && S.pd_n >= 0
+        pu_on = S.has_noises && S.pu_n >= 0
+        if isempty(live_att) && isempty(live_rel) && !pd_on && !pu_on
+            continue
+        end
         for c in 1:nch, bi in S.bands
             fl = S.filters[bi]
             S.rng[c, bi] = xorshift32(S.rng[c, bi])
             z = filter_step!(view(S.st, :, c, bi), fl, noise_value(S.rng[c, bi]))
             pw = 0.0
-            for i in live
-                u = S.n[i] / S.step_n
+            for i in live_att
+                u = S.n[i] / S.att_step_n
                 m = floor(Int, u); r = u - m
                 pw += attack_gate(S.n[i], S.L[i]) * ((1 - r) * S.p[i, c, bi, m+1] + r * S.p[i, c, bi, m+2])
             end
+            for i in live_rel
+                u = S.rel_n[i] / S.noise_step_n
+                m = floor(Int, u); r = u - m
+                pw += (1 - r) * S.rel_p[i, c, bi, m+1] + r * S.rel_p[i, c, bi, m+2]
+            end
+            if pd_on
+                u = S.pd_n / S.noise_step_n
+                m = floor(Int, u); r = u - m
+                pw += (1 - r) * S.pd_p[c, bi, m+1] + r * S.pd_p[c, bi, m+2]
+            end
+            if pu_on
+                u = S.pu_n / S.noise_step_n
+                m = floor(Int, u); r = u - m
+                pw += (1 - r) * S.pu_p[c, bi, m+1] + r * S.pu_p[c, bi, m+2]
+            end
             y[t, c] += sqrt(pw) * fl.scale * z
         end
-        for i in live
+        for i in live_att
             S.n[i] += 1
-            S.n[i] < S.nend || (S.n[i] = -1)
+            S.n[i] < S.att_nend || (S.n[i] = -1)
+        end
+        for i in live_rel
+            S.rel_n[i] += 1
+            S.rel_n[i] < S.rel_nend || (S.rel_n[i] = -1)
+        end
+        if pd_on
+            S.pd_n += 1
+            S.pd_n < S.pd_nend || (S.pd_n = -1)
+        end
+        if pu_on
+            S.pu_n += 1
+            S.pu_n < S.pu_nend || (S.pu_n = -1)
         end
     end
     return nothing
@@ -645,10 +770,10 @@ function render_events(T::PianoTables, events::AbstractVector{Event}, nsamples::
     y = zeros(nsamples, nch)
     P = pmax(T)
     S = ncomp(T)
-    st = [KeyState(zeros(S, P), zeros(S, P), zeros(S, P), zeros(S, P), 0, 0.0, false, false, false)
+    st = [KeyState(zeros(S, P), zeros(S, P), zeros(S, P), zeros(S, P), 0, 0.0, false, false, false, 0.0, 0)
           for _ in 1:NKEYS]
     pedal = false
-    att = T.attack === nothing ? nothing : AttackState(T.attack, nch, fs)
+    att = (T.attack === nothing && T.noises === nothing) ? nothing : AttackState(T.attack, T.noises, nch, fs)
     ev = sort(collect(events); by = e -> e.t, alg = Base.Sort.DEFAULT_STABLE)
     t = 0
     j = 1
@@ -672,17 +797,64 @@ function render_events(T::PianoTables, events::AbstractVector{Event}, nsamples::
                     ks.k = 0
                 end
                 ks.struck = true; ks.held = true
-                if att !== nothing                             # T-063: the attack's voice (re)starts,
+                ks.strike_vel = e.vel; ks.hold_samples = 0
+                if att !== nothing && att.has_attack           # T-063: the attack's voice (re)starts,
                     att.p[i, :, :, :] .= exp10.(attack_db(T, e.key, e.vel) ./ 10)
                     att.n[i] = 0
                     att.L[i] = ks.L                            # rising with the contact (T-065)
                 end
             elseif e.kind == OFF
-                st[e.key-FIRST_KEY+1].held = false
+                i = e.key - FIRST_KEY + 1
+                ks = st[i]
+                if ks.held
+                    ks.held = false
+                    if att !== nothing && att.has_noises
+                        att.rel_p[i, :, :, :] .= exp10.(release_db(T, e.key, ks.strike_vel, ks.hold_samples / fs) ./ 10)
+                        att.rel_n[i] = 0
+                    end
+                end
             elseif e.kind == PEDAL_DOWN
-                pedal = true
+                if !pedal
+                    pedal = true
+                    if att !== nothing && att.has_noises
+                        att.pd_n = 0
+                        N = T.noises
+                        Lb = N.pedal_breath_rise_s * fs
+                        Eb = N.pedal_breath_excite_db
+                        for i in 1:NKEYS
+                            (T.has_damper[i] && !st[i].held && !(st[i].struck && st[i].k < contact_steps(st[i].L))) || continue
+                            any_b = false
+                            ks = st[i]
+                            for s in 1:S, n in 1:npart_of(T, i, s)
+                                edb = Eb[i, s, 1, n]
+                                edb > -199.0 || continue
+                                amp = exp10(edb / 20)
+                                if Lb <= 0
+                                    ks.zr[s, n] += amp
+                                else
+                                    ks.ur[s, n] += amp
+                                end
+                                any_b = true
+                            end
+                            if any_b
+                                ks.struck = true
+                                if Lb > 0
+                                    ks.L = Lb; ks.k = 0
+                                else
+                                    ks.L = 0.0; ks.k = typemax(Int) ÷ 2
+                                end
+                            end
+                        end
+                    end
+                end
             elseif e.kind == PEDAL_UP
-                pedal = false
+                if pedal
+                    pedal = false
+                    if att !== nothing && att.has_noises
+                        att.pd_n = -1
+                        att.pu_n = 0
+                    end
+                end
             end
             j += 1
         end
@@ -690,8 +862,10 @@ function render_events(T::PianoTables, events::AbstractVector{Event}, nsamples::
             ks.damped = T.has_damper[i] && !ks.held && !pedal
         end
         stop = j <= length(ev) ? min(nsamples, ev[j].t) : nsamples
+        span_len = stop - t
         for (i, ks) in enumerate(st)
             ks.struck && advance!(y, ks, T, i, t + 1, stop, fs)
+            ks.held && (ks.hold_samples += span_len)
         end
         att === nothing || attack_span!(y, att, t + 1, stop)
         t = stop
@@ -782,6 +956,19 @@ function piano_tensors(T::PianoTables, C::Curves; extra_curves = Dict{String,Any
         d["attack.band_hz"] = Float32.(T.attack.bands)
         d["attack.power_db"] = Float32.(T.attack.power_db)
     end
+    if T.noises !== nothing
+        N = T.noises
+        d["noise.band_hz"] = Float32.(N.bands)
+        d["noise.release_keys"] = UInt8.(N.release_keys)
+        d["noise.release_power_db"] = Float32.(N.release_power_db)
+        d["noise.pedal_down_power_db"] = Float32.(N.pedal_down_power_db)
+        d["noise.pedal_up_power_db"] = Float32.(N.pedal_up_power_db)
+        pb = Float32.(N.pedal_breath_excite_db)
+        for i in 1:K, s in 1:S
+            pb[i, s, :, npart_of(T, i, s)+1:end] .= 0
+        end
+        d["noise.pedal_breath_excite_db"] = pb
+    end
     curves = Dict("cents_et" => k -> evalseg(C.tuning["cents_et"]["segments"], k),
                   "log10_B" => k -> evalseg(C.tuning["log10_B"]["segments"], k))
     for (j, n) in enumerate(("log_alpha_s", "log_beta_s", "log_alpha_d", "log_beta_d"))
@@ -805,7 +992,7 @@ golden file is written.
 function piano_manifest(T::PianoTables; name, model_version, channel_names, license, sources, fit,
         golden = nothing, damper = Dict("placeholder" => true, "damped_t60_s" => DAMPED_T60))
     m = Dict{String,Any}(
-        "format" => "piano-modal", "format_version" => 5, "model" => "measured-modal",
+        "format" => "piano-modal", "format_version" => 6, "model" => "measured-modal",
         "name" => name, "model_version" => model_version, "units" => "SI",
         "reference_rate_hz" => round(Int, T.fs_ref),
         "keys" => Dict("first_midi" => FIRST_KEY, "count" => NKEYS),
@@ -821,6 +1008,17 @@ function piano_manifest(T::PianoTables; name, model_version, channel_names, lice
         "license" => license, "sources" => sources, "fit" => fit)
     golden === nothing || (m["golden"] = golden)
     T.attack === nothing || (m["attack"] = Dict("kind" => "noise_bands", "step_s" => T.attack.step))
+    if T.noises !== nothing
+        N = T.noises
+        m["noises"] = Dict(
+            "kind" => "noise_bands",
+            "step_s" => N.step,
+            "release_vel_track" => N.release_vel_track,
+            "release_hold_decay_db_per_s" => N.release_hold_decay_db_per_s,
+            "release_max_hold_decay_db" => N.release_max_hold_decay_db,
+            "pedal_breath_rise_s" => N.pedal_breath_rise_s,
+        )
+    end
     return m
 end
 

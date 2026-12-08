@@ -1,11 +1,11 @@
-//! T-015, T-042, T-050, T-035, T-063: the v5 piano model file. A small valid model built in memory loads; every validation
+//! T-015, T-042, T-050, T-035, T-063: the v6 piano model file. A small valid model built in memory loads; every validation
 //! rule refuses one broken fixture with `Error::Invalid` (or `Error::Manifest` for schema
 //! errors); the committed `salamander-c5` model and its golden vectors load.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV5};
+use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV6};
 use instruments_model_format::{Error, Result};
 use safetensors::Dtype;
 use safetensors::tensor::TensorView;
@@ -17,6 +17,7 @@ const P: usize = 4;
 const V: usize = 2;
 const C: usize = 2;
 
+#[derive(Clone)]
 struct Tensor {
     dtype: Dtype,
     shape: Vec<usize>,
@@ -67,7 +68,7 @@ struct Fixture {
 
 const MANIFEST: &str = r#"
 format = "piano-modal"
-format_version = 5
+format_version = 6
 model = "measured-modal"
 name = "small"
 model_version = "2026-12-01"
@@ -244,8 +245,8 @@ impl Fixture {
         toml::to_string(&m).unwrap()
     }
 
-    fn model(&self) -> Result<PianoModelV5> {
-        PianoModelV5::from_bytes(&self.manifest_text(), &serialize(&self.model))
+    fn model(&self) -> Result<PianoModelV6> {
+        PianoModelV6::from_bytes(&self.manifest_text(), &serialize(&self.model))
     }
 
     fn golden(&self) -> Result<PianoGolden> {
@@ -304,8 +305,8 @@ fn small_model_loads() {
             e.tilt_at(midi)
         );
     }
-    assert_eq!(PianoModelV5::key_index(21), Some(0));
-    assert_eq!(PianoModelV5::key_index(109), None);
+    assert_eq!(PianoModelV6::key_index(21), Some(0));
+    assert_eq!(PianoModelV6::key_index(109), None);
     let g = fx.golden().unwrap();
     assert_eq!(g.events().len(), 4);
     assert_eq!(g.events()[1].kind, EventKind::NoteOn);
@@ -375,6 +376,9 @@ const BROKEN: &[(&str, bool, Mutation)] = &[
     }),
     ("version 4", false, |f| {
         f.manifest.insert("format_version".into(), 4.into());
+    }),
+    ("version 5", false, |f| {
+        f.manifest.insert("format_version".into(), 5.into());
     }),
     // T-063: the attack
     ("attack table without tensors", false, |f| {
@@ -634,11 +638,12 @@ const EXPECT: &[(&str, &str)] = &[
     ),
     ("manifest/header mismatch", "[tensors] table"),
     ("wrong format", "format must be"),
-    ("wrong version", "format_version must be 5"),
-    ("version 1", "format_version must be 5"),
-    ("version 2", "format_version must be 5"),
-    ("version 3", "format_version must be 5"),
-    ("version 4", "format_version must be 5"),
+    ("wrong version", "format_version must be 6"),
+    ("version 1", "format_version must be 6"),
+    ("version 2", "format_version must be 6"),
+    ("version 3", "format_version must be 6"),
+    ("version 4", "format_version must be 6"),
+    ("version 5", "format_version must be 6"),
     (
         "attack table without tensors",
         "missing tensor `attack.power_db`",
@@ -846,19 +851,19 @@ fn malformed_safetensors_is_refused() {
     let mut bytes = serialize(&fx.model);
     bytes.truncate(bytes.len() - 1);
     assert!(matches!(
-        PianoModelV5::from_bytes(&fx.manifest_text(), &bytes),
+        PianoModelV6::from_bytes(&fx.manifest_text(), &bytes),
         Err(Error::SafeTensors { .. })
     ));
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r4")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-08")
 }
 
 #[test]
 fn committed_salamander_model_loads() {
     let dir = salamander();
-    let m = PianoModelV5::load(&dir).unwrap();
+    let m = PianoModelV6::load(&dir).unwrap();
     let man = m.manifest();
     assert_eq!(
         (man.name.as_str(), man.max_strings, man.polarisations),
@@ -924,7 +929,116 @@ fn committed_salamander_model_loads() {
 #[test]
 fn missing_directory_is_an_io_error() {
     assert!(matches!(
-        PianoModelV5::load(&salamander().join("nope")),
+        PianoModelV6::load(&salamander().join("nope")),
         Err(Error::Io { .. })
     ));
+}
+
+#[test]
+fn mechanical_noise_tables_are_optional_and_validated() {
+    fn fixture() -> Fixture {
+        let mut f = Fixture::small();
+        f.manifest.insert(
+            "noises".into(),
+            toml::Value::Table(
+                toml::from_str(
+                    r#"
+kind = "noise_bands"
+step_s = 0.01
+release_vel_track = 0.82
+release_hold_decay_db_per_s = 2.0
+release_max_hold_decay_db = 20.0
+pedal_breath_rise_s = 0.02
+"#,
+                )
+                .unwrap(),
+            ),
+        );
+        f.model
+            .insert("noise.band_hz".into(), f.model["attack.band_hz"].clone());
+        f.model
+            .insert("noise.release_keys".into(), u8s(&[2], &[36, 96]));
+        f.model.insert(
+            "noise.release_power_db".into(),
+            f32s(&[2, C, AB, 2], &[-40.0; 2 * C * AB * 2]),
+        );
+        for name in ["noise.pedal_down_power_db", "noise.pedal_up_power_db"] {
+            f.model
+                .insert(name.into(), f32s(&[C, AB, 2], &[-40.0; C * AB * 2]));
+        }
+        let shape = f.model["partial.freq_hz"].shape.clone();
+        f.model.insert(
+            "noise.pedal_breath_excite_db".into(),
+            f32s(&shape, &vec![0.0; shape.iter().product()]),
+        );
+        f
+    }
+    assert!(Fixture::small().model().unwrap().noises().is_none());
+    let f = fixture();
+    let m = f.model().unwrap();
+    let n = m.noises().unwrap();
+    assert_eq!(n.band_hz(), m.attack().unwrap().band_hz());
+    assert_eq!(n.release_keys().data(), &[36, 96]);
+    assert_eq!(n.release_power_db().shape(), &[2, C, AB, 2]);
+    assert_eq!(n.pedal_down_power_db().shape(), &[C, AB, 2]);
+    assert_eq!(n.pedal_up_power_db().shape(), &[C, AB, 2]);
+    assert_eq!(n.pedal_breath_excite_db().shape(), m.freq_hz().shape());
+
+    let broken: &[Mutation] = &[
+        |f| {
+            f.manifest.remove("noises");
+        },
+        |f| {
+            f.manifest["noises"]["kind"] = "samples".into();
+        },
+        |f| {
+            f.manifest["noises"]["step_s"] = 0.0.into();
+        },
+        |f| {
+            f.manifest["noises"]["release_vel_track"] = 1.01.into();
+        },
+        |f| {
+            f.manifest["noises"]["release_hold_decay_db_per_s"] = (-1.0).into();
+        },
+        |f| {
+            f.manifest["noises"]["release_max_hold_decay_db"] = 61.0.into();
+        },
+        |f| {
+            f.manifest["noises"]["pedal_breath_rise_s"] = 0.21.into();
+        },
+        |f| {
+            f.manifest["noises"]
+                .as_table_mut()
+                .unwrap()
+                .insert("extra".into(), true.into());
+        },
+        |f| {
+            f.model.remove("noise.pedal_up_power_db");
+        },
+        |f| f.set_f32("noise.band_hz", &[0], 101.0),
+        |f| {
+            f.model
+                .insert("noise.release_keys".into(), u8s(&[2], &[60, 59]));
+        },
+        |f| {
+            f.model
+                .insert("noise.release_keys".into(), u8s(&[2], &[20, 96]));
+        },
+        |f| {
+            f.model.insert(
+                "noise.release_power_db".into(),
+                f32s(&[2, C, AB, 1], &[0.0; 2 * C * AB]),
+            );
+        },
+        |f| f.set_f32("noise.release_power_db", &[1, 0, 0, 0], f32::NAN),
+        |f| f.set_f32("noise.pedal_down_power_db", &[0, 0, 0], f32::INFINITY),
+        |f| f.set_f32("noise.pedal_up_power_db", &[0, 0, 0], 61.0),
+        |f| f.set_f32("noise.pedal_breath_excite_db", &[0, 0, 0, 0], 61.0),
+        |f| f.set_f32("noise.pedal_breath_excite_db", &[87, 2, 0, 2], -200.0),
+    ];
+    for (i, mutate) in broken.iter().enumerate() {
+        let mut f = fixture();
+        mutate(&mut f);
+        assert!(f.model().is_err(), "accepted invalid noise case {i}");
+    }
 }

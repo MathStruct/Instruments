@@ -6,20 +6,20 @@ use std::sync::OnceLock;
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use instruments_dsp::piano::PianoModel;
 use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV5};
+use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV6};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: AllocDisabler = AllocDisabler;
 
 fn model_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-07-r4")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-08")
 }
 
-fn model() -> &'static (PianoModelV5, PianoGolden) {
-    static M: OnceLock<(PianoModelV5, PianoGolden)> = OnceLock::new();
+fn model() -> &'static (PianoModelV6, PianoGolden) {
+    static M: OnceLock<(PianoModelV6, PianoGolden)> = OnceLock::new();
     M.get_or_init(|| {
-        let m = PianoModelV5::load(&model_dir()).expect("committed model loads");
+        let m = PianoModelV6::load(&model_dir()).expect("committed model loads");
         let g = PianoGolden::load(&model_dir(), &m).expect("golden vectors load");
         (m, g)
     })
@@ -31,11 +31,11 @@ fn engine(rate: f64) -> PianoEngine {
     e
 }
 
-/// The engine without the parametric attack (T-063), for what the modes alone must satisfy:
-/// linearity, the contact's onset, the soft pedal's depth.
+/// The engine with only modal excitation, for linearity, contact onset and soft pedal depth.
 fn modal_engine(rate: f64) -> PianoEngine {
     let mut m = PianoModel::new(&model().0).expect("engine layout");
     m.attack = None;
+    m.noises = None;
     let mut e = PianoEngine::from_model(m);
     e.prepare(rate, 512);
     e
@@ -176,6 +176,8 @@ fn tail_energy(key: u8, release: &[Event], sympathetic: f32) -> f64 {
     // fallen by about 100 dB
     let mut e = engine(rate);
     e.set_sympathetic_amount(sympathetic);
+    e.set_pedal_noise_amount(0.0);
+    e.set_release_noise_amount(0.0);
     let y = render(&mut e, 64, 144_000, &events);
     energy(&y[0][134_400..])
 }
@@ -433,6 +435,13 @@ mod sympathetic_spec {
     use super::*;
 
     const RATES: [f64; 3] = [44_100.0, 48_000.0, 96_000.0];
+
+    fn engine(rate: f64) -> PianoEngine {
+        let mut engine = super::engine(rate);
+        engine.set_release_noise_amount(0.0);
+        engine.set_pedal_noise_amount(0.0);
+        engine
+    }
 
     fn span_energy(out: &[Vec<f32>; 2], from: usize, to: usize) -> f64 {
         energy(&out[0][from..to]) + energy(&out[1][from..to])
@@ -753,5 +762,253 @@ mod sympathetic_spec {
             keys_with_coupling >= 20,
             "only {keys_with_coupling} keys have coupled modes"
         );
+    }
+}
+
+#[test]
+fn pedal_noise_rings_without_showing_struck_keys() {
+    let mut e = engine(48_000.0);
+    e.event(Event::Sustain(1.0));
+    assert!(e.is_active());
+    assert_eq!(e.active_keys(), 0);
+    assert!(!e.key_states().any(|key| key.sounding));
+    let out = render(&mut e, 64, 4096, &[(64, Event::Sustain(0.0))]);
+    assert!(peak(&out[0][..64]) > 0.0);
+    assert!(peak(&out[0][64..]) > 0.0);
+    e.event(Event::AllNotesOff);
+    assert!(!e.is_active());
+    e.set_pedal_noise_amount(0.0);
+    e.event(Event::Sustain(1.0));
+    assert!(!e.is_active());
+    assert_eq!(peak(&render(&mut e, 64, 512, &[])[0]), 0.0);
+}
+
+mod noises_spec {
+    use super::*;
+
+    fn noise_engine(rate: f64) -> PianoEngine {
+        let mut e = PianoEngine::new(&model().0).expect("engine");
+        e.prepare(rate, 512);
+        e
+    }
+
+    fn noise_energy(out: &[Vec<f32>; 2], rate: f64, from: f64, to: f64) -> f64 {
+        let (a, b) = (
+            (from * rate) as usize,
+            ((to * rate) as usize).min(out[0].len()),
+        );
+        out.iter()
+            .flat_map(|c| c[a..b].iter())
+            .map(|v| f64::from(*v).powi(2))
+            .sum()
+    }
+
+    fn noise_peak(out: &[Vec<f32>; 2], rate: f64, from: f64, to: f64) -> f32 {
+        let (a, b) = (
+            (from * rate) as usize,
+            ((to * rate) as usize).min(out[0].len()),
+        );
+        out.iter().fold(0.0, |m, c| m.max(peak(&c[a..b])))
+    }
+
+    fn channel_diff(a: &[Vec<f32>; 2], b: &[Vec<f32>; 2]) -> [Vec<f32>; 2] {
+        [0, 1].map(|c| a[c].iter().zip(&b[c]).map(|(x, y)| x - y).collect())
+    }
+
+    fn max_channel_diff(a: &[Vec<f32>; 2], b: &[Vec<f32>; 2]) -> f32 {
+        (0..2)
+            .flat_map(|c| a[c].iter().zip(&b[c]).map(|(x, y)| (x - y).abs()))
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn release_noise_is_audible_on_damped_and_undamped_keys_with_and_without_sustain() {
+        for key in [30u8, 60, 90, 108] {
+            for pedal in [false, true] {
+                let mut events = Vec::new();
+                if pedal {
+                    events.push((0, Event::Sustain(1.0)));
+                }
+                events.push((10, note_on(key, 100.0)));
+                events.push((4_800, Event::NoteOff { key }));
+                let render_with = |amount: f32| {
+                    let mut e = noise_engine(48_000.0);
+                    e.set_sympathetic_amount(0.0);
+                    e.set_pedal_noise_amount(0.0);
+                    e.set_release_noise_amount(amount);
+                    render(&mut e, 64, 48_000, &events)
+                };
+                let noise = channel_diff(&render_with(1.0), &render_with(0.0));
+                assert!(
+                    noise_peak(&noise, 48_000.0, 0.0, 0.099) < 1e-9,
+                    "key {key} pedal {pedal}: nothing before the release"
+                );
+                assert!(
+                    noise_peak(&noise, 48_000.0, 0.1, 0.4) > 1e-6,
+                    "key {key} pedal {pedal}: release noise"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pedal_down_breath_rings_past_the_thump_and_damps_on_pedal_up_with_no_key_active() {
+        let rate = 48_000.0;
+        let mut e = noise_engine(rate);
+        let first = render(&mut e, 64, 33_600, &[(0, Event::Sustain(1.0))]); // 0.7 s
+        assert!(e.is_active(), "breathing at 0.7 s");
+        assert_eq!(e.active_keys(), 0, "the editor keyboard stays dark");
+        assert!(e.key_states().all(|k| !k.sounding));
+        assert!(noise_peak(&first, rate, 0.0, 0.5) > 1e-6, "thump");
+        let second = render(&mut e, 64, 28_800, &[]); // 0.7–1.3 s
+        assert!(
+            peak(&second[0]).max(peak(&second[1])) > 1e-6,
+            "breath past 0.6 s"
+        );
+        assert_eq!(e.active_keys(), 0);
+
+        let held = render(
+            &mut noise_engine(rate),
+            64,
+            144_000,
+            &[(0, Event::Sustain(1.0))],
+        );
+        let released = render(
+            &mut noise_engine(rate),
+            64,
+            144_000,
+            &[(0, Event::Sustain(1.0)), (48_000, Event::Sustain(0.0))],
+        );
+        assert!(
+            noise_peak(&released, rate, 1.0, 1.5) > 1e-6,
+            "pedal-up noise"
+        );
+        let (a, b) = (
+            noise_energy(&released, rate, 2.0, 3.0),
+            noise_energy(&held, rate, 2.0, 3.0),
+        );
+        assert!(b > 0.0);
+        assert!(a < 0.5 * b, "pedal-up damps the breath: {a} vs {b}");
+    }
+
+    fn noise_scenario() -> Vec<(usize, Event)> {
+        let s = |t: f64| (t * 48_000.0).round() as usize;
+        let mut v = vec![
+            (0, note_on(60, 90.0)),
+            (0, note_on(90, 110.0)),
+            (s(0.01), note_on(40, 60.0)),
+            (s(0.2), Event::NoteOff { key: 60 }),
+            (s(0.25), Event::Sustain(1.0)),
+            (s(0.3), Event::NoteOff { key: 90 }),
+            (s(0.35), note_on(40, 0.0)),
+        ];
+        for i in 1..=10usize {
+            v.push((
+                s(0.4 + 0.01 * i as f64),
+                Event::Sustain(1.0 - i as f32 / 10.0),
+            ));
+        }
+        v.push((s(0.6), Event::Sustain(1.0)));
+        v.push((s(0.7), Event::Sustain(0.0)));
+        v
+    }
+
+    #[test]
+    fn noises_and_sympathetic_resonance_are_independent_of_the_block_size() {
+        let events = noise_scenario();
+        let render_at = |block: usize| {
+            let mut e = noise_engine(48_000.0);
+            render(&mut e, block, 38_400, &events)
+        };
+        let reference = render_at(64);
+        assert!(noise_peak(&reference, 48_000.0, 0.0, 0.8) > 1e-6);
+        for block in [1, 513] {
+            let d = max_channel_diff(&render_at(block), &reference);
+            assert!(d <= 1e-5, "block {block}: {d}");
+        }
+    }
+
+    #[test]
+    fn reset_makes_the_noise_render_bit_exact() {
+        let events = noise_scenario();
+        let mut e = noise_engine(48_000.0);
+        let first = render(&mut e, 64, 38_400, &events);
+        e.reset();
+        let second = render(&mut e, 64, 38_400, &events);
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn noise_levels_do_not_change_the_strings() {
+        let events = [
+            (0, note_on(60, 100.0)),
+            (0, note_on(64, 80.0)),
+            (10, note_on(67, 70.0)),
+        ];
+        let render_with = |amount: f32| {
+            let mut e = noise_engine(48_000.0);
+            e.set_release_noise_amount(amount);
+            e.set_pedal_noise_amount(amount);
+            render(&mut e, 64, 24_000, &events)
+        };
+        assert_eq!(render_with(0.0), render_with(2.0));
+    }
+
+    #[test]
+    fn releases_and_continuous_pedal_sweeps_never_allocate() {
+        let mut e = noise_engine(48_000.0);
+        let (mut l, mut r) = (vec![0.0f32; 64], vec![0.0f32; 64]);
+        assert_no_alloc(|| {
+            e.set_release_noise_amount(1.5);
+            e.set_pedal_noise_amount(0.5);
+            for key in [21u8, 60, 90, 108] {
+                e.event(note_on(key, 90.0));
+            }
+            for block in 0..450 {
+                match block {
+                    50 => {
+                        for key in [21u8, 60, 90, 108] {
+                            e.event(Event::NoteOff { key });
+                        }
+                    }
+                    100..=199 => e.event(Event::Sustain((block - 100) as f32 / 100.0)),
+                    200..=299 => e.event(Event::Sustain(1.0 - (block - 200) as f32 / 100.0)),
+                    300 => e.set_release_noise_amount(0.0),
+                    350 => e.set_pedal_noise_amount(2.0),
+                    _ => {}
+                }
+                e.render(&mut l, &mut r);
+                assert!(l.iter().chain(&r).all(|v| v.is_finite()));
+            }
+        });
+    }
+
+    #[test]
+    fn all_keys_released_with_a_pumped_pedal_stay_finite_at_every_rate() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let mut e = noise_engine(rate);
+            e.set_release_noise_amount(2.0);
+            e.set_pedal_noise_amount(2.0);
+            let s = |t: f64| (t * rate).round() as usize;
+            let mut events = Vec::new();
+            for key in 21u8..=108 {
+                events.push((s(0.001), note_on(key, 127.0)));
+                events.push((s(0.1), Event::NoteOff { key }));
+            }
+            for i in 0..12usize {
+                events.push((
+                    s(0.02 * i as f64),
+                    Event::Sustain(if i % 2 == 0 { 1.0 } else { 0.0 }),
+                ));
+            }
+            events.sort_by_key(|e| e.0);
+            let out = render(&mut e, 128, s(0.25), &events);
+            assert!(
+                out.iter()
+                    .flatten()
+                    .all(|v| v.is_finite() && v.abs() < 100.0),
+                "{rate} Hz"
+            );
+        }
     }
 }

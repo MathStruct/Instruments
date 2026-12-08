@@ -8,7 +8,7 @@ description = "Sets String sustain to its maximum."
 
 [model]
 name = "salamander-c5"
-version = "2026-12-07-r4"
+version = "2026-12-08"
 
 [params]
 "1" = 0.0 # Gain

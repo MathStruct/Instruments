@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use instruments_model_format::piano::{FIRST_MIDI, KEYS, PianoModelV5};
+use instruments_model_format::piano::{FIRST_MIDI, KEYS, PianoModelV6};
 
 use super::attack::AttackBank;
 use super::coeffs::{CoeffSet, Settings};
@@ -93,7 +93,37 @@ impl Default for PedalSettings {
     }
 }
 
-/// The measured piano engine: plays a format-v5 model (see the module docs of `piano`).
+/// Sustain travel and independent retrigger clocks for down and up edges.
+#[derive(Clone, Copy, Debug)]
+struct PedalNoiseTracker {
+    engaged: bool,
+    last_travel: f32,
+    samples_since_move: u64,
+    samples_since_down: u64,
+    samples_since_up: u64,
+}
+
+impl Default for PedalNoiseTracker {
+    fn default() -> Self {
+        Self {
+            engaged: false,
+            last_travel: 0.0,
+            samples_since_move: 0,
+            samples_since_down: u64::MAX,
+            samples_since_up: u64::MAX,
+        }
+    }
+}
+
+impl PedalNoiseTracker {
+    fn advance(&mut self, samples: u64) {
+        self.samples_since_move = self.samples_since_move.saturating_add(samples);
+        self.samples_since_down = self.samples_since_down.saturating_add(samples);
+        self.samples_since_up = self.samples_since_up.saturating_add(samples);
+    }
+}
+
+/// The measured piano engine: plays a format-v6 model (see the module docs of `piano`).
 ///
 /// Built off the audio thread with [`PianoEngine::new`]; [`Processor::prepare`] computes the
 /// coefficients for the host's rate (allocates); [`Processor::event`] and
@@ -110,6 +140,9 @@ pub struct PianoEngine {
     pedals: Pedals,
     pedal_settings: PedalSettings,
     sympathetic_amount: f32,
+    release_noise_amount: f32,
+    pedal_noise_amount: f32,
+    pedal_tracker: PedalNoiseTracker,
     /// Uncoupled, non-contact spans. A struck key can contribute both its prefix and rest span.
     spans: [Span; 2 * KEYS],
     coupled_runs: [Range<usize>; KEYS],
@@ -122,8 +155,8 @@ pub struct PianoEngine {
     gain_target: f32,
     gain_coef: f32,
     since_check: usize,
-    /// The parametric attack's voices and noise bands (T-063), for models that have one.
-    attack: Option<Box<AttackBank>>,
+    /// Shared filterbank for the modeled attack and mechanical noises.
+    noise_bank: Option<Box<AttackBank>>,
 }
 
 impl Clone for PianoEngine {
@@ -139,6 +172,9 @@ impl Clone for PianoEngine {
             pedals: self.pedals,
             pedal_settings: self.pedal_settings,
             sympathetic_amount: self.sympathetic_amount,
+            release_noise_amount: self.release_noise_amount,
+            pedal_noise_amount: self.pedal_noise_amount,
+            pedal_tracker: self.pedal_tracker,
             spans: self.spans,
             coupled_runs: self.coupled_runs.clone(),
             coupled_contacts: self.coupled_contacts,
@@ -150,7 +186,7 @@ impl Clone for PianoEngine {
             gain_target: self.gain_target,
             gain_coef: self.gain_coef,
             since_check: self.since_check,
-            attack: self.attack.clone(),
+            noise_bank: self.noise_bank.clone(),
         }
     }
 }
@@ -165,9 +201,15 @@ impl PianoEngine {
     pub const SYMPATHETIC_MIN: f32 = 0.0;
     pub const SYMPATHETIC_MAX: f32 = 2.0;
     pub const SYMPATHETIC_DEFAULT: f32 = 1.0;
+    pub const RELEASE_NOISE_MIN: f32 = 0.0;
+    pub const RELEASE_NOISE_MAX: f32 = 2.0;
+    pub const RELEASE_NOISE_DEFAULT: f32 = 1.0;
+    pub const PEDAL_NOISE_MIN: f32 = 0.0;
+    pub const PEDAL_NOISE_MAX: f32 = 2.0;
+    pub const PEDAL_NOISE_DEFAULT: f32 = 1.0;
 
     /// Copies the model into the engine's layout and prepares it for 48 kHz. Allocates.
-    pub fn new(model: &PianoModelV5) -> Result<Self, ModelError> {
+    pub fn new(model: &PianoModelV6) -> Result<Self, ModelError> {
         Ok(Self::from_model(PianoModel::new(model)?))
     }
 
@@ -184,6 +226,9 @@ impl PianoEngine {
             pedals: Pedals::default(),
             pedal_settings: PedalSettings::default(),
             sympathetic_amount: Self::SYMPATHETIC_DEFAULT,
+            release_noise_amount: Self::RELEASE_NOISE_DEFAULT,
+            pedal_noise_amount: Self::PEDAL_NOISE_DEFAULT,
+            pedal_tracker: PedalNoiseTracker::default(),
             spans: [Span::default(); 2 * KEYS],
             coupled_runs: std::array::from_fn(|_| 0..0),
             coupled_contacts: [0; KEYS],
@@ -195,7 +240,7 @@ impl PianoEngine {
             gain_target: 1.0,
             gain_coef: 0.0,
             since_check: 0,
-            attack: None,
+            noise_bank: None,
         };
         e.prepare(DEFAULT_RATE, MAX_BLOCK);
         e
@@ -275,11 +320,12 @@ impl PianoEngine {
         *self.set = CoeffSet::build(&self.model, sample_rate, &settings, targets, edits);
         self.state = ModeState::with_sympathetic_prefix(self.set.bank.len(), self.set.symp_total);
         self.gain_coef = (1.0 - (-1.0 / (GAIN_SMOOTH_S * sample_rate)).exp()) as f32;
-        self.attack = self
-            .model
-            .attack
-            .as_ref()
-            .map(|a| Box::new(AttackBank::new(a, sample_rate)));
+        self.noise_bank = AttackBank::new(
+            self.model.attack.as_ref(),
+            self.model.noises.as_ref(),
+            sample_rate,
+        )
+        .map(Box::new);
         self.reset();
     }
 
@@ -290,7 +336,7 @@ impl PianoEngine {
 
     /// Number of struck keys whose modes are still ringing.
     pub fn active_keys(&self) -> usize {
-        self.keys.iter().filter(|k| k.active).count()
+        self.keys.iter().filter(|k| k.struck).count()
     }
 
     /// Current key states in ascending pitch order (A0 through C8).
@@ -300,7 +346,7 @@ impl PianoEngine {
             .zip(&self.model.keys)
             .map(|(key, model)| PianoKeyState {
                 held: key.held,
-                sounding: key.active,
+                sounding: key.struck,
                 undamped: key.damping(model.has_damper, self.rest()) == 0.0,
             })
     }
@@ -327,6 +373,32 @@ impl PianoEngine {
 
     pub fn sympathetic_amount(&self) -> f32 {
         self.sympathetic_amount
+    }
+
+    /// Sets the release noise amplitude multiplier. Applies from the next segment.
+    pub fn set_release_noise_amount(&mut self, amount: f32) {
+        self.release_noise_amount = if amount.is_nan() {
+            Self::RELEASE_NOISE_MIN
+        } else {
+            amount.clamp(Self::RELEASE_NOISE_MIN, Self::RELEASE_NOISE_MAX)
+        };
+    }
+
+    pub fn release_noise_amount(&self) -> f32 {
+        self.release_noise_amount
+    }
+
+    /// Sets the pedal noise amplitude multiplier. Applies from the next segment.
+    pub fn set_pedal_noise_amount(&mut self, amount: f32) {
+        self.pedal_noise_amount = if amount.is_nan() {
+            Self::PEDAL_NOISE_MIN
+        } else {
+            amount.clamp(Self::PEDAL_NOISE_MIN, Self::PEDAL_NOISE_MAX)
+        };
+    }
+
+    pub fn pedal_noise_amount(&self) -> f32 {
+        self.pedal_noise_amount
     }
 
     /// What the sustain pedal leaves of a released key's damping, 0…1.
@@ -357,8 +429,9 @@ impl PianoEngine {
         self.state.ui.fill(0.0);
         self.keys = [KeyState::default(); KEYS];
         self.pedals = Pedals::default();
+        self.pedal_tracker = PedalNoiseTracker::default();
         self.since_check = 0;
-        if let Some(a) = &mut self.attack {
+        if let Some(a) = &mut self.noise_bank {
             a.silence();
         }
     }
@@ -372,14 +445,14 @@ impl PianoEngine {
                 caught: self.keys[k].caught,
                 ..KeyState::default()
             };
-            if let Some(a) = &mut self.attack {
-                a.stop(k);
+            if let Some(a) = &mut self.noise_bank {
+                a.stop_key(k);
             }
         }
     }
 
     fn key_index(key: u8) -> Option<usize> {
-        PianoModelV5::key_index(key)
+        PianoModelV6::key_index(key)
     }
 
     fn note_on(&mut self, k: usize, midi_velocity: f64) {
@@ -400,7 +473,7 @@ impl PianoEngine {
         let len = self.model.contact_s(k, midi_velocity) * factor * self.sample_rate;
         // T-063: the attack's voice (re)starts, at the same velocity and with the note's level
         // edit, rising with the same contact as the modes (T-065)
-        if let (Some(bank), Some(model)) = (&mut self.attack, &self.model.attack) {
+        if let (Some(bank), Some(model)) = (&mut self.noise_bank, &self.model.attack) {
             model.power(
                 f64::from(FIRST_MIDI) + k as f64,
                 (j, w, below),
@@ -416,6 +489,111 @@ impl PianoEngine {
         ks.step = 0;
         ks.held = true;
         ks.active = true;
+        ks.struck = true;
+        ks.strike_vel = midi_velocity;
+        ks.hold_samples = 0;
+    }
+
+    fn note_off(&mut self, k: usize) {
+        let ks = &mut self.keys[k];
+        if !ks.held {
+            return;
+        }
+        ks.held = false;
+        if self.release_noise_amount > 0.0
+            && let (Some(noises), Some(bank)) = (&self.model.noises, &mut self.noise_bank)
+        {
+            bank.start_release(
+                noises,
+                k,
+                ks.strike_vel,
+                ks.hold_samples as f64 / self.sample_rate,
+                f64::from(self.set.level.get(k).copied().unwrap_or(0.0)),
+            );
+        }
+    }
+
+    fn sustain(&mut self, travel: f32) {
+        let travel = unit(travel);
+        let lo = self
+            .pedal_settings
+            .half_start
+            .min(self.pedal_settings.half_end);
+        let up = (lo - 0.05).clamp(0.02, 0.90);
+        let down = (lo + 0.05).clamp(up + 0.04, 0.98);
+        let tracker = &mut self.pedal_tracker;
+        let delta = (travel - tracker.last_travel).abs();
+        let speed_gain = if delta >= 0.5 {
+            1.0
+        } else {
+            let dt_s = (tracker.samples_since_move as f64 / self.sample_rate).max(0.001);
+            (f64::from(delta) / dt_s / 5.0).sqrt().clamp(0.35, 1.15)
+        };
+        let min_retrigger = (0.040 * self.sample_rate).round() as u64;
+        self.pedals.sustain = travel;
+        if delta > 0.0 {
+            tracker.last_travel = travel;
+            tracker.samples_since_move = 0;
+        }
+
+        if !tracker.engaged && travel >= down {
+            tracker.engaged = true;
+            if tracker.samples_since_down >= min_retrigger {
+                tracker.samples_since_down = 0;
+                if self.pedal_noise_amount > 0.0
+                    && let (Some(noises), Some(bank)) = (&self.model.noises, &mut self.noise_bank)
+                {
+                    bank.start_pedal_down(speed_gain);
+                    let len = noises.pedal_breath_rise_s * self.sample_rate;
+                    self.pedal_breath(
+                        len,
+                        (f64::from(self.pedal_noise_amount) * speed_gain) as f32,
+                    );
+                }
+            }
+        } else if tracker.engaged && travel <= up {
+            tracker.engaged = false;
+            if let Some(bank) = &mut self.noise_bank {
+                bank.stop_pedal_down();
+            }
+            if tracker.samples_since_up >= min_retrigger {
+                tracker.samples_since_up = 0;
+                if self.pedal_noise_amount > 0.0
+                    && self.model.noises.is_some()
+                    && let Some(bank) = &mut self.noise_bank
+                {
+                    bank.start_pedal_up(speed_gain);
+                }
+            }
+        }
+    }
+
+    fn pedal_breath(&mut self, len: f64, scale: f32) {
+        for (k, ks) in self.keys.iter_mut().enumerate() {
+            if !self.model.keys[k].has_damper
+                || ks.held
+                || ks.caught
+                || ks.in_contact()
+                || !self.set.breath_has_any[k]
+            {
+                continue;
+            }
+            let target = if len > 0.0 {
+                &mut self.state.ur
+            } else {
+                &mut self.state.zr
+            };
+            for b in self.set.key_modes(k) {
+                let amp = self.set.breath_amp[b];
+                if amp > 0.0 {
+                    target[b] += scale * amp;
+                }
+            }
+            ks.active = true;
+            ks.len = len;
+            ks.steps = if len > 0.0 { contact::steps(len) } else { 0 };
+            ks.step = 0;
+        }
     }
 
     /// Marks keys whose output bound fell below [`ACTIVITY_THRESHOLD`] inactive and zeroes them.
@@ -485,6 +663,8 @@ impl PianoEngine {
                     b.clear(rest_span);
                     *ks = KeyState {
                         held: ks.held,
+                        strike_vel: ks.strike_vel,
+                        hold_samples: ks.hold_samples,
                         caught: ks.caught,
                         symp_active: ks.symp_active,
                         ..KeyState::default()
@@ -499,6 +679,8 @@ impl PianoEngine {
                 }
                 *ks = KeyState {
                     held: ks.held,
+                    strike_vel: ks.strike_vel,
+                    hold_samples: ks.hold_samples,
                     caught: ks.caught,
                     ..KeyState::default()
                 };
@@ -628,8 +810,13 @@ impl PianoEngine {
 
     fn render_chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.render_modes(left, right);
-        if let Some(a) = &mut self.attack {
-            a.process(left, right);
+        if let Some(a) = &mut self.noise_bank {
+            a.process(
+                left,
+                right,
+                f64::from(self.release_noise_amount),
+                f64::from(self.pedal_noise_amount),
+            );
         }
         if self.gain != 1.0 || self.gain_target != 1.0 {
             for (l, r) in left.iter_mut().zip(right.iter_mut()) {
@@ -638,6 +825,13 @@ impl PianoEngine {
                 *r *= self.gain;
             }
         }
+        let samples = left.len() as u64;
+        for ks in &mut self.keys {
+            if ks.held {
+                ks.hold_samples = ks.hold_samples.saturating_add(samples);
+            }
+        }
+        self.pedal_tracker.advance(samples);
         self.since_check += left.len();
         if self.since_check >= MAX_BLOCK {
             self.since_check = 0;
@@ -667,19 +861,22 @@ impl Processor for PianoEngine {
                 let Some(k) = Self::key_index(key) else {
                     return;
                 };
+                if !velocity.is_finite() {
+                    return;
+                }
                 // a note-on without velocity is a note-off, as in MIDI
                 if velocity <= 0.0 {
-                    self.keys[k].held = false;
+                    self.note_off(k);
                 } else {
                     self.note_on(k, f64::from(velocity) * 127.0);
                 }
             }
             Event::NoteOff { key } => {
                 if let Some(k) = Self::key_index(key) {
-                    self.keys[k].held = false;
+                    self.note_off(k);
                 }
             }
-            Event::Sustain(travel) => self.pedals.sustain = unit(travel),
+            Event::Sustain(travel) => self.sustain(travel),
             Event::Sostenuto(down) => {
                 // T-010 D3: going down, it catches the dampers that keys hold up now
                 if down && !self.pedals.sostenuto {
@@ -706,7 +903,12 @@ impl Processor for PianoEngine {
 
     fn is_active(&self) -> bool {
         self.keys.iter().any(|k| k.active || k.symp_active)
-            || self.attack.as_ref().is_some_and(|a| a.is_active())
+            || self.noise_bank.as_ref().is_some_and(|a| {
+                a.is_active(
+                    f64::from(self.release_noise_amount),
+                    f64::from(self.pedal_noise_amount),
+                )
+            })
     }
 }
 

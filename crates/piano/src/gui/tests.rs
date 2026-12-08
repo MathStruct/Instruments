@@ -552,8 +552,10 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
         control_sections(editor.params.store.cells(), &["Resonance & noises"])
             .flat_map(|(_, controls)| controls.map(|cell| cell.desc().name))
             .collect();
-    assert_eq!(resonance_names.len(), 4);
-    assert!(resonance_names.contains(&"Sympathetic resonance"));
+    assert_eq!(resonance_names.len(), 6);
+    for name in ["Sympathetic resonance", "Key release noise", "Pedal noise"] {
+        assert!(resonance_names.contains(&name));
+    }
     // Tall windows, so nothing is scrolled out of view (the middle region scrolls on its own).
     for (size, class) in [
         ([480, 1600], WidthClass::Narrow),

@@ -15,6 +15,8 @@ use common::{Host, HostAudio, load};
 const BLOCK: usize = 64;
 const PARAM_GAIN: u32 = 1;
 const PARAM_SYMPATHETIC: u32 = 17;
+const PARAM_RELEASE_NOISE: u32 = 18;
+const PARAM_PEDAL_NOISE: u32 = 19;
 
 /// Processes `blocks` blocks, sending `events` in the first one; returns the left and right
 /// output and the status of the last block.
@@ -160,6 +162,7 @@ fn tail_after_release(pedal: bool) -> f32 {
     let (_entry, mut plugin) = load();
     let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
     let mut processor = processor.start_processing().unwrap();
+    run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
     if pedal {
         run(&mut processor, &midi([0xB0, 64, 127]), 1);
     }
@@ -186,6 +189,7 @@ fn pedal_up_damps_again() {
     let (_entry, mut plugin) = load();
     let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
     let mut processor = processor.start_processing().unwrap();
+    run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
     run(&mut processor, &midi([0xB0, 64, 127]), 1);
     run(&mut processor, &note_on(60, 0.8), blocks(0.2));
     run(&mut processor, &note_off(60), blocks(0.2));
@@ -202,6 +206,7 @@ fn tail_with(before: &[EventBuffer], after: &EventBuffer) -> f32 {
     let (_entry, mut plugin) = load();
     let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
     let mut processor = processor.start_processing().unwrap();
+    run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
     for events in before {
         run(&mut processor, events, 1);
     }
@@ -371,7 +376,7 @@ fn parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 17);
+    assert_eq!(params.count(&handle), 19);
     let mut info = ParamInfoBuffer::new();
     for (index, id, name, min, max, default) in [
         (1, 2, b"String sustain".as_slice(), 0.25, 4.0, 1.0),
@@ -391,9 +396,28 @@ fn parameters_have_stable_host_metadata() {
             200.0,
             100.0,
         ),
+        (
+            17,
+            PARAM_RELEASE_NOISE,
+            b"Key release noise".as_slice(),
+            0.0,
+            200.0,
+            100.0,
+        ),
+        (
+            18,
+            PARAM_PEDAL_NOISE,
+            b"Pedal noise".as_slice(),
+            0.0,
+            200.0,
+            100.0,
+        ),
     ] {
         let info = params.get_info(&handle, index, &mut info).unwrap();
-        if id == PARAM_SYMPATHETIC {
+        if matches!(
+            id,
+            PARAM_SYMPATHETIC | PARAM_RELEASE_NOISE | PARAM_PEDAL_NOISE
+        ) {
             assert_eq!(info.module, b"Resonance & noises");
         }
         assert_eq!(info.id, ClapId::new(id));
@@ -530,7 +554,14 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
     assert_eq!(model.version, manifest.model_version);
     let mut inactive = plugin.inactive_plugin_handle().unwrap();
     let mut output = EventBuffer::new();
-    for (id, value) in [(1, -7.0), (2, 2.5), (3, 450.0), (PARAM_SYMPATHETIC, 175.0)] {
+    for (id, value) in [
+        (1, -7.0),
+        (2, 2.5),
+        (3, 450.0),
+        (PARAM_SYMPATHETIC, 175.0),
+        (PARAM_RELEASE_NOISE, 50.0),
+        (PARAM_PEDAL_NOISE, 125.0),
+    ] {
         params.flush(
             &mut inactive,
             &parameter(id, value).as_input(),
@@ -542,19 +573,30 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
     state.save(&handle, &mut saved).unwrap();
     state.load(&handle, &mut initial.as_slice()).unwrap();
     state.load(&handle, &mut saved.as_slice()).unwrap();
-    for (id, value) in [(1, -7.0), (2, 2.5), (3, 450.0), (PARAM_SYMPATHETIC, 175.0)] {
+    for (id, value) in [
+        (1, -7.0),
+        (2, 2.5),
+        (3, 450.0),
+        (PARAM_SYMPATHETIC, 175.0),
+        (PARAM_RELEASE_NOISE, 50.0),
+        (PARAM_PEDAL_NOISE, 125.0),
+    ] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
 
     let mut legacy_v4 = instruments_params::Snapshot::from_state(&saved, &[]).unwrap();
-    legacy_v4.params.retain(|&(id, _)| id != PARAM_SYMPATHETIC);
+    legacy_v4.params.retain(|&(id, _)| {
+        !matches!(
+            id,
+            PARAM_SYMPATHETIC | PARAM_RELEASE_NOISE | PARAM_PEDAL_NOISE
+        )
+    });
     state
         .load(&handle, &mut legacy_v4.to_state().unwrap().as_slice())
         .unwrap();
-    assert_eq!(
-        params.get_value(&handle, ClapId::new(PARAM_SYMPATHETIC)),
-        Some(100.0)
-    );
+    for id in [PARAM_SYMPATHETIC, PARAM_RELEASE_NOISE, PARAM_PEDAL_NOISE] {
+        assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(100.0));
+    }
 
     let mut v1 = vec![1];
     v1.extend_from_slice(&(-3.0f32).to_le_bytes());
@@ -1222,6 +1264,7 @@ fn sympathetic_automation_changes_the_pedalled_sound() {
         let (_entry, mut plugin) = load();
         let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
         let mut processor = processor.start_processing().unwrap();
+        run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
         run(&mut processor, &midi([0xB0, 64, 127]), 1);
         let prefix = run(&mut processor, &note_on(60, 0.8), 4).0;
         let mut events = note_off(60);
@@ -1252,4 +1295,233 @@ fn sympathetic_automation_changes_the_pedalled_sound() {
     };
     assert!(difference(&normal) > 1e-3 * rms(&off));
     assert!(difference(&strong) > difference(&normal));
+}
+
+#[test]
+fn mechanical_noise_automation_applies_at_the_event_sample() {
+    let run_release = |amount| {
+        let (_entry, mut plugin) = load();
+        let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+        let mut processor = processor.start_processing().unwrap();
+        run(&mut processor, &note_on(100, 0.8), blocks(0.6));
+        let mut events = note_off(100);
+        events.push(&ParamValueEvent::new(
+            23,
+            ClapId::new(PARAM_RELEASE_NOISE),
+            Pckn::match_all(),
+            amount,
+        ));
+        let tail = run(&mut processor, &events, blocks(0.1)).0;
+        plugin.deactivate(processor.stop_processing());
+        tail
+    };
+
+    let muted = run_release(0.0);
+    let audible = run_release(100.0);
+    assert_eq!(muted[..23], audible[..23]);
+    assert_ne!(muted[23..], audible[23..]);
+
+    let (_entry, mut plugin) = load();
+    let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
+    let (silent, _, status) = run(&mut processor, &midi([0xB0, 64, 127]), 1);
+    assert_eq!(peak(&silent), 0.0);
+    assert_eq!(status, ProcessStatus::Sleep);
+    let mut events = EventBuffer::new();
+    events.push(&ParamValueEvent::new(
+        23,
+        ClapId::new(PARAM_PEDAL_NOISE),
+        Pckn::match_all(),
+        100.0,
+    ));
+    events.push(&MidiEvent::new(23, 0, [0xB0, 64, 0]));
+    let (out, _, _) = run(&mut processor, &events, blocks(0.1));
+    assert_eq!(peak(&out[..23]), 0.0);
+    assert!(peak(&out[23..]) > 0.0);
+    plugin.deactivate(processor.stop_processing());
+}
+
+#[test]
+fn noise_parameters_have_stable_host_metadata() {
+    let (_entry, mut plugin) = load();
+    let handle = plugin.plugin_handle();
+    let params = handle.get_extension::<PluginParams>().unwrap();
+    assert_eq!(params.count(&handle), 19);
+    let mut buffer = ParamInfoBuffer::new();
+    for (index, id, name) in [
+        (17, PARAM_RELEASE_NOISE, b"Key release noise".as_slice()),
+        (18, PARAM_PEDAL_NOISE, b"Pedal noise".as_slice()),
+    ] {
+        let info = params.get_info(&handle, index, &mut buffer).unwrap();
+        assert_eq!(info.id, ClapId::new(id));
+        assert_eq!(info.name, name);
+        assert_eq!(info.module, b"Resonance & noises");
+        assert_eq!(info.flags, ParamInfoFlags::IS_AUTOMATABLE);
+        assert_eq!(
+            (info.min_value, info.max_value, info.default_value),
+            (0.0, 200.0, 100.0)
+        );
+    }
+}
+
+#[test]
+fn noise_parameters_round_trip_and_older_states_default_to_100_percent() {
+    let (_entry, mut plugin) = load();
+    let handle = plugin.plugin_handle();
+    let state = handle.get_extension::<PluginState>().unwrap();
+    let params = handle.get_extension::<PluginParams>().unwrap();
+    for id in [PARAM_RELEASE_NOISE, PARAM_PEDAL_NOISE] {
+        assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(100.0));
+    }
+
+    let mut inactive = plugin.inactive_plugin_handle().unwrap();
+    let mut output = EventBuffer::new();
+    for (id, value) in [
+        (PARAM_SYMPATHETIC, 175.0),
+        (PARAM_RELEASE_NOISE, 25.0),
+        (PARAM_PEDAL_NOISE, 180.0),
+    ] {
+        params.flush(
+            &mut inactive,
+            &parameter(id, value).as_input(),
+            &mut output.as_output(),
+        );
+    }
+    let handle = plugin.plugin_handle();
+    let mut saved = Vec::new();
+    state.save(&handle, &mut saved).unwrap();
+    let mut defaults = Vec::new();
+    {
+        let (_e2, mut fresh) = load();
+        let h2 = fresh.plugin_handle();
+        h2.get_extension::<PluginState>()
+            .unwrap()
+            .save(&h2, &mut defaults)
+            .unwrap();
+    }
+    state.load(&handle, &mut defaults.as_slice()).unwrap();
+    state.load(&handle, &mut saved.as_slice()).unwrap();
+    for (id, value) in [
+        (PARAM_SYMPATHETIC, 175.0),
+        (PARAM_RELEASE_NOISE, 25.0),
+        (PARAM_PEDAL_NOISE, 180.0),
+    ] {
+        assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
+    }
+
+    let mut v4 = instruments_params::Snapshot::from_state(&saved, &[]).unwrap();
+    v4.params
+        .retain(|&(id, _)| id != PARAM_RELEASE_NOISE && id != PARAM_PEDAL_NOISE);
+    state
+        .load(&handle, &mut v4.to_state().unwrap().as_slice())
+        .unwrap();
+    for (id, value) in [
+        (PARAM_SYMPATHETIC, 175.0),
+        (PARAM_RELEASE_NOISE, 100.0),
+        (PARAM_PEDAL_NOISE, 100.0),
+    ] {
+        assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
+    }
+
+    let mut v1 = vec![1];
+    v1.extend_from_slice(&(-3.0f32).to_le_bytes());
+    let mut v2 = vec![2];
+    for value in [-12.5f32, 2.0, 450.0] {
+        v2.extend(value.to_le_bytes());
+    }
+    let mut v3 = vec![3, 1, 0];
+    v3.extend(3u32.to_le_bytes());
+    v3.extend(415.0f32.to_le_bytes());
+    for legacy in [v1, v2, v3] {
+        state.load(&handle, &mut saved.as_slice()).unwrap();
+        state.load(&handle, &mut legacy.as_slice()).unwrap();
+        for id in [PARAM_RELEASE_NOISE, PARAM_PEDAL_NOISE] {
+            assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(100.0));
+        }
+    }
+}
+
+fn root_mean_square_diff(a: &[f32], b: &[f32]) -> f32 {
+    assert_eq!(a.len(), b.len());
+    let d: Vec<f32> = a.iter().zip(b).map(|(x, y)| x - y).collect();
+    rms(&d)
+}
+
+fn scripted_noise(id: u32, value: f64, steps: &[(EventBuffer, f64)]) -> Vec<Vec<f32>> {
+    let (_entry, mut plugin) = load();
+    let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    run(&mut processor, &parameter(id, value), blocks(0.3));
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    let out = steps
+        .iter()
+        .map(|(events, seconds)| run(&mut processor, events, blocks(*seconds)).0)
+        .collect();
+    plugin.deactivate(processor.stop_processing());
+    out
+}
+
+fn after_release_noise(percent: f64) -> Vec<f32> {
+    let steps = [(note_on(60, 0.8), 0.2), (note_off(60), 0.8)];
+    scripted_noise(PARAM_RELEASE_NOISE, percent, &steps).remove(1)
+}
+
+#[test]
+fn key_release_noise_parameter_scales_the_release_noise() {
+    let (zero, normal, double) = (
+        after_release_noise(0.0),
+        after_release_noise(100.0),
+        after_release_noise(200.0),
+    );
+    let d_normal = root_mean_square_diff(&normal, &zero);
+    let d_double = root_mean_square_diff(&double, &zero);
+    assert!(
+        d_normal > 1e-6,
+        "100 % differs audibly from 0 %: {d_normal}"
+    );
+    assert!(
+        d_double > 1.5 * d_normal,
+        "200 % is louder: {d_double} vs {d_normal}"
+    );
+}
+
+fn pedal_only_noise(percent: f64) -> [Vec<f32>; 2] {
+    let steps = [(midi([0xB0, 64, 127]), 1.0), (midi([0xB0, 64, 0]), 1.0)];
+    let mut out = scripted_noise(PARAM_PEDAL_NOISE, percent, &steps);
+    let up = out.pop().unwrap();
+    [out.pop().unwrap(), up]
+}
+
+#[test]
+fn pedal_noise_parameter_scales_pedal_down_and_up_noise() {
+    let (zero, normal, double) = (
+        pedal_only_noise(0.0),
+        pedal_only_noise(100.0),
+        pedal_only_noise(200.0),
+    );
+    for part in 0..2 {
+        assert!(peak(&zero[part]) < 1e-9, "part {part}: 0 % is silent");
+        let (n, d) = (rms(&normal[part]), rms(&double[part]));
+        assert!(n > 1e-7, "part {part}: 100 % sounds: {n}");
+        assert!(
+            (d / n - 2.0).abs() < 0.2,
+            "part {part}: 200 % doubles: {d} vs {n}"
+        );
+    }
+}
+
+#[test]
+fn the_two_noise_parameters_are_independent() {
+    let steps = [(midi([0xB0, 64, 127]), 1.0)];
+    let pedal = scripted_noise(PARAM_RELEASE_NOISE, 0.0, &steps).remove(0);
+    assert!(rms(&pedal) > 1e-7, "pedal noise still sounds");
+
+    let steps = [(note_on(60, 0.8), 0.2), (note_off(60), 0.8)];
+    let off = scripted_noise(PARAM_PEDAL_NOISE, 0.0, &steps).remove(1);
+    let silent_release = scripted_noise(PARAM_RELEASE_NOISE, 0.0, &steps).remove(1);
+    assert!(
+        root_mean_square_diff(&off, &silent_release) > 1e-6,
+        "release noise still sounds"
+    );
 }

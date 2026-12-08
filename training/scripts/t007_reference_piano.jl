@@ -22,7 +22,7 @@ using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")
 const PARTIALS38 = joinpath(T006, "t038_partials.csv")
-const MODEL_VERSION = "2026-12-07-r4"           # format v5; r4: T-065 attack rises with the contact (r3 tables, new golden); r3: T-064 six layers (v1, v2 from T-051); r2: T-063 parametric attack (2026-12-07: T-062 fast fourth component; 2026-12-04: T-035 tilt; 2026-12-03: T-050 level below the first layer; 2026-12-02: T-042 contact, T-039 dampers)
+const MODEL_VERSION = "2026-12-08"              # format v6: T-057 mechanical noises (key release, pedal thump + physical string breath); 2026-12-07-r4 (v5): T-065 attack rises with the contact; r3: T-064 six layers; r2: T-063 parametric attack; 2026-12-07: T-062 fast fourth component
 const MODEL_DIR = joinpath(ROOT, "models", "piano", "salamander-c5", MODEL_VERSION)
 const LAYER_VEL = [40.0, 60.5, 92.5, 124.0]        # H3: middle of each layer's MIDI range (SFZ)
 # T-051/T-064: Salamander v1 and v2 as excitation layers of their own (fitted with the rates held,
@@ -166,6 +166,29 @@ function attack_table(; drop = nothing)
     return AttackTable(keys_[sel], Float64.(m.tensors["attack.band_hz"]), m.manifest["step_s"], P[:, sel, :, :, :])
 end
 
+# T-057: mechanical noises (`t057_noises.jl fit`): key release, pedal thump, physical string breath
+const NOISES_TABLE = joinpath(T006, "t057_noises")
+has_noises() = isfile(joinpath(NOISES_TABLE, "model.safetensors"))
+
+"T-057's mechanical noises table (`t057_noises/`)."
+function noises_table()
+    m = read_model(NOISES_TABLE)
+    man = m.manifest
+    return NoisesTable(
+        Float64.(m.tensors["noise.band_hz"]),
+        Int.(m.tensors["noise.release_keys"]),
+        Float64(man["step_s"]),
+        Float64.(m.tensors["noise.release_power_db"]),
+        Float64.(m.tensors["noise.pedal_down_power_db"]),
+        Float64.(m.tensors["noise.pedal_up_power_db"]),
+        Float64.(m.tensors["noise.pedal_breath_excite_db"]),
+        Float64(man["release_vel_track"]),
+        Float64(man["release_hold_decay_db_per_s"]),
+        Float64(man["release_max_hold_decay_db"]),
+        Float64(man["pedal_breath_rise_s"]),
+    )
+end
+
 """
 The tables of the reference: T-038's samples (with T-062's fast component where `fast`), the
 damper `law`, the `contact` law; with `attack` T-063's table (only the model's build asks for it:
@@ -201,13 +224,15 @@ function with_soft_layers(samples, soft, C, shipped)
     return with_attack(T, AttackTable(A.keys, A.bands, A.step, power))
 end
 
-"T-064: the shipped model's tables, six layers (T-051's v1, v2 below T-038's four)."
-function build_tables6(; attack = has_attack())
+"T-064: the shipped model's tables, six layers (T-051's v1, v2 below T-038's four), with T-063 attack and T-057 noises."
+function build_tables6(; attack = has_attack(), noises = has_noises())
     C = curves()
     samples = load_samples38(; fast = true)
     T4, resid = build_tables(samples, C; attack)
     soft = load_samples38(; fast = true, partials_path = SOFT_PARTIALS, fast_path = SOFT_FAST)
-    return with_soft_layers(samples, soft, C, T4), resid
+    T6 = with_soft_layers(samples, soft, C, T4)
+    noises && (T6 = with_noises(T6, noises_table()))
+    return T6, resid
 end
 
 "The damper law's a and b at every key (`curve.damper_a`, `curve.damper_b` in the model file)."
@@ -251,7 +276,7 @@ function manifest(T)
                         "url" => "https://sfzinstruments.github.io/pianos/salamander",
                         "sha256" => "ae30854d2cb686f81dbfae3c0475173838b0053454feb28df0ec425fdc64ad1e",
                         "attribution" => "Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)")],
-        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063"],
+        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063", "T-064", "T-065", "T-057"],
                    "julia_manifest_sha256" => file_sha(joinpath(ROOT, "training", "Manifest.toml"))),
         golden = Dict("rate_hz" => FS, "seconds" => GOLDEN_SECONDS, "max_abs_error_rel_peak" => 1e-4,
                       "block_sizes" => [1, 64, 513]),

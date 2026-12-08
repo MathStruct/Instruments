@@ -41,7 +41,9 @@ pub const HALF_PEDAL_START: usize = 13;
 pub const HALF_PEDAL_END: usize = 14;
 pub const SOFT_DEPTH: usize = 15;
 pub const SYMPATHETIC: usize = 16;
-pub const PARAM_COUNT: usize = 17;
+pub const RELEASE_NOISE: usize = 17;
+pub const PEDAL_NOISE: usize = 18;
+pub const PARAM_COUNT: usize = 19;
 
 // IDs are stable forever. Hosts store automation and state by id.
 const GAIN_ID: u32 = 1;
@@ -61,6 +63,8 @@ const HALF_PEDAL_START_ID: u32 = 14;
 const HALF_PEDAL_END_ID: u32 = 15;
 const SOFT_DEPTH_ID: u32 = 16;
 const SYMPATHETIC_ID: u32 = 17;
+pub const RELEASE_NOISE_ID: u32 = 18;
+pub const PEDAL_NOISE_ID: u32 = 19;
 const LEGACY_STATE: &[&[u32]] = &[&[GAIN_ID], &[GAIN_ID, SUSTAIN_ID, A4_ID]];
 
 const GAIN_MIN_DB: f32 = -60.0;
@@ -326,6 +330,34 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         min: PianoEngine::SYMPATHETIC_MIN * 100.0,
         max: PianoEngine::SYMPATHETIC_MAX * 100.0,
         default: PianoEngine::SYMPATHETIC_DEFAULT * 100.0,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: RELEASE_NOISE_ID,
+        name: "Key release noise",
+        group: "Resonance & noises",
+        unit: "%",
+        labels: &[],
+        min: PianoEngine::RELEASE_NOISE_MIN * 100.0,
+        max: PianoEngine::RELEASE_NOISE_MAX * 100.0,
+        default: PianoEngine::RELEASE_NOISE_DEFAULT * 100.0,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: PEDAL_NOISE_ID,
+        name: "Pedal noise",
+        group: "Resonance & noises",
+        unit: "%",
+        labels: &[],
+        min: PianoEngine::PEDAL_NOISE_MIN * 100.0,
+        max: PianoEngine::PEDAL_NOISE_MAX * 100.0,
+        default: PianoEngine::PEDAL_NOISE_DEFAULT * 100.0,
         scale: Scale::Linear,
         class: Class::Smoothed,
         decimals: 0,

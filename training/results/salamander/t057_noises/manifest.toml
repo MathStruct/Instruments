@@ -1,0 +1,38 @@
+architecture = "t057-noises"
+description = "T-057: parametric key-release, pedal thump, and physical pedal-down string breath fitted to Salamander V3"
+license = "CC-BY-4.0"
+pedal_breath_rise_s = 0.03
+release_hold_decay_db_per_s = 2.0
+release_max_hold_decay_db = 12.0
+release_vel_track = 0.82
+step_s = 0.01
+
+[[sources]]
+author = "Alexander Holm"
+license = "CC-BY-3.0"
+name = "Salamander Grand Piano V3"
+url = "https://sfzinstruments.github.io/pianos/salamander"
+
+[tensors."noise.band_hz"]
+dtype = "F32"
+shape = [28]
+
+[tensors."noise.pedal_breath_excite_db"]
+dtype = "F32"
+shape = [88, 4, 1, 60]
+
+[tensors."noise.pedal_down_power_db"]
+dtype = "F32"
+shape = [2, 28, 51]
+
+[tensors."noise.pedal_up_power_db"]
+dtype = "F32"
+shape = [2, 28, 51]
+
+[tensors."noise.release_keys"]
+dtype = "U8"
+shape = [30]
+
+[tensors."noise.release_power_db"]
+dtype = "F32"
+shape = [30, 2, 28, 26]

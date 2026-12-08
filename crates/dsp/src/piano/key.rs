@@ -13,6 +13,12 @@ pub struct KeyState {
     pub caught: bool,
     /// The modes are computed; false once they have decayed below the activity threshold.
     pub active: bool,
+    /// The sounding modes include a direct strike.
+    pub struck: bool,
+    /// MIDI velocity after soft-pedal scaling.
+    pub strike_vel: f64,
+    /// Samples elapsed since the current held strike.
+    pub hold_samples: u64,
     /// The sympathetic modes can still ring on an unstruck key.
     pub symp_active: bool,
     /// Hammer contact (T-042): the next contact step (0 after a note-on).

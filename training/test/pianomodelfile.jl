@@ -1,4 +1,4 @@
-# Tests of the v5 piano model file (T-015, T-042, T-050, T-035, T-063, InstrumentsTraining.PianoModelFile): a small valid
+# Tests of the v6 piano model file (T-015, T-042, T-050, T-035, T-063, T-057, InstrumentsTraining.PianoModelFile): a small valid
 # model round-trips; every validation rule refuses one broken fixture and writes nothing.
 using InstrumentsTraining.PianoModelFile
 using InstrumentsTraining: write_model, read_model
@@ -26,9 +26,16 @@ function small_piano()
         "key.contact_s" => Float32[0.0015 - 0.000005k + 0.0002v for v in 1:V_, k in 1:K_],
         "curve.cents_et.knots" => Float32.(21:108), "curve.cents_et.values" => zeros(Float32, 88),
         "attack.keys" => UInt8[36, 60, 96], "attack.band_hz" => Float32[100, 1000, 8000],
-        "attack.power_db" => Float32[-40 - 3v - k - c - b - 2τ for v in 1:V_, k in 1:3, c in 1:C_, b in 1:3, τ in 1:5])
+        "attack.power_db" => Float32[-40 - 3v - k - c - b - 2τ for v in 1:V_, k in 1:3, c in 1:C_, b in 1:3, τ in 1:5],
+        "noise.band_hz" => Float32[100, 1000, 8000],
+        "noise.release_keys" => UInt8[36, 60, 96],
+        "noise.release_power_db" => Float32[-50 - k - c - b - 2τ for k in 1:3, c in 1:C_, b in 1:3, τ in 1:4],
+        "noise.pedal_down_power_db" => Float32[-55 - c - b - 2τ for c in 1:C_, b in 1:3, τ in 1:5],
+        "noise.pedal_up_power_db" => Float32[-58 - c - b - 2τ for c in 1:C_, b in 1:3, τ in 1:4],
+        "noise.pedal_breath_excite_db" => Float32[p <= np[k, s] ? (k <= 20 && p == 1 ? -65.0f0 : -200.0f0) : 0.0f0
+                                                  for k in 1:K_, s in 1:S_, _ in 1:Q_, p in 1:P_])
     m = Dict{String,Any}(
-        "format" => "piano-modal", "format_version" => 5, "model" => "measured-modal",
+        "format" => "piano-modal", "format_version" => 6, "model" => "measured-modal",
         "name" => "small", "model_version" => "2026-12-01", "units" => "SI", "reference_rate_hz" => 48000,
         "keys" => Dict("first_midi" => 21, "count" => 88), "max_strings" => S_, "polarisations" => Q_,
         "max_partials" => P_, "velocity_layers" => V_, "channels" => C_, "channel_names" => ["l", "r"],
@@ -43,7 +50,10 @@ function small_piano()
         "fit" => Dict("commit" => "abc", "julia_manifest_sha256" => "def", "tasks" => ["T-015"]),
         "golden" => Dict("rate_hz" => 48000, "seconds" => 0.01, "max_abs_error_rel_peak" => 1e-4,
                          "block_sizes" => [1, 64, 513]),
-        "attack" => Dict("kind" => "noise_bands", "step_s" => 0.01))
+        "attack" => Dict("kind" => "noise_bands", "step_s" => 0.01),
+        "noises" => Dict("kind" => "noise_bands", "step_s" => 0.01, "release_vel_track" => 0.82,
+                         "release_hold_decay_db_per_s" => 2.0, "release_max_hold_decay_db" => 12.0,
+                         "pedal_breath_rise_s" => 0.03))
     g = Dict{String,Array}(
         "events.sample" => UInt32[0, 0, 100, 200], "events.kind" => UInt8[3, 1, 2, 4],
         "events.key" => UInt8[0, 60, 60, 0], "events.velocity" => Float32[0, 64.5, 0, 0],
@@ -64,11 +74,39 @@ const BROKEN = [
     ("unexpected tensor", "unexpected tensor `partial.extra`", (t, m, g) -> t["partial.extra"] = zeros(Float32, 3)),
     ("curve without values", "curve `cents_et` needs both", (t, m, g) -> delete!(t, "curve.cents_et.values")),
     ("wrong format", "format must be", (t, m, g) -> m["format"] = "piano"),
-    ("wrong version", "format_version must be 5", (t, m, g) -> m["format_version"] = 0),
-    ("version 1 (impulse)", "format_version must be 5", (t, m, g) -> m["format_version"] = 1),
-    ("version 2 (per-decade slope)", "format_version must be 5", (t, m, g) -> m["format_version"] = 2),
-    ("version 3 (no tilt)", "format_version must be 5", (t, m, g) -> m["format_version"] = 3),
-    ("version 4 (no attack)", "format_version must be 5", (t, m, g) -> m["format_version"] = 4),
+    ("wrong version", "format_version must be 6", (t, m, g) -> m["format_version"] = 0),
+    ("version 1 (impulse)", "format_version must be 6", (t, m, g) -> m["format_version"] = 1),
+    ("version 2 (per-decade slope)", "format_version must be 6", (t, m, g) -> m["format_version"] = 2),
+    ("version 3 (no tilt)", "format_version must be 6", (t, m, g) -> m["format_version"] = 3),
+    ("version 4 (no attack)", "format_version must be 6", (t, m, g) -> m["format_version"] = 4),
+    ("version 5 (no noises)", "format_version must be 6", (t, m, g) -> m["format_version"] = 5),
+    # T-057: mechanical noises
+    ("noises table without tensors", "missing tensor `noise.release_power_db`", (t, m, g) -> delete!(t, "noise.release_power_db")),
+    ("noises tensors without table", "without [noises] in the manifest", (t, m, g) -> delete!(m, "noises")),
+    ("noises kind", "noises.kind", (t, m, g) -> m["noises"]["kind"] = "sample"),
+    ("noises step 0", "noises.step_s", (t, m, g) -> m["noises"]["step_s"] = 0.0),
+    ("noises step too long", "noises.step_s", (t, m, g) -> m["noises"]["step_s"] = 0.5),
+    ("noises unknown field", "unknown field `noises.extra`", (t, m, g) -> m["noises"]["extra"] = 1),
+    ("noises vel_track > 1", "noises.release_vel_track", (t, m, g) -> m["noises"]["release_vel_track"] = 1.5),
+    ("noises vel_track < 0", "noises.release_vel_track", (t, m, g) -> m["noises"]["release_vel_track"] = -0.1),
+    ("noises hold_decay > 20", "noises.release_hold_decay_db_per_s", (t, m, g) -> m["noises"]["release_hold_decay_db_per_s"] = 25.0),
+    ("noises max_hold_decay > 60", "noises.release_max_hold_decay_db", (t, m, g) -> m["noises"]["release_max_hold_decay_db"] = 61.0),
+    ("noises breath_rise > 0.2", "noises.pedal_breath_rise_s", (t, m, g) -> m["noises"]["pedal_breath_rise_s"] = 0.5),
+    ("noises band mismatch with attack", "noise.band_hz must equal attack.band_hz", (t, m, g) -> t["noise.band_hz"][2] = 1200.0),
+    ("noises band at Nyquist", "noise.band_hz", (t, m, g) -> (delete!(m, "attack"); foreach(k -> delete!(t, k), ("attack.keys", "attack.band_hz", "attack.power_db")); t["noise.band_hz"][3] = 24000)),
+    ("noises release keys unsorted", "noise.release_keys must be strictly increasing", (t, m, g) -> t["noise.release_keys"][2] = 36),
+    ("noises release key off keyboard", "noise.release_keys must be strictly increasing", (t, m, g) -> t["noise.release_keys"][1] = 20),
+    ("noises release shape", "noise.release_power_db has shape", (t, m, g) -> t["noise.release_power_db"] = zeros(Float32, 2, C_, 3, 4)),
+    ("noises release one point", "noise.release_power_db has shape", (t, m, g) -> t["noise.release_power_db"] = zeros(Float32, 3, C_, 3, 1)),
+    ("noises pedal_down shape", "noise.pedal_down_power_db has shape", (t, m, g) -> t["noise.pedal_down_power_db"] = zeros(Float32, C_, 2, 5)),
+    ("noises pedal_up one point", "noise.pedal_up_power_db has shape", (t, m, g) -> t["noise.pedal_up_power_db"] = zeros(Float32, C_, 3, 1)),
+    ("noises release NaN", "noise.release_power_db must be finite", (t, m, g) -> t["noise.release_power_db"][1, 1, 1, 1] = NaN),
+    ("noises pedal_down too loud", "noise.pedal_down_power_db must be finite", (t, m, g) -> t["noise.pedal_down_power_db"][1, 1, 1] = 61),
+    ("noises pedal_up too loud", "noise.pedal_up_power_db must be finite", (t, m, g) -> t["noise.pedal_up_power_db"][1, 1, 1] = 61),
+    ("noises breath shape", "noise.pedal_breath_excite_db has shape", (t, m, g) -> t["noise.pedal_breath_excite_db"] = zeros(Float32, K_, S_, Q_, P_ - 1)),
+    ("noises breath NaN", "noise.pedal_breath_excite_db", (t, m, g) -> t["noise.pedal_breath_excite_db"][1, 1, 1, 1] = NaN),
+    ("noises breath too loud", "noise.pedal_breath_excite_db", (t, m, g) -> t["noise.pedal_breath_excite_db"][1, 1, 1, 1] = 61),
+    ("noises breath non-zero invalid partial", "noise.pedal_breath_excite_db", (t, m, g) -> t["noise.pedal_breath_excite_db"][88, 1, 1, 4] = -50),
     # T-063: the attack
     ("attack table without tensors", "missing tensor `attack.power_db`", (t, m, g) -> delete!(t, "attack.power_db")),
     ("attack tensors without table", "without [attack] in the manifest", (t, m, g) -> delete!(m, "attack")),
@@ -99,9 +137,9 @@ const BROKEN = [
     ("tilt knot outside the keyboard", "below_first_layer_tilt_knots", (t, m, g) -> m["excitation"]["below_first_layer_tilt_knots"][3] = 109.0),
     # review (Codex, 2026-12-04): the real v3 manifest is refused for its version, not a missing field;
     # a float version is refused as in Rust; values large enough to overflow f32 in the engine are refused
-    ("real v3 manifest", "format_version must be 5", (t, m, g) -> (m["format_version"] = 3; foreach(k -> delete!(m["excitation"], k),
+    ("real v3 manifest", "format_version must be 6", (t, m, g) -> (m["format_version"] = 3; foreach(k -> delete!(m["excitation"], k),
         ["below_first_layer_tilt_knots", "below_first_layer_tilt_db_per_octave_per_velocity", "below_first_layer_tilt_pivot_octaves"]))),
-    ("float version", "format_version must be 5", (t, m, g) -> m["format_version"] = 5.0),
+    ("float version", "format_version must be 6", (t, m, g) -> m["format_version"] = 6.0),
     ("huge tilt", "below_first_layer_tilt_db_per_octave_per_velocity", (t, m, g) -> m["excitation"]["below_first_layer_tilt_db_per_octave_per_velocity"][2] = 1e40),
     ("huge level slope", "below_first_layer_db_per_velocity", (t, m, g) -> m["excitation"]["below_first_layer_db_per_velocity"] = 1e40),
     ("pivot beyond the partials", "below_first_layer_tilt_pivot_octaves", (t, m, g) -> m["excitation"]["below_first_layer_tilt_pivot_octaves"] = 30.0),
@@ -143,13 +181,13 @@ const BROKEN = [
     ("golden without table", "without a [golden] table", (t, m, g) -> delete!(m, "golden")),
 ]
 
-@testset "PianoModelFile v5" begin
+@testset "PianoModelFile v6" begin
     t, m, g = small_piano()
     @testset "valid model round-trips" begin
         mktempdir() do dir
             write_piano_model(dir; tensors = t, manifest = m, golden = g)
             r = validate_piano_model(dir)
-            @test r.manifest["format_version"] == 5
+            @test r.manifest["format_version"] == 6
             @test r.manifest["tensors"]["partial.out_gain"]["shape"] == [C_, K_, S_, Q_, P_, 2]
             for (k, v) in t
                 @test r.tensors[k] == v && eltype(r.tensors[k]) == eltype(v)
@@ -163,11 +201,20 @@ const BROKEN = [
             write_piano_model(dir; tensors = t, manifest = m2)
             @test validate_piano_model(dir).golden === nothing
         end
-        mktempdir() do dir                       # without an attack (T-063: optional)
+        mktempdir() do dir                       # without an attack (T-063: optional), with noises
             t2, m2 = Dict{String,Array}(k => copy(v) for (k, v) in t), dcopy(m); delete!(m2, "attack")
             foreach(k -> delete!(t2, k), ("attack.keys", "attack.band_hz", "attack.power_db"))
             write_piano_model(dir; tensors = t2, manifest = m2, golden = g)
-            @test !haskey(validate_piano_model(dir).manifest, "attack")
+            r = validate_piano_model(dir)
+            @test !haskey(r.manifest, "attack") && haskey(r.manifest, "noises")
+        end
+        mktempdir() do dir                       # without noises (T-057: optional), with attack
+            t2, m2 = Dict{String,Array}(k => copy(v) for (k, v) in t), dcopy(m); delete!(m2, "noises")
+            foreach(k -> delete!(t2, k), ("noise.band_hz", "noise.release_keys", "noise.release_power_db",
+                                          "noise.pedal_down_power_db", "noise.pedal_up_power_db", "noise.pedal_breath_excite_db"))
+            write_piano_model(dir; tensors = t2, manifest = m2, golden = g)
+            r = validate_piano_model(dir)
+            @test haskey(r.manifest, "attack") && !haskey(r.manifest, "noises")
         end
     end
 

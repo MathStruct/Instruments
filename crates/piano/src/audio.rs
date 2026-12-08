@@ -10,8 +10,8 @@ use instruments_dsp::piano::{PedalSettings, Settings};
 
 use crate::notes::{EditorChange, EditorCursor, End, NoteTable};
 use crate::params::{
-    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, MTS, PARAM_COUNT, SOFT_DEPTH,
-    SYMPATHETIC, TUNING, VELOCITY_CURVE, param_index,
+    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, MTS, PARAM_COUNT, PEDAL_NOISE,
+    RELEASE_NOISE, SOFT_DEPTH, SYMPATHETIC, TUNING, VELOCITY_CURVE, param_index,
 };
 use crate::{PianoMainThread, PianoShared};
 
@@ -58,14 +58,16 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         engine.set_sympathetic_amount(
             shared.params.store.cells()[SYMPATHETIC].applied_value() / 100.0,
         );
-        Ok(Self {
+        let mut processor = Self {
             host,
             shared,
             engine,
             gain_db,
             notes: Box::default(),
             editor: shared.editor_notes.cursor(),
-        })
+        };
+        processor.apply_noises();
+        Ok(processor)
     }
 
     fn process(
@@ -92,6 +94,7 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         let epochs = self.sync_params(events.output);
         self.apply_pedal_settings();
         self.apply_sympathetic();
+        self.apply_noises();
 
         // The editor's notes start the block (T-046 D1).
         let shared = self.shared;
@@ -179,6 +182,14 @@ impl PianoAudioProcessor<'_> {
     fn apply_sympathetic(&mut self) {
         let value = self.shared.params.store.cells()[SYMPATHETIC].applied_value();
         self.engine.set_sympathetic_amount(value / 100.0);
+    }
+
+    fn apply_noises(&mut self) {
+        let cells = self.shared.params.store.cells();
+        self.engine
+            .set_release_noise_amount(cells[RELEASE_NOISE].applied_value() / 100.0);
+        self.engine
+            .set_pedal_noise_amount(cells[PEDAL_NOISE].applied_value() / 100.0);
     }
 
     /// Takes each host flag and snapshots its epoch before applying input automation.
@@ -312,6 +323,9 @@ impl PianoAudioProcessor<'_> {
                         }
                         if index == SYMPATHETIC {
                             self.apply_sympathetic();
+                        }
+                        if matches!(index, RELEASE_NOISE | PEDAL_NOISE) {
+                            self.apply_noises();
                         }
                     }
                 }

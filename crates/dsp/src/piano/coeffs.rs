@@ -3,6 +3,8 @@
 
 use core::ops::Range;
 
+use instruments_model_format::piano::KEYS;
+
 use super::edits::{NoteEdits, NoteField};
 use super::model::{KeyModel, PianoModel};
 use super::resonator::{Bank, PAD, Span, delta_coeff};
@@ -98,7 +100,7 @@ fn is_sympathetic(key: &KeyModel, i: usize) -> bool {
 }
 
 /// Everything rate-dependent the engine needs.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct CoeffSet {
     /// All modes of all keys.
     pub bank: Bank,
@@ -119,6 +121,10 @@ pub struct CoeffSet {
     pub gain_abs: Vec<f32>,
     /// Modes retained by the layout but muted by the current tuning.
     pub muted: Vec<bool>,
+    /// Linear pedal-down string excitation in bank order, including padding.
+    pub breath_amp: Vec<f32>,
+    /// Whether a key has any unmuted pedal-down excitation.
+    pub breath_has_any: [bool; KEYS],
     /// Per key, the factor on its hammer contact time (instrument × note, T-047).
     pub contact: Vec<f64>,
     /// Per key, its level edit in dB (T-047), which the attack follows too (T-063).
@@ -134,6 +140,33 @@ pub struct CoeffSet {
     pub drop_probe: Option<super::exchange::DropProbe>,
 }
 
+impl Default for CoeffSet {
+    fn default() -> Self {
+        Self {
+            bank: Bank::default(),
+            symp_total: 0,
+            symp_ranges: Vec::new(),
+            alpha_base: Vec::new(),
+            rest_spans: Vec::new(),
+            rest_modes: Vec::new(),
+            excite_db: Vec::new(),
+            below_db: Vec::new(),
+            gain_abs: Vec::new(),
+            muted: Vec::new(),
+            breath_amp: Vec::new(),
+            breath_has_any: [false; KEYS],
+            contact: Vec::new(),
+            level: Vec::new(),
+            level_v: Vec::new(),
+            level_db: Vec::new(),
+            #[cfg(test)]
+            settings: Settings::default(),
+            #[cfg(test)]
+            drop_probe: None,
+        }
+    }
+}
+
 impl Clone for CoeffSet {
     fn clone(&self) -> Self {
         Self {
@@ -147,6 +180,8 @@ impl Clone for CoeffSet {
             below_db: self.below_db.clone(),
             gain_abs: self.gain_abs.clone(),
             muted: self.muted.clone(),
+            breath_amp: self.breath_amp.clone(),
+            breath_has_any: self.breath_has_any,
             contact: self.contact.clone(),
             level: self.level.clone(),
             level_v: self.level_v.clone(),
@@ -224,6 +259,8 @@ impl CoeffSet {
         let mut below_db = vec![0.0; total];
         let mut gain_abs = vec![0.0; total];
         let mut muted = vec![false; total];
+        let mut breath_amp = vec![0.0; total];
+        let mut breath_has_any = [false; KEYS];
         let mut alpha_base = vec![0.0; symp_total];
         let mut contact = Vec::with_capacity(kept.len());
         let mut levels = Vec::with_capacity(kept.len());
@@ -264,6 +301,11 @@ impl CoeffSet {
                 if freq >= fs / 2.0 {
                     muted[b] = true;
                     continue;
+                }
+                if let Some(&edb) = key.breath_excite_db.get(i).filter(|&&db| db > -199.0) {
+                    let amp = 10f64.powf((f64::from(edb) + f64::from(level)) / 20.0) as f32;
+                    breath_amp[b] = amp;
+                    breath_has_any[k] |= amp > 0.0;
                 }
                 let free = m.decay / sustain;
                 if b < symp_total {
@@ -315,6 +357,8 @@ impl CoeffSet {
             below_db,
             gain_abs,
             muted,
+            breath_amp,
+            breath_has_any,
             contact,
             level: levels,
             level_v: level_velocities(&model.layers),

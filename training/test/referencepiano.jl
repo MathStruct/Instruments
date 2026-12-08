@@ -254,7 +254,7 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
                                            "block_sizes" => [1, 64, 513]))
         write_piano_model(dir; tensors = d, manifest = man, golden = golden_tensors(ev, y))
         r = validate_piano_model(dir)
-        @test r.manifest["format_version"] == 5
+        @test r.manifest["format_version"] == 6
         # review (Codex): a manifest does not share the law's arrays with the renderer
         let m1 = InstrumentsTraining.ReferencePiano.piano_manifest(T; name = "a", model_version = "x", channel_names = ["l", "r"],
                                                                      license = "CC-BY-4.0", sources = [], fit = Dict())
@@ -381,5 +381,80 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
         dv = render_events(with_attack(Tv, A), ev, N) .- render_events(Tv, ev, N)
         g2 = [RP.hann_rise((t - 301) / L2) for t in 301:N]
         @test maximum(abs.(dv[301:end, :] .- g2 .* d0[301:end, :])) < 1e-12
+    end
+
+    @testset "mechanical noises (T-057)" begin
+        RP = InstrumentsTraining.ReferencePiano
+        AT = InstrumentsTraining.Attack
+        fs = 48000.0
+        bands = [250.0, 1000.0]
+        step = 0.002
+        Tr, Tpd, Tpu = 5, 6, 5
+        Prel = [-45.0 - 2k - c - 3b - 4(t - 1) for k in 1:2, c in 1:2, b in 1:2, t in 1:Tr]
+        Prel[:, :, :, end] .= -200.0
+        Ppd = [-48.0 - c - 3b - 3(t - 1) for c in 1:2, b in 1:2, t in 1:Tpd]
+        Ppd[:, :, end] .= -200.0
+        Ppu = [-52.0 - c - 3b - 3(t - 1) for c in 1:2, b in 1:2, t in 1:Tpu]
+        Ppu[:, :, end] .= -200.0
+        S_n, P_n = RP.ncomp(T), RP.pmax(T)
+        Ebreath = fill(-200.0, 88, S_n, 1, P_n)
+        for k in 1:88, s in 1:S_n
+            Ebreath[k, s, 1, RP.npart_of(T, k, s)+1:end] .= 0.0
+        end
+        # Put a measurable breath excitation on C2 (key index 16 = MIDI 36), partial 1, prompt+slow
+        Ebreath[16, 1:2, 1, 1] .= -40.0
+        NT = NoisesTable(bands, [48, 72], step, Prel, Ppd, Ppu, Ebreath, 0.82, 2.0, 12.0, 0.005)
+        T0 = with_contact(T, fill(0.002, 4, 88))
+        Tn = with_noises(T0, NT)
+
+        # release_db interpolates over release_keys in dB, scales with velocity track and hold decay (capped)
+        @test release_db(Tn, 60, 127.0, 0.0) ≈ (Prel[1, :, :, :] .+ Prel[2, :, :, :]) ./ 2
+        @test release_db(Tn, 30, 127.0, 0.0) == Prel[1, :, :, :]
+        @test release_db(Tn, 90, 127.0, 0.0) == Prel[2, :, :, :]
+        # hold decay: 2 dB/s capped at 12 dB
+        @test release_db(Tn, 48, 127.0, 3.0) ≈ Prel[1, :, :, :] .- 6.0
+        @test release_db(Tn, 48, 127.0, 20.0) ≈ Prel[1, :, :, :] .- 12.0
+        # velocity scaling: amp = (1 - 0.82) + 0.82*(v/127)^2
+        @test release_db(Tn, 48, 0.0, 0.0) ≈ Prel[1, :, :, :] .+ 20log10(0.18)
+
+        # Release fires on NoteOff of held key (even under sustain pedal), not on duplicate NoteOff
+        ev_rel = [Event(10, ON, 60, 100.0), Event(500, OFF, 60)]
+        d_rel = render_events(Tn, ev_rel, 2000) .- render_events(T0, ev_rel, 2000)
+        @test maximum(abs, d_rel[1:500, :]) == 0.0
+        @test maximum(abs, d_rel[501:900, :]) > 1e-4
+        # Duplicate NoteOff adds nothing
+        ev_dup = [Event(10, ON, 60, 100.0), Event(500, OFF, 60), Event(1200, OFF, 60)]
+        d_dup = render_events(Tn, ev_dup, 2000) .- render_events(T0, ev_dup, 2000)
+        @test d_dup == d_rel
+
+        # Pedal down fires thump + physical string breath; pedal up chokes thump, fires up-thump, and damps breath
+        ev_pd = [Event(100, PEDAL_DOWN)]
+        y_pd = render_events(Tn, ev_pd, 6000)
+        @test maximum(abs, y_pd[1:100, :]) == 0.0
+        @test maximum(abs, y_pd[101:600, :]) > 1e-4          # thump + breath onset
+        @test maximum(abs, y_pd[2000:6000, :]) > 1e-4        # physical string breath rings past 0.04 s noise!
+        ev_pdu = [Event(100, PEDAL_DOWN), Event(1500, PEDAL_UP)]
+        y_pdu = render_events(Tn, ev_pdu, 6000)
+        @test sum(abs2, y_pdu[4000:6000, :]) < 0.2 * sum(abs2, y_pd[4000:6000, :]) # breath damped by pedal up
+
+        # Shared filterbank with Attack: export & validate v6 round-trip
+        Pa = [-40.0 - 2v - k - c - b - 2(t - 1) for v in 1:4, k in 1:2, c in 1:2, b in 1:2, t in 1:5]
+        Pa[:, :, :, :, end] .= -200.0
+        Tan = with_noises(with_attack(T0, AttackTable([48, 72], bands, step, Pa)), NT)
+        ev = golden_events()
+        y_an = render_events(Tan, ev, 96000)
+        @test all(isfinite, y_an) && maximum(abs, y_an) > 0
+        dir = mktempdir()
+        d = piano_tensors(Tan, C)
+        man = piano_manifest(Tan; name = "test", model_version = "0", channel_names = ["a", "b"],
+                             license = "CC-BY-4.0", sources = [Dict("name" => "test", "license" => "CC0-1.0")],
+                             fit = Dict("commit" => "x", "julia_manifest_sha256" => "y", "tasks" => ["T-057"]),
+                             golden = Dict("rate_hz" => 48000, "seconds" => 2.0, "max_abs_error_rel_peak" => 1e-4,
+                                           "block_sizes" => [1, 64, 513]))
+        write_piano_model(dir; tensors = d, manifest = man, golden = golden_tensors(ev, y_an))
+        r = validate_piano_model(dir)
+        @test r.manifest["format_version"] == 6
+        @test haskey(r.manifest, "noises") && haskey(r.manifest, "attack")
+        @test r.tensors["noise.release_keys"] == UInt8[48, 72]
     end
 end

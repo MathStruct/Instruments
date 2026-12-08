@@ -1,14 +1,15 @@
 """
     PianoModelFile
 
-The piano model file, `format = "piano-modal"`, `format_version = 5`, `model = "measured-modal"`
+The piano model file, `format = "piano-modal"`, `format_version = 6`, `model = "measured-modal"`
 (T-015; v2 adds the hammer contact of T-042: `excitation.kind = "hann_contact"` and
 `key.contact_s`; v3 replaces the per-decade slope below the first layer by a per-velocity one, T-050;
 v4 adds a spectral tilt below the first layer, T-035; v5 adds the optional parametric attack,
-T-063: `[attack]` and `attack.keys`, `attack.band_hz`, `attack.power_db`; spec on
-docs/architecture/piano-model-file.md). Only v5 is accepted. [`write_piano_model`](@ref) validates and
-writes a directory through `write_model`; [`validate_piano_model`](@ref) checks one on disk. The
-Rust reader (`crates/model-format`) applies the same rules; keep the two lists equal.
+T-063: `[attack]` and `attack.keys`, `attack.band_hz`, `attack.power_db`; v6 adds optional mechanical
+noises, T-057: `[noises]` and `noise.*`; spec on docs/architecture/piano-model-file.md). Only v6 is
+accepted. [`write_piano_model`](@ref) validates and writes a directory through `write_model`;
+[`validate_piano_model`](@ref) checks one on disk. The Rust reader (`crates/model-format`) applies
+the same rules; keep the two lists equal.
 
 Dimensions: K = 88 keys, S = `max_strings` (the fitted components), Q = `polarisations`,
 P = `max_partials`, V = `velocity_layers`, C = `channels`; the attack's K' sampled keys, B bands
@@ -22,16 +23,29 @@ using ..InstrumentsTraining: write_model, read_model, tensor_list, DTYPE_NAMES
 export write_piano_model, validate_piano_model, validate_piano, PIANO_FORMAT_VERSION
 
 const PIANO_FORMAT = "piano-modal"
-const PIANO_FORMAT_VERSION = 5
+const PIANO_FORMAT_VERSION = 6
 const MAX_CONTACT_S = 0.010
 # Sanity bounds on the excitation law (dB per velocity step, and per octave per step): far above any
 # fit (T-050: 0.36; T-035: ≤ 0.33), low enough that the engine's f32 tables cannot overflow.
 const MAX_BELOW_FIRST_DB_PER_VELOCITY = 10.0
 const MAX_TILT_DB_PER_OCTAVE_PER_VELOCITY = 10.0
-# The attack (T-063): its time step at most this, its powers (dB re unit-power noise) at most this
+# The attack (T-063) and mechanical noises (T-057)
 const MAX_ATTACK_STEP_S = 0.1
 const MAX_ATTACK_DB = 60.0
 const ATTACK_TENSORS = ("attack.keys", "attack.band_hz", "attack.power_db")
+const MAX_NOISE_STEP_S = 0.1
+const MAX_NOISE_DB = 60.0
+const MAX_RELEASE_HOLD_DECAY = 20.0
+const MAX_RELEASE_MAX_HOLD_DECAY = 60.0
+const MAX_PEDAL_BREATH_RISE_S = 0.2
+const NOISE_TENSORS = (
+    "noise.band_hz",
+    "noise.release_keys",
+    "noise.release_power_db",
+    "noise.pedal_down_power_db",
+    "noise.pedal_up_power_db",
+    "noise.pedal_breath_excite_db",
+)
 const PIANO_MODEL_KIND = "measured-modal"
 const FIRST_MIDI = 21
 const NKEYS = 88
@@ -43,7 +57,7 @@ const TOP_FIELDS = Dict(
     "max_strings" => true, "polarisations" => true, "max_partials" => true,
     "velocity_layers" => true, "channels" => true, "channel_names" => true,
     "components" => true, "excitation" => true, "output" => true, "damper" => true,
-    "license" => true, "sources" => true, "fit" => true, "golden" => false, "attack" => false, "tensors" => true)
+    "license" => true, "sources" => true, "fit" => true, "golden" => false, "attack" => false, "noises" => false, "tensors" => true)
 const SUB_FIELDS = Dict(
     "keys" => Dict("first_midi" => true, "count" => true),
     "excitation" => Dict("kind" => true, "below_first_layer_db_per_velocity" => true,
@@ -55,7 +69,10 @@ const SUB_FIELDS = Dict(
     "fit" => Dict("commit" => true, "julia_manifest_sha256" => true, "tasks" => true, "loss" => false),
     "golden" => Dict("rate_hz" => true, "seconds" => true, "max_abs_error_rel_peak" => true,
                      "block_sizes" => true),
-    "attack" => Dict("kind" => true, "step_s" => true))
+    "attack" => Dict("kind" => true, "step_s" => true),
+    "noises" => Dict("kind" => true, "step_s" => true, "release_vel_track" => true,
+                     "release_hold_decay_db_per_s" => true, "release_max_hold_decay_db" => true,
+                     "pedal_breath_rise_s" => true))
 const SOURCE_FIELDS = Dict("name" => true, "license" => true, "author" => false, "url" => false,
                            "sha256" => false, "attribution" => false)
 
@@ -135,6 +152,22 @@ function check_manifest(m)
         a["kind"] == "noise_bands" || invalid("attack.kind must be \"noise_bands\"")
         posreal(a["step_s"]) && a["step_s"] <= MAX_ATTACK_STEP_S || invalid("attack.step_s must be in (0, $MAX_ATTACK_STEP_S]")
     end
+    if haskey(m, "noises")
+        ns = m["noises"]
+        ns["kind"] == "noise_bands" || invalid("noises.kind must be \"noise_bands\"")
+        posreal(ns["step_s"]) && ns["step_s"] <= MAX_NOISE_STEP_S || invalid("noises.step_s must be in (0, $MAX_NOISE_STEP_S]")
+        vt = ns["release_vel_track"]
+        num(vt) && isfinite(vt) && 0 <= vt <= 1 || invalid("noises.release_vel_track must be finite and in [0, 1]")
+        hd = ns["release_hold_decay_db_per_s"]
+        num(hd) && isfinite(hd) && 0 <= hd <= MAX_RELEASE_HOLD_DECAY ||
+            invalid("noises.release_hold_decay_db_per_s must be finite and in [0, $MAX_RELEASE_HOLD_DECAY]")
+        mhd = ns["release_max_hold_decay_db"]
+        num(mhd) && isfinite(mhd) && 0 <= mhd <= MAX_RELEASE_MAX_HOLD_DECAY ||
+            invalid("noises.release_max_hold_decay_db must be finite and in [0, $MAX_RELEASE_MAX_HOLD_DECAY]")
+        br = ns["pedal_breath_rise_s"]
+        num(br) && isfinite(br) && 0 <= br <= MAX_PEDAL_BREATH_RISE_S ||
+            invalid("noises.pedal_breath_rise_s must be finite and in [0, $MAX_PEDAL_BREATH_RISE_S]")
+    end
     if haskey(m, "golden")
         g = m["golden"]
         posint(g["rate_hz"]) || invalid("golden.rate_hz must be a positive integer")
@@ -145,7 +178,7 @@ function check_manifest(m)
     end
 end
 
-"The tensors v5 always expects (besides `curve.*` and the attack's): name => (eltype, Julia shape)."
+"The tensors v6 always expects (besides `curve.*`, `[attack]` and `[noises]`): name => (eltype, Julia shape)."
 function expected_tensors(m)
     K, S, Q, P = NKEYS, m["max_strings"], m["polarisations"], m["max_partials"]
     V, C = m["velocity_layers"], m["channels"]
@@ -187,9 +220,34 @@ function check_structure(m, tensors)
             haskey(tensors, name) && invalid("tensor `$name` without [attack] in the manifest")
         end
     end
+    if haskey(m, "noises")
+        for name in NOISE_TENSORS
+            haskey(tensors, name) || invalid("missing tensor `$name` (the manifest has [noises])")
+        end
+        bh, rk, rp, pd, pu, pb = (tensors[n] for n in NOISE_TENSORS)
+        eltype(bh) == Float32 && ndims(bh) == 1 && !isempty(bh) || invalid("noise.band_hz must be a non-empty F32 vector")
+        eltype(rk) == UInt8 && ndims(rk) == 1 && !isempty(rk) || invalid("noise.release_keys must be a non-empty U8 vector")
+        eltype(rp) == Float32 && ndims(rp) == 4 || invalid("noise.release_power_db must be a 4-dimensional F32 tensor")
+        eltype(pd) == Float32 && ndims(pd) == 3 || invalid("noise.pedal_down_power_db must be a 3-dimensional F32 tensor")
+        eltype(pu) == Float32 && ndims(pu) == 3 || invalid("noise.pedal_up_power_db must be a 3-dimensional F32 tensor")
+        eltype(pb) == Float32 && ndims(pb) == 4 || invalid("noise.pedal_breath_excite_db must be a 4-dimensional F32 tensor")
+        C, S, Q, P = m["channels"], m["max_strings"], m["polarisations"], m["max_partials"]
+        size(rp)[1:3] == (length(rk), C, length(bh)) && size(rp, 4) >= 2 ||
+            invalid("noise.release_power_db has shape $(collect(size(rp))), expected [$(length(rk)), $C, $(length(bh)), T ≥ 2]")
+        size(pd)[1:2] == (C, length(bh)) && size(pd, 3) >= 2 ||
+            invalid("noise.pedal_down_power_db has shape $(collect(size(pd))), expected [$C, $(length(bh)), T ≥ 2]")
+        size(pu)[1:2] == (C, length(bh)) && size(pu, 3) >= 2 ||
+            invalid("noise.pedal_up_power_db has shape $(collect(size(pu))), expected [$C, $(length(bh)), T ≥ 2]")
+        size(pb) == (NKEYS, S, Q, P) ||
+            invalid("noise.pedal_breath_excite_db has shape $(collect(size(pb))), expected [$NKEYS, $S, $Q, $P]")
+    else
+        for name in NOISE_TENSORS
+            haskey(tensors, name) && invalid("tensor `$name` without [noises] in the manifest")
+        end
+    end
     curves = Dict{String,Dict{String,Any}}()
     for (name, A) in tensors
-        (haskey(exp, name) || name in ATTACK_TENSORS) && continue
+        (haskey(exp, name) || name in ATTACK_TENSORS || name in NOISE_TENSORS) && continue
         c = curve_part(name)
         c === nothing && invalid("unexpected tensor `$name`")
         get!(curves, c[1], Dict{String,Any}())[c[2]] = A
@@ -269,6 +327,34 @@ function check_values(m, t)
             invalid("attack.band_hz must be strictly increasing within (0, $nyq) Hz")
         all(x -> isfinite(x) && x <= MAX_ATTACK_DB, pw) || invalid("attack.power_db must be finite and at most $MAX_ATTACK_DB dB")
     end
+    if haskey(m, "noises")
+        bh, rk, rp, pd, pu, pb = (t[n] for n in NOISE_TENSORS)
+        all(f -> isfinite(f) && 0 < f < nyq, bh) && all(diff(bh) .> 0) ||
+            invalid("noise.band_hz must be strictly increasing within (0, $nyq) Hz")
+        if haskey(m, "attack")
+            bh == t["attack.band_hz"] || invalid("noise.band_hz must equal attack.band_hz when both [attack] and [noises] are present")
+        end
+        all(k -> FIRST_MIDI <= k <= FIRST_MIDI + NKEYS - 1, rk) && all(diff(Int.(rk)) .> 0) ||
+            invalid("noise.release_keys must be strictly increasing MIDI keys $(FIRST_MIDI)–$(FIRST_MIDI + NKEYS - 1)")
+        all(x -> isfinite(x) && x <= MAX_NOISE_DB, rp) ||
+            invalid("noise.release_power_db must be finite and at most $MAX_NOISE_DB dB")
+        all(x -> isfinite(x) && x <= MAX_NOISE_DB, pd) ||
+            invalid("noise.pedal_down_power_db must be finite and at most $MAX_NOISE_DB dB")
+        all(x -> isfinite(x) && x <= MAX_NOISE_DB, pu) ||
+            invalid("noise.pedal_up_power_db must be finite and at most $MAX_NOISE_DB dB")
+        for k in 1:NKEYS, s in 1:S
+            n = np[k, s]
+            for p in 1:P
+                if p <= n
+                    all(x -> isfinite(x) && x <= MAX_NOISE_DB, view(pb, k, s, :, p)) ||
+                        invalid("noise.pedal_breath_excite_db at key $(FIRST_MIDI + k - 1), string $s, partial $p must be finite and at most $MAX_NOISE_DB dB")
+                else
+                    all(iszero, view(pb, k, s, :, p)) ||
+                        invalid("noise.pedal_breath_excite_db at key $(FIRST_MIDI + k - 1), string $s, partial $p (beyond n_partials) must be zero")
+                end
+            end
+        end
+    end
 end
 
 function check_golden(m, g)
@@ -302,7 +388,7 @@ end
 """
     validate_piano(manifest, tensors, golden = nothing)
 
-Check a v5 piano model (manifest with its `[tensors]` table, model tensors, optional golden
+Check a v6 piano model (manifest with its `[tensors]` table, model tensors, optional golden
 tensors) against the format; throws `ArgumentError` on the first violation.
 """
 function validate_piano(manifest, tensors, golden = nothing)
@@ -317,7 +403,7 @@ end
 """
     write_piano_model(dir; tensors, manifest, golden = nothing)
 
-Validate and write a v5 piano model directory. `manifest` is without `[tensors]`
+Validate and write a v6 piano model directory. `manifest` is without `[tensors]`
 (generated); `golden` holds `events.sample` (U32, 0-based), `events.kind` (U8: 1 note-on,
 2 note-off, 3 pedal down, 4 pedal up), `events.key` (U8, MIDI; 0 for pedal events),
 `events.velocity` (F32) and `output` [N, C] (F32). Nothing is written if a check fails.
@@ -333,7 +419,7 @@ end
 """
     validate_piano_model(dir) -> (; tensors, manifest, golden)
 
-Read a model directory and validate it as a v5 piano model (also that the manifest's
+Read a model directory and validate it as a v6 piano model (also that the manifest's
 `[tensors]` table equals the file's header); throws `ArgumentError` if it fails.
 """
 function validate_piano_model(dir::AbstractString)

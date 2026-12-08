@@ -1,14 +1,14 @@
-//! The parametric attack (T-063, format v5 *Attack*): the knock and ring after a strike as noise
-//! in third-octave bands, its power per band following an envelope from the model. The same
+//! The shared noise filterbank for the parametric attack (T-063) and mechanical noises (T-057).
+//! Each voice follows a power envelope in third-octave bands. The same
 //! definition as the Julia reference's `Attack` module and `ReferencePiano.render_events`:
 //!
 //! - one xorshift32 generator per channel and band ([`xorshift32`], seeds [`noise_seed`]),
 //!   mapped to a uniform value of unit variance ([`noise_value`]);
-//! - per band two identical RBJ band-pass sections (0 dB peak, $Q$ = [`ATTACK_Q`]) in transposed
+//! - per band two identical RBJ band-pass sections (0 dB peak, $Q$ = [`attack_q`]) in transposed
 //!   direct form II, `f64`, scaled to unit output power ([`BandFilter`]); bands whose upper edge
 //!   reaches 0.45 of the rate are not played;
-//! - per key one voice: from the strike, each channel's and band's power is linear between the
-//!   envelope's points `step` apart, times $C(n/L)^2$ over the key's hammer contact ($n$ samples
+//! - each channel's and band's power is linear between the
+//!   envelope's points `step` apart, with the attack multiplied by $C(n/L)^2$ over the key's hammer contact ($n$ samples
 //!   since the strike, $L$ the contact's length, [`super::contact::hann_rise`]; T-065), and the
 //!   voice is silent from the last point on; a band's gain is $\sqrt{\sum_\text{voices} p}$,
 //!   applied after its filter;
@@ -178,168 +178,344 @@ impl AttackModel {
     }
 }
 
-/// The attack's voices (one per key) and noise bands, prepared for one rate. Allocates in
-/// [`AttackBank::new`] only.
+/// Mechanical noise envelopes and trigger settings from format v6.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoisesModel {
+    pub bands: Vec<f64>,
+    pub release_keys: Vec<u8>,
+    pub step_s: f64,
+    pub channels: usize,
+    pub release_points: usize,
+    /// Power in dB, `[Kr, C, B, Tr]` row-major.
+    pub release_power_db: Vec<f32>,
+    pub pedal_down_points: usize,
+    /// Power in dB, `[C, B, Tpd]` row-major.
+    pub pedal_down_power_db: Vec<f32>,
+    pub pedal_up_points: usize,
+    /// Power in dB, `[C, B, Tpu]` row-major.
+    pub pedal_up_power_db: Vec<f32>,
+    pub release_vel_track: f64,
+    pub release_hold_decay_db_per_s: f64,
+    pub release_max_hold_decay_db: f64,
+    pub pedal_breath_rise_s: f64,
+}
+
+impl NoisesModel {
+    fn release_power(&self, key: u8, velocity: f64, hold_s: f64, level_db: f64, out: &mut [f64]) {
+        let v = (velocity / 127.0).clamp(0.0, 1.0);
+        let vt = self.release_vel_track;
+        let amp_vel = (1.0 - vt) + vt * v * v;
+        let hold_atten =
+            (self.release_hold_decay_db_per_s * hold_s).min(self.release_max_hold_decay_db);
+        let dyn_db = 20.0 * amp_vel.max(1e-12).log10() - hold_atten + level_db;
+
+        let keys = &self.release_keys;
+        let upper = keys.partition_point(|&k| k <= key);
+        let lo = upper.saturating_sub(1);
+        let hi = upper.min(keys.len() - 1);
+        let weight = if hi == lo {
+            0.0
+        } else {
+            f64::from(key - keys[lo]) / f64::from(keys[hi] - keys[lo])
+        };
+        let stride = out.len();
+        for (i, power) in out.iter_mut().enumerate() {
+            let a = f64::from(self.release_power_db[lo * stride + i]);
+            let b = f64::from(self.release_power_db[hi * stride + i]);
+            *power = db_to_power((1.0 - weight) * a + weight * b + dyn_db);
+        }
+    }
+}
+
+fn db_to_power(db: f64) -> f64 {
+    10f64.powf(db / 10.0)
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Cursor {
+    at: usize,
+    frac: f64,
+    gain: f64,
+}
+
+impl Cursor {
+    #[inline]
+    fn power(self, powers: &[f64], row: usize) -> f64 {
+        let i = self.at + row;
+        self.gain * ((1.0 - self.frac) * powers[i] + self.frac * powers[i + 1])
+    }
+}
+
+/// A group of envelopes with the same shape and time grid. Pedal groups have one voice each.
+#[derive(Debug, Clone)]
+struct Voices<const N: usize> {
+    n: [i64; N],
+    powers: Vec<f64>,
+    points: usize,
+    stride: usize,
+    step_n: f64,
+    nend: f64,
+    gain: [f64; N],
+    /// In voice order. Compacted as envelopes end, between sample calculations.
+    live: [usize; N],
+    live_count: usize,
+    cursors: [Cursor; N],
+}
+
+impl<const N: usize> Voices<N> {
+    fn new(rows: usize, points: usize, step_n: f64) -> Self {
+        let stride = rows * points;
+        Self {
+            n: [-1; N],
+            powers: vec![0.0; N * stride],
+            points,
+            stride,
+            step_n,
+            nend: (points as f64 - 1.0) * step_n,
+            gain: [1.0; N],
+            live: [0; N],
+            live_count: 0,
+            cursors: [Cursor::default(); N],
+        }
+    }
+
+    fn powers_mut(&mut self, voice: usize) -> &mut [f64] {
+        &mut self.powers[voice * self.stride..(voice + 1) * self.stride]
+    }
+
+    fn collect_live(&mut self) {
+        self.live_count = 0;
+        for (i, &n) in self.n.iter().enumerate() {
+            if n >= 0 {
+                self.live[self.live_count] = i;
+                self.live_count += 1;
+            }
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.n.iter().any(|&n| n >= 0)
+    }
+
+    /// Take the current sample's cursors and advance every live envelope.
+    fn advance(&mut self, enabled: bool, gate: impl Fn(usize, f64) -> f64) -> usize {
+        let count = self.live_count;
+        self.live_count = 0;
+        for j in 0..count {
+            let i = self.live[j];
+            let n = self.n[i];
+            if enabled {
+                let u = n as f64 / self.step_n;
+                // Keep both interpolation points in bounds near a rounded endpoint.
+                let m = (u as usize).min(self.points - 2);
+                self.cursors[j] = Cursor {
+                    at: i * self.stride + m,
+                    frac: (u - m as f64).min(1.0),
+                    gain: self.gain[i] * gate(i, n as f64),
+                };
+            }
+            self.n[i] = if (n + 1) as f64 >= self.nend {
+                -1
+            } else {
+                self.live[self.live_count] = i;
+                self.live_count += 1;
+                n + 1
+            };
+        }
+        if enabled { count } else { 0 }
+    }
+
+    #[inline]
+    fn power(&self, row: usize, count: usize) -> f64 {
+        self.cursors[..count]
+            .iter()
+            .map(|&cursor| cursor.power(&self.powers, row * self.points))
+            .sum()
+    }
+}
+
+/// Shared parametric attack and mechanical noise filterbank at one sample rate.
+/// Voice buffers, filters and generator state are allocated during preparation.
 #[derive(Debug, Clone)]
 pub struct AttackBank {
-    /// Per key: samples since its strike, or −1 when silent.
-    n: [i64; KEYS],
-    /// Per key, `[C, B, T]` power (linear).
-    p: Vec<f64>,
-    per_key: usize,
+    attack: Voices<KEYS>,
+    release: Voices<KEYS>,
+    pedal_down: Voices<1>,
+    pedal_up: Voices<1>,
+    len: [f64; KEYS],
     channels: usize,
     nbands: usize,
-    points: usize,
-    /// The bands played at this rate.
-    active: Vec<usize>,
-    filters: Vec<BandFilter>,
-    /// `[C, B]` filter states and generator states.
+    filters: Vec<(usize, BandFilter)>,
     st: Vec<[f64; 4]>,
     rng: Vec<u32>,
-    nend: f64,
-    step_n: f64,
-    /// Scratch: the voices sounding at the start of a [`Self::process`] call, and per voice its
-    /// current offset into `p` and the weight of the next point.
-    live: [usize; KEYS],
-    at: [usize; KEYS],
-    frac: [f64; KEYS],
-    /// Per key: its hammer contact's length in samples (≤ 0: none).
-    len: [f64; KEYS],
-    /// Per voice sounding at this sample: its contact's power factor $C(n/L)^2$.
-    gate: [f64; KEYS],
 }
 
 impl AttackBank {
-    /// The bank for `model` at rate `fs`.
-    pub fn new(model: &AttackModel, fs: f64) -> Self {
-        let (c, b, t) = (model.channels, model.bands.len(), model.points);
-        Self {
-            n: [-1; KEYS],
-            p: vec![0.0; KEYS * c * b * t],
-            per_key: c * b * t,
-            channels: c,
-            nbands: b,
-            points: t,
-            active: (0..b)
-                .filter(|&i| band_active(model.bands[i], fs))
-                .collect(),
-            filters: model
-                .bands
-                .iter()
-                .map(|&fc| BandFilter::new(fc, fs))
-                .collect(),
-            st: vec![[0.0; 4]; c * b],
-            rng: (0..c)
-                .flat_map(|ci| (0..b).map(move |bi| noise_seed(ci, bi)))
-                .collect(),
-            nend: (t as f64 - 1.0) * model.step_s * fs,
-            step_n: model.step_s * fs,
-            live: [0; KEYS],
-            at: [0; KEYS],
-            frac: [0.0; KEYS],
+    /// Prepares a bank when the model includes at least one set of noise tables.
+    pub fn new(
+        attack: Option<&AttackModel>,
+        noises: Option<&NoisesModel>,
+        fs: f64,
+    ) -> Option<Self> {
+        let (bands, channels) = attack
+            .map(|a| (&a.bands, a.channels))
+            .or_else(|| noises.map(|n| (&n.bands, n.channels)))?;
+        let nbands = bands.len();
+        let rows = channels * nbands;
+        let noise_step = noises.map_or(1.0, |n| n.step_s * fs);
+        let mut bank = Self {
+            attack: Voices::new(
+                rows,
+                attack.map_or(0, |a| a.points),
+                attack.map_or(1.0, |a| a.step_s * fs),
+            ),
+            release: Voices::new(rows, noises.map_or(0, |n| n.release_points), noise_step),
+            pedal_down: Voices::new(rows, noises.map_or(0, |n| n.pedal_down_points), noise_step),
+            pedal_up: Voices::new(rows, noises.map_or(0, |n| n.pedal_up_points), noise_step),
             len: [0.0; KEYS],
-            gate: [1.0; KEYS],
+            channels,
+            nbands,
+            filters: bands
+                .iter()
+                .copied()
+                .enumerate()
+                .filter(|&(_, fc)| band_active(fc, fs))
+                .map(|(i, fc)| (i, BandFilter::new(fc, fs)))
+                .collect(),
+            st: vec![[0.0; 4]; rows],
+            rng: vec![0; rows],
+        };
+        if let Some(n) = noises {
+            for (voice, db) in [
+                (&mut bank.pedal_down, &n.pedal_down_power_db),
+                (&mut bank.pedal_up, &n.pedal_up_power_db),
+            ] {
+                for (p, &db) in voice.powers.iter_mut().zip(db) {
+                    *p = db_to_power(f64::from(db));
+                }
+            }
         }
+        bank.silence();
+        Some(bank)
     }
 
-    /// Key `k`'s voice buffer `[C, B, T]`, to fill with its powers before [`Self::start`].
+    /// Key `k`'s attack buffer `[C, B, T]`, to fill before starting the attack.
     pub fn powers_mut(&mut self, k: usize) -> &mut [f64] {
-        &mut self.p[k * self.per_key..(k + 1) * self.per_key]
+        self.attack.powers_mut(k)
     }
 
-    /// (Re)starts key `k`'s voice from the strike, rising over a hammer contact `len` samples
-    /// long (≤ 0: at once).
+    /// Starts key `k`'s attack, rising over a hammer contact of `len` samples.
     pub fn start(&mut self, k: usize, len: f64) {
-        self.n[k] = 0;
+        self.attack.n[k] = 0;
         self.len[k] = len;
     }
 
-    /// Silences every voice and restarts the noise as at [`Self::new`]: generators from their
-    /// seeds, filters at rest (so that a reset engine renders the same again).
+    pub(crate) fn start_release(
+        &mut self,
+        model: &NoisesModel,
+        k: usize,
+        velocity: f64,
+        hold_s: f64,
+        level_db: f64,
+    ) {
+        let midi = instruments_model_format::piano::FIRST_MIDI + k as u8;
+        model.release_power(midi, velocity, hold_s, level_db, self.release.powers_mut(k));
+        self.release.n[k] = 0;
+    }
+
+    pub(crate) fn start_pedal_down(&mut self, speed_gain: f64) {
+        self.pedal_down.n[0] = 0;
+        self.pedal_down.gain[0] = speed_gain * speed_gain;
+    }
+
+    pub(crate) fn start_pedal_up(&mut self, speed_gain: f64) {
+        self.pedal_up.n[0] = 0;
+        self.pedal_up.gain[0] = speed_gain * speed_gain;
+    }
+
+    /// Silences every voice and restores the initial filter and generator states.
     pub fn silence(&mut self) {
-        self.n = [-1; KEYS];
-        let nb = self.nbands;
+        self.attack.n.fill(-1);
+        self.release.n.fill(-1);
+        self.pedal_down.n.fill(-1);
+        self.pedal_up.n.fill(-1);
         for (i, (st, rng)) in self.st.iter_mut().zip(&mut self.rng).enumerate() {
             *st = [0.0; 4];
-            *rng = noise_seed(i / nb, i % nb);
+            *rng = noise_seed(i / self.nbands, i % self.nbands);
         }
     }
 
-    /// Key `k`'s contact length in samples, as its last [`Self::start`] set it.
     #[cfg(test)]
     pub(crate) fn contact_len(&self, k: usize) -> f64 {
         self.len[k]
     }
 
-    /// Silences key `k`'s voice.
-    pub fn stop(&mut self, k: usize) {
-        self.n[k] = -1;
+    /// Chokes the key's attack and release.
+    pub fn stop_key(&mut self, k: usize) {
+        self.attack.n[k] = -1;
+        self.release.n[k] = -1;
     }
 
-    /// Whether a voice sounds.
-    pub fn is_active(&self) -> bool {
-        self.n.iter().any(|&n| n >= 0)
+    pub(crate) fn stop_pedal_down(&mut self) {
+        self.pedal_down.n[0] = -1;
     }
 
-    /// Adds the attack to `left` and `right` (channel 0 and the last channel).
-    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        // the voices that sound now; none starts within a call (note-ons split the blocks)
-        let mut count = 0;
-        for (i, &n) in self.n.iter().enumerate() {
-            if n >= 0 {
-                self.live[count] = i;
-                count += 1;
-            }
-        }
-        let (nb, nt) = (self.nbands, self.points);
+    /// Whether any voice can contribute at the current noise amounts.
+    pub fn is_active(&self, release_amount: f64, pedal_amount: f64) -> bool {
+        self.attack.is_active()
+            || (release_amount > 0.0 && self.release.is_active())
+            || (pedal_amount > 0.0 && (self.pedal_down.is_active() || self.pedal_up.is_active()))
+    }
+
+    /// Adds the shared noise to the first and last output channels.
+    pub fn process(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        release_amount: f64,
+        pedal_amount: f64,
+    ) {
+        let release_gain = release_amount * release_amount;
+        let pedal_gain = pedal_amount * pedal_amount;
+        self.attack.collect_live();
+        self.release.collect_live();
+        self.pedal_down.collect_live();
+        self.pedal_up.collect_live();
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            // per voice still sounding: where it is on its envelope
-            let mut sounding = 0;
-            for j in 0..count {
-                let k = self.live[j];
-                let n = self.n[k];
-                if n < 0 {
-                    continue;
-                }
-                let u = n as f64 / self.step_n;
-                let m = u.floor();
-                self.at[sounding] = k * self.per_key + m as usize;
-                self.frac[sounding] = u - m;
-                let len = self.len[k];
-                self.gate[sounding] = if len > 0.0 && (n as f64) < len {
-                    let c = hann_rise(n as f64 / len);
-                    c * c
+            if self.attack.live_count
+                + self.release.live_count
+                + self.pedal_down.live_count
+                + self.pedal_up.live_count
+                == 0
+            {
+                return;
+            }
+            let att = self.attack.advance(true, |i, n| {
+                let len = self.len[i];
+                if len > 0.0 && n < len {
+                    let rise = hann_rise(n / len);
+                    rise * rise
                 } else {
                     1.0
-                };
-                sounding += 1;
-                self.n[k] = if (n + 1) as f64 >= self.nend {
-                    -1
-                } else {
-                    n + 1
-                };
-            }
-            if sounding == 0 {
-                return;
+                }
+            });
+            let rel = self.release.advance(release_gain > 0.0, |_, _| 1.0);
+            let pd = self.pedal_down.advance(pedal_gain > 0.0, |_, _| 1.0);
+            let pu = self.pedal_up.advance(pedal_gain > 0.0, |_, _| 1.0);
+            if att + rel + pd + pu == 0 {
+                continue;
             }
             for c in 0..self.channels {
                 let mut acc = 0.0;
-                for &b in &self.active {
-                    let s = c * nb + b;
-                    self.rng[s] = xorshift32(self.rng[s]);
-                    let f = &self.filters[b];
-                    let z = f.step(&mut self.st[s], noise_value(self.rng[s]));
-                    let row = s * nt;
-                    let mut pw = 0.0;
-                    for ((&at, &rr), &g) in self.at[..sounding]
-                        .iter()
-                        .zip(&self.frac[..sounding])
-                        .zip(&self.gate[..sounding])
-                    {
-                        let i = at + row;
-                        pw += g * ((1.0 - rr) * self.p[i] + rr * self.p[i + 1]);
-                    }
-                    acc += pw.sqrt() * f.scale * z;
+                for (b, filter) in &self.filters {
+                    let row = c * self.nbands + b;
+                    self.rng[row] = xorshift32(self.rng[row]);
+                    let z = filter.step(&mut self.st[row], noise_value(self.rng[row]));
+                    let pw = self.attack.power(row, att)
+                        + release_gain * self.release.power(row, rel)
+                        + pedal_gain
+                            * (self.pedal_down.power(row, pd) + self.pedal_up.power(row, pu));
+                    acc += pw.sqrt() * filter.scale * z;
                 }
                 if c == 0 {
                     *l += acc as f32;
@@ -353,7 +529,7 @@ impl AttackBank {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -447,21 +623,21 @@ mod tests {
     #[test]
     fn a_voice_plays_its_envelope_and_ends() {
         let m = model();
-        let mut bank = AttackBank::new(&m, 48_000.0);
+        let mut bank = AttackBank::new(Some(&m), None, 48_000.0).unwrap();
         m.power(57.0, (0, 0.0, 0.0), 0.36, 0.0, bank.powers_mut(36));
         bank.start(36, 0.0);
         let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
-        bank.process(&mut l, &mut r);
+        bank.process(&mut l, &mut r, 1.0, 1.0);
         // 3 · 2 ms = 288 samples, then silence
         assert!(l[..288].iter().any(|&x| x != 0.0) && r[..288].iter().any(|&x| x != 0.0));
         assert!(l[288..].iter().all(|&x| x == 0.0));
-        assert!(!bank.is_active());
+        assert!(!bank.is_active(1.0, 1.0));
         // silenced, it starts over: the same strike renders the same samples
         bank.silence();
         m.power(57.0, (0, 0.0, 0.0), 0.36, 0.0, bank.powers_mut(36));
         bank.start(36, 0.0);
         let (mut l2, mut r2) = (vec![0.0f32; 512], vec![0.0f32; 512]);
-        bank.process(&mut l2, &mut r2);
+        bank.process(&mut l2, &mut r2, 1.0, 1.0);
         assert_eq!((l, r), (l2, r2));
     }
 
@@ -472,11 +648,11 @@ mod tests {
     fn a_voice_rises_with_the_hammer_contact() {
         let m = model();
         let play = |len: f64| {
-            let mut bank = AttackBank::new(&m, 48_000.0);
+            let mut bank = AttackBank::new(Some(&m), None, 48_000.0).unwrap();
             m.power(57.0, (0, 0.0, 0.0), 0.36, 0.0, bank.powers_mut(36));
             bank.start(36, len);
             let (mut l, mut r) = (vec![0.0f32; 400], vec![0.0f32; 400]);
-            bank.process(&mut l, &mut r);
+            bank.process(&mut l, &mut r, 1.0, 1.0);
             (l, r)
         };
         let (l0, r0) = play(0.0);
@@ -493,5 +669,63 @@ mod tests {
             }
         }
         assert_eq!((&l[97..], &r[97..]), (&l0[97..], &r0[97..]));
+    }
+
+    pub(in crate::piano) fn noises() -> NoisesModel {
+        NoisesModel {
+            bands: vec![1000.0],
+            release_keys: vec![36, 60],
+            step_s: 0.001,
+            channels: 1,
+            release_points: 2,
+            release_power_db: vec![-20.0, -20.0, -40.0, -40.0],
+            pedal_down_points: 2,
+            pedal_down_power_db: vec![-20.0; 2],
+            pedal_up_points: 2,
+            pedal_up_power_db: vec![-30.0; 2],
+            release_vel_track: 0.8,
+            release_hold_decay_db_per_s: 2.0,
+            release_max_hold_decay_db: 6.0,
+            pedal_breath_rise_s: 0.0,
+        }
+    }
+
+    #[test]
+    fn release_interpolates_in_db_and_scales_with_velocity_and_hold() {
+        let n = noises();
+        let db = |key, vel, hold, level| {
+            let mut out = [0.0; 2];
+            n.release_power(key, vel, hold, level, &mut out);
+            10.0 * out[0].log10()
+        };
+        assert!((db(21, 127.0, 0.0, 0.0) + 20.0).abs() < 1e-10);
+        assert!((db(108, 127.0, 0.0, 0.0) + 40.0).abs() < 1e-10);
+        assert!((db(48, 63.5, 1.0, 3.0) - (-29.0 + 20.0 * 0.4f64.log10())).abs() < 1e-10);
+        assert!((db(48, 127.0, 100.0, 0.0) + 36.0).abs() < 1e-10);
+    }
+
+    #[test]
+    fn muted_mechanical_voices_expire_without_advancing_the_shared_rng() {
+        let n = noises();
+        let mut bank = AttackBank::new(None, Some(&n), 48_000.0).unwrap();
+        let mut fresh = bank.clone();
+        let seed = bank.rng.clone();
+        bank.start_release(&n, 39, 100.0, 1.0, 0.0);
+        bank.start_pedal_down(1.0);
+        assert!(bank.is_active(1.0, 1.0));
+        assert!(!bank.is_active(0.0, 0.0));
+        let (mut l, mut r) = ([0.0; 64], [0.0; 64]);
+        bank.process(&mut l, &mut r, 0.0, 0.0);
+        assert_eq!(l, [0.0; 64]);
+        assert_eq!(bank.rng, seed);
+        assert!(!bank.is_active(1.0, 1.0));
+
+        bank.start_pedal_up(0.5);
+        fresh.start_pedal_up(1.0);
+        let (mut l2, mut r2) = ([0.0; 64], [0.0; 64]);
+        bank.process(&mut l, &mut r, 1.0, 2.0);
+        fresh.process(&mut l2, &mut r2, 1.0, 1.0);
+        assert_ne!(l, [0.0; 64]);
+        assert_eq!((l, r), (l2, r2));
     }
 }

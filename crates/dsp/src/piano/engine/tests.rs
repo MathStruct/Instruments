@@ -35,12 +35,14 @@ fn partial(frequency: f64) -> PianoEngine {
         tilt_db_per_velocity: vec![0.0],
         contact_s: vec![0.005],
         partial: vec![1],
+        breath_excite_db: Vec::new(),
     };
     let mut engine = PianoEngine::from_model(PianoModel {
         keys,
         layers: vec![127.0],
         below_first_db_per_velocity: 0.5,
         attack: None,
+        noises: None,
         log10_b: None,
     });
     engine.prepare(RATE, 512);
@@ -260,9 +262,9 @@ fn segmented_host_block_keeps_the_same_coefficients_until_the_next_block() {
 /// attempts (a scheduler stall on a loaded machine is not the worker's); the rest holds in each.
 #[test]
 fn worker_applies_the_last_request_and_coalesces_a_burst() {
-    let model = PianoModelV5::load(
+    let model = PianoModelV6::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-07-r4"),
+            .join("../../models/piano/salamander-c5/2026-12-08"),
     )
     .unwrap();
     let bound = Duration::from_millis(20);
@@ -357,12 +359,14 @@ fn tilted(tilt: [f32; 4]) -> PianoEngine {
         tilt_db_per_velocity: tilt.to_vec(),
         contact_s: vec![0.002, 0.001],
         partial: vec![1, 2, 3, 4],
+        breath_excite_db: Vec::new(),
     };
     let mut engine = PianoEngine::from_model(PianoModel {
         keys,
         layers: vec![40.0, 100.0],
         below_first_db_per_velocity: 0.36,
         attack: None,
+        noises: None,
         log10_b: None,
     });
     engine.prepare(RATE, 512);
@@ -533,9 +537,9 @@ fn the_worker_follows_an_external_tuning_while_a_note_sounds() {
 fn worker_applies_note_edits_and_coalesces_a_drag() {
     use crate::piano::edits::{NoteEdits, NoteField};
     let mut engine = PianoEngine::new(
-        &PianoModelV5::load(
+        &PianoModelV6::load(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../models/piano/salamander-c5/2026-12-07-r4"),
+                .join("../../models/piano/salamander-c5/2026-12-08"),
         )
         .unwrap(),
     )
@@ -598,9 +602,9 @@ fn contact_factor_scales_the_contact_length() {
 /// contact factor included.
 #[test]
 fn attack_follows_the_edited_contact_length() {
-    let model = PianoModelV5::load(
+    let model = PianoModelV6::load(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-07-r4"),
+            .join("../../models/piano/salamander-c5/2026-12-08"),
     )
     .unwrap();
     let mut engine = PianoEngine::new(&model).unwrap();
@@ -614,7 +618,7 @@ fn attack_follows_the_edited_contact_length() {
         engine.event(STRIKE);
         let len = engine.keys[39].len;
         assert!(len > 0.0);
-        let bank = engine.attack.as_ref().expect("the model has an attack");
+        let bank = engine.noise_bank.as_ref().expect("the model has an attack");
         assert_eq!(bank.contact_len(39), len, "factor {factor}");
     }
 }
@@ -713,3 +717,134 @@ fn sostenuto_allows_a_silent_held_key_to_pick_up_bridge_energy() {
     }
     assert!(!engine.is_active());
 }
+
+#[test]
+fn release_survives_pruning_of_a_held_key_and_ignores_duplicate_offs() {
+    let mut m = (*partial(C4).model).clone();
+    m.keys[39].modes[0].gain = [0.0; 4];
+    m.noises = Some(super::super::attack::tests::noises());
+    let mut engine = PianoEngine::from_model(m);
+    engine.event(Event::NoteOn {
+        key: 60,
+        velocity: 0.5,
+    });
+    block(&mut engine);
+    assert!(!engine.is_active());
+    assert!(engine.keys[39].held);
+    assert!(!engine.keys[39].struck);
+    assert_eq!(engine.keys[39].strike_vel, 63.5);
+    assert_eq!(engine.keys[39].hold_samples, 512);
+    engine.event(Event::NoteOn {
+        key: 60,
+        velocity: 0.0,
+    });
+    assert!(engine.is_active());
+    assert!(block(&mut engine)[0].iter().any(|&v| v != 0.0));
+    engine.event(Event::NoteOff { key: 60 });
+    assert!(!engine.is_active());
+    assert_eq!(block(&mut engine), [[0.0; 512]; 2]);
+}
+
+#[test]
+fn sustain_hysteresis_debounces_each_direction_independently() {
+    let mut m = (*partial(C4).model).clone();
+    m.noises = Some(super::super::attack::tests::noises());
+    let mut engine = PianoEngine::from_model(m);
+    let at = |engine: &mut PianoEngine, travel| engine.event(Event::Sustain(travel));
+    at(&mut engine, 0.39);
+    assert!(!engine.is_active());
+    at(&mut engine, 1.0);
+    assert!(engine.is_active());
+    assert!(block(&mut engine)[0].iter().any(|&v| v != 0.0));
+    for travel in [0.38, 0.41, 0.33, 0.39] {
+        at(&mut engine, travel);
+        assert!(!engine.is_active());
+    }
+    at(&mut engine, 0.0);
+    assert!(engine.is_active());
+    block(&mut engine);
+    at(&mut engine, 1.0);
+    assert!(!engine.is_active(), "second down edge inside 40 ms");
+    at(&mut engine, 0.0);
+    assert!(!engine.is_active(), "second up edge inside 40 ms");
+    for _ in 0..4 {
+        block(&mut engine);
+    }
+    at(&mut engine, 1.0);
+    assert!(engine.is_active(), "down edge after debounce interval");
+    engine.reset();
+    at(&mut engine, 1.0);
+    assert!(engine.is_active(), "first edge after reset");
+}
+
+#[test]
+fn zero_rise_pedal_breath_is_an_impulse_without_a_contact() {
+    let mut m = (*partial(C4).model).clone();
+    m.keys[39].breath_excite_db = vec![-40.0];
+    m.noises = Some(super::super::attack::tests::noises());
+    let mut engine = PianoEngine::from_model(m);
+    let b = engine.set.key_modes(39).next().unwrap();
+    engine.event(Event::Sustain(1.0));
+    assert_eq!(engine.state.zr[b], 0.01);
+    assert_eq!(engine.state.ur[b], 0.0);
+    assert_eq!(engine.keys[39].steps, 0);
+    assert!(!engine.keys[39].struck);
+}
+
+#[test]
+fn pedal_breath_mid_hammer_contact_does_not_strand_pending_state_or_smear_attack() {
+    // Regression (GLM P2 / Mistral #5): a key released mid-contact when pedal goes down must
+    // neither strand pending `ur` (when rise_s == 0) nor smear the strike's contact (rise_s > 0).
+    for rise_s in [0.0, 0.03] {
+        let mut m = (*partial(C4).model).clone();
+        m.keys[39].contact_s = vec![0.004];
+        m.keys[39].breath_excite_db = vec![-40.0];
+        let mut noises = super::super::attack::tests::noises();
+        noises.pedal_breath_rise_s = rise_s;
+        m.noises = Some(noises);
+        let mut engine = PianoEngine::from_model(m);
+        engine.set_sympathetic_amount(0.0);
+        let (mut l, mut r) = ([0.0f32; 32], [0.0f32; 32]);
+        engine.event(STRIKE);
+        engine.render(&mut l, &mut r); // 32 samples inside 176-sample contact
+        let orig_len = engine.keys[39].len;
+        let orig_steps = engine.keys[39].steps;
+        engine.event(Event::NoteOff { key: 60 });
+        engine.event(Event::Sustain(1.0));
+        assert_eq!(
+            engine.keys[39].len, orig_len,
+            "rise_s={rise_s}: contact smeared"
+        );
+        assert_eq!(
+            engine.keys[39].steps, orig_steps,
+            "rise_s={rise_s}: contact steps clobbered"
+        );
+        engine.event(Event::Sustain(0.0));
+        let (mut lb, mut rb) = ([0.0f32; 512], [0.0f32; 512]);
+        for _ in 0..400 {
+            engine.render(&mut lb, &mut rb);
+        }
+        assert!(
+            !engine.is_active(),
+            "rise_s={rise_s}: engine stranded active"
+        );
+    }
+}
+
+#[test]
+fn non_finite_note_on_velocity_does_not_poison_engine_state() {
+    // Regression (Mistral #2): NaN or infinite velocity must never inject NaN into ModeState.
+    for vel in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mut engine = partial(C4);
+        engine.event(Event::NoteOn {
+            key: 60,
+            velocity: vel,
+        });
+        let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+        engine.render(&mut l, &mut r);
+        assert!(l.iter().chain(&r).all(|v| v.is_finite()), "vel={vel}");
+        assert!(!engine.is_active(), "vel={vel}");
+    }
+}
+
+mod noises_spec;

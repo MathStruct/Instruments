@@ -82,6 +82,7 @@ fn key_with(freq: f64, bridge_decay: f64, partial: &[u16], has_damper: bool) -> 
         tilt_db_per_velocity: vec![0.0],
         contact_s: vec![0.0],
         partial: partial.to_vec(),
+        breath_excite_db: Vec::new(),
     }
 }
 
@@ -96,6 +97,7 @@ fn model_with(specified: Vec<(usize, KeyModel)>) -> PianoModel {
         layers: vec![127.0],
         below_first_db_per_velocity: 0.5,
         attack: None,
+        noises: None,
     }
 }
 
