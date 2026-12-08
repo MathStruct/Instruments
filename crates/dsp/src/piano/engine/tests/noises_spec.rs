@@ -43,9 +43,44 @@ enum Strings {
 fn fixture_at(strings: Strings, rate: f64) -> PianoEngine {
     let mut model = PianoModel::new(v6()).expect("v6 engine layout");
     model.attack = None;
-    if strings == Strings::Muted {
-        for key in &mut model.keys {
-            key.excite_db.fill(-400.0);
+    let layers = model.layers.len();
+    match strings {
+        Strings::Muted => {
+            // Pure mechanical noise: strip modes so 30 s hold-time tests run in milliseconds.
+            for key in &mut model.keys {
+                key.modes.clear();
+                key.excite_db.clear();
+                key.tilt_db_per_velocity.clear();
+                key.partial.clear();
+                key.breath_excite_db.clear();
+            }
+        }
+        Strings::Real => {
+            // Keep partials 1–4 (all 146 pedal-breath modes and low fundamentals) so unit tests
+            // stay fast under CI's parallel runner; full 60-partial integration lives in piano.rs.
+            for key in &mut model.keys {
+                let keep: Vec<usize> = key
+                    .partial
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &p)| p <= 4)
+                    .map(|(i, _)| i)
+                    .collect();
+                let old_n = key.modes.len();
+                let new_n = keep.len();
+                key.modes = keep.iter().map(|&i| key.modes[i]).collect();
+                key.tilt_db_per_velocity =
+                    keep.iter().map(|&i| key.tilt_db_per_velocity[i]).collect();
+                key.partial = keep.iter().map(|&i| key.partial[i]).collect();
+                key.breath_excite_db = keep.iter().map(|&i| key.breath_excite_db[i]).collect();
+                let mut new_excite = Vec::with_capacity(layers * new_n);
+                for v in 0..layers {
+                    for &i in &keep {
+                        new_excite.push(key.excite_db[v * old_n + i]);
+                    }
+                }
+                key.excite_db = new_excite;
+            }
         }
     }
     let mut e = PianoEngine::from_model(model);
@@ -639,10 +674,8 @@ fn reset_makes_the_second_render_bit_identical() {
 #[test]
 fn stress_of_all_keys_released_and_a_pumped_pedal_stays_finite_at_every_rate() {
     for rate in [44_100.0, 48_000.0, 96_000.0] {
-        let mut model = PianoModel::new(v6()).expect("v6 engine layout");
-        model.attack = None;
-        let mut e = PianoEngine::from_model(model);
-        e.prepare(rate, 512);
+        let mut e = fixture_at(Strings::Real, rate);
+        e.set_sympathetic_amount(1.0);
         e.set_release_noise_amount(2.0);
         e.set_pedal_noise_amount(2.0);
         let s = |seconds: f64| (seconds * rate).round() as usize;
