@@ -112,4 +112,5 @@ end
     include("performanceerror.jl")
     include("attack.jl")
     include("t051_soft_layers.jl")
+    include("physicalpiano.jl")
 end

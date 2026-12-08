@@ -352,3 +352,13 @@ under `data/t051/smoke/`.
   It uses T-035's Huber slope over common partials through number 12 and is `NaN` when
   fewer than four qualify. `band_error_db` is the model's level minus the recording's
   level using T-050's 10–110 ms window and bands around harmonics 1–6 below 5 kHz, per mic.
+
+## T-058 — physical strings, coupled nonlinear hammer and modal soundboard
+
+`julia --project=training -t 4 training/scripts/t058_physical.jl fit | eval | render` (plot: `python3 training/scripts/t058_plot.py`). Fitted solely from Salamander's committed CC BY 4.0 analysis tables (`curves.toml`, `t038_curves.toml`, `t038_partials.csv`, `t051_partials.csv`, `t039_damper.toml`, `keys.csv`, `t012_modal.csv`, `t012_hrad.csv`, `t012_p007.csv`, `t035_hammer.csv`; ADR-0007).
+
+- **t058_params.toml** — global physical settings (`y0`, `n_coupled`, `direct_gain`, `velocity_law`, `half_pedal_start`/`end`), smoothed 88-key hammer curves (`log10_felt_k`, `felt_p`, `strike_pos`, `width_ratio`, `felt_alpha`), and CC BY 4.0 provenance.
+- **t058_keys.csv** — all 88 keys' physical parameters (`n_strings`, `has_damper`, `modal_mass_kg`, `f0_hz`, `B`, `n_partials`, space-separated per-string/per-partial `detune_cents`, `sigma_int`, `sigma_damped`, `gamma_v`, `gamma_h_ratio`, and `HammerParams` fields).
+- **t058_soundboard.csv** — the 334 tuned modal soundboard resonators (`f_hz`, `sigma`, `bridge_mu`, `out_re1`, `out_im1`, `out_re2`, `out_im2`).
+- **t058_eval.csv** and **t058_summary.md** — side-by-side evaluation of `v6`, `physical`, and `physical_knock` (D5 refitted broadband knock) across all 30 sampled keys × 6 layers × 2 mics against Salamander recordings and T-012's radiation targets (a)/(b).
+- **t058_physical.png** — 4-panel summary plot (hammer curves, low-frequency bridge admittance, stereo radiation vs T-012 targets, and model error comparison).

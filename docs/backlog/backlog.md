@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-067**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-069**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -27,10 +27,10 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
 - **T-029** Quality levels and cost settings — after T-008, T-025
 - **T-030** Settings export/import from the GUI — after T-019, T-020
-- **T-058** Physical strings: `model = "physical"`, format v7, fitted in Julia, from T-012's modal soundboard design — after T-035
-- **T-059** Coupled nonlinear hammer in the engine — after T-058
-- **T-060** Phantom partials in the bass — after T-059
-- **T-061** Fit and validate (M5): differentiable refinement, MAESTRO validation — after T-058, T-022
+- **T-067** Format v7, Rust physical engine (with coupled nonlinear hammer, absorbing T-059) & real una corda — after T-058
+- **T-068** Editor inspector *String* scope (`Instrument → Note → String`) — after T-067, T-047
+- **T-060** Phantom partials in the bass — after T-067
+- **T-061** Fit and validate (M5): differentiable refinement, MAESTRO validation — after T-067, T-022
 
 ## [[backlog-electric-piano|Electric piano]]
 
@@ -55,3 +55,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: listen to T-066's MAESTRO excerpts in `data/t066/excerpts/*_pair.wav` ([[t-066-performance-error-measure|T-066]]): `onset`, `after_release`, `pedal_down`, `notes_8plus`, `soft_pedal` (recording → 0.6 s silence → render), and confirm whether T-065's refreshed demos click.
 - Maintainer: listen to T-056's clips in `data/t056/*.wav` ([[t-056-sympathetic-resonance|T-056]]): single C4 up vs down, C-major chord up/half/down, silent-key C4 over staccato C3, sostenuto under staccato, and judge default *Sympathetic resonance* (100 %, $\eta_0 = 0.25$) vs stronger (up to 200 %) in the plugin and refreshed demos.
 - Maintainer: listen to T-057's clips in `data/t057/*.wav` ([[t-057-mechanical-noises|T-057]]): `pedal_down_then_up.wav`, `releases_off_then_on.wav`, `repeated_c4.wav`, and judge default *Key release noise* (id 18, 100 %) and *Pedal noise* (id 19, 100 %) in the plugin and refreshed demos.
+- Maintainer: listen to T-058's physical-strings clips in `data/t058/*.wav` ([[t-058-physical-strings|T-058]]): single notes `*_rec_v6_physical.wav` (`A0`, `C2`, `C3`, `C4`, `C6` × `v2/v8/v16`), `C4/C6_sweep_*.wav`, `C4/A4_una_corda_off_on.wav`, and `pedalled_phrase.wav`.
