@@ -7,8 +7,8 @@
 //! The output of a sample is taken *before* the update, so an excitation applied at a sample is
 //! heard at that sample, as in the Julia reference (`ReferencePiano.advance!`).
 //!
-//! Layout: structure of arrays over all keys; a key's modes are one contiguous [`Span`] padded
-//! to a multiple of [`PAD`] with silent modes (zero coefficients, gains and states). The kernel
+//! Layout: structure of arrays over all keys. Rest spans are padded to [`PAD`] with silent
+//! modes. Uncoupled spans in the sympathetic prefix may end in a scalar tail. The kernel
 //! is pulp's runtime-dispatched SIMD (AVX-512 / AVX2+FMA / NEON / scalar) with [`K`] vectors in
 //! flight; the loop over samples runs inside the loop over vector groups, so a group's states
 //! stay in registers for the block, and the outputs are accumulated per sample as vectors and
@@ -41,12 +41,28 @@ pub fn delta_coeff(sigma: f64, freq: f64, fs: f64) -> (f64, f64) {
 /// A contiguous run of modes (one key) in a [`Bank`], with the coefficient set it uses.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Span {
-    /// First mode; a multiple of [`PAD`].
+    /// First mode.
     pub start: usize,
-    /// Number of modes including padding; a multiple of [`PAD`].
+    /// Number of modes including any padding.
     pub len: usize,
     /// Which coefficients the span uses.
     pub decay: Decay,
+}
+
+impl Span {
+    pub fn range(self) -> core::ops::Range<usize> {
+        self.start..self.start + self.len
+    }
+}
+
+impl From<core::ops::Range<usize>> for Span {
+    fn from(range: core::ops::Range<usize>) -> Self {
+        Self {
+            start: range.start,
+            len: range.len(),
+            decay: Decay::Free,
+        }
+    }
 }
 
 /// The coefficients a [`Span`] advances with (T-010 D5).
@@ -144,6 +160,11 @@ pub struct ModeState {
     pub br: Vec<f32>,
     /// See `br`.
     pub bi: Vec<f32>,
+    // Per-chunk coefficients and coupling, allocated only for the sympathetic prefix.
+    pub(crate) sc_r: Vec<f32>,
+    pub(crate) sc_i: Vec<f32>,
+    pub(crate) s_alpha: Vec<f32>,
+    pub(crate) s_h_alpha2: Vec<f32>,
 }
 
 impl ModeState {
@@ -157,13 +178,24 @@ impl ModeState {
             ui: z(),
             br: z(),
             bi: z(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn with_sympathetic_prefix(len: usize, symp_total: usize) -> Self {
+        Self {
+            sc_r: vec![0.0; symp_total],
+            sc_i: vec![0.0; symp_total],
+            s_alpha: vec![0.0; symp_total],
+            s_h_alpha2: vec![0.0; symp_total],
+            ..Self::zeros(len)
         }
     }
 
     /// Writes the blend $c = (1 - w)\,c_\text{free} + w\,c_\text{damped}$ of `span` for
     /// [`Decay::Blended`]. Never allocates.
     pub fn blend(&mut self, bank: &Bank, span: Span, w: f32) {
-        let r = span.start..span.start + span.len;
+        let r = span.range();
         for (((b, &c), &d), (bi, (&ci, &di))) in self.br[r.clone()]
             .iter_mut()
             .zip(&bank.cr[r.clone()])
@@ -182,7 +214,7 @@ impl ModeState {
 
     /// Silences a span: its states and pending states to zero.
     pub fn clear(&mut self, span: Span) {
-        let r = span.start..span.start + span.len;
+        let r = span.range();
         self.zr[r.clone()].fill(0.0);
         self.zi[r].fill(0.0);
         self.clear_pending(span);
@@ -190,7 +222,7 @@ impl ModeState {
 
     /// Sets a span's pending states to zero.
     pub fn clear_pending(&mut self, span: Span) {
-        let r = span.start..span.start + span.len;
+        let r = span.range();
         self.ur[r.clone()].fill(0.0);
         self.ui[r].fill(0.0);
     }
@@ -404,12 +436,20 @@ impl pulp::WithSimd for Kernel<'_> {
         let mut acc1 = [zero; MAX_BLOCK];
         let (acc0, acc1) = (&mut acc0[..n], &mut acc1[..n]);
         for sp in self.spans {
-            let range = sp.start..sp.start + sp.len;
+            let range = sp.range();
+            let (_, tail) = S::as_simd_f32s(&self.state.zr[range.clone()]);
+            if !tail.is_empty() {
+                let tail = Span {
+                    start: range.end - tail.len(),
+                    len: tail.len(),
+                    decay: sp.decay,
+                };
+                process_scalar(b, self.state, &[tail], self.out0, self.out1);
+            }
             let (cr, ci) = sp
                 .decay
                 .of(b, &self.state.br, &self.state.bi, range.clone());
-            let (zr, tail) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
-            debug_assert!(tail.is_empty(), "spans are padded to whole vectors");
+            let (zr, _) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
             let (zi, _) = S::as_mut_simd_f32s(&mut self.state.zi[range.clone()]);
             let (cr, _) = S::as_simd_f32s(cr);
             let (ci, _) = S::as_simd_f32s(ci);
@@ -520,12 +560,20 @@ impl pulp::WithSimd for AttackKernel<'_> {
         let mut acc0 = [zero; MAX_BLOCK];
         let mut acc1 = [zero; MAX_BLOCK];
         let (acc0, acc1) = (&mut acc0[..n], &mut acc1[..n]);
-        let range = sp.start..sp.start + sp.len;
+        let range = sp.range();
+        let (_, tail) = S::as_simd_f32s(&self.state.zr[range.clone()]);
+        if !tail.is_empty() {
+            let tail = Span {
+                start: range.end - tail.len(),
+                len: tail.len(),
+                decay: sp.decay,
+            };
+            process_attack_scalar(b, self.state, tail, self.shares, self.out0, self.out1);
+        }
         let (cr, ci) = sp
             .decay
             .of(b, &self.state.br, &self.state.bi, range.clone());
-        let (zr, tail) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
-        debug_assert!(tail.is_empty(), "spans are padded to whole vectors");
+        let (zr, _) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
         let (zi, _) = S::as_mut_simd_f32s(&mut self.state.zi[range.clone()]);
         let (ur, _) = S::as_mut_simd_f32s(&mut self.state.ur[range.clone()]);
         let (ui, _) = S::as_mut_simd_f32s(&mut self.state.ui[range.clone()]);

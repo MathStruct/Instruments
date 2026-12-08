@@ -1,8 +1,10 @@
 //! The coefficient set for one sample rate: the [`Bank`] with delta-form coefficients and
 //! gains, each key's [`Span`], and the excitation tables in bank order. Built off the audio thread.
 
+use core::ops::Range;
+
 use super::edits::{NoteEdits, NoteField};
-use super::model::PianoModel;
+use super::model::{KeyModel, PianoModel};
 use super::resonator::{Bank, PAD, Span, delta_coeff};
 use super::tuning::{KeyTargets, key_cents, recorded_cents, recorded_hz};
 
@@ -83,15 +85,31 @@ impl Default for Settings {
     }
 }
 
+const SYMP_MAX_PARTIAL: u16 = 16;
+const SYMP_MAX_FREQ_HZ: f64 = 4000.0;
+const SYMP_DEFAULT_ETA: f64 = 0.25;
+
+/// Called after untuned Nyquist culling. Settings must never affect bank membership.
+fn is_sympathetic(key: &KeyModel, i: usize) -> bool {
+    let mode = &key.modes[i];
+    mode.bridge_decay > 0.0
+        && key.partial.get(i).copied().unwrap_or(1) <= SYMP_MAX_PARTIAL
+        && mode.freq < SYMP_MAX_FREQ_HZ
+}
+
 /// Everything rate-dependent the engine needs.
 #[derive(Debug, Default)]
 pub struct CoeffSet {
     /// All modes of all keys.
     pub bank: Bank,
-    /// Per key, its modes in the bank (`decay` unused here).
-    pub spans: Vec<Span>,
-    /// Per key, the modes that are not padding (the first ones of its span).
-    pub modes: Vec<usize>,
+    /// The compact sympathetic prefix, including its single pad at the end.
+    pub symp_total: usize,
+    pub symp_ranges: Vec<Range<usize>>,
+    pub alpha_base: Vec<f32>,
+    /// Per key, the padded span of modes outside the sympathetic prefix.
+    pub rest_spans: Vec<Span>,
+    /// Per key, the number of real modes in its rest span.
+    pub rest_modes: Vec<usize>,
     /// Excitation in dB, `[layer][bank mode]`: `excite_db[v * bank.len() + i]`.
     pub excite_db: Vec<f32>,
     /// Per mode, dB per velocity step below the first layer: the level slope plus the mode's
@@ -120,8 +138,11 @@ impl Clone for CoeffSet {
     fn clone(&self) -> Self {
         Self {
             bank: self.bank.clone(),
-            spans: self.spans.clone(),
-            modes: self.modes.clone(),
+            symp_total: self.symp_total,
+            symp_ranges: self.symp_ranges.clone(),
+            alpha_base: self.alpha_base.clone(),
+            rest_spans: self.rest_spans.clone(),
+            rest_modes: self.rest_modes.clone(),
             excite_db: self.excite_db.clone(),
             below_db: self.below_db.clone(),
             gain_abs: self.gain_abs.clone(),
@@ -173,20 +194,23 @@ impl CoeffSet {
         let tuning = f64::from(settings.a4_hz) / f64::from(Settings::A4_DEFAULT);
         let target = key_cents(model, settings);
         let sustain = f64::from(settings.sustain);
-        let kept: Vec<Vec<usize>> = model
-            .keys
-            .iter()
-            .map(|k| {
-                (0..k.modes.len())
-                    .filter(|&i| k.modes[i].freq < fs / 2.0)
-                    .collect()
-            })
-            .collect();
-        let mut spans = Vec::with_capacity(kept.len());
-        let mut start = 0;
-        for kk in &kept {
-            let len = kk.len().div_ceil(PAD) * PAD;
-            spans.push(Span {
+        let mut symp_count = 0;
+        let mut symp_ranges = Vec::with_capacity(model.keys.len());
+        let mut kept = Vec::with_capacity(model.keys.len());
+        for key in &model.keys {
+            let (symp, rest): (Vec<_>, Vec<_>) = (0..key.modes.len())
+                .filter(|&i| key.modes[i].freq < fs / 2.0)
+                .partition(|&i| is_sympathetic(key, i));
+            symp_ranges.push(symp_count..symp_count + symp.len());
+            symp_count += symp.len();
+            kept.push((symp, rest));
+        }
+        let symp_total = symp_count.div_ceil(PAD) * PAD;
+        let mut rest_spans = Vec::with_capacity(kept.len());
+        let mut start = symp_total;
+        for (_, rest) in &kept {
+            let len = rest.len().div_ceil(PAD) * PAD;
+            rest_spans.push(Span {
                 start,
                 len,
                 ..Span::default()
@@ -200,9 +224,10 @@ impl CoeffSet {
         let mut below_db = vec![0.0; total];
         let mut gain_abs = vec![0.0; total];
         let mut muted = vec![false; total];
+        let mut alpha_base = vec![0.0; symp_total];
         let mut contact = Vec::with_capacity(kept.len());
         let mut levels = Vec::with_capacity(kept.len());
-        for (k, ((key, kk), sp)) in model.keys.iter().zip(&kept).zip(&spans).enumerate() {
+        for (k, (key, (symp, rest))) in model.keys.iter().zip(&kept).enumerate() {
             let shift = target[k] - recorded_cents(model, k);
             let external = targets.and_then(|t| t.key_hz(k, f64::from(settings.a4_hz)));
             let tuning = if let Some(hz) = external {
@@ -231,8 +256,9 @@ impl CoeffSet {
                 NoteField::Contact.compose(settings.contact, edit(k, NoteField::Contact)),
             ));
             let n = key.modes.len();
-            for (j, &i) in kk.iter().enumerate() {
-                let b = sp.start + j;
+            let prefix = symp_ranges[k].clone().zip(symp.iter().copied());
+            let other = (rest_spans[k].start..).zip(rest.iter().copied());
+            for (b, i) in prefix.chain(other) {
                 let m = &key.modes[i];
                 let freq = m.freq * tuning;
                 if freq >= fs / 2.0 {
@@ -240,6 +266,10 @@ impl CoeffSet {
                     continue;
                 }
                 let free = m.decay / sustain;
+                if b < symp_total {
+                    let bridge = (m.bridge_decay / sustain).min(free).max(0.0);
+                    alpha_base[b] = (2.0 * SYMP_DEFAULT_ETA * bridge).sqrt() as f32;
+                }
                 let (cr, ci) = delta_coeff(free, freq, fs);
                 let damped = if release == 1.0 {
                     m.damped
@@ -276,8 +306,11 @@ impl CoeffSet {
         }
         let mut set = Self {
             bank,
-            spans,
-            modes: kept.iter().map(Vec::len).collect(),
+            symp_total,
+            symp_ranges,
+            alpha_base,
+            rest_spans,
+            rest_modes: kept.iter().map(|(_, rest)| rest.len()).collect(),
             excite_db,
             below_db,
             gain_abs,
@@ -293,6 +326,34 @@ impl CoeffSet {
         };
         set.level_db = set.levels(model);
         set
+    }
+
+    /// All actual modes of the key, in bank order.
+    pub fn key_modes(&self, k: usize) -> impl Iterator<Item = usize> {
+        let start = self.rest_spans[k].start;
+        self.symp_ranges[k]
+            .clone()
+            .chain(start..start + self.rest_modes[k])
+    }
+
+    /// Bank indices paired with their source model index, for assertions on the coefficients.
+    #[cfg(test)]
+    pub(crate) fn indexed_modes(
+        &self,
+        k: usize,
+        key: &KeyModel,
+        fs: f64,
+    ) -> impl Iterator<Item = (usize, usize)> {
+        let source = |sympathetic| {
+            (0..key.modes.len()).filter(move |&i| {
+                key.modes[i].freq < fs / 2.0 && is_sympathetic(key, i) == sympathetic
+            })
+        };
+        let start = self.rest_spans[k].start;
+        self.symp_ranges[k]
+            .clone()
+            .zip(source(true))
+            .chain((start..start + self.rest_modes[k]).zip(source(false)))
     }
 
     /// The excitation in dB of bank mode `b` for the velocity weights `(j, w, below)` of
@@ -322,12 +383,12 @@ impl CoeffSet {
             .iter()
             .map(|&v| model.velocity_weights(v))
             .collect();
-        let mut out = Vec::with_capacity(self.spans.len() * points);
+        let mut out = Vec::with_capacity(self.rest_spans.len() * points);
         let mut power = vec![0.0f64; points];
         let b = &self.bank;
-        for (sp, &modes) in self.spans.iter().zip(&self.modes) {
+        for k in 0..self.rest_spans.len() {
             power.fill(0.0);
-            for i in sp.start..sp.start + modes {
+            for i in self.key_modes(k) {
                 if self.muted[i] {
                     continue;
                 }

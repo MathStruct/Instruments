@@ -1,12 +1,12 @@
-//! The piano engine, stage 1: the *measured modal* model of format v4 (T-008, T-042, T-050, T-035).
+//! The piano engine, stage 1: the *measured modal* model of format v5 (T-008, T-042, T-050, T-035).
 //!
 //! 88 key states whose modes are complex one-pole resonators in delta form (Piano 13), excited
 //! per note-on through a hammer contact of a few milliseconds (T-042: the strike's amplitude
 //! passes from a pending state to the mode along a Hann pulse's running integral), heard
 //! through complex gains per output channel, damped by the key's damper when the key is up and
-//! the sustain pedal is not held. It plays a `PianoModelV5` exactly as the Julia reference
-//! renders it (`ReferencePiano.render_events`),
-//! checked against the model's golden vectors.
+//! the sustain pedal is not held. A resistive bridge couples the prompt modes of undamped keys.
+//! With the bridge disabled, playback is checked against the Julia reference's format-v5
+//! golden vectors.
 
 pub mod attack;
 mod coeffs;
@@ -17,6 +17,7 @@ mod exchange;
 mod key;
 mod model;
 pub mod resonator;
+mod sympathetic;
 mod tuning;
 
 pub use coeffs::Settings;

@@ -78,6 +78,7 @@ fn process_without_allocating(master: Option<&Master>) {
         (14, 40.0),
         (15, 60.0),
         (16, 6.0),
+        (17, 200.0),
     ] {
         events.push(&ParamValueEvent::new(
             215,

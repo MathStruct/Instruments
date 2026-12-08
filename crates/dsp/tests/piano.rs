@@ -111,6 +111,7 @@ fn matches_the_golden_vectors_at_every_block_size() {
     let events = golden_events();
     for &block in &spec.block_sizes {
         let mut e = engine(f64::from(spec.rate_hz));
+        e.set_sympathetic_amount(0.0);
         let got = render(&mut e, block, n, &events);
         for ch in 0..2 {
             let (worst, at) = got[ch]
@@ -145,19 +146,17 @@ fn a_restrike_adds_to_the_ringing_state() {
     let len = 9_600;
     // the same note struck twice equals the sum of the two strikes alone (linear modes; the
     // attack's noise is not linear in its voices)
+    // Keep the bridge topology fixed so activity pruning on other keys cannot affect the sum.
+    let mut e = modal_engine(rate);
+    e.set_sympathetic_amount(0.0);
     let both = render(
-        &mut modal_engine(rate),
+        &mut e.clone(),
         64,
         len,
         &[(0, note_on(60, 80.0)), (strike, note_on(60, 80.0))],
     );
-    let first = render(&mut modal_engine(rate), 64, len, &[(0, note_on(60, 80.0))]);
-    let second = render(
-        &mut modal_engine(rate),
-        64,
-        len,
-        &[(strike, note_on(60, 80.0))],
-    );
+    let first = render(&mut e.clone(), 64, len, &[(0, note_on(60, 80.0))]);
+    let second = render(&mut e, 64, len, &[(strike, note_on(60, 80.0))]);
     for t in 0..len {
         let sum = first[0][t] + second[0][t];
         assert!(
@@ -169,32 +168,39 @@ fn a_restrike_adds_to_the_ringing_state() {
 
 /// Energy of key `key` in the last 0.1 s of a 1 s render after a note-on at 0 and the given
 /// events at 0.2 s.
-fn tail_energy(key: u8, release: &[Event]) -> f64 {
+fn tail_energy(key: u8, release: &[Event], sympathetic: f32) -> f64 {
     let rate = 48_000.0;
     let mut events = vec![(0, note_on(key, 100.0))];
     events.extend(release.iter().map(|&e| (9_600, e)));
     // 3 s, the last 0.2 s: 2.6 s after the release, a damped C4 (T60 about 1.5 s, T-039) has
     // fallen by about 100 dB
-    let y = render(&mut engine(rate), 64, 144_000, &events);
+    let mut e = engine(rate);
+    e.set_sympathetic_amount(sympathetic);
+    let y = render(&mut e, 64, 144_000, &events);
     energy(&y[0][134_400..])
 }
 
 #[test]
 fn dampers_follow_key_and_pedal() {
-    let held = tail_energy(60, &[]);
-    let released = tail_energy(60, &[Event::NoteOff { key: 60 }]);
-    let pedalled = tail_energy(60, &[Event::Sustain(1.0), Event::NoteOff { key: 60 }]);
+    let release = Event::NoteOff { key: 60 };
+    let pedal = [Event::Sustain(1.0), release];
+    let held = tail_energy(60, &[], 0.0);
+    let released = tail_energy(60, &[release], 0.0);
+    let pedalled = tail_energy(60, &pedal, 0.0);
     assert!(
         released < 1e-6 * held,
         "released {released:e} vs held {held:e}"
     );
+    assert_eq!(pedalled / held, 1.0, "pedal holds the dampers off");
+    let held = tail_energy(60, &[], 1.0);
+    let pedalled = tail_energy(60, &pedal, 1.0);
     assert!(
-        (pedalled / held - 1.0).abs() < 1e-6,
-        "pedal holds the dampers off"
+        pedalled > held,
+        "sympathetic tail {pedalled:e} vs held {held:e}"
     );
-    // E7 (MIDI 100) has no damper: releasing it changes nothing
-    let e7_held = tail_energy(100, &[]);
-    let e7_released = tail_energy(100, &[Event::NoteOff { key: 100 }]);
+    // E7 (MIDI 100) has no damper: releasing it changes nothing.
+    let e7_held = tail_energy(100, &[], 0.0);
+    let e7_released = tail_energy(100, &[Event::NoteOff { key: 100 }], 0.0);
     assert!((e7_released / e7_held - 1.0).abs() < 1e-6);
 }
 
@@ -297,8 +303,8 @@ fn keys_off_the_keyboard_and_all_notes_off() {
     assert_eq!(peak(&y[0]), 0.0);
     assert!(!e.is_active());
     // a note-on with velocity 0 is a note-off
-    let quiet = tail_energy(60, &[note_on(60, 0.0)]);
-    let released = tail_energy(60, &[Event::NoteOff { key: 60 }]);
+    let quiet = tail_energy(60, &[note_on(60, 0.0)], 1.0);
+    let released = tail_energy(60, &[Event::NoteOff { key: 60 }], 1.0);
     assert_eq!(quiet, released);
 }
 
@@ -420,5 +426,332 @@ fn notes_start_without_a_click() {
                 1e3 * contact
             );
         }
+    }
+}
+
+mod sympathetic_spec {
+    use super::*;
+
+    const RATES: [f64; 3] = [44_100.0, 48_000.0, 96_000.0];
+
+    fn span_energy(out: &[Vec<f32>; 2], from: usize, to: usize) -> f64 {
+        energy(&out[0][from..to]) + energy(&out[1][from..to])
+    }
+    fn finite(out: &[Vec<f32>; 2]) -> bool {
+        out.iter().all(|c| c.iter().all(|v| v.is_finite()))
+    }
+    fn max_diff(a: &[Vec<f32>; 2], b: &[Vec<f32>; 2]) -> f32 {
+        (0..2)
+            .flat_map(|c| a[c].iter().zip(&b[c]).map(|(x, y)| (x - y).abs()))
+            .fold(0.0, f32::max)
+    }
+    fn peak2(out: &[Vec<f32>; 2], from: usize, to: usize) -> f32 {
+        peak(&out[0][from..to]).max(peak(&out[1][from..to]))
+    }
+
+    #[test]
+    fn amount_default_clamp_and_nan_on_the_shipped_engine() {
+        let mut e = engine(44_100.0);
+        assert_eq!(e.sympathetic_amount(), 1.0);
+        assert_eq!(PianoEngine::SYMPATHETIC_MIN, 0.0);
+        assert_eq!(PianoEngine::SYMPATHETIC_MAX, 2.0);
+        assert_eq!(PianoEngine::SYMPATHETIC_DEFAULT, 1.0);
+        for (input, expected) in [
+            (f32::NAN, 0.0),
+            (-1.0, 0.0),
+            (0.0, 0.0),
+            (1.5, 1.5),
+            (2.0, 2.0),
+            (100.0, 2.0),
+            (f32::INFINITY, 2.0),
+            (f32::NEG_INFINITY, 0.0),
+        ] {
+            e.set_sympathetic_amount(input);
+            assert_eq!(e.sympathetic_amount(), expected, "input {input:?}");
+        }
+    }
+
+    #[test]
+    fn non_finite_amounts_match_their_clamped_values_in_audio() {
+        let events = [
+            (0, Event::Sustain(1.0)),
+            (0, note_on(60, 100.0)),
+            (0, note_on(64, 100.0)),
+        ];
+        let run = |amount: f32| {
+            let mut e = engine(44_100.0);
+            e.set_sympathetic_amount(amount);
+            render(&mut e, 512, 512 * 60, &events)
+        };
+        let zero = run(0.0);
+        let scale = peak2(&zero, 0, 512 * 60);
+        assert!(scale > 0.0);
+        assert!(max_diff(&zero, &run(f32::NAN)) <= 1e-6 * scale);
+        assert!(max_diff(&zero, &run(f32::NEG_INFINITY)) <= 1e-6 * scale);
+        let two = run(2.0);
+        assert!(max_diff(&two, &run(f32::INFINITY)) <= 1e-6 * scale);
+        assert!(max_diff(&two, &run(100.0)) <= 1e-6 * scale);
+        assert!(finite(&two));
+    }
+
+    #[test]
+    fn rendering_is_block_size_independent_with_sympathetic_coupling() {
+        let events = [
+            (0, Event::Sustain(1.0)),
+            (0, note_on(60, 100.0)),
+            (0, note_on(64, 80.0)),
+            (0, note_on(67, 60.0)),
+        ];
+        let len = 22_050;
+        for amount in [1.0_f32, 2.0] {
+            let run = |block: usize| {
+                let mut e = engine(44_100.0);
+                e.set_sympathetic_amount(amount);
+                render(&mut e, block, len, &events)
+            };
+            let reference = run(1);
+            let scale = peak2(&reference, 0, len);
+            assert!(scale > 0.0);
+            for block in [7, 64, 513] {
+                let other = run(block);
+                assert!(
+                    max_diff(&reference, &other) <= 1e-4 * scale,
+                    "block {block}, amount {amount}, diff {:.3e} (scale {scale:.3e})",
+                    max_diff(&reference, &other)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn silently_held_octave_key_rings_on_after_the_exciter_is_released() {
+        // C5 is pressed softly before C4 is struck so C4's second partial excites C5 without
+        // phase-cancelling a simultaneous t = 0 attack on C5.
+        let r = 44_100;
+        let events = [
+            (0, note_on(72, 1.0)),
+            (2_048, note_on(60, 100.0)),
+            (22_016, Event::NoteOff { key: 60 }),
+        ];
+        let len = 512 * 300;
+        let run = |amount: f32| {
+            let mut e = engine(44_100.0);
+            e.set_sympathetic_amount(amount);
+            let out = render(&mut e, 512, len, &events);
+            (out, e)
+        };
+        let (off_, _) = run(0.0);
+        let (on, mut e) = run(1.0);
+        let (from, to) = (2 * r, len);
+        let late_off = span_energy(&off_, from, to);
+        let late_on = span_energy(&on, from, to);
+        assert!(late_on > 1.5 * late_off, "late {late_on} vs {late_off}");
+        assert!(e.is_active(), "held, ringing key keeps the engine active");
+        let mut blocks = 0;
+        let release = [(0, Event::NoteOff { key: 72 })];
+        while e.is_active() && blocks < 120 {
+            let out = render(
+                &mut e,
+                512,
+                44_032,
+                if blocks == 0 { &release } else { &[] },
+            );
+            assert!(finite(&out));
+            blocks += 1;
+        }
+        assert!(
+            !e.is_active(),
+            "engine did not go inactive after releasing the held key"
+        );
+    }
+
+    #[test]
+    fn sostenuto_caught_key_resonates_on_the_shipped_model() {
+        let run = |amount: f32| {
+            let mut e = engine(44_100.0);
+            e.set_sympathetic_amount(amount);
+            let events = [
+                (0, note_on(72, 1.0)),
+                (512, Event::Sostenuto(true)),
+                (1_024, Event::NoteOff { key: 72 }),
+                (2_048, note_on(60, 100.0)),
+                (22_016, Event::NoteOff { key: 60 }),
+            ];
+            let len = 512 * 300;
+            let out = render(&mut e, 512, len, &events);
+            span_energy(&out, 2 * 44_100, len)
+        };
+        let on = run(1.0);
+        let off_ = run(0.0);
+        assert!(on > 1.5 * off_, "{on} vs {off_}");
+    }
+
+    #[test]
+    fn pedal_up_half_and_down_order_the_sustained_energy() {
+        let run = |travel: f32| {
+            let mut e = engine(44_100.0);
+            let events = [
+                (0, Event::Sustain(travel)),
+                (0, note_on(60, 100.0)),
+                (0, note_on(64, 100.0)),
+                (0, note_on(67, 100.0)),
+                (11_264, Event::NoteOff { key: 60 }),
+                (11_264, Event::NoteOff { key: 64 }),
+                (11_264, Event::NoteOff { key: 67 }),
+            ];
+            let len = 512 * 200;
+            let out = render(&mut e, 512, len, &events);
+            span_energy(&out, 44_100, len)
+        };
+        let up = run(0.0);
+        let half = run(0.5);
+        let down = run(1.0);
+        assert!(up < half && half < down, "{up} < {half} < {down}");
+    }
+
+    #[test]
+    fn releasing_the_pedal_damps_the_ringing_chord_and_goes_inactive() {
+        let mut e = engine(44_100.0);
+        let events = [
+            (0, Event::Sustain(1.0)),
+            (0, note_on(60, 100.0)),
+            (0, note_on(72, 100.0)),
+            (5_120, Event::NoteOff { key: 60 }),
+            (5_120, Event::NoteOff { key: 72 }),
+        ];
+        let _ = render(&mut e, 512, 512 * 50, &events);
+        let held = render(&mut e, 512, 512 * 40, &[]);
+        let mut e2 = engine(44_100.0);
+        let _ = render(&mut e2, 512, 512 * 50, &events);
+        let released = render(&mut e2, 512, 512 * 40, &[(0, Event::Sustain(0.0))]);
+        assert!(span_energy(&released, 0, 512 * 40) < 0.5 * span_energy(&held, 0, 512 * 40));
+        let mut blocks = 0;
+        while e2.is_active() && blocks < 120 {
+            assert!(finite(&render(&mut e2, 512, 44_032, &[])));
+            blocks += 1;
+        }
+        assert!(!e2.is_active());
+    }
+
+    #[test]
+    fn all_88_keys_at_maximum_amount_stay_finite_and_decay_at_every_rate() {
+        for rate in RATES {
+            let mut e = engine(rate);
+            e.set_sympathetic_amount(2.0);
+            let mut events = vec![(0, Event::Sustain(1.0))];
+            events.extend((21..=108_u8).map(|k| (0, note_on(k, 127.0))));
+            let len = (rate * 3.0) as usize;
+            let out = render(&mut e, 512, len, &events);
+            assert!(finite(&out), "non-finite at {rate}");
+            let half = (rate * 0.5) as usize;
+            let early = peak2(&out, 0, half);
+            let late = peak2(&out, len - half, len);
+            assert!(early > 0.0);
+            assert!(
+                late < early,
+                "no decay at {rate}: early {early}, late {late}"
+            );
+            let first = span_energy(&out, 0, rate as usize);
+            let last = span_energy(&out, len - rate as usize, len);
+            assert!(last < first, "energy grew at {rate}");
+        }
+    }
+
+    #[test]
+    fn dense_chromatic_cluster_with_pedal_is_bounded_at_every_rate() {
+        for rate in RATES {
+            let mut e = engine(rate);
+            e.set_sympathetic_amount(2.0);
+            let mut events = vec![(0, Event::Sustain(1.0))];
+            events.extend((48..=72_u8).map(|k| (0, note_on(k, 127.0))));
+            let len = (rate * 2.0) as usize;
+            let out = render(&mut e, 512, len, &events);
+            assert!(finite(&out));
+            let quarter = len / 4;
+            assert!(peak2(&out, len - quarter, len) < peak2(&out, 0, quarter));
+        }
+    }
+
+    #[test]
+    fn modal_engine_with_coupling_is_also_finite() {
+        let mut e = modal_engine(48_000.0);
+        e.set_sympathetic_amount(2.0);
+        let events = [
+            (0, Event::Sustain(1.0)),
+            (0, note_on(60, 100.0)),
+            (0, note_on(72, 100.0)),
+        ];
+        let out = render(&mut e, 512, 48_000, &events);
+        assert!(finite(&out));
+        assert!(peak2(&out, 0, 48_000) > 0.0);
+    }
+
+    #[test]
+    fn reset_clears_sympathetic_state_and_keeps_amount() {
+        let mut e = engine(44_100.0);
+        e.set_sympathetic_amount(1.5);
+        let events = [
+            (0, Event::Sustain(1.0)),
+            (0, note_on(60, 100.0)),
+            (0, note_on(72, 20.0)),
+        ];
+        let _ = render(&mut e, 512, 512 * 40, &events);
+        e.reset();
+        assert_eq!(e.sympathetic_amount(), 1.5);
+        assert!(!e.is_active());
+        let silent = render(&mut e, 512, 512 * 8, &[]);
+        assert_eq!(peak2(&silent, 0, 512 * 8), 0.0);
+    }
+
+    #[test]
+    fn all_notes_off_keeps_amount_and_everything_dies_out() {
+        let mut e = engine(44_100.0);
+        e.set_sympathetic_amount(0.25);
+        let events = [
+            (0, Event::Sustain(1.0)),
+            (0, note_on(60, 100.0)),
+            (0, note_on(72, 20.0)),
+        ];
+        let _ = render(&mut e, 512, 512 * 40, &events);
+        let _ = render(
+            &mut e,
+            512,
+            512,
+            &[(0, Event::AllNotesOff), (0, Event::Sustain(0.0))],
+        );
+        assert_eq!(e.sympathetic_amount(), 0.25);
+        let mut blocks = 0;
+        while e.is_active() && blocks < 120 {
+            assert!(finite(&render(&mut e, 512, 44_032, &[])));
+            blocks += 1;
+        }
+        assert!(!e.is_active());
+    }
+
+    #[test]
+    fn shipped_model_bridge_decay_values_are_sane() {
+        let m = PianoModel::new(&model().0).unwrap();
+        let mut coupled = 0;
+        let mut keys_with_coupling = 0;
+        for key in &m.keys {
+            let mut any = false;
+            for mode in &key.modes {
+                assert!(mode.bridge_decay.is_finite() && mode.bridge_decay >= 0.0);
+                assert!(mode.bridge_decay <= mode.decay + 1e-9);
+                if mode.bridge_decay > 0.0 {
+                    coupled += 1;
+                    any = true;
+                }
+            }
+            keys_with_coupling += usize::from(any);
+        }
+        assert!(
+            coupled > 0,
+            "no mode has a bridge_decay: coupling can never act"
+        );
+        assert!(
+            keys_with_coupling >= 20,
+            "only {keys_with_coupling} keys have coupled modes"
+        );
     }
 }

@@ -547,12 +547,13 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
     let names: Vec<&str> = play_sections(editor.params.store.cells())
         .flat_map(|(_, controls)| controls.map(|cell| cell.desc().name))
         .collect();
-    // T-010: the pedal settings are on Edit, and on Play only when wide
-    let pedal_names: Vec<&str> =
+    // The resonance controls are on Edit, and on Play only when wide.
+    let resonance_names: Vec<&str> =
         control_sections(editor.params.store.cells(), &["Resonance & noises"])
             .flat_map(|(_, controls)| controls.map(|cell| cell.desc().name))
             .collect();
-    assert_eq!(pedal_names.len(), 3);
+    assert_eq!(resonance_names.len(), 4);
+    assert!(resonance_names.contains(&"Sympathetic resonance"));
     // Tall windows, so nothing is scrolled out of view (the middle region scrolls on its own).
     for (size, class) in [
         ([480, 1600], WidthClass::Narrow),
@@ -572,7 +573,7 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
         assert_eq!(count("MICROTUNING"), microtuning, "at {size:?}");
         assert_eq!(count("MTS-ESP"), microtuning, "at {size:?}");
         assert_eq!(count("Scala scale"), microtuning, "at {size:?}");
-        for name in &pedal_names {
+        for name in &resonance_names {
             assert_eq!(count(name), microtuning, "{name} at {size:?}");
         }
         // Nothing drawn outside the window.

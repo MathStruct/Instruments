@@ -35,6 +35,8 @@ pub struct Mode {
     pub freq: f64,
     /// Free decay rate σ (1/s).
     pub decay: f64,
+    /// Prompt decay attributable to the bridge (1/s).
+    pub bridge_decay: f64,
     /// Decay rate with the damper down (1/s).
     pub damped: f64,
     /// Output gains `[left re, left im, right re, right im]`.
@@ -98,9 +100,21 @@ impl PianoModel {
                     for q in 0..q_n {
                         for n in 0..np {
                             let g = |c: usize, part: usize| m.out_gain().at(&[c, k, s, q, n, part]);
+                            let decay = f64::from(m.decay().at(&[k, s, q, n]));
+                            let bridge_decay = if s == 0
+                                && q == 0
+                                && s_n > 1
+                                && n < usize::from(m.n_partials().at(&[k, 1]))
+                            {
+                                let slow_decay = f64::from(m.decay().at(&[k, 1, q, n]));
+                                (decay - slow_decay).max(0.0)
+                            } else {
+                                0.0
+                            };
                             modes.push(Mode {
                                 freq: f64::from(m.freq_hz().at(&[k, s, q, n])),
-                                decay: f64::from(m.decay().at(&[k, s, q, n])),
+                                decay,
+                                bridge_decay,
                                 damped: f64::from(m.damped_decay().at(&[k, s, n])),
                                 gain: [g(0, 0), g(0, 1), g(right, 0), g(right, 1)],
                             });

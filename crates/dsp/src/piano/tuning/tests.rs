@@ -25,14 +25,9 @@ fn recorded_equal_keeps_legacy_coefficients_bit_for_bit() {
             ..Settings::default()
         };
         let coeffs = CoeffSet::new(&model, rate, &settings);
-        for (key, span) in model.keys.iter().zip(&coeffs.spans) {
-            for (j, mode) in key
-                .modes
-                .iter()
-                .filter(|mode| mode.freq < rate / 2.0)
-                .enumerate()
-            {
-                let index = span.start + j;
+        for (k, key) in model.keys.iter().enumerate() {
+            for (index, j) in coeffs.indexed_modes(k, key, rate) {
+                let mode = &key.modes[j];
                 let frequency = mode.freq * (f64::from(a4_hz) / 440.0);
                 assert_eq!(coeffs.muted[index], frequency >= rate / 2.0);
                 if frequency < rate / 2.0 {
@@ -179,12 +174,18 @@ fn stretched_coefficients_scale_a4_and_mute_modes_crossing_nyquist() {
         ..Settings::default()
     };
     let coeffs = CoeffSet::new(&model, rate, &settings);
-    let index = coeffs.spans[key].start;
+    let mut modes = coeffs.indexed_modes(key, &model.keys[key], rate);
+    let index = modes.find(|&(_, j)| j == 0).unwrap().0;
+    let muted = coeffs
+        .indexed_modes(key, &model.keys[key], rate)
+        .find(|&(_, j)| j == 1)
+        .unwrap()
+        .0;
     let (cr, ci) = delta_coeff(model.keys[key].modes[0].decay, 466.0, rate);
     assert_eq!(coeffs.bank.cr[index], cr as f32);
     assert_eq!(coeffs.bank.ci[index], ci as f32);
-    assert!(coeffs.muted[index + 1]);
-    assert_eq!(coeffs.gain_abs[index + 1], 0.0);
+    assert!(coeffs.muted[muted]);
+    assert_eq!(coeffs.gain_abs[muted], 0.0);
 }
 
 /// T-049: the frequencies a coefficient set gives each mode, back from its delta-form pole.
@@ -239,24 +240,24 @@ fn targets_move_each_first_partial_and_scale_the_rest_of_its_key() {
         };
         let own = CoeffSet::new(&model, rate, &settings);
         let coeffs = CoeffSet::with_targets(&model, rate, &settings, Some(&targets));
-        for key in 0..KEYS {
-            let start = coeffs.spans[key].start;
+        for (key, key_model) in model.keys.iter().enumerate() {
             if key % 5 == 0 {
-                let span = start..start + coeffs.spans[key].len;
-                assert_eq!(coeffs.bank.cr[span.clone()], own.bank.cr[span.clone()]);
-                assert_eq!(coeffs.bank.ci[span.clone()], own.bank.ci[span]);
+                for span in [
+                    coeffs.symp_ranges[key].clone(),
+                    coeffs.rest_spans[key].range(),
+                ] {
+                    assert_eq!(coeffs.bank.cr[span.clone()], own.bank.cr[span.clone()]);
+                    assert_eq!(coeffs.bank.ci[span.clone()], own.bank.ci[span]);
+                }
                 continue;
             }
-            let first = mode_hz(&coeffs, start, rate);
-            let error = 1200.0 * (first / targets.hz[key]).log2();
-            assert!(error.abs() < 0.01, "key {key}: {error} cents");
-            let ratio = targets.hz[key] / model.keys[key].modes[0].freq;
-            for j in 1..coeffs.modes[key] {
-                if coeffs.muted[start + j] {
+            let ratio = targets.hz[key] / key_model.modes[0].freq;
+            for (b, j) in coeffs.indexed_modes(key, key_model, rate) {
+                if coeffs.muted[b] {
                     continue;
                 }
-                let expected = model.keys[key].modes[j].freq * ratio;
-                let cents = 1200.0 * (mode_hz(&coeffs, start + j, rate) / expected).log2();
+                let expected = key_model.modes[j].freq * ratio;
+                let cents = 1200.0 * (mode_hz(&coeffs, b, rate) / expected).log2();
                 assert!(cents.abs() < 0.01, "key {key} mode {j}: {cents} cents");
             }
         }
@@ -272,7 +273,12 @@ fn targets_move_each_first_partial_and_scale_the_rest_of_its_key() {
         ..Settings::default()
     };
     let coeffs = CoeffSet::with_targets(&model, rate, &settings, Some(&follows));
-    let first = mode_hz(&coeffs, coeffs.spans[48].start, rate);
+    let index = coeffs
+        .indexed_modes(48, &model.keys[48], rate)
+        .find(|&(_, j)| j == 0)
+        .unwrap()
+        .0;
+    let first = mode_hz(&coeffs, index, rate);
     assert!((1200.0 * (first / 466.0).log2()).abs() < 0.01);
 }
 

@@ -13,6 +13,8 @@ pub struct KeyState {
     pub caught: bool,
     /// The modes are computed; false once they have decayed below the activity threshold.
     pub active: bool,
+    /// The sympathetic modes can still ring on an unstruck key.
+    pub symp_active: bool,
     /// Hammer contact (T-042): the next contact step (0 after a note-on).
     pub step: u32,
     /// Number of contact steps, [`contact::steps`] of `len`; `step < steps` while in contact.

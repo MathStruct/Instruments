@@ -27,6 +27,7 @@ fn partial(frequency: f64) -> PianoEngine {
         modes: vec![Mode {
             freq: frequency,
             decay: DECAY,
+            bridge_decay: 0.0,
             damped: DECAY * 2.0,
             gain: [1.0, 0.0, 0.0, -1.0],
         }],
@@ -346,6 +347,7 @@ fn tilted(tilt: [f32; 4]) -> PianoEngine {
             .map(|p| Mode {
                 freq: C4 * f64::from(p),
                 decay: DECAY,
+                bridge_decay: 0.0,
                 damped: DECAY * 2.0,
                 gain: [1.0, 0.0, 1.0, 0.0],
             })
@@ -378,7 +380,7 @@ fn note_on_excites_each_mode_with_the_tilted_law() {
     for vel in [0.0, 5.5, 13.5, 30.5, 39.9, 40.0, 70.0, 100.0, 127.0] {
         let mut engine = tilted(tilt);
         engine.note_on(39, vel);
-        let start = engine.set.spans[39].start;
+        let start = engine.set.rest_spans[39].start;
         for i in 0..4 {
             let want = if vel <= 40.0 {
                 first[i] + (vel - 40.0) * (0.36 + f64::from(tilt[i]))
@@ -406,7 +408,7 @@ fn an_infinite_tilt_leaves_notes_from_the_first_layer_up_finite() {
     for vel in [40.0, 70.0, 127.0] {
         let mut engine = tilted([f32::INFINITY; 4]);
         engine.note_on(39, vel);
-        let start = engine.set.spans[39].start;
+        let start = engine.set.rest_spans[39].start;
         assert!(
             (0..4).all(|i| engine.state.ur[start + i].is_finite()),
             "vel {vel}"
@@ -618,3 +620,96 @@ fn attack_follows_the_edited_contact_length() {
 }
 
 mod pedals;
+mod sympathetic_spec;
+
+/// Matching fundamentals let a lifted damper pick up energy while a resting one stays silent.
+fn sympathetic_pair() -> PianoEngine {
+    let source = partial(C4);
+    let mut model = (*source.model).clone();
+    model.keys[39].modes[0].bridge_decay = DECAY;
+    model.keys[40] = model.keys[39].clone();
+    let mut engine = PianoEngine::from_model(model);
+    engine.prepare(RATE, 512);
+    engine
+}
+
+#[test]
+fn isolated_strike_matches_zero_amount_and_pedal_wakes_an_unstruck_key() {
+    let mut coupled = sympathetic_pair();
+    let mut off = coupled.clone();
+    off.set_sympathetic_amount(0.0);
+    coupled.event(STRIKE);
+    off.event(STRIKE);
+    assert_eq!(block(&mut coupled), block(&mut off));
+    coupled.event(Event::Sustain(1.0));
+    off.event(Event::Sustain(1.0));
+    assert_ne!(block(&mut coupled), block(&mut off));
+    assert!(coupled.keys[40].symp_active);
+    assert_eq!(coupled.active_keys(), 1);
+    assert!(!coupled.key_states().nth(40).unwrap().sounding);
+
+    coupled.event(Event::Sustain(0.0));
+    coupled.choke(60);
+    assert!(coupled.is_active());
+    assert!(block(&mut coupled)[0].iter().any(|&s| s != 0.0));
+    coupled.choke(61);
+    assert!(!coupled.is_active());
+    assert_eq!(block(&mut coupled), [[0.0; 512]; 2]);
+}
+
+#[test]
+fn sympathetic_amount_clamps_and_survives_silencing() {
+    let mut engine = sympathetic_pair();
+    assert_eq!(engine.sympathetic_amount(), 1.0);
+    for (input, expected) in [
+        (f32::NAN, 0.0),
+        (-1.0, 0.0),
+        (f32::INFINITY, 2.0),
+        (0.5, 0.5),
+    ] {
+        assert_no_alloc(|| engine.set_sympathetic_amount(input));
+        engine.reset();
+        engine.event(Event::AllNotesOff);
+        assert_eq!(engine.sympathetic_amount(), expected);
+    }
+}
+
+#[test]
+fn sympathetic_contact_and_ringing_survive_a_coefficient_swap() {
+    let mut engine = sympathetic_pair();
+    let mut control = engine.clone();
+    let (audio, mut incoming, mut retired) = AudioExchange::new();
+    engine.exchange = Some(audio);
+    for engine in [&mut engine, &mut control] {
+        assert_no_alloc(|| {
+            engine.event(Event::Sustain(0.5));
+            engine.event(STRIKE);
+            engine.render(&mut [0.0; 32], &mut [0.0; 32]);
+        });
+    }
+    incoming.push(set(&engine, Settings::default())).unwrap();
+    assert_eq!(block(&mut engine), block(&mut control));
+    assert!(retired.pop().is_ok());
+    assert!(engine.keys[40].symp_active);
+    assert!(engine.state.ur.iter().all(|&x| x == 0.0));
+    assert!(engine.state.ui.iter().all(|&x| x == 0.0));
+}
+
+#[test]
+fn sostenuto_allows_a_silent_held_key_to_pick_up_bridge_energy() {
+    let mut engine = sympathetic_pair();
+    // An acoustically silent held key after its activity falls below the threshold.
+    engine.keys[40].held = true;
+    engine.event(Event::Sostenuto(true));
+    engine.event(Event::NoteOff { key: 61 });
+    engine.event(STRIKE);
+    block(&mut engine);
+    assert!(engine.keys[40].symp_active);
+    assert!(!engine.keys[40].active);
+    engine.event(Event::Sostenuto(false));
+    engine.choke(60);
+    for _ in 0..128 {
+        block(&mut engine);
+    }
+    assert!(!engine.is_active());
+}

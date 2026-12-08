@@ -126,6 +126,7 @@ piano/
   coeffs.rs       CoeffSet: per-sample-rate coefficients; built off the audio thread
   key.rs          KeyState: strings (SoA partials), hammer, damper, activity
   resonator.rs    complex one-pole banks (SIMD), precision tests
+  sympathetic.rs  sample-by-sample passive resistive bridge on the compact sympathetic prefix (T-056)
   hammer.rs       precomputed pulses (stage 1) → coupled nonlinear hammer (stage 2)
   bridge.rs       sum of string forces; phantom partials (stage 2)
   soundboard.rs   non-uniform partitioned convolution (stage 1) → modal soundboard (stage 3)
@@ -139,5 +140,5 @@ Real-time rules from [[plugin-formats|Plugin formats]] apply: everything preallo
 ## Stages
 
 1. **Stage 1 — "it sounds like a piano":** (first reached as the *measured modal* reference of [[t-007-modal-reference-piano|T-007]]: each partial struck by an impulse whose size depends on velocity, its components heard by two mics through fixed complex gains; hammer pulses and the convolution soundboard replace these gains later) 88 key states with separate strings filled from fitted mode pairs; precomputed velocity-dependent hammer pulses; dampers; zero-latency convolution soundboard; stereo virtual mics; stretched tuning.
-2. **Stage 2 — "it plays like a piano":** coupled nonlinear hammer; sympathetic resonance and pedals through the key states; noises; phantom partials in the bass. Pedals built by [[t-010-pedals|T-010]] (continuous sustain with half-pedalling, sostenuto, a measured soft pedal); the rest is T-056–T-061 ([[backlog-piano|Piano]]).
+2. **Stage 2 — "it plays like a piano":** coupled nonlinear hammer; sympathetic resonance and pedals through the key states; noises; phantom partials in the bass. Pedals built by [[t-010-pedals|T-010]] (continuous sustain with half-pedalling, sostenuto, a measured soft pedal) and sympathetic resonance by [[t-056-sympathetic-resonance|T-056]] (passive resistive bridge on `ModeState`, compact contiguous prefix); the rest is T-057–T-061 ([[backlog-piano|Piano]]).
 3. **Stage 3 — refinements:** modal soundboard with feedback into the strings; una corda through the string count (T-058); frequency-dependent half-pedalling; duplex; multithreading if needed.

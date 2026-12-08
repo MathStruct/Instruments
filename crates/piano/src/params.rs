@@ -14,6 +14,7 @@ use clack_plugin::events::event_types::{
 use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
+use instruments_dsp::PianoEngine;
 use instruments_dsp::piano::{NoteEdits, NoteField, PedalSettings, Settings, SettingsRequests};
 use instruments_params::{
     Class, GuiEvent, ModelId, NoteRecord, ParamCell, ParamDesc, ParamStore, ParamTable, Scale,
@@ -39,7 +40,8 @@ pub const CONTACT: usize = 12;
 pub const HALF_PEDAL_START: usize = 13;
 pub const HALF_PEDAL_END: usize = 14;
 pub const SOFT_DEPTH: usize = 15;
-pub const PARAM_COUNT: usize = 16;
+pub const SYMPATHETIC: usize = 16;
+pub const PARAM_COUNT: usize = 17;
 
 // IDs are stable forever. Hosts store automation and state by id.
 const GAIN_ID: u32 = 1;
@@ -58,6 +60,7 @@ const CONTACT_ID: u32 = 13;
 const HALF_PEDAL_START_ID: u32 = 14;
 const HALF_PEDAL_END_ID: u32 = 15;
 const SOFT_DEPTH_ID: u32 = 16;
+const SYMPATHETIC_ID: u32 = 17;
 const LEGACY_STATE: &[&[u32]] = &[&[GAIN_ID], &[GAIN_ID, SUSTAIN_ID, A4_ID]];
 
 const GAIN_MIN_DB: f32 = -60.0;
@@ -312,6 +315,20 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         scale: Scale::Linear,
         class: Class::AtStrike,
         decimals: 1,
+        automatable: true,
+    },
+    ParamDesc {
+        id: SYMPATHETIC_ID,
+        name: "Sympathetic resonance",
+        group: "Resonance & noises",
+        unit: "%",
+        labels: &[],
+        min: PianoEngine::SYMPATHETIC_MIN * 100.0,
+        max: PianoEngine::SYMPATHETIC_MAX * 100.0,
+        default: PianoEngine::SYMPATHETIC_DEFAULT * 100.0,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
         automatable: true,
     },
 ];

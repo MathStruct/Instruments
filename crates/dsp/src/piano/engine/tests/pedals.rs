@@ -308,11 +308,11 @@ fn level_table_follows_the_exact_level_on_the_model() {
     );
     let mut worst: f64 = 0.0;
     for k in [0, 20, 39, 60, 87] {
-        let sp = set.spans[k];
         for vel in [5.0, 25.0, 50.0, 75.0, 110.0] {
             let (j, w, below) = model.velocity_weights(vel);
             let b = &set.bank;
-            let power: f64 = (sp.start..sp.start + set.modes[k])
+            let power: f64 = set
+                .key_modes(k)
                 .filter(|&i| !set.muted[i])
                 .map(|i| {
                     let g: f64 = [b.g0r[i], b.g0n[i], b.g1r[i], b.g1n[i]]

@@ -10,8 +10,8 @@ use instruments_dsp::piano::{PedalSettings, Settings};
 
 use crate::notes::{EditorChange, EditorCursor, End, NoteTable};
 use crate::params::{
-    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, MTS, PARAM_COUNT, SOFT_DEPTH, TUNING,
-    VELOCITY_CURVE, param_index,
+    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, MTS, PARAM_COUNT, SOFT_DEPTH,
+    SYMPATHETIC, TUNING, VELOCITY_CURVE, param_index,
 };
 use crate::{PianoMainThread, PianoShared};
 
@@ -55,6 +55,9 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         let gain_db = shared.params.store.cells()[GAIN].value();
         engine.event(Event::Gain(db_to_gain(gain_db)));
         engine.reset(); // start at the target gain, no fade-in
+        engine.set_sympathetic_amount(
+            shared.params.store.cells()[SYMPATHETIC].applied_value() / 100.0,
+        );
         Ok(Self {
             host,
             shared,
@@ -88,6 +91,7 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         self.engine.begin_block();
         let epochs = self.sync_params(events.output);
         self.apply_pedal_settings();
+        self.apply_sympathetic();
 
         // The editor's notes start the block (T-046 D1).
         let shared = self.shared;
@@ -170,6 +174,11 @@ impl PianoAudioProcessor<'_> {
             half_end: cells[HALF_PEDAL_END].applied_value() / 100.0,
             soft_depth_db: cells[SOFT_DEPTH].applied_value(),
         });
+    }
+
+    fn apply_sympathetic(&mut self) {
+        let value = self.shared.params.store.cells()[SYMPATHETIC].applied_value();
+        self.engine.set_sympathetic_amount(value / 100.0);
     }
 
     /// Takes each host flag and snapshots its epoch before applying input automation.
@@ -300,6 +309,9 @@ impl PianoAudioProcessor<'_> {
                         changes.recompute = true;
                         if matches!(index, HALF_PEDAL_START | HALF_PEDAL_END | SOFT_DEPTH) {
                             self.apply_pedal_settings();
+                        }
+                        if index == SYMPATHETIC {
+                            self.apply_sympathetic();
                         }
                     }
                 }

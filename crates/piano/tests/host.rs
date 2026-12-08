@@ -14,6 +14,7 @@ use common::{Host, HostAudio, load};
 
 const BLOCK: usize = 64;
 const PARAM_GAIN: u32 = 1;
+const PARAM_SYMPATHETIC: u32 = 17;
 
 /// Processes `blocks` blocks, sending `events` in the first one; returns the left and right
 /// output and the status of the last block.
@@ -366,11 +367,11 @@ fn parameter(id: u32, value: f64) -> EventBuffer {
 }
 
 #[test]
-fn recompute_parameters_have_stable_host_metadata() {
+fn parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 16);
+    assert_eq!(params.count(&handle), 17);
     let mut info = ParamInfoBuffer::new();
     for (index, id, name, min, max, default) in [
         (1, 2, b"String sustain".as_slice(), 0.25, 4.0, 1.0),
@@ -382,8 +383,19 @@ fn recompute_parameters_have_stable_host_metadata() {
         (13, 14, b"Half-pedal start".as_slice(), 0.0, 100.0, 35.0), // T-010 D1
         (14, 15, b"Half-pedal end".as_slice(), 0.0, 100.0, 65.0),
         (15, 16, b"Soft pedal depth".as_slice(), 0.0, 12.0, 3.0), // T-010 D4
+        (
+            16,
+            PARAM_SYMPATHETIC,
+            b"Sympathetic resonance".as_slice(),
+            0.0,
+            200.0,
+            100.0,
+        ),
     ] {
         let info = params.get_info(&handle, index, &mut info).unwrap();
+        if id == PARAM_SYMPATHETIC {
+            assert_eq!(info.module, b"Resonance & noises");
+        }
         assert_eq!(info.id, ClapId::new(id));
         assert_eq!(info.name, name);
         assert_eq!(info.flags, ParamInfoFlags::IS_AUTOMATABLE);
@@ -518,7 +530,7 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
     assert_eq!(model.version, manifest.model_version);
     let mut inactive = plugin.inactive_plugin_handle().unwrap();
     let mut output = EventBuffer::new();
-    for (id, value) in [(1, -7.0), (2, 2.5), (3, 450.0)] {
+    for (id, value) in [(1, -7.0), (2, 2.5), (3, 450.0), (PARAM_SYMPATHETIC, 175.0)] {
         params.flush(
             &mut inactive,
             &parameter(id, value).as_input(),
@@ -530,14 +542,24 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
     state.save(&handle, &mut saved).unwrap();
     state.load(&handle, &mut initial.as_slice()).unwrap();
     state.load(&handle, &mut saved.as_slice()).unwrap();
-    for (id, value) in [(1, -7.0), (2, 2.5), (3, 450.0)] {
+    for (id, value) in [(1, -7.0), (2, 2.5), (3, 450.0), (PARAM_SYMPATHETIC, 175.0)] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
+
+    let mut legacy_v4 = instruments_params::Snapshot::from_state(&saved, &[]).unwrap();
+    legacy_v4.params.retain(|&(id, _)| id != PARAM_SYMPATHETIC);
+    state
+        .load(&handle, &mut legacy_v4.to_state().unwrap().as_slice())
+        .unwrap();
+    assert_eq!(
+        params.get_value(&handle, ClapId::new(PARAM_SYMPATHETIC)),
+        Some(100.0)
+    );
 
     let mut v1 = vec![1];
     v1.extend_from_slice(&(-3.0f32).to_le_bytes());
     state.load(&handle, &mut v1.as_slice()).unwrap();
-    for (id, value) in [(1, -3.0), (2, 1.0), (3, 440.0)] {
+    for (id, value) in [(1, -3.0), (2, 1.0), (3, 440.0), (PARAM_SYMPATHETIC, 100.0)] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
     let mut v2 = vec![2];
@@ -545,14 +567,14 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
         v2.extend(value.to_le_bytes());
     }
     state.load(&handle, &mut v2.as_slice()).unwrap();
-    for (id, value) in [(1, -12.5), (2, 2.0), (3, 450.0)] {
+    for (id, value) in [(1, -12.5), (2, 2.0), (3, 450.0), (PARAM_SYMPATHETIC, 100.0)] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
     let mut v3 = vec![3, 1, 0];
     v3.extend(3u32.to_le_bytes());
     v3.extend(415.0f32.to_le_bytes());
     state.load(&handle, &mut v3.as_slice()).unwrap();
-    for (id, value) in [(1, 0.0), (2, 1.0), (3, 415.0)] {
+    for (id, value) in [(1, 0.0), (2, 1.0), (3, 415.0), (PARAM_SYMPATHETIC, 100.0)] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
     assert!(state.load(&handle, &mut &saved[..saved.len() - 1]).is_err());
@@ -956,6 +978,7 @@ fn new_parameters_round_trip_through_state_and_preset() {
             (7, 2.7),
             (8, 5.6),
             (9, 70.0),
+            (PARAM_SYMPATHETIC, 175.0),
         ],
         model: None,
         theme: instruments_params::Theme::System,
@@ -988,6 +1011,10 @@ fn new_parameters_round_trip_through_state_and_preset() {
     presets
         .load_from_location(&handle, Location::Plugin, Some(c"default"))
         .unwrap();
+    assert_eq!(
+        params.get_value(&handle, ClapId::new(PARAM_SYMPATHETIC)),
+        Some(100.0)
+    );
     let loaded = presets.load_from_location(&handle, Location::File { path: &clap_path }, None);
     std::fs::remove_file(path).unwrap();
     loaded.unwrap();
@@ -998,6 +1025,7 @@ fn new_parameters_round_trip_through_state_and_preset() {
         (7, 3.0),
         (8, 6.0),
         (9, 70.0),
+        (PARAM_SYMPATHETIC, 175.0),
     ] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
@@ -1186,4 +1214,42 @@ fn maestro_velocity_preset_loads_from_file() {
         params.get_value(&handle, ClapId::new(9)),
         Some(f64::from(hardest))
     );
+}
+
+#[test]
+fn sympathetic_automation_changes_the_pedalled_sound() {
+    fn render(amount: f64) -> (Vec<f32>, Vec<f32>) {
+        let (_entry, mut plugin) = load();
+        let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+        let mut processor = processor.start_processing().unwrap();
+        run(&mut processor, &midi([0xB0, 64, 127]), 1);
+        let prefix = run(&mut processor, &note_on(60, 0.8), 4).0;
+        let mut events = note_off(60);
+        events.push(&ParamValueEvent::new(
+            23,
+            ClapId::new(PARAM_SYMPATHETIC),
+            Pckn::match_all(),
+            amount,
+        ));
+        let tail = run(&mut processor, &events, blocks(0.5)).0;
+        plugin.deactivate(processor.stop_processing());
+        (prefix, tail)
+    }
+
+    let (prefix, off) = render(0.0);
+    let (default_prefix, normal) = render(100.0);
+    let (max_prefix, strong) = render(200.0);
+    assert_eq!(prefix, default_prefix);
+    assert_eq!(prefix, max_prefix);
+    assert_eq!(&off[..23], &normal[..23]);
+    assert_eq!(&off[..23], &strong[..23]);
+    let difference = |signal: &[f32]| {
+        rms(&signal
+            .iter()
+            .zip(&off)
+            .map(|(a, b)| a - b)
+            .collect::<Vec<_>>())
+    };
+    assert!(difference(&normal) > 1e-3 * rms(&off));
+    assert!(difference(&strong) > difference(&normal));
 }

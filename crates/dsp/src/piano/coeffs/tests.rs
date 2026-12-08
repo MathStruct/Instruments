@@ -40,6 +40,9 @@ fn tables(c: &CoeffSet, r: std::ops::Range<usize>) -> Vec<Vec<u32>> {
             &c.excite_db[v * b.len() + r.start..v * b.len() + r.end],
         ));
     }
+    let symp_lo = r.start.min(c.symp_total);
+    let symp_hi = r.end.min(c.symp_total);
+    t.push(bits(&c.alpha_base[symp_lo..symp_hi]));
     t
 }
 
@@ -47,8 +50,11 @@ fn all(c: &CoeffSet) -> Vec<Vec<u32>> {
     tables(c, 0..c.bank.len())
 }
 
-fn span(c: &CoeffSet, k: usize) -> std::ops::Range<usize> {
-    c.spans[k].start..c.spans[k].start + c.modes[k]
+fn key_tables(c: &CoeffSet, k: usize) -> [Vec<Vec<u32>>; 2] {
+    [
+        tables(c, c.symp_ranges[k].clone()),
+        tables(c, c.rest_spans[k].range()),
+    ]
 }
 
 fn edited(field: NoteField, value: f32) -> NoteEdits {
@@ -85,7 +91,6 @@ fn each_field_changes_only_its_key_as_documented() {
     let n = key.modes.len();
     let layers = model.layers.len();
     let total = plain.bank.len();
-    let r = span(&plain, K);
     let close = |a: f32, b: f64| (f64::from(a) - b).abs() <= 1e-6 * b.abs().max(1e-3);
     let mut seen_partials = std::collections::BTreeSet::new();
     for (field, value) in [
@@ -100,13 +105,13 @@ fn each_field_changes_only_its_key_as_documented() {
         // every other key keeps its tables bit for bit
         for k in (0..88).filter(|&k| k != K) {
             assert_eq!(
-                tables(&set, span(&set, k)),
-                tables(&plain, span(&plain, k)),
+                key_tables(&set, k),
+                key_tables(&plain, k),
                 "{field:?} changed key {k}"
             );
             assert_eq!(set.contact[k], 1.0);
         }
-        for (j, b) in r.clone().enumerate() {
+        for (b, j) in plain.indexed_modes(K, key, RATE) {
             let m = &key.modes[j];
             let (freq, free, damped) = match field {
                 NoteField::Tune => (m.freq * 2f64.powf(1.0 / 12.0), m.decay, m.damped),
@@ -128,6 +133,20 @@ fn each_field_changes_only_its_key_as_documented() {
                 close(set.bank.dr[b], dr) && close(set.bank.di[b], di),
                 "{field:?} mode {j}"
             );
+            if b < set.symp_total {
+                let sustain = if field == NoteField::Sustain {
+                    2.0
+                } else {
+                    1.0
+                };
+                let want_alpha =
+                    (2.0 * SYMP_DEFAULT_ETA * (m.bridge_decay / sustain).min(free)).sqrt();
+                assert!(
+                    close(set.alpha_base[b], want_alpha),
+                    "{field:?} mode {j}: alpha {} vs {want_alpha}",
+                    set.alpha_base[b]
+                );
+            }
             let p = f64::from(key.partial[j]);
             seen_partials.insert(key.partial[j]);
             let offset = match field {
@@ -162,10 +181,6 @@ fn each_field_changes_only_its_key_as_documented() {
 #[test]
 fn note_edits_compose_with_the_instrument_values() {
     let model = salamander();
-    let r = span(
-        &CoeffSet::with_targets(&model, RATE, &Settings::default(), None),
-        K,
-    );
     // String sustain 2 and the note's 0.5 give the unedited key exactly
     let doubled = Settings {
         sustain: 2.0,
@@ -179,7 +194,7 @@ fn note_edits_compose_with_the_instrument_values() {
         Some(&edited(NoteField::Sustain, 0.5)),
     );
     let plain = CoeffSet::with_targets(&model, RATE, &Settings::default(), None);
-    assert_eq!(tables(&halved, r.clone()), tables(&plain, r.clone()));
+    assert_eq!(key_tables(&halved, K), key_tables(&plain, K));
     // instrument brightness 1 plus the note's 1 equals instrument brightness 2 on that key
     let b1 = Settings {
         brightness: 1.0,
@@ -197,7 +212,7 @@ fn note_edits_compose_with_the_instrument_values() {
         Some(&edited(NoteField::Brightness, 1.0)),
     );
     let two = CoeffSet::with_targets(&model, RATE, &b2, None);
-    assert_eq!(tables(&sum, r.clone()), tables(&two, r.clone()));
+    assert_eq!(key_tables(&sum, K), key_tables(&two, K));
     // release and contact multiply
     let s = Settings {
         release: 2.0,
@@ -207,7 +222,7 @@ fn note_edits_compose_with_the_instrument_values() {
     let mut e = edited(NoteField::Release, 0.5);
     e.set(C4, NoteField::Contact, 0.75);
     let set = CoeffSet::build(&model, RATE, &s, None, Some(&e));
-    assert_eq!(tables(&set, r.clone()), tables(&plain, r.clone()));
+    assert_eq!(key_tables(&set, K), key_tables(&plain, K));
     assert_eq!(set.contact[K], 1.5);
     assert_eq!(set.contact[K + 1], 2.0);
     // tune stacks on A4: +100 cents at A4 = 440 · 2^(-1/12) gives the unedited frequencies
@@ -222,7 +237,7 @@ fn note_edits_compose_with_the_instrument_values() {
         None,
         Some(&edited(NoteField::Tune, 100.0)),
     );
-    for b in r {
+    for b in tuned.key_modes(K) {
         let close = |a: f32, b: f32| (a - b).abs() <= 2e-5 * b.abs().max(1e-6);
         assert!(close(tuned.bank.ci[b], plain.bank.ci[b]), "mode {b}");
     }
@@ -254,8 +269,53 @@ fn tune_applies_on_top_of_key_targets() {
         &settings,
         Some(&KeyTargets::from_notes(&shifted)),
     );
-    for b in span(&up, K) {
+    for b in up.key_modes(K) {
         let close = |a: f32, b: f32| (a - b).abs() <= 2e-5 * b.abs().max(1e-6);
         assert!(close(up.bank.ci[b], moved.bank.ci[b]), "mode {b}");
+    }
+}
+
+#[test]
+fn sympathetic_layout_is_compact_and_tuning_invariant() {
+    let model = salamander();
+    let settings = Settings::default();
+    let plain = CoeffSet::new(&model, RATE, &settings);
+    assert_eq!(plain.symp_total, 848);
+    let mut end = 0;
+    for range in &plain.symp_ranges {
+        assert_eq!(range.start, end);
+        end = range.end;
+    }
+    assert_eq!(end, 847);
+    assert!(plain.alpha_base[end..].iter().all(|&a| a == 0.0));
+    let mut targets = KeyTargets {
+        hz: [0.0; 88],
+        follows_a4: false,
+    };
+    targets.hz[K] = 25_000.0;
+    let revised = CoeffSet::build(
+        &model,
+        RATE,
+        &Settings {
+            a4_hz: 466.0,
+            stretch: 1.0,
+            temperament: 3,
+            sustain: 2.0,
+            ..settings
+        },
+        Some(&targets),
+        Some(&edited(NoteField::Tune, 100.0)),
+    );
+    assert_eq!(revised.bank.len(), plain.bank.len());
+    assert_eq!(revised.symp_total, plain.symp_total);
+    assert_eq!(revised.symp_ranges, plain.symp_ranges);
+    assert_eq!(revised.rest_spans, plain.rest_spans);
+    assert_eq!(revised.rest_modes, plain.rest_modes);
+    for i in revised.symp_ranges[K].clone() {
+        assert!(revised.muted[i]);
+        assert_eq!(revised.alpha_base[i], 0.0);
+    }
+    for i in plain.symp_ranges[0].clone() {
+        assert!((revised.alpha_base[i] / plain.alpha_base[i] - 0.5_f32.sqrt()).abs() < 1e-6);
     }
 }

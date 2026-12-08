@@ -1,5 +1,6 @@
 //! [`PianoEngine`]: events, pedal, dampers, activity and block processing.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use instruments_model_format::piano::{FIRST_MIDI, KEYS, PianoModelV5};
@@ -12,6 +13,7 @@ use super::exchange::{AudioExchange, SettingsRequests, Worker};
 use super::key::KeyState;
 use super::model::{ModelError, PianoModel};
 use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
+use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
 use crate::ftz::DenormalGuard;
 use crate::{Event, Processor};
@@ -91,7 +93,7 @@ impl Default for PedalSettings {
     }
 }
 
-/// The stage-1 piano engine: plays a format-v2 model (see the module docs of `piano`).
+/// The measured piano engine: plays a format-v5 model (see the module docs of `piano`).
 ///
 /// Built off the audio thread with [`PianoEngine::new`]; [`Processor::prepare`] computes the
 /// coefficients for the host's rate (allocates); [`Processor::event`] and
@@ -107,10 +109,15 @@ pub struct PianoEngine {
     keys: [KeyState; KEYS],
     pedals: Pedals,
     pedal_settings: PedalSettings,
-    /// Scratch list of the active keys' spans, capacity [`KEYS`].
-    spans: [Span; KEYS],
+    sympathetic_amount: f32,
+    /// Uncoupled, non-contact spans. A struck key can contribute both its prefix and rest span.
+    spans: [Span; 2 * KEYS],
+    coupled_runs: [Range<usize>; KEYS],
+    coupled_contacts: [usize; KEYS],
+    shares: [[f32; MAX_BLOCK]; KEYS],
     arch: pulp::Arch,
     sample_rate: f64,
+    sample_step: f32,
     gain: f32,
     gain_target: f32,
     gain_coef: f32,
@@ -131,9 +138,14 @@ impl Clone for PianoEngine {
             keys: self.keys,
             pedals: self.pedals,
             pedal_settings: self.pedal_settings,
+            sympathetic_amount: self.sympathetic_amount,
             spans: self.spans,
+            coupled_runs: self.coupled_runs.clone(),
+            coupled_contacts: self.coupled_contacts,
+            shares: self.shares,
             arch: self.arch,
             sample_rate: self.sample_rate,
+            sample_step: self.sample_step,
             gain: self.gain,
             gain_target: self.gain_target,
             gain_coef: self.gain_coef,
@@ -150,6 +162,10 @@ impl Drop for PianoEngine {
 }
 
 impl PianoEngine {
+    pub const SYMPATHETIC_MIN: f32 = 0.0;
+    pub const SYMPATHETIC_MAX: f32 = 2.0;
+    pub const SYMPATHETIC_DEFAULT: f32 = 1.0;
+
     /// Copies the model into the engine's layout and prepares it for 48 kHz. Allocates.
     pub fn new(model: &PianoModelV5) -> Result<Self, ModelError> {
         Ok(Self::from_model(PianoModel::new(model)?))
@@ -167,9 +183,14 @@ impl PianoEngine {
             keys: [KeyState::default(); KEYS],
             pedals: Pedals::default(),
             pedal_settings: PedalSettings::default(),
-            spans: [Span::default(); KEYS],
+            sympathetic_amount: Self::SYMPATHETIC_DEFAULT,
+            spans: [Span::default(); 2 * KEYS],
+            coupled_runs: std::array::from_fn(|_| 0..0),
+            coupled_contacts: [0; KEYS],
+            shares: [[0.0; MAX_BLOCK]; KEYS],
             arch: pulp::Arch::new(),
             sample_rate: DEFAULT_RATE,
+            sample_step: (1.0 / DEFAULT_RATE) as f32,
             gain: 1.0,
             gain_target: 1.0,
             gain_coef: 0.0,
@@ -250,8 +271,9 @@ impl PianoEngine {
         edits: Option<&NoteEdits>,
     ) {
         self.sample_rate = sample_rate;
+        self.sample_step = (1.0 / sample_rate) as f32;
         *self.set = CoeffSet::build(&self.model, sample_rate, &settings, targets, edits);
-        self.state = ModeState::zeros(self.set.bank.len());
+        self.state = ModeState::with_sympathetic_prefix(self.set.bank.len(), self.set.symp_total);
         self.gain_coef = (1.0 - (-1.0 / (GAIN_SMOOTH_S * sample_rate)).exp()) as f32;
         self.attack = self
             .model
@@ -266,7 +288,7 @@ impl PianoEngine {
         self.sample_rate
     }
 
-    /// Number of keys being computed.
+    /// Number of struck keys whose modes are still ringing.
     pub fn active_keys(&self) -> usize {
         self.keys.iter().filter(|k| k.active).count()
     }
@@ -292,6 +314,19 @@ impl PianoEngine {
     /// from the next chunk, the depth from the next strike.
     pub fn set_pedal_settings(&mut self, settings: PedalSettings) {
         self.pedal_settings = settings;
+    }
+
+    /// Sets the dimensionless bridge amount for the next chunk. Real-time safe.
+    pub fn set_sympathetic_amount(&mut self, amount: f32) {
+        self.sympathetic_amount = if amount.is_nan() {
+            Self::SYMPATHETIC_MIN
+        } else {
+            amount.clamp(Self::SYMPATHETIC_MIN, Self::SYMPATHETIC_MAX)
+        };
+    }
+
+    pub fn sympathetic_amount(&self) -> f32 {
+        self.sympathetic_amount
     }
 
     /// What the sustain pedal leaves of a released key's damping, 0…1.
@@ -331,8 +366,8 @@ impl PianoEngine {
     /// Immediately silences one key without changing the damper pedal.
     pub fn choke(&mut self, key: u8) {
         if let Some(k) = Self::key_index(key) {
-            let span = self.set.spans[k];
-            self.state.clear(span);
+            self.state.clear(self.set.symp_ranges[k].clone().into());
+            self.state.clear(self.set.rest_spans[k]);
             self.keys[k] = KeyState {
                 caught: self.keys[k].caught,
                 ..KeyState::default()
@@ -351,8 +386,7 @@ impl PianoEngine {
         let midi_velocity = self.soft_velocity(k, midi_velocity);
         let (j, w, below) = self.model.velocity_weights(midi_velocity);
         let set = &self.set;
-        let start = set.spans[k].start;
-        for b in start..start + set.modes[k] {
+        for b in set.key_modes(k) {
             if set.muted[b] {
                 continue;
             }
@@ -385,21 +419,84 @@ impl PianoEngine {
     }
 
     /// Marks keys whose output bound fell below [`ACTIVITY_THRESHOLD`] inactive and zeroes them.
+    ///
+    /// While the bridge is active across ≥ 2 coupled keys and at least one coupled key still
+    /// carries energy above [`ACTIVITY_THRESHOLD`], individual coupled prefixes are kept intact so
+    /// quiet strikes build resonance cleanly and independently of block-size pruning boundaries.
     fn check_activity(&mut self) {
+        let rest = self.rest();
+        let weights: [f32; KEYS] =
+            std::array::from_fn(|k| self.keys[k].damping(self.model.keys[k].has_damper, rest));
+        let bridge_possible = self.sympathetic_amount > 0.0
+            && weights
+                .iter()
+                .zip(&self.set.symp_ranges)
+                .filter(|&(&w, range)| w < 1.0 && !range.is_empty())
+                .nth(1)
+                .is_some();
+
         let b = &mut self.state;
-        for (k, ks) in self.keys.iter_mut().enumerate() {
-            if !ks.active {
+        let mut prefix_bounds = [0.0f32; KEYS];
+        let mut rest_bounds = [0.0f32; KEYS];
+        let mut coupled_group_alive = false;
+        for (k, ks) in self.keys.iter().enumerate() {
+            if !ks.active && !ks.symp_active {
                 continue;
             }
-            let sp = self.set.spans[k];
-            let r = sp.start..sp.start + sp.len;
-            let bound: f32 = (b.zr[r.clone()].iter().zip(&b.zi[r.clone()]))
-                .zip(b.ur[r.clone()].iter().zip(&b.ui[r.clone()]))
-                .zip(&self.set.gain_abs[r])
-                .map(|(((zr, zi), (ur, ui)), g)| g * (zr.abs() + zi.abs() + ur.abs() + ui.abs()))
+            let prefix = self.set.symp_ranges[k].clone();
+            let pb: f32 = prefix
+                .map(|i| {
+                    self.set.gain_abs[i]
+                        * (b.zr[i].abs() + b.zi[i].abs() + b.ur[i].abs() + b.ui[i].abs())
+                })
                 .sum();
-            if bound < ACTIVITY_THRESHOLD {
-                b.clear(sp);
+            let rb: f32 = if ks.active {
+                self.set.rest_spans[k]
+                    .range()
+                    .map(|i| {
+                        self.set.gain_abs[i]
+                            * (b.zr[i].abs() + b.zi[i].abs() + b.ur[i].abs() + b.ui[i].abs())
+                    })
+                    .sum()
+            } else {
+                0.0
+            };
+            prefix_bounds[k] = pb;
+            rest_bounds[k] = rb;
+            if bridge_possible
+                && weights[k] < 1.0
+                && !self.set.symp_ranges[k].is_empty()
+                && pb >= ACTIVITY_THRESHOLD
+            {
+                coupled_group_alive = true;
+            }
+        }
+
+        for (k, ks) in self.keys.iter_mut().enumerate() {
+            if !ks.active && !ks.symp_active {
+                continue;
+            }
+            let prefix = self.set.symp_ranges[k].clone();
+            let rest_span = self.set.rest_spans[k];
+            let coupled = bridge_possible && weights[k] < 1.0 && !prefix.is_empty();
+            if coupled && coupled_group_alive {
+                // Keep the coupled prefix alive; retire only a finished struck rest span.
+                if ks.active && prefix_bounds[k] + rest_bounds[k] < ACTIVITY_THRESHOLD {
+                    b.clear(rest_span);
+                    *ks = KeyState {
+                        held: ks.held,
+                        caught: ks.caught,
+                        symp_active: ks.symp_active,
+                        ..KeyState::default()
+                    };
+                }
+                continue;
+            }
+            if prefix_bounds[k] + rest_bounds[k] < ACTIVITY_THRESHOLD {
+                b.clear(prefix.into());
+                if ks.active {
+                    b.clear(rest_span);
+                }
                 *ks = KeyState {
                     held: ks.held,
                     caught: ks.caught,
@@ -409,56 +506,128 @@ impl PianoEngine {
         }
     }
 
-    fn render_chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn render_modes(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if !self.keys.iter().any(|ks| ks.active || ks.symp_active) {
+            return;
+        }
         let n = left.len();
-        let mut count = 0;
         let rest = self.rest();
-        for (k, ks) in self.keys.iter_mut().enumerate() {
-            if !ks.active {
+        let weights: [f32; KEYS] =
+            std::array::from_fn(|k| self.keys[k].damping(self.model.keys[k].has_damper, rest));
+        let has_coupled_source = self.keys.iter().enumerate().any(|(k, ks)| {
+            (ks.active || ks.symp_active) && weights[k] < 1.0 && !self.set.symp_ranges[k].is_empty()
+        });
+        let bridge_on = self.sympathetic_amount > 0.0
+            && has_coupled_source
+            && weights
+                .iter()
+                .zip(&self.set.symp_ranges)
+                .filter(|&(&w, range)| w < 1.0 && !range.is_empty())
+                .nth(1)
+                .is_some();
+        let h = self.sample_step;
+        let strength = self.sympathetic_amount.sqrt();
+        let mut alpha2_sum = 0.0;
+        let (mut spans, mut runs, mut contacts) = (0, 0, 0);
+        let bank = &self.set.bank;
+        for (k, (ks, w)) in self.keys.iter_mut().zip(weights).enumerate() {
+            let range = &self.set.symp_ranges[k];
+            let coupled = bridge_on && w < 1.0 && !range.is_empty();
+            if !coupled && !ks.active && !ks.symp_active {
                 continue;
             }
-            let mut span = self.set.spans[k];
-            // T-010 D5: free, damped, or a blend for this chunk
-            let w = ks.damping(self.model.keys[k].has_damper, rest);
-            span.decay = if w <= 0.0 {
-                Decay::Free
-            } else if w >= 1.0 {
-                Decay::Damped
-            } else {
-                self.state.blend(&self.set.bank, span, w);
-                Decay::Blended
-            };
-            if ks.in_contact() {
-                // T-042: the attack kernel, with the pending state and this key's shares
-                let mut shares = [0.0; MAX_BLOCK];
-                contact::shares(ks.step, ks.len, &mut shares[..n]);
-                resonator::process_attack(
-                    self.arch,
-                    &self.set.bank,
-                    &mut self.state,
-                    span,
-                    &shares[..n],
-                    left,
-                    right,
-                );
-                ks.step = ks.step.saturating_add(n as u32);
-                if !ks.in_contact() {
-                    // contact over: nothing is pending (the last share took it all)
-                    self.state.clear_pending(span);
-                }
-            } else {
-                self.spans[count] = span;
-                count += 1;
+            let mut prefix = Span::from(range.clone());
+            let mut rest = self.set.rest_spans[k];
+            let in_contact = ks.in_contact();
+            if in_contact {
+                contact::shares(ks.step, ks.len, &mut self.shares[k][..n]);
             }
+            if coupled {
+                alpha2_sum += sympathetic::prepare_run(
+                    &self.set,
+                    &mut self.state,
+                    range.clone(),
+                    w,
+                    (1.0 - w) * strength,
+                    h,
+                );
+                // Adjacent keys form one SIMD run even when their individual ranges are short.
+                if runs > 0 && self.coupled_runs[runs - 1].end == range.start {
+                    self.coupled_runs[runs - 1].end = range.end;
+                } else {
+                    self.coupled_runs[runs] = range.clone();
+                    runs += 1;
+                }
+                if in_contact {
+                    self.coupled_contacts[contacts] = k;
+                    contacts += 1;
+                }
+                ks.symp_active = true;
+                prefix.len = 0;
+            }
+            if !ks.active {
+                rest.len = 0;
+            }
+            for mut span in [prefix, rest].into_iter().filter(|span| span.len > 0) {
+                span.decay = if w <= 0.0 {
+                    Decay::Free
+                } else if w >= 1.0 {
+                    Decay::Damped
+                } else {
+                    self.state.blend(bank, span, w);
+                    Decay::Blended
+                };
+                if in_contact {
+                    resonator::process_attack(
+                        self.arch,
+                        bank,
+                        &mut self.state,
+                        span,
+                        &self.shares[k][..n],
+                        left,
+                        right,
+                    );
+                } else {
+                    self.spans[spans] = span;
+                    spans += 1;
+                }
+            }
+        }
+        if bridge_on {
+            self.arch.dispatch(Bridge {
+                bank,
+                state: &mut self.state,
+                runs: &self.coupled_runs[..runs],
+                contacts: &self.coupled_contacts[..contacts],
+                key_ranges: &self.set.symp_ranges,
+                shares: &self.shares,
+                scale: h / (1.0 + 0.5 * h * alpha2_sum),
+                left,
+                right,
+            });
         }
         resonator::process(
             self.arch,
-            &self.set.bank,
+            bank,
             &mut self.state,
-            &self.spans[..count],
+            &self.spans[..spans],
             left,
             right,
         );
+        for (k, ks) in self.keys.iter_mut().enumerate() {
+            if ks.in_contact() {
+                ks.step = ks.step.saturating_add(n as u32);
+                if !ks.in_contact() {
+                    self.state
+                        .clear_pending(self.set.symp_ranges[k].clone().into());
+                    self.state.clear_pending(self.set.rest_spans[k]);
+                }
+            }
+        }
+    }
+
+    fn render_chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
+        self.render_modes(left, right);
         if let Some(a) = &mut self.attack {
             a.process(left, right);
         }
@@ -536,7 +705,8 @@ impl Processor for PianoEngine {
     }
 
     fn is_active(&self) -> bool {
-        self.keys.iter().any(|k| k.active) || self.attack.as_ref().is_some_and(|a| a.is_active())
+        self.keys.iter().any(|k| k.active || k.symp_active)
+            || self.attack.as_ref().is_some_and(|a| a.is_active())
     }
 }
 
