@@ -36,22 +36,42 @@ extract_to = "samples"
 
 [maps]
 name = "MAPS"
-version = "ISOL subsets of ENSTDkCl and ENSTDkAm (Yamaha Disklavier Mark III, close and ambient)"
+version = "ENSTDkCl and ENSTDkAm (Yamaha Disklavier Mark III upright, close and ambient; 16 bit, 44.1 kHz stereo WAV)"
 author = "Valentin Emiya (Telecom ParisTech, 2008)"
 license = "CC-BY-NC-SA-2.0-FR"
 license_url = "https://creativecommons.org/licenses/by-nc-sa/2.0/fr/deed.en_US"
 attribution = "MAPS database by Valentin Emiya, Telecom ParisTech (CC BY-NC-SA 2.0 FR); Emiya, Badeau, David, IEEE TASLP 18(6), 2010"
 homepage = "https://adasp.telecom-paris.fr/resources/2010-07-08-maps-database/"
 method = "manual"
+total_size = 4521652360
 notes = """
 The download link on the homepage leads to a subscription form \
-(service.tsi.telecom-paristech.fr, ident=maps) that sends the access details by e-mail, \
-so the script cannot download it. Fill the form in a browser, download the two Disklavier \
-sets (ENSTDkCl, ENSTDkAm; about 31 GB for all nine sets of MAPS), and place the archives \
-or their ISOL folders under data/maps/. Then `download.jl record maps` prints the \
-[[maps.files]] tables to paste below and commit; from then on `download.jl maps` \
-verifies. Research only (non-commercial): see ADR-0007."""
-# [[maps.files]] — not recorded yet (no machine with access so far).
+(service.tsi.telecom-paristech.fr, ident=maps) that sends FTPS access details by e-mail, \
+so the script only verifies. Download the four archives of the two real Disklavier sets \
+(ENSTDkCl and ENSTDkAm; `_1.zip` holds ISOL, RAND and UCHO, `_2.zip` holds MUS) into \
+data/maps/, then `download.jl verify maps` checks their sizes and SHA-256 checksums. \
+All four match Telecom ParisTech's official MD5SUM. Research only (non-commercial): see \
+ADR-0007."""
+
+[[maps.files]]
+path = "MAPS_ENSTDkAm_1.zip"
+sha256 = "552389a49ae567e2310db3b993f6e78512d54de0dffc4f1ae733f938119aeb87"
+size = 1189622485
+
+[[maps.files]]
+path = "MAPS_ENSTDkAm_2.zip"
+sha256 = "5fddc89859ffb84907a98e08478e68d2190d070d7726c6f57e9ae57a0b41cccd"
+size = 1090737556
+
+[[maps.files]]
+path = "MAPS_ENSTDkCl_1.zip"
+sha256 = "148f49b3b32cb74d3968763ccc3f0ee01e2237a7af3976b1af3478a823b7f539"
+size = 1061809540
+
+[[maps.files]]
+path = "MAPS_ENSTDkCl_2.zip"
+sha256 = "cd10a1bff94d6811aa1a89bd1849775fb7d3ae82ab730832ab415e0f7b6a4e13"
+size = 1179482779
 
 [maestro]
 name = "MAESTRO"

@@ -69,8 +69,14 @@ hex(data) = bytes2hex(sha256(data))
         f = only(srcs["salamander"]["files"])
         @test occursin(r"^[0-9a-f]{64}$", f["sha256"]) && f["size"] == srcs["salamander"]["total_size"]
         for (id, ds) in srcs, f in get(ds, "files", [])
+            ds["method"] == "manual" && continue
             @test startswith(f["url"], "https://")
         end
+        # MAPS is recorded completely: the four Disklavier archives carry checksums
+        maps = srcs["maps"]
+        @test length(maps["files"]) == 4
+        @test all(f -> occursin(r"^[0-9a-f]{64}$", get(f, "sha256", "")), maps["files"])
+        @test sum(f -> f["size"], maps["files"]) == maps["total_size"]
         # MAESTRO is recorded completely: every file and every member has a checksum
         mae = srcs["maestro"]
         @test all(f -> occursin(r"^[0-9a-f]{64}$", get(f, "sha256", "")), [mae["files"]; mae["members"]])
