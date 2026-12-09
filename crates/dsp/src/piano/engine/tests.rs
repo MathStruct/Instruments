@@ -582,6 +582,31 @@ fn worker_applies_note_edits_and_coalesces_a_drag() {
     }
 }
 
+/// T-068 review regression (GLM F2): changing string edits on a `measured-modal` engine must
+/// not wake the worker into rebuilding an identical `CoeffSet`.
+#[test]
+fn measured_worker_ignores_string_edits() {
+    use crate::piano::{StringEdits, StringField};
+    let mut engine = partial(C4);
+    let requests = Arc::new(SettingsRequests::default());
+    engine.activate(RATE, Arc::clone(&requests)).unwrap();
+    let mut edits = StringEdits::default();
+    edits.set(60, 0, StringField::Detune, 25.0);
+    requests.set_string_edits(&edits);
+    thread::sleep(Duration::from_millis(30));
+    let built = engine
+        .worker
+        .as_ref()
+        .unwrap()
+        .stats
+        .built
+        .load(Ordering::Relaxed);
+    assert_eq!(
+        built, 0,
+        "measured worker rebuilt {built} times on string edit"
+    );
+}
+
 /// T-047: the contact factor lengthens the key's hammer contact at the strike.
 #[test]
 fn contact_factor_scales_the_contact_length() {
@@ -593,7 +618,7 @@ fn contact_factor_scales_the_contact_length() {
         contact: 2.0,
         ..Settings::default()
     };
-    engine.prepare_settings(RATE, longer, None, None);
+    engine.prepare_settings(RATE, longer, None, None, None);
     engine.event(STRIKE);
     assert!((engine.keys[39].len - 2.0 * len).abs() < 1e-9);
     drop(model);
@@ -615,7 +640,7 @@ fn attack_follows_the_edited_contact_length() {
             contact: factor,
             ..Settings::default()
         };
-        engine.prepare_settings(RATE, settings, None, None);
+        engine.prepare_settings(RATE, settings, None, None, None);
         engine.event(STRIKE);
         let len = engine.keys[39].len;
         assert!(len > 0.0);

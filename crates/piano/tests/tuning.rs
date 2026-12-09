@@ -44,6 +44,7 @@ fn state(tuning: Option<TuningFiles>, params: Vec<(u32, f32)>) -> Vec<u8> {
         editor_size: None,
         tuning,
         notes: Vec::new(),
+        strings: Vec::new(),
     }
     .to_state()
     .unwrap()
@@ -313,11 +314,13 @@ fn scala_tunings_round_trip_through_state_and_presets_and_bad_ones_are_refused()
             editor_size: None,
             tuning: Some(tuning),
             notes: Vec::new(),
+            strings: Vec::new(),
         }
         .to_preset(
             &metadata,
             instruments_params::ParamTable::new(&[]),
             instruments_piano::testing::NOTE_FIELDS,
+            instruments_piano::testing::STRING_FIELDS,
         )
         .unwrap();
         let path = dir.join(format!("t049-{name}-{}.inpiano", std::process::id()));

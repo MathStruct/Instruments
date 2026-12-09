@@ -8,7 +8,7 @@ use instruments_model_format::piano::{FIRST_MIDI, KEYS, ModelData, PianoModelV7}
 use super::attack::{AttackBank, NoisesModel};
 use super::coeffs::{CoeffSet, Settings};
 use super::contact;
-use super::edits::NoteEdits;
+use super::edits::{NoteEdits, StringEdits};
 #[cfg(test)]
 use super::exchange::DropProbe;
 use super::exchange::{AudioExchange, SettingsRequests, Worker};
@@ -282,27 +282,50 @@ impl PianoEngine {
         let settings = requests.settings();
         let targets = requests.targets(&settings);
         let edits = requests.note_edits();
-        self.prepare_settings(sample_rate, settings, targets.as_ref(), Some(&edits));
+        let string_edits = requests.string_edits();
+        self.prepare_settings(
+            sample_rate,
+            settings,
+            targets.as_ref(),
+            Some(&edits),
+            Some(&string_edits),
+        );
         if let Some(core) = &mut self.physical {
             let model = Arc::clone(&core.model);
             let rate = sample_rate;
-            let (worker, exchange) =
-                Worker::start(requests, generation, settings, targets, edits, move |req| {
+            let (worker, exchange) = Worker::start(
+                requests,
+                generation,
+                settings,
+                targets,
+                edits,
+                string_edits,
+                true,
+                move |req| {
                     Box::new(PhysicalCoeffSet::build(
                         &model,
                         rate,
                         req.settings,
                         req.targets,
                         Some(req.edits),
+                        Some(req.string_edits),
                     ))
-                })?;
+                },
+            )?;
             core.worker = Some(worker);
             core.exchange = Some(exchange);
         } else {
             let model = Arc::clone(&self.model);
             let rate = sample_rate;
-            let (worker, exchange) =
-                Worker::start(requests, generation, settings, targets, edits, move |req| {
+            let (worker, exchange) = Worker::start(
+                requests,
+                generation,
+                settings,
+                targets,
+                edits,
+                string_edits,
+                false,
+                move |req| {
                     #[allow(unused_mut)]
                     let mut next = Box::new(CoeffSet::build(
                         &model,
@@ -316,7 +339,8 @@ impl PianoEngine {
                         next.drop_probe = Some(DropProbe::build(req.stats));
                     }
                     next
-                })?;
+                },
+            )?;
             self.worker = Some(worker);
             self.exchange = Some(exchange);
         }
@@ -383,12 +407,13 @@ impl PianoEngine {
         settings: Settings,
         targets: Option<&KeyTargets>,
         edits: Option<&NoteEdits>,
+        string_edits: Option<&StringEdits>,
     ) {
         self.sample_rate = sample_rate;
         self.sample_step = (1.0 / sample_rate) as f32;
         self.gain_coef = (1.0 - (-1.0 / (GAIN_SMOOTH_S * sample_rate)).exp()) as f32;
         if let Some(core) = &mut self.physical {
-            core.prepare(sample_rate, &settings, targets, edits);
+            core.prepare(sample_rate, &settings, targets, edits, string_edits);
         } else {
             *self.set = CoeffSet::build(&self.model, sample_rate, &settings, targets, edits);
             self.state =
@@ -1006,7 +1031,7 @@ fn unit(x: f32) -> f32 {
 impl Processor for PianoEngine {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
         self.stop_worker();
-        self.prepare_settings(sample_rate, Settings::default(), None, None);
+        self.prepare_settings(sample_rate, Settings::default(), None, None, None);
     }
 
     fn reset(&mut self) {

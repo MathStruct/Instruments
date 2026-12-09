@@ -13,7 +13,7 @@ use std::f64::consts::PI;
 use instruments_model_format::piano::KEYS;
 
 use super::super::coeffs::Settings;
-use super::super::edits::{NoteEdits, NoteField};
+use super::super::edits::{MAX_STRINGS, NoteEdits, NoteField, StringEdits, StringField};
 use super::super::resonator::PAD;
 use super::super::tuning::{KeyTargets, key_cents_from};
 use super::model::{PhysicalMode, PhysicalModelData};
@@ -219,6 +219,7 @@ impl PhysicalCoeffSet {
         settings: &Settings,
         targets: Option<&KeyTargets>,
         edits: Option<&NoteEdits>,
+        string_edits: Option<&StringEdits>,
     ) -> Self {
         let h = 1.0 / fs;
         let edit =
@@ -316,12 +317,39 @@ impl PhysicalCoeffSet {
             set.level_db[k] = level;
             set.level_scale[k] = 10f64.powf(level / 20.0);
 
+            // A missing fit is inferred from this string's vertical partials once per build.
+            let mut stiffness = [None; MAX_STRINGS];
             let mut i = set.spans[k].start;
             for mode in &key.modes {
                 if mode.freq_hz >= 0.49 * fs {
                     continue;
                 }
-                let tuned = mode.freq_hz * ratio;
+                let s = usize::from(mode.string_idx);
+                let local = |field: StringField| {
+                    f64::from(
+                        string_edits.map_or(field.neutral(), |edits| edits.key_value(k, s, field)),
+                    )
+                };
+                let mut tuned = mode.freq_hz * ratio;
+                let detune = local(StringField::Detune);
+                if detune != 0.0 {
+                    tuned *= (detune / 1200.0).exp2();
+                }
+                let inharm = local(StringField::Inharmonicity).max(0.0);
+                if inharm != 1.0 && mode.partial > 1 {
+                    let b = *stiffness[s].get_or_insert_with(|| {
+                        model.log10_b.as_ref().map_or_else(
+                            || estimated_b(&key.modes, mode.string_idx),
+                            |log| 10f64.powf(log[k]),
+                        )
+                    });
+                    if b > 0.0 {
+                        let n2 = f64::from(mode.partial).powi(2);
+                        tuned *= (((1.0 + b * inharm * n2) / (1.0 + b * n2))
+                            * ((1.0 + b) / (1.0 + b * inharm)))
+                            .sqrt();
+                    }
+                }
                 let muted = tuned >= 0.49 * fs;
                 set.muted[i] = muted;
                 set.string_idx[i] = mode.string_idx;
@@ -331,9 +359,22 @@ impl PhysicalCoeffSet {
                     continue;
                 }
                 let theta = (PI * tuned / fs).tan();
-                let sigma_int = mode.sigma_int / sustain_k;
-                let sigma_damped = (mode.sigma_damped / release_k).max(sigma_int);
-                let gamma = mode.bridge_gamma * (1.0 + theta * theta).sqrt();
+                let sustain_s = (sustain_k * local(StringField::Sustain)).max(1e-6);
+                let release_s = (release_k * local(StringField::Release)).max(1e-6);
+                let sigma_int = mode.sigma_int / sustain_s;
+                let sigma_damped = (mode.sigma_damped / release_s).max(sigma_int);
+                let bridge = local(StringField::BridgeCoupling).max(0.0);
+                let pol = if mode.pol_idx == 1 {
+                    local(StringField::PolarisationCoupling).max(0.0)
+                } else {
+                    1.0
+                };
+                let raw_gamma = if bridge == 1.0 && pol == 1.0 {
+                    mode.bridge_gamma
+                } else {
+                    mode.bridge_gamma * bridge * pol
+                };
+                let gamma = raw_gamma * (1.0 + theta * theta).sqrt();
                 let (a, b, c) = coeff_trapezoid_f32(theta, h, sigma_int);
                 let (ad, bd, cd) = coeff_trapezoid_f32(theta, h, sigma_damped);
                 set.theta[i] = theta;
@@ -357,6 +398,24 @@ impl PhysicalCoeffSet {
 
         set.board = board_coeffs(&model.soundboard, fs);
         set
+    }
+}
+
+fn estimated_b(modes: &[PhysicalMode], string: u8) -> f64 {
+    let freq = |partial| {
+        modes
+            .iter()
+            .find(|m| m.string_idx == string && m.pol_idx == 0 && m.partial == partial)
+            .map(|m| m.freq_hz)
+    };
+    let (Some(f1), Some(f2)) = (freq(1), freq(2)) else {
+        return 0.0;
+    };
+    let r2 = (f2 / (2.0 * f1)).powi(2);
+    if r2 > 1.0 && r2 < 4.0 {
+        (r2 - 1.0) / (4.0 - r2)
+    } else {
+        0.0
     }
 }
 
@@ -496,7 +555,7 @@ mod tests {
     #[test]
     fn neutral_settings_reproduce_the_raw_model() {
         let m = model();
-        let set = PhysicalCoeffSet::build(&m, 48_000.0, &Settings::default(), None, None);
+        let set = PhysicalCoeffSet::build(&m, 48_000.0, &Settings::default(), None, None, None);
         for k in 0..KEYS {
             let start = set.spans[k].start;
             let n = set.n_modes[k];
@@ -550,7 +609,7 @@ mod tests {
     #[test]
     fn tuning_mutes_but_never_reshuffles() {
         let m = model();
-        let plain = PhysicalCoeffSet::build(&m, 44_100.0, &Settings::default(), None, None);
+        let plain = PhysicalCoeffSet::build(&m, 44_100.0, &Settings::default(), None, None, None);
         let sharp = PhysicalCoeffSet::build(
             &m,
             44_100.0,
@@ -558,6 +617,7 @@ mod tests {
                 a4_hz: 466.0,
                 ..Settings::default()
             },
+            None,
             None,
             None,
         );
@@ -588,9 +648,9 @@ mod tests {
     #[test]
     fn voicing_maps_onto_the_physical_parameters() {
         let m = model();
-        let plain = PhysicalCoeffSet::build(&m, 48_000.0, &Settings::default(), None, None);
+        let plain = PhysicalCoeffSet::build(&m, 48_000.0, &Settings::default(), None, None, None);
         let build =
-            |settings: &Settings| PhysicalCoeffSet::build(&m, 48_000.0, settings, None, None);
+            |settings: &Settings| PhysicalCoeffSet::build(&m, 48_000.0, settings, None, None, None);
         let sustained = build(&Settings {
             sustain: 2.0,
             ..Settings::default()
@@ -649,6 +709,53 @@ mod tests {
                 "non-contractive f32 rounding at f = {f} Hz: det - 1 = {:e}",
                 det - 1.0
             );
+        }
+    }
+
+    /// T-068 review regression (GLM F1): direct `StringEdits::set` callers passing zero or
+    /// negative factors must never produce non-finite or negative damping / NaN frequencies.
+    #[test]
+    fn non_positive_string_factors_never_produce_non_finite_or_negative_damping() {
+        let m = model();
+        for bad in [0.0f32, -0.5, -2.0] {
+            let mut edits = StringEdits::default();
+            edits.set(60, 0, StringField::Sustain, bad);
+            edits.set(60, 0, StringField::Release, bad);
+            edits.set(60, 0, StringField::Inharmonicity, bad);
+            edits.set(60, 0, StringField::BridgeCoupling, bad);
+            edits.set(60, 0, StringField::PolarisationCoupling, bad);
+            let set = PhysicalCoeffSet::build(
+                &m,
+                48_000.0,
+                &Settings::default(),
+                None,
+                None,
+                Some(&edits),
+            );
+            let span = set.spans[39].clone();
+            for i in span {
+                assert!(
+                    set.theta[i].is_finite(),
+                    "bad={bad} mode {i}: non-finite theta"
+                );
+                assert!(
+                    set.sigma_int[i].is_finite() && set.sigma_int[i] >= 0.0,
+                    "bad={bad} mode {i}: sigma_int={}",
+                    set.sigma_int[i]
+                );
+                assert!(
+                    set.sigma_damped[i].is_finite() && set.sigma_damped[i] >= set.sigma_int[i],
+                    "bad={bad} mode {i}: sigma_damped={} < sigma_int={}",
+                    set.sigma_damped[i],
+                    set.sigma_int[i]
+                );
+                assert!(set.gamma[i].is_finite() && set.gamma[i] >= 0.0);
+                assert!(
+                    set.a_free[i].is_finite()
+                        && set.b_free[i].is_finite()
+                        && set.c_free[i].is_finite()
+                );
+            }
         }
     }
 }

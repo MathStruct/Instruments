@@ -118,6 +118,8 @@ fn editor_accepts_typed_values_and_resets_the_clicked_parameter() {
         tunings: tunings::TuningsPanel::scan(None),
         grip: Grip::new(Arc::default()),
         dock: test_dock(),
+        string_counts: None,
+        selected_string: Default::default(),
         inspector: inspector::Inspector::default(),
     };
     let params = Arc::clone(&editor.params);
@@ -391,6 +393,8 @@ fn edit_tab_shows_microtuning_and_a_master_greys_the_tuning_controls() {
         tunings: tunings::TuningsPanel::scan(None),
         grip: Grip::new(Arc::default()),
         dock: test_dock(),
+        string_counts: None,
+        selected_string: Default::default(),
         inspector: inspector::Inspector::default(),
     };
     let ctx = Context::default();
@@ -511,7 +515,7 @@ fn draw_at(
 }
 
 fn test_editor(tab: Tab) -> EditorApp {
-    let model = crate::model::model().unwrap();
+    let model = crate::testing::active_model().unwrap();
     EditorApp {
         host: Arc::new(Mutex::new(None)),
         params: Arc::new(SharedParams::default()),
@@ -528,6 +532,8 @@ fn test_editor(tab: Tab) -> EditorApp {
         tunings: tunings::TuningsPanel::scan(None),
         grip: Grip::new(Arc::default()),
         dock: test_dock(),
+        string_counts: crate::params::string_counts(model),
+        selected_string: Default::default(),
         inspector: inspector::Inspector::default(),
     }
 }
@@ -1309,4 +1315,190 @@ fn the_inspector_lays_out_per_width_class_and_scope() {
         }
         assert!(!shown.iter().any(|t| t == "Tune"));
     }
+}
+
+fn click_label(h: &mut KeyboardHarness, label: &str) {
+    let pos = button_rect(h, label).center();
+    click(h, pos);
+}
+
+fn physical_inspector(width: f32) -> KeyboardHarness {
+    struct PhysicalGuard;
+    impl Drop for PhysicalGuard {
+        fn drop(&mut self) {
+            crate::testing::use_physical_model(false);
+        }
+    }
+    let _guard = PhysicalGuard;
+    crate::testing::use_physical_model(true);
+    let mut h = inspector_harness(egui::vec2(width, 1000.0));
+    click_label(&mut h, "String");
+    h
+}
+
+#[test]
+fn measured_string_scope_explains_the_model_and_preserves_state() {
+    let mut h = inspector_harness(egui::vec2(720.0, 400.0));
+    click_label(&mut h, "String");
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|t| t
+            == "String edits require a physical model; this model uses fitted modal components.")
+    );
+    assert!(!shown.iter().any(|t| t == "Detune"));
+    assert!(h.editor.params.recompute.string_edits().is_empty());
+    assert!(!h.editor.state_dirty.load(Ordering::Acquire));
+}
+
+#[test]
+fn physical_string_selection_follows_the_keyboard_at_each_width() {
+    for width in [480.0, 720.0, 1100.0] {
+        let mut h = physical_inspector(width);
+        let shown = drawn(&mut h);
+        assert!(
+            shown.iter().any(|s| s == "C4 · MIDI 60 · String 1 of 3"),
+            "{width}: {shown:?}"
+        );
+        assert_eq!(shown.iter().any(|s| s == "«"), width == 480.0);
+        assert_eq!(
+            shown.iter().any(|s| s.starts_with("C4    60")),
+            width != 480.0
+        );
+        for pill in ["1", "2", "3"] {
+            assert!(shown.iter().any(|s| s == pill));
+        }
+        click_label(&mut h, "3");
+        click_label(&mut h, "Play");
+        click_label(&mut h, "Edit");
+        assert!(
+            drawn(&mut h)
+                .iter()
+                .any(|s| s == "C4 · MIDI 60 · String 3 of 3")
+        );
+        for (midi, label, index) in [
+            (29, "F1 · MIDI 29 · String 2 of 2", 1),
+            (21, "A0 · MIDI 21 · String 1 of 1", 0),
+        ] {
+            let key = h.key(midi, 0.8);
+            click(&mut h, key);
+            let shown = drawn(&mut h);
+            assert!(shown.iter().any(|s| s == label), "{width}: {shown:?}");
+            assert_eq!(h.editor.selected_string.load(Ordering::Relaxed), index);
+            assert!(!shown.iter().any(|s| s == "3"));
+        }
+    }
+}
+
+#[test]
+fn string_drafts_compose_with_note_and_instrument_and_reset_independently() {
+    use instruments_dsp::piano::{NoteField, StringField};
+    let mut h = physical_inspector(720.0);
+    let mut parents = edits(&h);
+    parents.set(60, NoteField::Tune, 2.0);
+    parents.set(60, NoteField::Release, 1.5);
+    h.editor.params.recompute.set_note_edits(&parents);
+    h.editor.params.store.cells()[crate::params::RELEASE].set_from_gui(2.0);
+    let shown = drawn(&mut h);
+    assert!(
+        shown
+            .iter()
+            .any(|s| s == "inherits +2.0 cents from Note Tune")
+    );
+    assert!(
+        shown
+            .iter()
+            .any(|s| s == "inherits 3.00 × from Note Release")
+    );
+    type_into(&mut h, "0.0 cents", "3", egui::Key::Enter);
+    assert!(h.editor.state_dirty.load(Ordering::Acquire));
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|s| s == "effective +5.0 cents (Note Tune +2.0 cents, on top of the tuning)")
+    );
+    type_into(&mut h, "3.0 cents", "7", egui::Key::Escape);
+    type_into(&mut h, "3.0 cents", "bad", egui::Key::Enter);
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|s| s == "bad") && shown.iter().any(|s| s.starts_with("Not a number"))
+    );
+    let mut strings = h.editor.params.recompute.string_edits();
+    assert_eq!(strings.get(60, 0, StringField::Detune), Some(3.0));
+    strings.set(60, 0, StringField::Release, 0.5);
+    strings.set(60, 1, StringField::BridgeCoupling, 2.0);
+    strings.set(29, 1, StringField::Sustain, 1.2);
+    h.editor.params.recompute.set_string_edits(&strings);
+    click_label(&mut h, "Modified");
+    let shown = drawn(&mut h);
+    assert!(
+        shown
+            .iter()
+            .any(|s| s == "effective 1.50 × with Note Release 1.50 × and Release 2.00 ×"),
+        "{shown:?}"
+    );
+    assert!(
+        shown
+            .iter()
+            .any(|s| s.starts_with("F1 ") && s.contains("1 edit"))
+    );
+    assert!(
+        !shown
+            .iter()
+            .any(|s| s == "Inharmonicity" || s.starts_with("D4 "))
+    );
+    click_label(&mut h, "Reset");
+    assert_eq!(h.editor.params.recompute.string_edits().count(60, 0), 1);
+    click_label(&mut h, "Reset string");
+    assert_eq!(h.editor.params.recompute.string_edits().count_note(60), 1);
+    click_label(&mut h, "Reset note's strings");
+    assert_eq!(h.editor.params.recompute.string_edits().count_note(60), 0);
+    click_label(&mut h, "Reset all strings");
+    click_label(&mut h, "No");
+    assert_eq!(h.editor.params.recompute.string_edits().count_note(29), 1);
+    click_label(&mut h, "Reset all strings");
+    click_label(&mut h, "Yes");
+    assert!(h.editor.params.recompute.string_edits().is_empty());
+}
+
+#[test]
+fn inspector_search_follows_scope_and_matches_field_names_and_groups() {
+    let mut h = physical_inspector(720.0);
+    type_into(&mut h, "Search...", "cOuPLing", egui::Key::Enter);
+    let shown = drawn(&mut h);
+    assert!(shown.iter().any(|s| s == "Bridge coupling") && !shown.iter().any(|s| s == "Detune"));
+    click_label(&mut h, "Instrument");
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|s| s == "No matching instrument controls.")
+    );
+    click_label(&mut h, "×");
+    type_into(&mut h, "Search...", "VOICING", egui::Key::Enter);
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|s| s == "Brightness") && !shown.iter().any(|s| s == "String sustain")
+    );
+    click_label(&mut h, "Note");
+    assert!(drawn(&mut h).iter().any(|s| s == "No matching fields."));
+    click_label(&mut h, "×");
+    type_into(&mut h, "Search...", "tUnE", egui::Key::Enter);
+    let shown = drawn(&mut h);
+    assert!(shown.iter().any(|s| s == "Tune") && !shown.iter().any(|s| s == "Level"));
+}
+
+#[test]
+fn string_slider_drag_edits_only_the_selected_string() {
+    use instruments_dsp::piano::StringField;
+    let mut h = physical_inspector(720.0);
+    click_label(&mut h, "2");
+    let field = button_rect(&mut h, "0.0 cents");
+    let rail = field.left_center() - egui::vec2(60.0, 0.0);
+    h.move_to(rail);
+    h.button(rail, true);
+    h.move_to(rail - egui::vec2(25.0, 0.0));
+    h.button(rail - egui::vec2(25.0, 0.0), false);
+    let strings = h.editor.params.recompute.string_edits();
+    assert_eq!(strings.count_note(60), 1);
+    assert_ne!(strings.value(60, 1, StringField::Detune), 0.0);
+    assert!(h.editor.state_dirty.load(Ordering::Acquire));
 }

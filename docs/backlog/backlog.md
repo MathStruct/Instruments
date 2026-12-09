@@ -27,7 +27,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
 - **T-029** Quality levels and cost settings — after T-008, T-025
 - **T-030** Settings export/import from the GUI — after T-019, T-020
-- **T-068** Editor inspector *String* scope (`Instrument → Note → String`) — after T-067, T-047
 - **T-060** Phantom partials in the bass — after T-067
 - **T-061** Fit and validate (M5): differentiable refinement, MAESTRO validation — after T-067, T-022
 

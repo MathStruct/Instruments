@@ -408,6 +408,7 @@ fn snapshot() -> Snapshot {
         editor_size: None,
         tuning: None,
         notes: Vec::new(),
+        strings: Vec::new(),
     }
 }
 
@@ -552,18 +553,18 @@ fn preset_round_trips_metadata_identity_and_parameter_comments() {
         description: "Line 1\nLine 2".into(),
     };
     let text = expected
-        .to_preset(&meta, TABLE, ParamTable::new(&[]))
+        .to_preset(&meta, TABLE, ParamTable::new(&[]), ParamTable::new(&[]))
         .unwrap();
     assert!(text.contains("\"1\" = -6.0 # Gain"), "{text}");
     assert!(text.contains("\"3\" = 415.0 # A4"), "{text}");
     assert_eq!(
-        Snapshot::from_preset(&text, ParamTable::new(&[])).unwrap(),
+        Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[])).unwrap(),
         (expected.clone(), meta.clone())
     );
     expected.theme = Theme::Dark;
     assert_eq!(
         expected
-            .to_preset(&meta, TABLE, ParamTable::new(&[]))
+            .to_preset(&meta, TABLE, ParamTable::new(&[]), ParamTable::new(&[]))
             .unwrap(),
         text
     );
@@ -574,7 +575,8 @@ fn preset_load_tolerates_unknown_ids_and_keys_and_defaults_non_finite_values() {
     let text = format!(
         "{PRESET_HEADER}\n[params]\n\"1\" = nan\n\"2\" = +inf\n\"3\" = -inf\n\"999\" = 4\nfuture = true"
     );
-    let (preset, _) = Snapshot::from_preset(&text, ParamTable::new(&[])).unwrap();
+    let (preset, _) =
+        Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[])).unwrap();
     let store = ParamStore::new(TABLE);
     for (cell, value) in store.cells().iter().zip([-10.0, 2.0, 450.0]) {
         cell.set_from_gui(value);
@@ -589,13 +591,15 @@ fn preset_load_tolerates_unknown_ids_and_keys_and_defaults_non_finite_values() {
 #[test]
 fn preset_rejects_wrong_format_newer_version_and_excess_bytes() {
     let good = format!("{PRESET_HEADER}\n[params]\n\"1\" = -6.0");
-    assert!(Snapshot::from_preset(&good, ParamTable::new(&[])).is_ok());
+    assert!(Snapshot::from_preset(&good, ParamTable::new(&[]), ParamTable::new(&[])).is_ok());
     for invalid in [
         good.replace("instruments-piano-preset", "other"),
         good.replace("format_version = 1", "format_version = 2"),
         format!("{good}\n#{}", "a".repeat(64 * 1024)),
     ] {
-        assert!(Snapshot::from_preset(&invalid, ParamTable::new(&[])).is_err());
+        assert!(
+            Snapshot::from_preset(&invalid, ParamTable::new(&[]), ParamTable::new(&[])).is_err()
+        );
     }
 }
 
@@ -606,8 +610,9 @@ fn preset_tolerates_non_numeric_values() {
         let text = format!(
             "{PRESET_HEADER}\n[params]\n\"999\" = {value}\n\"1\" = -6.0\n\"3\" = {value}\n"
         );
-        let (snapshot, _) = Snapshot::from_preset(&text, ParamTable::new(&[]))
-            .expect("non-numeric values are tolerated");
+        let (snapshot, _) =
+            Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[]))
+                .expect("non-numeric values are tolerated");
         let store = ParamStore::new(TABLE);
         store.apply_snapshot(&snapshot);
         assert_eq!(store.cell(0).unwrap().value(), -6.0);
@@ -647,6 +652,7 @@ fn stepped_parameters_round_on_every_write() {
         editor_size: None,
         tuning: None,
         notes: Vec::new(),
+        strings: Vec::new(),
     };
     assert!(store.load_state(&snapshot.to_state().unwrap(), &[]));
     assert_eq!(cell.value(), 1.0);
@@ -661,7 +667,8 @@ description = "Stepped input test."
 [params]
 "8" = 1.6
 "#;
-    let (snapshot, _) = Snapshot::from_preset(preset, ParamTable::new(&[])).unwrap();
+    let (snapshot, _) =
+        Snapshot::from_preset(preset, ParamTable::new(&[]), ParamTable::new(&[])).unwrap();
     store.apply_snapshot(&snapshot);
     assert_eq!(cell.value(), 2.0);
 }
@@ -784,10 +791,11 @@ fn presets_carry_the_scala_tuning() {
         ..snapshot()
     };
     let text = expected
-        .to_preset(&metadata, TABLE, ParamTable::new(&[]))
+        .to_preset(&metadata, TABLE, ParamTable::new(&[]), ParamTable::new(&[]))
         .unwrap();
     assert!(text.contains("[tuning]"), "{text}");
-    let (loaded, _) = Snapshot::from_preset(&text, ParamTable::new(&[])).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[])).unwrap();
     assert_eq!(loaded.tuning, expected.tuning);
 
     let oversized = format!(
@@ -795,7 +803,7 @@ fn presets_carry_the_scala_tuning() {
         "!".repeat(TuningFiles::MAX_FILE_BYTES + 1)
     );
     assert!(matches!(
-        Snapshot::from_preset(&oversized, ParamTable::new(&[])),
+        Snapshot::from_preset(&oversized, ParamTable::new(&[]), ParamTable::new(&[])),
         Err(PresetError::TuningTooLarge)
     ));
 }
@@ -929,14 +937,16 @@ fn presets_carry_note_edits_by_name_and_number() {
         creator: "Instruments".into(),
         description: "".into(),
     };
-    let text = noted().to_preset(&metadata, TABLE, FIELDS).unwrap();
+    let text = noted()
+        .to_preset(&metadata, TABLE, FIELDS, ParamTable::new(&[]))
+        .unwrap();
     assert!(
         text.contains("[notes.C4]\ntune = 3.5 # Tune (cents)\nhammer_contact = 1.25"),
         "{text}"
     );
     assert!(text.contains("[notes.\"C#4\"]"), "{text}");
     assert!(text.contains("[notes.C8]\n\"9\" = 0.5"), "{text}");
-    let (loaded, _) = Snapshot::from_preset(&text, FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(&text, FIELDS, ParamTable::new(&[])).unwrap();
     assert_eq!(loaded.notes, noted().notes);
 
     let by_number = r#"
@@ -957,7 +967,7 @@ loudness = 1.0
 tune = "x"
 [notes.B0]
 "#;
-    let (loaded, _) = Snapshot::from_preset(by_number, FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(by_number, FIELDS, ParamTable::new(&[])).unwrap();
     let got: Vec<_> = loaded
         .notes
         .iter()
@@ -984,8 +994,11 @@ tune = "x"
     );
     // a preset without [notes] has none
     let (plain, _) = Snapshot::from_preset(
-        &snapshot().to_preset(&metadata, TABLE, FIELDS).unwrap(),
+        &snapshot()
+            .to_preset(&metadata, TABLE, FIELDS, ParamTable::new(&[]))
+            .unwrap(),
         FIELDS,
+        ParamTable::new(&[]),
     )
     .unwrap();
     assert!(plain.notes.is_empty());

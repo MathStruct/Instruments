@@ -11,7 +11,7 @@ use std::time::Duration;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::coeffs::Settings;
-use super::edits::NoteEdits;
+use super::edits::{NoteEdits, StringEdits};
 use super::tuning::KeyTargets;
 use instruments_tuning::MtsClient;
 use instruments_tuning::mts::NOTES;
@@ -72,6 +72,7 @@ pub struct SettingsRequests {
     scala: Mutex<Option<KeyTargets>>,
     /// The per-note edits (T-047 D4). Main thread, editor and worker only.
     edits: Mutex<NoteEdits>,
+    string_edits: Mutex<StringEdits>,
 }
 
 impl Default for SettingsRequests {
@@ -92,6 +93,7 @@ impl Default for SettingsRequests {
             external: OnceLock::new(),
             scala: Mutex::new(None),
             edits: Mutex::new(NoteEdits::default()),
+            string_edits: Mutex::default(),
         }
     }
 }
@@ -208,6 +210,29 @@ impl SettingsRequests {
     /// The requested per-note edits. Off the audio thread.
     pub fn note_edits(&self) -> NoteEdits {
         self.edits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Requests per-string edits (T-068 D4). Call off the audio thread.
+    pub fn set_string_edits(&self, edits: &StringEdits) {
+        {
+            let mut current = self
+                .string_edits
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if *current == *edits {
+                return;
+            }
+            current.clone_from(edits);
+        }
+        self.publish();
+    }
+
+    /// The requested per-string edits. Off the audio thread.
+    pub fn string_edits(&self) -> StringEdits {
+        self.string_edits
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
@@ -365,6 +390,7 @@ pub(super) struct BuildRequest<'a> {
     pub settings: &'a Settings,
     pub targets: Option<&'a KeyTargets>,
     pub edits: &'a NoteEdits,
+    pub string_edits: &'a StringEdits,
     /// The worker's test counters (present only in test builds).
     #[cfg(test)]
     pub stats: &'a Arc<WorkerStats>,
@@ -380,6 +406,8 @@ impl<T: Send + 'static> Worker<T> {
         mut applied: Settings,
         mut applied_targets: Option<KeyTargets>,
         mut applied_edits: NoteEdits,
+        mut applied_string_edits: StringEdits,
+        watch_strings: bool,
         build: impl Fn(&BuildRequest<'_>) -> Box<T> + Send + 'static,
     ) -> io::Result<(Self, AudioExchange<T>)> {
         let (exchange, mut incoming, mut retired) = AudioExchange::new();
@@ -425,13 +453,23 @@ impl<T: Send + 'static> Worker<T> {
                         _ => true,
                     };
                     let edits = requests.note_edits();
-                    if latest == applied && !moved && edits == applied_edits {
+                    let string_edits = if watch_strings {
+                        requests.string_edits()
+                    } else {
+                        applied_string_edits.clone()
+                    };
+                    if latest == applied
+                        && !moved
+                        && edits == applied_edits
+                        && (!watch_strings || string_edits == applied_string_edits)
+                    {
                         continue;
                     }
                     let next = build(&BuildRequest {
                         settings: &latest,
                         targets: targets.as_ref(),
                         edits: &edits,
+                        string_edits: &string_edits,
                         #[cfg(test)]
                         stats: &thread_stats,
                     });
@@ -439,6 +477,7 @@ impl<T: Send + 'static> Worker<T> {
                     applied = latest;
                     applied_targets = targets;
                     applied_edits = edits;
+                    applied_string_edits = string_edits;
                 }
             })?;
         Ok((
@@ -492,5 +531,26 @@ impl Drop for DropProbe {
         if thread::current().id() != self.worker {
             self.stats.freed_elsewhere.fetch_add(1, Ordering::Relaxed);
         }
+    }
+}
+
+#[cfg(test)]
+mod string_tests {
+    use super::*;
+    use crate::piano::StringField;
+
+    #[test]
+    fn only_a_changed_string_override_publishes_a_generation() {
+        let requests = SettingsRequests::default();
+        let initial = requests.generation();
+        let mut edits = requests.string_edits();
+        requests.set_string_edits(&edits);
+        assert_eq!(requests.generation(), initial);
+        edits.set(60, 0, StringField::Sustain, 1.0);
+        requests.set_string_edits(&edits);
+        assert_eq!(requests.generation(), initial + 1);
+        requests.set_string_edits(&edits);
+        assert_eq!(requests.generation(), initial + 1);
+        assert_eq!(requests.string_edits(), edits);
     }
 }

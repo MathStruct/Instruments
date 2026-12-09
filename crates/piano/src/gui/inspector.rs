@@ -1,21 +1,23 @@
-//! The Edit tab's inspector (T-047): an *Instrument* scope with the model groups' parameters
-//! and a *Note* scope with the per-note edits of the selected note (D1, D2), a note list beside
-//! the rows (or a selector above them when narrow, D7), a *Modified* filter and resets (D8),
-//! drafts that commit on Enter and restore on Escape (D9).
+//! The Edit tab's inspector (T-047, T-068): *Instrument*, *Note*, and *String* scopes
+//! (`Instrument → Note → String`), a note list beside the rows (or a selector above them when
+//! narrow), a *Modified* filter, a label search box, resets, and drafts that commit on Enter and
+//! restore on Escape.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use clack_plugin::prelude::HostSharedHandle;
 use egui::{RichText, Ui, vec2};
-use instruments_dsp::piano::{NoteEdits, NoteField};
-use instruments_params::{ParamCell, note_name};
+use instruments_dsp::piano::{NoteEdits, NoteField, StringEdits, StringField};
+use instruments_params::{ParamCell, ParamDesc, note_name};
 
 use super::palette::Palette;
 use super::size::WidthClass;
 use super::{EditorApp, control_sections, eyebrow, pill, slider};
-use crate::params::{NOTE_HELP, SharedParams, instrument_index, note_desc};
+use crate::params::{
+    NOTE_HELP, STRING_HELP, SharedParams, instrument_index, note_desc, string_desc,
+};
 
 /// The parameter groups of the Instrument scope (D3).
 pub(super) const INSTRUMENT_GROUPS: [&str; 2] = ["Strings", "Voicing"];
@@ -33,6 +35,7 @@ const HIGHEST: u8 = 108;
 pub(super) enum Scope {
     Instrument,
     Note,
+    String,
 }
 
 /// Text typed into a row's field and not yet committed.
@@ -46,6 +49,8 @@ pub(super) struct Inspector {
     pub(super) scope: Scope,
     pub(super) modified_only: bool,
     confirm_reset_all: bool,
+    search: String,
+    string_drafts: HashMap<(u8, u8, StringField), Draft>,
     drafts: HashMap<(u8, NoteField), Draft>,
     /// The selection the note list last scrolled to.
     listed: Option<u8>,
@@ -54,6 +59,8 @@ pub(super) struct Inspector {
 /// What the inspector uses of the editor in one frame.
 pub(super) struct Frame<'a> {
     pub params: &'a SharedParams,
+    pub selected_string: &'a AtomicU8,
+    pub string_counts: Option<&'a [u8; instruments_model_format::piano::KEYS]>,
     pub host: &'a Mutex<Option<HostSharedHandle<'static>>>,
     pub state_dirty: &'a AtomicBool,
     pub palette: Palette,
@@ -65,7 +72,13 @@ pub(super) struct Frame<'a> {
 impl Default for Inspector {
     fn default() -> Self {
         Self {
-            scope: Scope::Note,
+            scope: match crate::testing::editor_scope() {
+                0 => Scope::Instrument,
+                2 => Scope::String,
+                _ => Scope::Note,
+            },
+            search: String::new(),
+            string_drafts: HashMap::new(),
             modified_only: false,
             confirm_reset_all: false,
             drafts: HashMap::new(),
@@ -81,6 +94,14 @@ fn target_name(ui: &mut Ui, palette: Palette, note: u8) {
             .strong()
             .color(palette.ink),
     );
+}
+
+fn edit_count(count: u32) -> String {
+    match count {
+        0 => String::new(),
+        1 => "1 edit".into(),
+        n => format!("{n} edits"),
+    }
 }
 
 /// `value` formatted with the field's unit.
@@ -102,20 +123,36 @@ impl Inspector {
     pub(super) fn show(&mut self, ui: &mut Ui, frame: &Frame, selected: u8) -> Option<u8> {
         let palette = frame.palette;
         ui.add_space(2.0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(eyebrow("Inspector", palette));
             ui.add_space(4.0);
-            for (scope, label) in [(Scope::Instrument, "Instrument"), (Scope::Note, "Note")] {
+            for (scope, label) in [
+                (Scope::Instrument, "Instrument"),
+                (Scope::Note, "Note"),
+                (Scope::String, "String"),
+            ] {
                 if pill(ui, label, self.scope == scope, palette).clicked() {
+                    if self.scope != scope {
+                        self.confirm_reset_all = false;
+                        self.listed = None;
+                    }
                     self.scope = scope;
                 }
             }
             ui.add_space(8.0);
             if pill(ui, "Modified", self.modified_only, palette)
-                .on_hover_text("Show only edited values (and, in Note, edited notes)")
+                .on_hover_text("Show only edited values (and, in Note and String, edited notes)")
                 .clicked()
             {
                 self.modified_only = !self.modified_only;
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.search)
+                    .hint_text("Search...")
+                    .desired_width(110.0),
+            );
+            if !self.search.is_empty() && ui.small_button("×").clicked() {
+                self.search.clear();
             }
         });
         ui.add_space(4.0);
@@ -124,8 +161,16 @@ impl Inspector {
                 self.instrument(ui, frame);
                 None
             }
+            Scope::String => self.string(ui, frame, selected),
             Scope::Note => self.note(ui, frame, selected),
         }
+    }
+
+    fn matches(&self, desc: &ParamDesc) -> bool {
+        let term = self.search.to_lowercase();
+        [desc.name, desc.group]
+            .iter()
+            .any(|text| text.to_lowercase().contains(&term))
     }
 
     fn instrument(&mut self, ui: &mut Ui, frame: &Frame) {
@@ -134,7 +179,7 @@ impl Inspector {
         let mut shown = false;
         for (group, controls) in control_sections(cells, &INSTRUMENT_GROUPS) {
             let mut controls = controls
-                .filter(|cell| !modified_only || is_modified(cell))
+                .filter(|cell| self.matches(cell.desc()) && (!modified_only || is_modified(cell)))
                 .peekable();
             if controls.peek().is_none() {
                 continue;
@@ -144,8 +189,12 @@ impl Inspector {
         }
         if !shown {
             ui.label(
-                RichText::new("No instrument value differs from its default.")
-                    .color(frame.palette.secondary),
+                RichText::new(if self.search.is_empty() {
+                    "No instrument value differs from its default."
+                } else {
+                    "No matching instrument controls."
+                })
+                .color(frame.palette.secondary),
             );
         }
     }
@@ -153,31 +202,191 @@ impl Inspector {
     fn note(&mut self, ui: &mut Ui, frame: &Frame, selected: u8) -> Option<u8> {
         let mut edits = frame.params.recompute.note_edits();
         let before = edits.clone();
-        let mut picked = None;
-        if frame.class == WidthClass::Narrow {
-            picked = self.selector(ui, frame, &edits, selected);
-            self.target(ui, frame, &mut edits, selected, false);
-            self.rows(ui, frame, &mut edits, selected);
-        } else {
-            ui.horizontal_top(|ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(LIST_WIDTH);
-                    picked = self.list(ui, frame, &edits, selected);
-                });
-                ui.add_space(12.0);
-                ui.vertical(|ui| {
-                    self.target(ui, frame, &mut edits, selected, true);
-                    self.rows(ui, frame, &mut edits, selected);
-                });
-            });
-        }
+        let counts = |n| before.count(n);
+        let picked = self.with_note_list(ui, frame, selected, &counts, |inspector, ui| {
+            inspector.target(
+                ui,
+                frame,
+                &mut edits,
+                selected,
+                frame.class != WidthClass::Narrow,
+            );
+            inspector.rows(ui, frame, &mut edits, selected);
+        });
         if edits != before {
             frame.params.recompute.set_note_edits(&edits);
-            // D9: a committed note edit marks the project changed (on the main thread).
-            frame.state_dirty.store(true, Ordering::Release);
-            if let Some(host) = frame.host.lock().unwrap().as_ref() {
-                host.request_callback();
-            }
+            frame.changed();
+        }
+        picked
+    }
+
+    fn with_note_list(
+        &mut self,
+        ui: &mut Ui,
+        frame: &Frame,
+        selected: u8,
+        count: &dyn Fn(u8) -> u32,
+        controls: impl FnOnce(&mut Self, &mut Ui),
+    ) -> Option<u8> {
+        if frame.class == WidthClass::Narrow {
+            let picked = self.selector(ui, frame, count, selected);
+            controls(self, ui);
+            picked
+        } else {
+            ui.horizontal_top(|ui| {
+                let picked = ui
+                    .vertical(|ui| {
+                        ui.set_width(LIST_WIDTH);
+                        self.list(ui, frame, count, selected)
+                    })
+                    .inner;
+                ui.add_space(12.0);
+                ui.vertical(|ui| controls(self, ui));
+                picked
+            })
+            .inner
+        }
+    }
+
+    fn string(&mut self, ui: &mut Ui, frame: &Frame, note: u8) -> Option<u8> {
+        let Some(counts) = frame.string_counts else {
+            ui.label(
+                RichText::new(
+                    "String edits require a physical model; this model uses fitted modal components.",
+                )
+                .color(frame.palette.secondary),
+            );
+            return None;
+        };
+        let note = note.clamp(LOWEST, HIGHEST);
+        let n =
+            counts[usize::from(note - LOWEST)].clamp(1, instruments_dsp::piano::MAX_STRINGS as u8);
+        let mut string = frame.selected_string.load(Ordering::Relaxed).min(n - 1);
+        let mut edits = frame.params.recompute.string_edits();
+        let before = edits.clone();
+        let parents = frame.params.recompute.note_edits();
+        let picked = self.with_note_list(
+            ui,
+            frame,
+            note,
+            &|m| before.count_note(m),
+            |inspector, ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!(
+                        "{} · MIDI {note} · String {} of {n}",
+                        note_name(note),
+                        string + 1
+                    ));
+                    for s in 0..n {
+                        let response = pill(ui, &(s + 1).to_string(), s == string, frame.palette);
+                        if edits.count(note, s) > 0 {
+                            ui.painter().circle_filled(
+                                response.rect.right_top() + vec2(-3.0, 3.0),
+                                2.0,
+                                frame.palette.ink,
+                            );
+                        }
+                        if response.clicked() {
+                            string = s;
+                        }
+                    }
+                });
+                frame.selected_string.store(string, Ordering::Relaxed);
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(
+                            edits.count(note, string) > 0,
+                            egui::Button::new("Reset string").corner_radius(super::PILL),
+                        )
+                        .on_hover_text("Remove every edit of this string")
+                        .clicked()
+                    {
+                        edits.clear_string(note, string);
+                        inspector
+                            .string_drafts
+                            .retain(|&(m, s, _), _| (m, s) != (note, string));
+                    }
+                    if n > 1
+                        && ui
+                            .add_enabled(
+                                edits.count_note(note) > 0,
+                                egui::Button::new("Reset note's strings")
+                                    .corner_radius(super::PILL),
+                            )
+                            .on_hover_text("Remove the string edits of every string on this note")
+                            .clicked()
+                    {
+                        edits.clear_note(note);
+                        inspector.string_drafts.retain(|&(m, _, _), _| m != note);
+                    }
+                    if inspector.confirm_reset_all {
+                        ui.label("Reset all strings?");
+                        if ui.button("Yes").clicked() {
+                            edits = StringEdits::default();
+                            inspector.string_drafts.clear();
+                            inspector.confirm_reset_all = false;
+                        }
+                        if ui.button("No").clicked() {
+                            inspector.confirm_reset_all = false;
+                        }
+                    } else if ui
+                        .add_enabled(
+                            !edits.is_empty(),
+                            egui::Button::new("Reset all strings").corner_radius(super::PILL),
+                        )
+                        .on_hover_text("Remove the string edits of every note (asks first)")
+                        .clicked()
+                    {
+                        inspector.confirm_reset_all = true;
+                    }
+                });
+                let mut last_group = None;
+                for field in StringField::ALL {
+                    let desc = string_desc(field);
+                    let mut value = edits.get(note, string, field);
+                    if !inspector.matches(desc) || (inspector.modified_only && value.is_none()) {
+                        continue;
+                    }
+                    if last_group != Some(desc.group) {
+                        ui.label(eyebrow(desc.group, frame.palette));
+                        last_group = Some(desc.group);
+                    }
+                    ui.push_id((note, "string_field", string, field as usize), |ui| {
+                        field_controls(
+                            ui,
+                            frame.palette,
+                            desc,
+                            STRING_HELP[field as usize],
+                            &mut inspector.string_drafts,
+                            (note, string, field),
+                            &mut value,
+                        );
+                        match value {
+                            Some(v) => {
+                                edits.set(note, string, field, v);
+                            }
+                            None => edits.clear(note, string, field),
+                        }
+                        let (scope, source) = string_source(frame, &parents, note, field, value);
+                        source_line(ui, frame.palette, scope, source);
+                        ui.add_space(2.0);
+                    });
+                }
+                if last_group.is_none() {
+                    ui.label(
+                        RichText::new(if inspector.search.is_empty() {
+                            "This string has no edits."
+                        } else {
+                            "No matching fields."
+                        })
+                        .color(frame.palette.secondary),
+                    );
+                }
+            },
+        );
+        if before != edits {
+            frame.params.recompute.set_string_edits(&edits);
+            frame.changed();
         }
         picked
     }
@@ -187,10 +396,10 @@ impl Inspector {
         &mut self,
         ui: &mut Ui,
         frame: &Frame,
-        edits: &NoteEdits,
+        count: &dyn Fn(u8) -> u32,
         selected: u8,
     ) -> Option<u8> {
-        let notes = self.notes(edits, selected);
+        let notes = self.notes(count, selected);
         let at = notes.iter().position(|&n| n == selected).unwrap_or(0);
         let mut picked = None;
         ui.horizontal(|ui| {
@@ -202,6 +411,9 @@ impl Inspector {
                 picked = Some(notes[at - 1]);
             }
             target_name(ui, frame.palette, selected);
+            if self.scope == Scope::String {
+                ui.label(edit_count(count(selected)));
+            }
             if pill(ui, "»", false, frame.palette)
                 .on_hover_text("Next note")
                 .clicked()
@@ -214,16 +426,22 @@ impl Inspector {
     }
 
     /// The notes the list offers: all 88, or the edited ones (and the selection) when filtered.
-    fn notes(&self, edits: &NoteEdits, selected: u8) -> Vec<u8> {
+    fn notes(&self, count: &dyn Fn(u8) -> u32, selected: u8) -> Vec<u8> {
         (LOWEST..=HIGHEST)
-            .filter(|&n| !self.modified_only || edits.count(n) > 0 || n == selected)
+            .filter(|&n| !self.modified_only || count(n) > 0 || n == selected)
             .collect()
     }
 
     /// The note list (D7): name, MIDI number and how many fields are edited, per row.
-    fn list(&mut self, ui: &mut Ui, frame: &Frame, edits: &NoteEdits, selected: u8) -> Option<u8> {
+    fn list(
+        &mut self,
+        ui: &mut Ui,
+        frame: &Frame,
+        count: &dyn Fn(u8) -> u32,
+        selected: u8,
+    ) -> Option<u8> {
         let palette = frame.palette;
-        let notes = self.notes(edits, selected);
+        let notes = self.notes(count, selected);
         let spacing = ui.spacing().item_spacing.y;
         let height = frame.list_height.max(4.0 * (ROW_HEIGHT + spacing));
         let mut area = egui::ScrollArea::vertical()
@@ -242,12 +460,8 @@ impl Inspector {
         let mut picked = None;
         area.show_rows(ui, ROW_HEIGHT, notes.len(), |ui, range| {
             for &note in &notes[range] {
-                let count = edits.count(note);
-                let edited = match count {
-                    0 => String::new(),
-                    1 => "1 edit".into(),
-                    n => format!("{n} edits"),
-                };
+                let count = count(note);
+                let edited = edit_count(count);
                 let text = format!("{:<4}{:>4}  {:<8}", note_name(note), note, edited);
                 let on = note == selected;
                 let (fill, colour) = if on {
@@ -325,7 +539,9 @@ impl Inspector {
     fn rows(&mut self, ui: &mut Ui, frame: &Frame, edits: &mut NoteEdits, note: u8) {
         let mut shown = false;
         for field in NoteField::ALL {
-            if self.modified_only && edits.get(note, field).is_none() {
+            if !self.matches(note_desc(field))
+                || (self.modified_only && edits.get(note, field).is_none())
+            {
                 continue;
             }
             shown = true;
@@ -334,7 +550,14 @@ impl Inspector {
             });
         }
         if !shown {
-            ui.label(RichText::new("This note has no edits.").color(frame.palette.secondary));
+            ui.label(
+                RichText::new(if self.search.is_empty() {
+                    "This note has no edits."
+                } else {
+                    "No matching fields."
+                })
+                .color(frame.palette.secondary),
+            );
         }
     }
 
@@ -350,100 +573,25 @@ impl Inspector {
     ) {
         let palette = frame.palette;
         let desc = note_desc(field);
-        let overridden = edits.get(note, field).is_some();
         let key = (note, field);
-        ui.horizontal(|ui| {
-            // the override mark: a dot before the label (geometry, not colour)
-            let (mark, _) = ui.allocate_exact_size(vec2(8.0, 18.0), egui::Sense::hover());
-            if overridden {
-                ui.painter().circle_filled(mark.center(), 3.0, palette.ink);
+        let mut current = edits.get(note, field);
+        field_controls(
+            ui,
+            palette,
+            desc,
+            NOTE_HELP[field as usize],
+            &mut self.drafts,
+            key,
+            &mut current,
+        );
+        match current {
+            Some(v) => {
+                edits.set(note, field, v);
             }
-            let label = ui
-                .allocate_ui_with_layout(
-                    vec2(LABEL_WIDTH, 18.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.set_min_width(LABEL_WIDTH);
-                        ui.label(desc.name)
-                    },
-                )
-                .inner
-                .on_hover_text(NOTE_HELP[field as usize]);
-            let mut value = edits.value(note, field);
-            let rail = slider::show(
-                ui,
-                &mut value,
-                desc.min..=desc.max,
-                desc.scale == instruments_params::Scale::Log,
-                palette,
-            )
-            .labelled_by(label.id);
-            if rail.changed() {
-                edits.set(note, field, desc.clamp(value));
-                self.drafts.remove(&key);
-            }
-            let mut text = self.drafts.get(&key).map_or_else(
-                || format(desc, edits.value(note, field)),
-                |d| d.text.clone(),
-            );
-            let response = ui
-                .add_sized(
-                    [VALUE_WIDTH, 18.0],
-                    egui::TextEdit::singleline(&mut text).id_salt("value"),
-                )
-                .labelled_by(label.id);
-            if response.changed() {
-                self.drafts.insert(
-                    key,
-                    Draft {
-                        text,
-                        invalid: false,
-                    },
-                );
-            }
-            if response.lost_focus() {
-                if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-                    self.drafts.remove(&key);
-                } else if let Some(draft) = self.drafts.get_mut(&key) {
-                    match desc.parse(&draft.text) {
-                        Some(parsed) => {
-                            edits.set(note, field, parsed as f32);
-                            self.drafts.remove(&key);
-                        }
-                        None => draft.invalid = true,
-                    }
-                }
-            }
-            if overridden
-                && ui
-                    .add(egui::Button::new("Reset").corner_radius(super::PILL))
-                    .on_hover_text("Remove this edit; the note inherits again")
-                    .clicked()
-            {
-                edits.clear(note, field);
-                self.drafts.remove(&key);
-            }
-        });
-        let (scope, source) = self.source(frame, edits, note, field);
-        ui.horizontal(|ui| {
-            ui.add_space(8.0 + ui.spacing().item_spacing.x);
-            ui.label(eyebrow(scope, palette));
-            ui.label(RichText::new(source).size(12.0).color(palette.secondary));
-        });
-        if self.drafts.get(&key).is_some_and(|d| d.invalid) {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0 + ui.spacing().item_spacing.x);
-                ui.label(
-                    RichText::new(format!(
-                        "Not a number: type a value from {} to {}; Escape restores.",
-                        format(desc, desc.min),
-                        format(desc, desc.max)
-                    ))
-                    .size(12.0)
-                    .color(palette.ink),
-                );
-            });
+            None => edits.clear(note, field),
         }
+        let (scope, source) = self.source(frame, edits, note, field);
+        source_line(ui, palette, scope, source);
         ui.add_space(2.0);
     }
 
@@ -493,4 +641,182 @@ impl Inspector {
         };
         (scope, text)
     }
+}
+
+fn field_controls<K: std::hash::Hash + Eq + Copy>(
+    ui: &mut Ui,
+    palette: Palette,
+    desc: &ParamDesc,
+    help: &str,
+    drafts: &mut HashMap<K, Draft>,
+    key: K,
+    current: &mut Option<f32>,
+) {
+    let overridden = current.is_some();
+    ui.horizontal(|ui| {
+        // the override mark: a dot before the label (geometry, not colour)
+        let (mark, _) = ui.allocate_exact_size(vec2(8.0, 18.0), egui::Sense::hover());
+        if overridden {
+            ui.painter().circle_filled(mark.center(), 3.0, palette.ink);
+        }
+        let label = ui
+            .allocate_ui_with_layout(
+                vec2(LABEL_WIDTH, 18.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(LABEL_WIDTH);
+                    ui.label(desc.name)
+                },
+            )
+            .inner
+            .on_hover_text(help);
+        let mut value = current.unwrap_or(desc.default);
+        let rail = slider::show(
+            ui,
+            &mut value,
+            desc.min..=desc.max,
+            desc.scale == instruments_params::Scale::Log,
+            palette,
+        )
+        .labelled_by(label.id);
+        if rail.changed() {
+            *current = Some(desc.clamp(value));
+            drafts.remove(&key);
+        }
+        let mut text = drafts.get(&key).map_or_else(
+            || format(desc, current.unwrap_or(desc.default)),
+            |d| d.text.clone(),
+        );
+        let response = ui
+            .add_sized(
+                [VALUE_WIDTH, 18.0],
+                egui::TextEdit::singleline(&mut text).id_salt("value"),
+            )
+            .labelled_by(label.id);
+        if response.changed() {
+            drafts.insert(
+                key,
+                Draft {
+                    text,
+                    invalid: false,
+                },
+            );
+        }
+        if response.lost_focus() {
+            if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                drafts.remove(&key);
+            } else if let Some(draft) = drafts.get_mut(&key) {
+                match desc.parse(&draft.text) {
+                    Some(parsed) => {
+                        *current = Some(parsed as f32);
+                        drafts.remove(&key);
+                    }
+                    None => draft.invalid = true,
+                }
+            }
+        }
+        if overridden
+            && ui
+                .add(egui::Button::new("Reset").corner_radius(super::PILL))
+                .on_hover_text("Remove this edit; inherit again")
+                .clicked()
+        {
+            *current = None;
+            drafts.remove(&key);
+        }
+    });
+    if drafts.get(&key).is_some_and(|d| d.invalid) {
+        ui.horizontal(|ui| {
+            ui.add_space(8.0 + ui.spacing().item_spacing.x);
+            ui.label(
+                RichText::new(format!(
+                    "Not a number: type a value from {} to {}; Escape restores.",
+                    format(desc, desc.min),
+                    format(desc, desc.max)
+                ))
+                .size(12.0)
+                .color(palette.ink),
+            );
+        });
+    }
+}
+
+fn source_line(ui: &mut Ui, palette: Palette, scope: &str, source: String) {
+    ui.horizontal(|ui| {
+        ui.add_space(8.0 + ui.spacing().item_spacing.x);
+        ui.label(eyebrow(scope, palette));
+        ui.label(RichText::new(source).size(12.0).color(palette.secondary));
+    });
+}
+
+impl Frame<'_> {
+    fn changed(&self) {
+        self.state_dirty.store(true, Ordering::Release);
+        if let Some(host) = self.host.lock().unwrap().as_ref() {
+            host.request_callback();
+        }
+    }
+}
+
+fn string_source(
+    frame: &Frame,
+    parents: &NoteEdits,
+    note: u8,
+    field: StringField,
+    value: Option<f32>,
+) -> (&'static str, String) {
+    let Some(parent_field) = field.note_counterpart() else {
+        return if value.is_some() {
+            ("String", "on top of the fitted model".into())
+        } else {
+            ("Model", "model baseline".into())
+        };
+    };
+    let parent = parents.get(note, parent_field);
+    let scope = if value.is_some() {
+        "String"
+    } else if parent.is_some() {
+        "Note"
+    } else {
+        "Instrument"
+    };
+    let desc = string_desc(field);
+    let text = if let Some(index) = instrument_index(parent_field) {
+        let inst = &frame.params.store.cells()[index];
+        let base = parent_field.compose(inst.value(), parent.unwrap_or(parent_field.neutral()));
+        let parent_name = format!("Note {}", note_desc(parent_field).name);
+        let inst_name = inst.desc().name;
+        match value {
+            Some(v) => {
+                let eff = format(desc, field.compose(base, v));
+                let source = parent.map_or_else(String::new, |p| {
+                    format!("{parent_name} {} and ", format(desc, p))
+                });
+                format!(
+                    "effective {eff} with {source}{inst_name} {}",
+                    format(inst.desc(), inst.value())
+                )
+            }
+            None => format!(
+                "inherits {} from {}",
+                format(desc, base),
+                if parent.is_some() {
+                    &parent_name
+                } else {
+                    inst_name
+                }
+            ),
+        }
+    } else {
+        match (value, parent) {
+            (Some(v), Some(p)) => format!(
+                "effective {:+.1} cents (Note Tune {p:+.1} cents, on top of the tuning)",
+                field.compose(p, v)
+            ),
+            (Some(v), None) => format!("effective {v:+.1} cents on top of the tuning"),
+            (None, Some(p)) => format!("inherits {p:+.1} cents from Note Tune"),
+            (None, None) => "inherits the tuning".into(),
+        }
+    };
+    (scope, text)
 }

@@ -795,6 +795,7 @@ fn mismatched_model_loads_parameters_and_logs_once() {
         editor_size: None,
         tuning: None,
         notes: Vec::new(),
+        strings: Vec::new(),
     }
     .to_state()
     .unwrap();
@@ -1027,6 +1028,7 @@ fn new_parameters_round_trip_through_state_and_preset() {
         editor_size: None,
         tuning: None,
         notes: Vec::new(),
+        strings: Vec::new(),
     };
     state
         .load(&handle, &mut snapshot.to_state().unwrap().as_slice())
@@ -1036,6 +1038,7 @@ fn new_parameters_round_trip_through_state_and_preset() {
     let (mut round_trip, metadata) = Snapshot::from_preset(
         include_str!("../presets/default.inpiano"),
         instruments_piano::testing::NOTE_FIELDS,
+        instruments_piano::testing::STRING_FIELDS,
     )
     .unwrap();
     round_trip.params = Snapshot::from_state(&saved, &[]).unwrap().params;
@@ -1044,6 +1047,7 @@ fn new_parameters_round_trip_through_state_and_preset() {
             &metadata,
             instruments_params::ParamTable::new(&[]),
             instruments_piano::testing::NOTE_FIELDS,
+            instruments_piano::testing::STRING_FIELDS,
         )
         .unwrap();
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -1096,6 +1100,7 @@ fn project_theme_loads_saves_and_survives_preset_loads() {
             editor_size: None,
             tuning: None,
             notes: Vec::new(),
+            strings: Vec::new(),
         }
         .to_state()
         .unwrap();
@@ -1183,6 +1188,7 @@ fn editor_size_is_resizable_kept_in_the_project_and_not_in_presets() {
             editor_size,
             tuning: None,
             notes: Vec::new(),
+            strings: Vec::new(),
         }
         .to_state()
         .unwrap()
@@ -1213,11 +1219,16 @@ fn maestro_velocity_preset_loads_from_file() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../presets/maestro/maestro-velocity.inpiano");
     let text = std::fs::read_to_string(&path).unwrap();
-    let (snapshot, _) =
-        Snapshot::from_preset(&text, instruments_piano::testing::NOTE_FIELDS).unwrap();
+    let (snapshot, _) = Snapshot::from_preset(
+        &text,
+        instruments_piano::testing::NOTE_FIELDS,
+        instruments_piano::testing::STRING_FIELDS,
+    )
+    .unwrap();
     let (default, _) = Snapshot::from_preset(
         include_str!("../presets/default.inpiano"),
         instruments_piano::testing::NOTE_FIELDS,
+        instruments_piano::testing::STRING_FIELDS,
     )
     .unwrap();
     assert_eq!(

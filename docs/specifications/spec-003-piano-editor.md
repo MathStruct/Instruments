@@ -55,13 +55,13 @@ T-020 D5 made the keyboard display-only. When it plays: black keys win overlappi
 
 ## Edit
 
-The inspector is implemented in [[t-047-editor-inspector#Outcome|T-047]] (Instrument and Note scopes; per-note edits are offsets on the fit that compose with the instrument value, D2). **Microtuning** ([[t-049-mts-esp-and-scala|T-049]]) sits under the inspector on Edit since T-047 (above it, it filled the visible part of Edit at 720 × 400; a wide window shows it on Play too, T-045): the *MTS-ESP* switch with the connection status, and the Scala scale and mapping choosers. While a followed master or a Scala scale makes Play's tuning controls ineffective, those are greyed there.
+The inspector is implemented in [[t-047-editor-inspector#Outcome|T-047]] (Instrument and Note scopes; per-note edits are offsets on the fit that compose with the instrument value, D2) and [[t-068-editor-string-scope#Outcome|T-068]] (String scope, variable 1–3 string counts, `STRG` / `[strings]`, and label search across all three scopes). **Microtuning** ([[t-049-mts-esp-and-scala|T-049]]) sits under the inspector on Edit since T-047 (above it, it filled the visible part of Edit at 720 × 400; a wide window shows it on Play too, T-045): the *MTS-ESP* switch with the connection status, and the Scala scale and mapping choosers. While a followed master or a Scala scale makes Play's tuning controls ineffective, those are greyed there.
 
-The inspector follows **Instrument → Note → String** and names its target explicitly (*C4 · MIDI 60*, later *· String 2 of 3*). Each parameter shows its scope.
+The inspector follows **Instrument → Note → String** and names its target explicitly (*C4 · MIDI 60*, and in String scope *C4 · MIDI 60 · String 2 of 3*). Each parameter shows its scope.
 
 - **Instrument:** shared controls and defaults the engine exposes.
 - **Note:** note-level controls and a compact summary; the note list shows name, MIDI number and override status, and jumps by name or number. Hammer and damper controls belong here unless the model has them per string.
-- **String:** the selected string's fields grouped by physical meaning (tuning and unison, losses and decay, dispersion, coupling), each with the model's exact meaning and unit. **Deferred:** model format v2 has no physical strings: its string axis holds three *fitted components* per partial (`prompt`, `slow`, `slow_partner`; [[piano-model-file|Piano model file]]), and no per-key string count. The String scope waits for a model with strings (coupled unisons, T-010); it must then handle string counts varying across the keyboard and a change of model.
+- **String:** implemented in [[t-068-editor-string-scope#Outcome|T-068]] for format-v7 `physical` models (handling 1–3 strings per key, clamping `selected_string` across keys, keeping `selected_string` across tab switches, and grouping *Detune*, *Sustain*, *Release*, *Inharmonicity*, *Bridge coupling*, and *Polarisation coupling* under the four physical groups). On `measured-modal` models (such as the currently shipped `salamander-c5` until T-061), the *String* scope shows a read-only explanation that the loaded model uses fitted modal components rather than physical strings.
 
 **Rows** come from parameter metadata (T-025's description, extended by scope): stable id, display name, scope, unit, range or validation rule, precision, step, help text, update behaviour. A row has label, precise value editor, unit, override mark, reset. Logarithmic only where the physical domain warrants it. Search over labels; a filter for modified values.
 
@@ -86,6 +86,7 @@ The inspector follows **Instrument → Note → String** and names its target ex
 | T-045 | **Resizable editor** (CLAP `gui` resize through baseview and hosts) and the responsive layouts above | T-044 |
 | T-046 | **Keys from the editor:** a GUI note queue with ownership, Audition, note picker, select-without-sound in Edit | T-044, T-043 |
 | T-047 | **Inspector, Instrument and Note scopes:** a written override design (metadata with scope, per-key recompute, state keyed to model identity), note list, rows, reset and Apply semantics. String scope after T-010 | T-044, T-019 |
+| T-068 | **Inspector, String scope (`Instrument → Note → String`):** six per-string fields across the four physical groups (`StringEdits`, `PhysicalCoeffSet`), state `STRG` v1 & preset `[strings]`, variable 1–3 string selector, label search across all scopes, and physical-model test/smoke hooks | T-067, T-047 |
 
 ## Verification (for each task, as far as it reaches)
 

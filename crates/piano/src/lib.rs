@@ -75,7 +75,7 @@ impl DefaultPluginFactory for PianoPlugin {
     }
 
     fn new_shared(_host: HostSharedHandle<'_>) -> Result<Self::Shared<'_>, PluginError> {
-        let model = model::model()?;
+        let model = testing::active_model()?;
         let params = SharedParams::default();
         let editor_notes = Arc::new(EditorNotes::default());
         testing::created(&editor_notes);
@@ -91,6 +91,7 @@ impl DefaultPluginFactory for PianoPlugin {
             grip_request: Arc::default(),
             state_dirty: Arc::new(AtomicBool::new(false)),
             editor_notes,
+            selected_string: Arc::new(AtomicU8::new(0)),
             selected_note: Arc::new(AtomicU8::new(gui::DEFAULT_SELECTED_NOTE)),
         })
     }
@@ -123,6 +124,7 @@ pub struct PianoShared {
     /// The keys the editor holds, read by the audio thread (T-046).
     editor_notes: Arc<EditorNotes>,
     /// The note selected in the editor (MIDI), for this instance's lifetime (T-046 D6).
+    selected_string: Arc<AtomicU8>,
     selected_note: Arc<AtomicU8>,
     /// The built-in model, parsed once per process.
     model: &'static PianoModelV7,
@@ -240,9 +242,11 @@ pub mod testing {
 
     use crate::notes::EditorNotes;
     /// The per-note fields' metadata (T-047), for preset round trips in tests.
-    pub use crate::params::NOTE_FIELDS;
+    pub use crate::params::{NOTE_FIELDS, STRING_FIELDS};
 
     thread_local! {
+        static USE_PHYSICAL:Cell<bool>=const {Cell::new(false)};
+        static EDITOR_SCOPE:Cell<u8>=const {Cell::new(1)};
         static EXTERNAL: RefCell<Option<Arc<dyn ExternalTuning>>> = const { RefCell::new(None) };
         static EDITOR: RefCell<Option<Arc<EditorNotes>>> = const { RefCell::new(None) };
         static EDITOR_START: Cell<(bool, u8)> = const { Cell::new((false, 0)) };
@@ -262,6 +266,47 @@ pub mod testing {
         let mut edits = requests.note_edits();
         edits.set(midi, field, value);
         requests.set_note_edits(&edits);
+    }
+
+    pub fn edit_string_of_last_instance(
+        midi: u8,
+        string: u8,
+        field: instruments_dsp::piano::StringField,
+        value: f32,
+    ) {
+        let requests = REQUESTS
+            .with_borrow(Clone::clone)
+            .expect("a plugin instance on this thread");
+        let mut edits = requests.string_edits();
+        edits.set(midi, string, field, value);
+        requests.set_string_edits(&edits);
+    }
+    pub fn use_physical_model(enabled: bool) {
+        USE_PHYSICAL.set(enabled);
+    }
+    pub fn open_editor_scope(scope: u8) {
+        EDITOR_SCOPE.set(scope);
+    }
+    pub(crate) fn editor_scope() -> u8 {
+        EDITOR_SCOPE.get()
+    }
+    pub(crate) fn active_model() -> Result<&'static super::PianoModelV7, super::PluginError> {
+        if !USE_PHYSICAL.get() {
+            return super::model::model();
+        }
+        static MODEL: std::sync::OnceLock<Option<super::PianoModelV7>> = std::sync::OnceLock::new();
+        MODEL
+            .get_or_init(|| {
+                super::PianoModelV7::load(
+                    &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../models/piano/salamander-c5-physical/2026-12-08"),
+                )
+                .ok()
+            })
+            .as_ref()
+            .ok_or(super::PluginError::Message(
+                "Cannot load physical test model",
+            ))
     }
 
     /// Replaces the MTS-ESP client of the instances this thread creates afterwards, so that

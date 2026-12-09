@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 use crate::{
-    ModelId, NoteRecord, ParamTable, Snapshot, TuningFiles, field_key, note_name, parse_note,
+    ModelId, NoteRecord, ParamTable, Snapshot, StringRecord, TuningFiles, field_key, note_name,
+    parse_note,
 };
 
 const FORMAT: &str = "instruments-piano-preset";
@@ -59,6 +60,8 @@ struct PresetFile {
     /// Per-note edits (T-047 D6): `[notes.C4]` (or `[notes."60"]`), keys = field keys.
     #[serde(default, skip_serializing_if = "Table::is_empty")]
     notes: Table,
+    #[serde(default, skip_serializing_if = "Table::is_empty")]
+    strings: Table,
 }
 
 fn number(value: &Value) -> f32 {
@@ -83,6 +86,19 @@ fn field_id(key: &str, fields: ParamTable) -> u16 {
         .unwrap_or(NoteRecord::UNKNOWN_FIELD)
 }
 
+fn write_field(text: &mut String, fields: ParamTable, field: u16, value: f32) {
+    let desc = fields.index(u32::from(field)).map(|i| &fields.entries()[i]);
+    match desc {
+        Some(desc) => write!(text, "{}", field_key(desc.name)).unwrap(),
+        None => write!(text, "\"{}\"", field).unwrap(),
+    }
+    write!(text, " = {}", Value::Float(f64::from(value))).unwrap();
+    if let Some(desc) = desc {
+        write!(text, " # {} ({})", desc.name, desc.unit).unwrap();
+    }
+    text.push('\n');
+}
+
 impl Snapshot {
     pub const MAX_PRESET_BYTES: usize = 64 * 1024;
 
@@ -93,6 +109,7 @@ impl Snapshot {
     pub fn from_preset(
         text: &str,
         fields: ParamTable,
+        string_fields: ParamTable,
     ) -> Result<(Self, PresetMetadata), PresetError> {
         if text.len() > Self::MAX_PRESET_BYTES {
             return Err(PresetError::TooLarge);
@@ -134,6 +151,44 @@ impl Snapshot {
         if notes.len() > crate::state::MAX_NOTE_RECORDS {
             return Err(PresetError::TooLarge);
         }
+        let mut strings = Vec::new();
+        for (key, value) in &file.strings {
+            let midi = parse_note(key).unwrap_or(StringRecord::UNKNOWN_NOTE);
+            let invalid = StringRecord {
+                midi,
+                string: StringRecord::UNKNOWN_STRING,
+                field: StringRecord::UNKNOWN_FIELD,
+                value: f32::NAN,
+            };
+            let Value::Table(note) = value else {
+                strings.push(invalid);
+                continue;
+            };
+            for (key, value) in note {
+                let string = match key.as_str() {
+                    "1" => 0,
+                    "2" => 1,
+                    "3" => 2,
+                    _ => StringRecord::UNKNOWN_STRING,
+                };
+                let Value::Table(fields) = value else {
+                    strings.push(StringRecord { string, ..invalid });
+                    continue;
+                };
+                for (key, value) in fields {
+                    strings.push(StringRecord {
+                        midi,
+                        string,
+                        field: field_id(key, string_fields),
+                        value: number(value),
+                    });
+                }
+            }
+        }
+        if strings.len() > crate::state::MAX_STRING_RECORDS {
+            return Err(PresetError::TooLarge);
+        }
+        strings.sort_by_key(|r| (r.midi, r.string, r.field));
         notes.sort_by_key(|note| (note.midi, note.field));
         Ok((
             Self {
@@ -141,6 +196,7 @@ impl Snapshot {
                 model: file.model,
                 tuning: file.tuning,
                 notes,
+                strings,
                 ..Self::default()
             },
             file.preset,
@@ -154,6 +210,7 @@ impl Snapshot {
         metadata: &PresetMetadata,
         table: ParamTable,
         fields: ParamTable,
+        string_fields: ParamTable,
     ) -> Result<String, PresetError> {
         let header = PresetFile {
             format: FORMAT.into(),
@@ -163,6 +220,7 @@ impl Snapshot {
             tuning: self.tuning.clone(),
             params: Table::new(),
             notes: Table::new(),
+            strings: Table::new(),
         };
         let mut text = toml::to_string(&header).map_err(PresetError::Encode)?;
         text.push_str("\n[params]\n");
@@ -192,18 +250,27 @@ impl Snapshot {
                     write!(text, "\n[notes.{name}]\n").unwrap();
                 }
             }
-            let desc = fields
-                .index(u32::from(note.field))
-                .map(|i| &fields.entries()[i]);
-            match desc {
-                Some(desc) => write!(text, "{}", field_key(desc.name)).unwrap(),
-                None => write!(text, "\"{}\"", note.field).unwrap(),
+            write_field(&mut text, fields, note.field, note.value);
+        }
+        let mut strings: Vec<_> = self
+            .strings
+            .iter()
+            .filter(|n| (21..=108).contains(&n.midi) && n.string < 3)
+            .collect();
+        strings.sort_by_key(|note| (note.midi, note.string, note.field));
+        let mut last = None;
+        for note in strings {
+            if last != Some((note.midi, note.string)) {
+                last = Some((note.midi, note.string));
+                let s1 = note.string + 1;
+                let name = note_name(note.midi);
+                if name.contains('#') {
+                    write!(text, "\n[strings.\"{name}\".\"{s1}\"]\n").unwrap();
+                } else {
+                    write!(text, "\n[strings.{name}.\"{s1}\"]\n").unwrap();
+                }
             }
-            write!(text, " = {}", Value::Float(f64::from(note.value))).unwrap();
-            if let Some(desc) = desc {
-                write!(text, " # {} ({})", desc.name, desc.unit).unwrap();
-            }
-            text.push('\n');
+            write_field(&mut text, string_fields, note.field, note.value);
         }
         if text.len() > Self::MAX_PRESET_BYTES {
             return Err(PresetError::TooLarge);

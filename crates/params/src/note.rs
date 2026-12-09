@@ -40,7 +40,12 @@ pub fn parse_note(text: &str) -> Option<u8> {
         if octave.is_empty() || !octave.chars().all(|c| c.is_ascii_digit() || c == '-') {
             return None;
         }
-        (octave.parse::<i32>().ok()? + 1) * 12 + class + shift
+        octave
+            .parse::<i32>()
+            .ok()?
+            .checked_add(1)?
+            .checked_mul(12)?
+            .checked_add(class + shift)?
     };
     (21..=108).contains(&note).then_some(note as u8)
 }
@@ -64,4 +69,17 @@ impl NoteRecord {
 /// The preset key of a field: its name in lower case, spaces as underscores (`hammer_contact`).
 pub fn field_key(name: &str) -> String {
     name.to_ascii_lowercase().replace(' ', "_")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StringRecord {
+    pub midi: u8,
+    pub string: u8,
+    pub field: u16,
+    pub value: f32,
+}
+impl StringRecord {
+    pub const UNKNOWN_FIELD: u16 = u16::MAX;
+    pub const UNKNOWN_NOTE: u8 = 0;
+    pub const UNKNOWN_STRING: u8 = u8::MAX;
 }

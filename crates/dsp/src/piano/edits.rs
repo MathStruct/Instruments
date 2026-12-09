@@ -141,6 +141,136 @@ impl NoteEdits {
     }
 }
 
+/// Maximum physical strings per key supported by per-string edits (T-068).
+pub const MAX_STRINGS: usize = 3;
+
+/// One editable quantity of a single physical string (T-068 D1). The discriminant is the
+/// field's index in [`StringEdits`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(usize)]
+pub enum StringField {
+    /// Cents, added on top of the key's tuning and Note *Tune*.
+    Detune = 0,
+    /// Positive factor on the string's free decay times (composes with Instrument × Note).
+    Sustain,
+    /// Positive factor on the string's damped decay times (composes with Instrument × Note).
+    Release,
+    /// Positive factor on the string's stiffness constant `B` (fundamental stays fixed).
+    Inharmonicity,
+    /// Non-negative factor on `bridge_gamma` for both polarisations.
+    BridgeCoupling,
+    /// Non-negative factor on horizontal (`pol_idx == 1`) `bridge_gamma` relative to vertical.
+    PolarisationCoupling,
+}
+
+impl StringField {
+    pub const COUNT: usize = 6;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Detune,
+        Self::Sustain,
+        Self::Release,
+        Self::Inharmonicity,
+        Self::BridgeCoupling,
+        Self::PolarisationCoupling,
+    ];
+    pub const fn neutral(self) -> f32 {
+        if self.is_factor() { 1.0 } else { 0.0 }
+    }
+    pub const fn is_factor(self) -> bool {
+        !matches!(self, Self::Detune)
+    }
+    pub fn compose(self, parent: f32, local: f32) -> f32 {
+        if self.is_factor() {
+            parent * local
+        } else {
+            parent + local
+        }
+    }
+    pub const fn note_counterpart(self) -> Option<NoteField> {
+        match self {
+            Self::Detune => Some(NoteField::Tune),
+            Self::Sustain => Some(NoteField::Sustain),
+            Self::Release => Some(NoteField::Release),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StringEdits {
+    values: [[[f32; StringField::COUNT]; MAX_STRINGS]; KEYS],
+    present: [[u8; MAX_STRINGS]; KEYS],
+}
+
+impl Default for StringEdits {
+    fn default() -> Self {
+        Self {
+            values: [[StringField::ALL.map(StringField::neutral); MAX_STRINGS]; KEYS],
+            present: [[0; MAX_STRINGS]; KEYS],
+        }
+    }
+}
+
+impl StringEdits {
+    fn index(midi: u8, string: u8) -> Option<(usize, usize)> {
+        let k = NoteEdits::index(midi)?;
+        let s = usize::from(string);
+        (s < MAX_STRINGS).then_some((k, s))
+    }
+    pub fn value(&self, midi: u8, string: u8, field: StringField) -> f32 {
+        self.get(midi, string, field).unwrap_or(field.neutral())
+    }
+    pub fn key_value(&self, k: usize, string: usize, field: StringField) -> f32 {
+        self.values[k][string][field as usize]
+    }
+    pub fn get(&self, midi: u8, string: u8, field: StringField) -> Option<f32> {
+        let (k, s) = Self::index(midi, string)?;
+        (self.present[k][s] & (1 << field as usize) != 0).then_some(self.key_value(k, s, field))
+    }
+    pub fn set(&mut self, midi: u8, string: u8, field: StringField, value: f32) -> bool {
+        let Some((k, s)) = Self::index(midi, string).filter(|_| value.is_finite()) else {
+            return false;
+        };
+        self.values[k][s][field as usize] = value;
+        self.present[k][s] |= 1 << field as usize;
+        true
+    }
+    pub fn clear(&mut self, midi: u8, string: u8, field: StringField) {
+        if let Some((k, s)) = Self::index(midi, string) {
+            self.values[k][s][field as usize] = field.neutral();
+            self.present[k][s] &= !(1 << field as usize);
+        }
+    }
+    pub fn clear_string(&mut self, midi: u8, string: u8) {
+        for field in StringField::ALL {
+            self.clear(midi, string, field);
+        }
+    }
+    pub fn clear_note(&mut self, midi: u8) {
+        for s in 0..MAX_STRINGS as u8 {
+            self.clear_string(midi, s);
+        }
+    }
+    pub fn count(&self, midi: u8, string: u8) -> u32 {
+        Self::index(midi, string).map_or(0, |(k, s)| self.present[k][s].count_ones())
+    }
+    pub fn count_note(&self, midi: u8) -> u32 {
+        NoteEdits::index(midi).map_or(0, |k| self.present[k].iter().map(|p| p.count_ones()).sum())
+    }
+    pub fn is_empty(&self) -> bool {
+        self.present.iter().flatten().all(|&p| p == 0)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (u8, u8, StringField, f32)> + '_ {
+        (FIRST_MIDI..FIRST_MIDI + KEYS as u8).flat_map(move |midi| {
+            (0..MAX_STRINGS as u8).flat_map(move |s| {
+                StringField::ALL
+                    .into_iter()
+                    .filter_map(move |f| self.get(midi, s, f).map(|v| (midi, s, f, v)))
+            })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

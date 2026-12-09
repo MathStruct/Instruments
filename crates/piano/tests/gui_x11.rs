@@ -96,6 +96,27 @@ fn editor_embeds_in_a_parent_window_and_draws() {
             .expect("GUI_SMOKE_ZOOM must be 0, 1 or 2")
     });
     instruments_piano::testing::open_editor_on(edit, zoom);
+    let physical_model = match std::env::var("GUI_SMOKE_MODEL").as_deref() {
+        Err(_) | Ok("measured") => false,
+        Ok("physical") => true,
+        _ => panic!("GUI_SMOKE_MODEL must be measured or physical"),
+    };
+    let scope = match std::env::var("GUI_SMOKE_SCOPE").as_deref() {
+        Err(_) | Ok("note") => 1,
+        Ok("instrument") => 0,
+        Ok("string") => 2,
+        _ => panic!("GUI_SMOKE_SCOPE must be instrument, note or string"),
+    };
+    struct PhysicalGuard;
+    impl Drop for PhysicalGuard {
+        fn drop(&mut self) {
+            instruments_piano::testing::use_physical_model(false);
+            instruments_piano::testing::open_editor_scope(1);
+        }
+    }
+    let _guard = PhysicalGuard;
+    instruments_piano::testing::use_physical_model(physical_model);
+    instruments_piano::testing::open_editor_scope(scope);
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let state = handle
@@ -108,6 +129,20 @@ fn editor_embeds_in_a_parent_window_and_draws() {
         editor_size: None,
         tuning: None,
         // T-047: on Edit, C4 (selected) and E4 carry note edits for the captures
+        strings: if physical_model && scope == 2 {
+            [(60, 0, 1, 2.0), (60, 1, 4, 1.3), (29, 1, 2, 1.5)]
+                .map(
+                    |(midi, string, field, value)| instruments_params::StringRecord {
+                        midi,
+                        string,
+                        field,
+                        value,
+                    },
+                )
+                .to_vec()
+        } else {
+            Vec::new()
+        },
         notes: if edit {
             [(60, 1, 4.0), (60, 2, -3.0), (60, 3, 1.5), (64, 5, 2.0)]
                 .map(|(midi, field, value)| instruments_params::NoteRecord { midi, field, value })

@@ -154,6 +154,8 @@ impl<'host> PianoGui<'host> {
                 keyboard::Player::new(Arc::clone(&shared.editor_notes), Arc::clone(&host.handle)),
                 Arc::clone(&shared.selected_note),
             ),
+            string_counts: crate::params::string_counts(shared.model),
+            selected_string: Arc::clone(&shared.selected_string),
             inspector: inspector::Inspector::default(),
         };
         app.dock
@@ -273,6 +275,8 @@ struct EditorApp {
     /// Keyboard, note picker, Audition and the editor's notes (T-046).
     dock: keyboard::Dock,
     /// The Edit tab's inspector (T-047).
+    string_counts: Option<[u8; instruments_model_format::piano::KEYS]>,
+    selected_string: Arc<AtomicU8>,
     inspector: inspector::Inspector,
 }
 
@@ -611,6 +615,8 @@ impl EditorApp {
         let list_height = (ui.available_height() - 64.0).clamp(120.0, 300.0);
         egui::ScrollArea::vertical().id_salt("edit").show(ui, |ui| {
             let frame = inspector::Frame {
+                string_counts: self.string_counts.as_ref(),
+                selected_string: &self.selected_string,
                 params: &self.params,
                 host: &self.host,
                 state_dirty: &self.state_dirty,

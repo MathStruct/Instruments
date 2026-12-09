@@ -240,9 +240,11 @@ fn presets_carry_note_edits_like_state() {
             },
             instruments_params::ParamTable::new(&[]),
             fields,
+            instruments_piano::testing::STRING_FIELDS,
         )
         .unwrap();
     assert!(text.contains("[notes.C4]\nlevel = 6.0"), "{text}");
-    let (read, _) = Snapshot::from_preset(&text, fields).unwrap();
+    let (read, _) =
+        Snapshot::from_preset(&text, fields, instruments_piano::testing::STRING_FIELDS).unwrap();
     assert_eq!(read.notes, with.notes);
 }

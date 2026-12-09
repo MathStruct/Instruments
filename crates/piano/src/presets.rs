@@ -124,7 +124,11 @@ impl ProviderImpl<'_> for PianoPresetProvider {
         match location {
             Location::Plugin => {
                 for &(key, text) in FACTORY_PRESETS {
-                    let (_, metadata) = Snapshot::from_preset(text, crate::params::NOTE_FIELDS)?;
+                    let (_, metadata) = Snapshot::from_preset(
+                        text,
+                        crate::params::NOTE_FIELDS,
+                        crate::params::STRING_FIELDS,
+                    )?;
                     report_metadata(receiver, metadata, Some(key))?;
                 }
             }
@@ -191,8 +195,12 @@ fn read_preset(
             &file_text
         }
     };
-    Snapshot::from_preset(text, crate::params::NOTE_FIELDS)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    Snapshot::from_preset(
+        text,
+        crate::params::NOTE_FIELDS,
+        crate::params::STRING_FIELDS,
+    )
+    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 impl PluginPresetLoadImpl for PianoMainThread<'_> {

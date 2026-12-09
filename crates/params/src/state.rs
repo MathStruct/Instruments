@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::{NoteRecord, ParamStore};
+use crate::{NoteRecord, ParamStore, StringRecord};
 
 const VERSION: u8 = 4;
 pub(crate) const MAX_PARAMETERS: usize = 1024;
@@ -40,6 +40,9 @@ const EDIT_V1: u8 = 1;
 const EDIT_V2: u8 = 2;
 const SCAL_VERSION: u8 = 1;
 /// `NOTE` v1 (T-047 D5): `[1, count u16, count × (midi u8, field u16, value f32)]`.
+const STRG_VERSION: u8 = 1;
+const STRG_RECORD: usize = 8;
+pub(crate) const MAX_STRING_RECORDS: usize = 88 * 3 * 16;
 const NOTE_VERSION: u8 = 1;
 const NOTE_RECORD: usize = 7;
 /// More records than 88 keys × 16 fields is refused.
@@ -84,6 +87,7 @@ pub struct Snapshot {
     pub tuning: Option<TuningFiles>,
     /// Per-note edits (T-047), in the `NOTE` section; empty writes no section.
     pub notes: Vec<NoteRecord>,
+    pub strings: Vec<StringRecord>,
 }
 
 impl Snapshot {
@@ -92,13 +96,14 @@ impl Snapshot {
         if self.params.len() > MAX_PARAMETERS {
             return None;
         }
-        if self.notes.len() > MAX_NOTE_RECORDS {
+        if self.notes.len() > MAX_NOTE_RECORDS || self.strings.len() > MAX_STRING_RECORDS {
             return None;
         }
         let count = 2
             + u16::from(self.model.is_some())
             + u16::from(self.tuning.is_some())
-            + u16::from(!self.notes.is_empty());
+            + u16::from(!self.notes.is_empty())
+            + u16::from(!self.strings.is_empty());
         let mut bytes = vec![VERSION];
         bytes.extend(count.to_le_bytes());
         bytes.extend(b"PARM");
@@ -140,6 +145,17 @@ impl Snapshot {
             bytes.extend((self.notes.len() as u16).to_le_bytes());
             for note in &self.notes {
                 bytes.push(note.midi);
+                bytes.extend(note.field.to_le_bytes());
+                bytes.extend(note.value.to_le_bytes());
+            }
+        }
+        if !self.strings.is_empty() {
+            bytes.extend(b"STRG");
+            bytes.extend(((3 + self.strings.len() * STRG_RECORD) as u32).to_le_bytes());
+            bytes.push(STRG_VERSION);
+            bytes.extend((self.strings.len() as u16).to_le_bytes());
+            for note in &self.strings {
+                bytes.extend([note.midi, note.string]);
                 bytes.extend(note.field.to_le_bytes());
                 bytes.extend(note.value.to_le_bytes());
             }
@@ -197,6 +213,7 @@ impl Snapshot {
         let mut editor_size = None;
         let mut tuning = None;
         let mut notes = Vec::new();
+        let mut strings = Vec::new();
         for _ in 0..u16::from_le_bytes(*count) {
             let (tag, rest) = sections.split_first_chunk::<4>()?;
             let (len, rest) = rest.split_first_chunk::<4>()?;
@@ -231,6 +248,7 @@ impl Snapshot {
                     _ => {}
                 },
                 b"SCAL" => tuning = Some(decode_tuning(section)?),
+                b"STRG" => strings = decode_strings(section)?,
                 b"NOTE" => notes = decode_notes(section)?,
                 _ => {}
             }
@@ -245,6 +263,7 @@ impl Snapshot {
             editor_size,
             tuning,
             notes,
+            strings,
         })
     }
 }
@@ -267,6 +286,30 @@ fn decode_notes(section: &[u8]) -> Option<Vec<NoteRecord>> {
             .iter()
             .map(|&[midi, f0, f1, v0, v1, v2, v3]| NoteRecord {
                 midi,
+                field: u16::from_le_bytes([f0, f1]),
+                value: f32::from_le_bytes([v0, v1, v2, v3]),
+            })
+            .collect(),
+    )
+}
+
+fn decode_strings(section: &[u8]) -> Option<Vec<StringRecord>> {
+    let (&version, rest) = section.split_first()?;
+    if version != STRG_VERSION {
+        return Some(Vec::new());
+    }
+    let (count, records) = rest.split_first_chunk::<2>()?;
+    let count = usize::from(u16::from_le_bytes(*count));
+    if count > MAX_STRING_RECORDS || records.len() != count * STRG_RECORD {
+        return None;
+    }
+    let (records, _) = records.as_chunks::<STRG_RECORD>();
+    Some(
+        records
+            .iter()
+            .map(|&[midi, string, f0, f1, v0, v1, v2, v3]| StringRecord {
+                midi,
+                string,
                 field: u16::from_le_bytes([f0, f1]),
                 value: f32::from_le_bytes([v0, v1, v2, v3]),
             })

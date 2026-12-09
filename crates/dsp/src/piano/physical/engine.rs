@@ -17,7 +17,7 @@ use instruments_model_format::piano::{FIRST_MIDI, KEYS};
 
 use super::super::attack::AttackBank;
 use super::super::coeffs::Settings;
-use super::super::edits::NoteEdits;
+use super::super::edits::{NoteEdits, StringEdits};
 use super::super::engine::{PedalSettings, PianoKeyState};
 use super::super::exchange::{AudioExchange, Worker};
 use super::super::resonator::MAX_BLOCK;
@@ -212,9 +212,11 @@ impl PhysicalEngine {
         settings: &Settings,
         targets: Option<&KeyTargets>,
         edits: Option<&NoteEdits>,
+        string_edits: Option<&StringEdits>,
     ) {
         self.h = 1.0 / rate;
-        *self.coeff = PhysicalCoeffSet::build(&self.model, rate, settings, targets, edits);
+        *self.coeff =
+            PhysicalCoeffSet::build(&self.model, rate, settings, targets, edits, string_edits);
         let total = self.coeff.total;
         let zeros32 = |n: usize| vec![0.0f32; n];
         let zeros64 = |n: usize| vec![0.0f64; n];
@@ -1020,7 +1022,7 @@ mod tests {
         let file = instruments_model_format::piano::PianoModelV7::load(&dir).unwrap();
         let data = Arc::new(PhysicalModelData::new(&file).unwrap());
         let mut e = PhysicalEngine::new(data);
-        e.prepare(48_000.0, &Settings::default(), None, None);
+        e.prepare(48_000.0, &Settings::default(), None, None, None);
         e
     }
 

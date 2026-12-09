@@ -19,7 +19,7 @@ const BLOCK: usize = 256;
 
 #[test]
 fn process_does_not_allocate() {
-    process_without_allocating(None);
+    process_without_allocating(None, false);
 }
 
 /// T-049: with an MTS-ESP master that filters a struck note and retunes while the chord rings.
@@ -30,10 +30,23 @@ fn process_does_not_allocate_while_a_master_retunes_and_filters() {
     master.online.store(true, Ordering::Relaxed);
     master.filtered.store(62, Ordering::Relaxed);
     instruments_piano::testing::use_external_tuning(master.clone());
-    process_without_allocating(Some(&master));
+    process_without_allocating(Some(&master), false);
 }
 
-fn process_without_allocating(master: Option<&Master>) {
+#[test]
+fn string_edits_on_sounding_physical_chords_do_not_allocate() {
+    struct PhysicalGuard;
+    impl Drop for PhysicalGuard {
+        fn drop(&mut self) {
+            instruments_piano::testing::use_physical_model(false);
+        }
+    }
+    let _guard = PhysicalGuard;
+    instruments_piano::testing::use_physical_model(true);
+    process_without_allocating(None, true);
+}
+
+fn process_without_allocating(master: Option<&Master>, physical: bool) {
     let (_entry, mut plugin) = load();
     let config = PluginAudioConfiguration {
         sample_rate: 48_000.0,
@@ -122,6 +135,14 @@ fn process_without_allocating(master: Option<&Master>) {
         // T-047: note edits change while the chord rings; the worker rebuilds, the audio thread
         // swaps.
         if b == 1 || b == 8 {
+            if physical {
+                instruments_piano::testing::edit_string_of_last_instance(
+                    64,
+                    1,
+                    instruments_dsp::piano::StringField::Detune,
+                    b as f32,
+                );
+            }
             use instruments_dsp::piano::NoteField;
             instruments_piano::testing::edit_note_of_last_instance(60, NoteField::Tune, b as f32);
             instruments_piano::testing::edit_note_of_last_instance(64, NoteField::Contact, 1.5);

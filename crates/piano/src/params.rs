@@ -15,10 +15,13 @@ use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
 use instruments_dsp::PianoEngine;
-use instruments_dsp::piano::{NoteEdits, NoteField, PedalSettings, Settings, SettingsRequests};
+use instruments_dsp::piano::{
+    NoteEdits, NoteField, PedalSettings, Settings, SettingsRequests, StringEdits, StringField,
+};
+use instruments_model_format::piano::{KEYS, PianoModelV7};
 use instruments_params::{
     Class, GuiEvent, ModelId, NoteRecord, ParamCell, ParamDesc, ParamStore, ParamTable, Scale,
-    Snapshot,
+    Snapshot, StringRecord,
 };
 
 use crate::PianoMainThread;
@@ -516,6 +519,105 @@ pub fn note_edits_from(records: &[NoteRecord]) -> (NoteEdits, usize) {
     (edits, dropped)
 }
 
+const STRING_FIELD_DESCRIPTIONS: [ParamDesc; StringField::COUNT] = [
+    ParamDesc {
+        id: 1,
+        name: "Detune",
+        group: "Tuning & unison",
+        ..NOTE_FIELD_DESCRIPTIONS[NoteField::Tune as usize]
+    },
+    ParamDesc {
+        id: 2,
+        name: "Sustain",
+        group: "Losses & decay",
+        ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
+    },
+    ParamDesc {
+        id: 3,
+        name: "Release",
+        group: "Losses & decay",
+        ..NOTE_FIELD_DESCRIPTIONS[NoteField::Release as usize]
+    },
+    ParamDesc {
+        id: 4,
+        name: "Inharmonicity",
+        group: "Dispersion",
+        ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
+    },
+    ParamDesc {
+        id: 5,
+        name: "Bridge coupling",
+        group: "Coupling",
+        ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
+    },
+    ParamDesc {
+        id: 6,
+        name: "Polarisation coupling",
+        group: "Coupling",
+        ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
+    },
+];
+pub const STRING_FIELDS: ParamTable = ParamTable::new(&STRING_FIELD_DESCRIPTIONS);
+pub const STRING_HELP: [&str; StringField::COUNT] = [
+    "Shifts every mode of this string by the same number of cents. Heard while the string rings.",
+    "Scales the free decay time of this string while the damper is lifted.",
+    "Scales the damped decay time after release, limited to the free decay time.",
+    "Scales the fitted stiffness, shifting upper partials while keeping the fundamental fixed. Heard while ringing.",
+    "Scales bridge coupling for both polarisations, changing energy transfer while the string rings.",
+    "Scales horizontal bridge coupling relative to vertical, changing the aftersound while the string rings.",
+];
+pub fn string_desc(field: StringField) -> &'static ParamDesc {
+    &STRING_FIELD_DESCRIPTIONS[field as usize]
+}
+pub fn string_counts(model: &PianoModelV7) -> Option<[u8; KEYS]> {
+    model
+        .physical()
+        .map(|p| std::array::from_fn(|k| p.n_strings().at(&[k])))
+}
+pub fn string_records(edits: &StringEdits) -> Vec<StringRecord> {
+    edits
+        .iter()
+        .map(|(midi, string, field, value)| StringRecord {
+            midi,
+            string,
+            field: string_desc(field).id as u16,
+            value,
+        })
+        .collect()
+}
+
+/// The edits saved records describe, values clamped to their field's range, and how many
+/// records named no key, no field or no number (dropped, D5). The last record of a field wins.
+pub fn string_edits_from(
+    records: &[StringRecord],
+    counts: Option<&[u8; KEYS]>,
+) -> (StringEdits, usize) {
+    let mut edits = StringEdits::default();
+    let Some(counts) = counts else {
+        return (edits, records.len());
+    };
+    let mut dropped = 0;
+    for record in records {
+        let field = StringField::ALL
+            .into_iter()
+            .find(|&field| string_desc(field).id == u32::from(record.field));
+        match field {
+            Some(field)
+                if record.value.is_finite()
+                    && (21..=108).contains(&record.midi)
+                    && record.string < counts[usize::from(record.midi - 21)]
+                    && edits.set(
+                        record.midi,
+                        record.string,
+                        field,
+                        string_desc(field).clamp(record.value),
+                    ) => {}
+            _ => dropped += 1,
+        }
+    }
+    (edits, dropped)
+}
+
 /// Whether a tuning control has no effect at the moment (T-049 D4, D5); the editor greys it.
 /// `mts_following`: *MTS-ESP* is on and a master is connected.
 pub fn is_inactive(
@@ -698,6 +800,7 @@ impl PluginStateImpl for PianoMainThread<'_> {
         snapshot.theme = self.shared.theme.load(Ordering::Relaxed).into();
         snapshot.editor_size = self.shared.editor_size.kept();
         snapshot.tuning = self.shared.params.scala.files();
+        snapshot.strings = string_records(&self.shared.params.recompute.string_edits());
         snapshot.notes = note_records(&self.shared.params.recompute.note_edits());
         let bytes = snapshot.to_state().ok_or(PluginError::Message(
             "Instruments Piano state exceeds the format limits",
@@ -773,6 +876,9 @@ impl PianoMainThread<'_> {
         // T-047 D6: a load replaces every note edit (none saved = none after loading)
         let (edits, dropped) = note_edits_from(&snapshot.notes);
         params.recompute.set_note_edits(&edits);
+        let (strings, dropped_strings) =
+            string_edits_from(&snapshot.strings, string_counts(self.shared.model).as_ref());
+        params.recompute.set_string_edits(&strings);
         self.warn_if_stretch_unavailable();
         let current = self.shared.model.manifest();
         if let Some(saved) = &snapshot.model
@@ -783,6 +889,10 @@ impl PianoMainThread<'_> {
                 "Instruments Piano settings use model {:?} {:?}. The loaded model is {:?} {:?}.",
                 saved.name, saved.version, current.name, current.model_version,
             ));
+            let kept_strings = strings.iter().count();
+            if kept_strings > 0 {
+                self.log_warning(format!("Instruments Piano: {kept_strings} string edits were made with model {:?} {:?}; they are kept.", saved.name,saved.version));
+            }
             let kept = edits.iter().count();
             if kept > 0 {
                 self.log_warning(format!(
@@ -790,6 +900,9 @@ impl PianoMainThread<'_> {
                     saved.name, saved.version,
                 ));
             }
+        }
+        if dropped_strings > 0 {
+            self.log_warning(format!("Instruments Piano: {dropped_strings} string edits target no string on this model, no field or no number and were dropped."));
         }
         if dropped > 0 {
             self.log_warning(format!(
@@ -813,7 +926,15 @@ mod tests {
     /// T-018); names, units and labels stay within Latin-1, which they cover.
     #[test]
     fn parameter_text_uses_characters_the_editor_font_has() {
-        for desc in PARAMETERS.entries() {
+        for help in NOTE_HELP.into_iter().chain(STRING_HELP) {
+            assert!(help.chars().all(|c| u32::from(c) <= 255));
+        }
+        for desc in PARAMETERS
+            .entries()
+            .iter()
+            .chain(NOTE_FIELDS.entries())
+            .chain(STRING_FIELDS.entries())
+        {
             for text in [desc.name, desc.group, desc.unit]
                 .into_iter()
                 .chain(desc.labels.iter().copied())
