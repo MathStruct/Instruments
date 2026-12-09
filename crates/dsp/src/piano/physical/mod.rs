@@ -1,6 +1,7 @@
-//! The physical piano engine of format v7 (T-058 / T-067): coupled modal strings with a
-//! nonlinear hammer and a passive modal soundboard, the same discrete equations as the Julia
-//! reference `InstrumentsTraining.PhysicalPiano` (see the module docs of the individual files).
+//! The physical piano engine of format v8 (T-058 / T-067, the phantom modes T-060): coupled
+//! modal strings with a nonlinear hammer and a passive modal soundboard, the same discrete
+//! equations as the Julia reference `InstrumentsTraining.PhysicalPiano` (see the module docs of
+//! the individual files).
 //!
 //! The strings and the coupled board modes advance under the trapezoidal prewarped one-pole
 //! scheme of `PhysicalPiano.coeff!` (exact at the midpoint, unconditionally passive), coupled
@@ -9,6 +10,8 @@
 //! safeguarded Newton iteration (`hammer.rs`), simultaneously with the bridge through up to
 //! three sweeps over the keys in contact. Per key, damping blends the intrinsic and damped
 //! rates through the sustain pedal's half-pedal zone, exactly as `PhysicalPiano.refresh!`.
+//! The bass strings' longitudinal (phantom) modes are driven quadratically by the transverse
+//! slope and radiate through the direct and feed-forward paths only.
 //!
 //! Everything the audio thread touches is preallocated in `prepare`; the coefficient set is
 //! rebuilt off-thread by the [`Worker`](super::exchange::Worker) and swapped wait-free in
@@ -22,4 +25,7 @@ mod model;
 
 pub use coeffs::PhysicalCoeffSet;
 pub use engine::PhysicalEngine;
-pub use model::{PhysicalKeyModel, PhysicalMode, PhysicalModelData};
+pub use model::{
+    HammerParams, PhantomMode, PhantomModelData, PhantomParity, PhysicalKeyModel, PhysicalMode,
+    PhysicalModelData, SoundboardData, VelocitySpec,
+};

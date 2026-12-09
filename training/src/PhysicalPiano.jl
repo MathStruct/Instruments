@@ -3,18 +3,28 @@ module PhysicalPiano
 
 using FFTW: rfft
 using LinearAlgebra: I
+using ..PianoModelFile: MAX_PHANTOM_MODES, MAX_PHANTOM_DC_BLOCK_HZ
 
 export FIRST_KEY, NKEYS, MAX_STRINGS, NPOL, DEFAULT_BRIDGE_Y0,
     PHYS_ON, PHYS_OFF, PHYS_SUSTAIN, PHYS_SOFT, PHYS_SOSTENUTO,
+    PHANTOM_EVEN, PHANTOM_ODD,
     PhysicalEvent, HammerParams, KeyPhysical, SoundboardModal, VelocityLaw, PhysicalPianoModel,
+    KeyPhantom, PhantomConfig,
     yamaha_c5_string_count, yamaha_c5_modal_mass, yamaha_c5_hammer_mass, build_key_physical,
     hammer_speed, soundboard_from_t012, board_admittance, board_transfer, PhysicalState,
     apply_event!, step_sample!, mechanical_energy, string_energies, hammer_state, set_mode_state!,
+    set_phantom_amount!,
     una_corda_weights, solve_hammer_force, simulate_physical, render_physical, fit_hammer_params
 
 const FIRST_KEY, NKEYS, MAX_STRINGS, NPOL = 21, 88, 3, 2
 const DEFAULT_BRIDGE_Y0 = 0.002
 const PHYS_ON, PHYS_OFF, PHYS_SUSTAIN, PHYS_SOFT, PHYS_SOSTENUTO = 1, 2, 3, 4, 5
+"""Parity of a longitudinal phantom mode driven by the even (sum of squares) part of the
+transverse slope, i.e. the frequencies `2f`, `f + f'` of the string's motion."""
+const PHANTOM_EVEN = 0
+"""Parity of a longitudinal phantom mode driven by the odd (cross product) part of the
+transverse slope, i.e. the frequencies `f + f'`, `f - f'`."""
+const PHANTOM_ODD = 1
 
 require(ok, msg) = ok || throw(ArgumentError(msg))
 valid_midi(k) = require(k isa Integer && 21 <= k <= 108, "MIDI key outside 21..108")
@@ -165,19 +175,60 @@ end
 hammer_speed(law::VelocityLaw,v::Real) = !positive(v) ? 0.0 :
     law.v_min*(law.v_max/law.v_min)^((min(v,127)/127)^law.gamma)
 
+"""The longitudinal (phantom) modes of one key (T-060): resonators at `freq_hz` with decay
+`sigma`, output gain `gain` and parity `parity` (`PHANTOM_EVEN` or `PHANTOM_ODD`), driven
+quadratically by the key's transverse string motion. At most `MAX_PHANTOM_MODES` modes."""
+struct KeyPhantom
+    freq_hz::Vector{Float64}
+    sigma::Vector{Float64}
+    gain::Vector{Float64}
+    parity::Vector{Int}
+    function KeyPhantom(f, σ, g, par)
+        require(length(f) == length(σ) == length(g) == length(par),
+            "phantom mode tables must have equal lengths")
+        require(length(f) <= MAX_PHANTOM_MODES,
+            "at most $MAX_PHANTOM_MODES phantom modes per key, got $(length(f))")
+        require(all(positive, f), "phantom freq_hz must be finite and > 0")
+        require(all(positive, σ), "phantom sigma must be finite and > 0")
+        require(all(nonnegative, g), "phantom gain must be finite and >= 0")
+        require(all(p -> p == PHANTOM_EVEN || p == PHANTOM_ODD, par),
+            "phantom parity must be PHANTOM_EVEN or PHANTOM_ODD")
+        new(collect(Float64, f), collect(Float64, σ), collect(Float64, g), collect(Int, par))
+    end
+end
+
+"""A piano's phantom configuration (T-060): the transverse partials below `max_partial_hz`
+feed the longitudinal resonators; the even-parity drive is DC-blocked at `dc_block_hz`.
+`keys` maps MIDI note to its [`KeyPhantom`](@ref)."""
+struct PhantomConfig
+    max_partial_hz::Float64
+    dc_block_hz::Float64
+    keys::Dict{Int,KeyPhantom}
+    function PhantomConfig(maxp, dcb, dict)
+        require(positive(maxp), "phantom max_partial_hz must be finite and > 0")
+        require(isfinite(dcb) && 0 < dcb <= MAX_PHANTOM_DC_BLOCK_HZ,
+            "phantom dc_block_hz must be finite and in (0, $MAX_PHANTOM_DC_BLOCK_HZ]")
+        require(all(k -> k isa Integer && 21 <= k <= 108, keys(dict)),
+            "phantom keys must be MIDI notes 21..108")
+        new(maxp, dcb, dict)
+    end
+end
+
 struct PhysicalPianoModel
     keys::Vector{KeyPhysical}
     soundboard::SoundboardModal
     velocity_law::VelocityLaw
     half_pedal_start::Float64
     half_pedal_end::Float64
-    function PhysicalPianoModel(keys,sb,law,lo,hi)
+    phantom::Union{Nothing,PhantomConfig}
+    function PhysicalPianoModel(keys,sb,law,lo,hi,phantom)
         require(allunique(k.midi for k in keys) && 0<=lo<=1 && 0<=hi<=1, "duplicate key or invalid pedal limits")
-        new(keys,sb,law,lo,hi)
+        new(keys,sb,law,lo,hi,phantom)
     end
 end
-PhysicalPianoModel(keys,sb,law;half_pedal_start=0.35,half_pedal_end=0.65) =
-    PhysicalPianoModel(keys,sb,law,half_pedal_start,half_pedal_end)
+PhysicalPianoModel(keys,sb,law,lo,hi) = PhysicalPianoModel(keys,sb,law,lo,hi,nothing)
+PhysicalPianoModel(keys,sb,law;half_pedal_start=0.35,half_pedal_end=0.65,phantom=nothing) =
+    PhysicalPianoModel(keys,sb,law,half_pedal_start,half_pedal_end,phantom)
 
 function una_corda_weights(n::Int,soft::Real)
     require(1<=n<=3,"invalid string count")
@@ -298,6 +349,61 @@ function BoardBank(sb,fs)
     BoardBank(m,μ,drive,re1,re2,im1,im2,sb.y0+sum(drive.*μ),nc)
 end
 
+# The per-key longitudinal phantom bank (T-060): the kept resonators' coefficients, the
+# compact slope table into the key's string bank (mode index, 12-slot, weight) and a
+# preallocated 12-slot accumulator plus the DC blocker's mean, so step_sample! never allocates.
+mutable struct PhantomBank
+    n_modes::Int
+    theta::Vector{Float64}
+    a::Vector{Float64}
+    b::Vector{Float64}
+    drive::Vector{Float64}
+    gain::Vector{Float64}
+    parity::Vector{Int}
+    u::Vector{Float64}
+    p::Vector{Float64}
+    slope_idx::Vector{Int}
+    slope_slot::Vector{Int}
+    slope_w::Vector{Float64}
+    sums::Vector{Float64}
+    dc_mean::Float64
+    alpha_dc::Float64
+end
+PhantomBank() = PhantomBank(0, Float64[], Float64[], Float64[], Float64[], Float64[], Int[],
+    Float64[], Float64[], Int[], Int[], Float64[], zeros(12), 0.0, 0.0)
+
+function PhantomBank(kp::KeyPhantom, key::KeyPhysical, bank::StringBank, fs::Real,
+        alpha_dc::Real, f_nl::Real)
+    h = 1/fs
+    keep = findall(<(0.49fs), kp.freq_hz)
+    n = length(keep)
+    theta = tanpi.(kp.freq_hz[keep] ./ fs)
+    a = Vector{Float64}(undef, n)
+    b = Vector{Float64}(undef, n)
+    drive = Vector{Float64}(undef, n)
+    for j in 1:n
+        d = (1+theta[j]^2)*tanh(h*kp.sigma[keep[j]])
+        invden = inv(1+theta[j]^2+d)
+        a[j] = -(d+theta[j]^2)*invden
+        b[j] = -theta[j]*invden
+        drive[j] = h/2*invden*(1+theta[j]^2)
+    end
+    slope_idx = Int[]
+    slope_slot = Int[]
+    slope_w = Float64[]
+    for j in eachindex(bank.ind)
+        i = bank.ind[j]
+        f = key.freq_hz[i]
+        f < f_nl || continue
+        s, q, p = Tuple(CartesianIndices(key.freq_hz)[i])
+        push!(slope_idx, j)
+        push!(slope_slot, (s-1)*4 + (q-1)*2 + (p & 1) + 1)
+        push!(slope_w, p*key.freq_hz[s,q,1]/f)
+    end
+    PhantomBank(n, theta, a, b, drive, collect(Float64, kp.gain[keep]), collect(Int, kp.parity[keep]),
+        zeros(n), zeros(n), slope_idx, slope_slot, slope_w, zeros(12), 0.0, alpha_dc)
+end
+
 mutable struct PhysicalState
     model::PhysicalPianoModel
     h::Float64
@@ -311,6 +417,9 @@ mutable struct PhysicalState
     soft::Float64
     sostenuto::Bool
     bridge_force::Float64
+    phantom_amount::Float64
+    phantoms::Vector{PhantomBank}
+    phantom_keys::Vector{Int}
 end
 
 function refresh!(st)
@@ -334,9 +443,74 @@ end
 function PhysicalState(model::PhysicalPianoModel,fs::Real)
     require(positive(fs),"invalid sample rate")
     banks = [StringBank(k,fs) for k in model.keys]
-    st = PhysicalState(model,1/fs,ceil(Int,0.025fs),banks,Dict(k.midi=>i for (i,k) in enumerate(model.keys)),
-        Int[],Int[],BoardBank(model.soundboard,fs),0,0,false,0)
+    key_index = Dict(k.midi=>i for (i,k) in enumerate(model.keys))
+    phantoms = [PhantomBank() for _ in banks]
+    phantom_keys = Int[]
+    if model.phantom !== nothing
+        ph = model.phantom
+        alpha_dc = 1 - exp(-2pi*ph.dc_block_hz/fs)
+        f_nl = min(ph.max_partial_hz, 0.24fs)
+        for (i,k) in enumerate(model.keys)
+            kp = get(ph.keys, k.midi, nothing)
+            kp === nothing && continue
+            pb = PhantomBank(kp, k, banks[i], fs, alpha_dc, f_nl)
+            phantoms[i] = pb
+            pb.n_modes > 0 && push!(phantom_keys, i)
+        end
+    end
+    st = PhysicalState(model,1/fs,ceil(Int,0.025fs),banks,key_index,
+        Int[],Int[],BoardBank(model.soundboard,fs),0,0,false,0,1.0,phantoms,phantom_keys)
     refresh!(st)
+    st
+end
+
+"""Steps key `k`'s longitudinal phantom resonators one sample on the freshly advanced string
+state, returning their radiated force (before the phantom amount's scaling)."""
+@inline function step_phantom!(st::PhysicalState, k::Int)
+    b = st.banks[k]
+    pb = st.phantoms[k]
+    sums = pb.sums
+    fill!(sums, 0.0)
+    @inbounds if b.live
+        for j in eachindex(pb.slope_idx)
+            sums[pb.slope_slot[j]] += pb.slope_w[j]*b.m.u[pb.slope_idx[j]]
+        end
+    end
+    e = o = 0.0
+    @inbounds for sq in 1:6
+        se, so = sums[2sq-1], sums[2sq]
+        e += se*se + so*so
+        o += se*so
+    end
+    o *= 2
+    @inbounds begin
+        pb.dc_mean += pb.alpha_dc*(e - pb.dc_mean)
+        e -= pb.dc_mean
+    end
+    F = 0.0
+    @inbounds for r in 1:pb.n_modes
+        drv = pb.parity[r] == PHANTOM_EVEN ? e : o
+        dw = pb.a[r]*pb.p[r] + pb.b[r]*pb.u[r] + pb.drive[r]*drv
+        w = pb.p[r] + dw
+        du = pb.theta[r]*w
+        F += pb.gain[r]*(pb.u[r] + du)
+        pb.p[r] += 2dw
+        pb.u[r] += 2du
+    end
+    F
+end
+
+"""Sets the phantom (longitudinal mode) amount, `NaN` as 0 clamped to `0..2`. At 0 the phantom
+resonator states and DC means are zeroed, so toggling 1 → 0 → 1 never emits stale state."""
+function set_phantom_amount!(st::PhysicalState, amount::Real)
+    st.phantom_amount = isnan(amount) ? 0.0 : clamp(Float64(amount), 0.0, 2.0)
+    if st.phantom_amount == 0.0
+        for pb in st.phantoms
+            fill!(pb.u, 0.0)
+            fill!(pb.p, 0.0)
+            pb.dc_mean = 0.0
+        end
+    end
     st
 end
 
@@ -415,11 +589,41 @@ end
     # A formerly silent undamped key now carries state even if the pedal lifts.
     b.live |= vbridge!=0 && b.Gs>0
 end
-function advance_board!(b,F,direct)
+@inline function advance_board!(b,F,direct)
     m = b.m
     l,r = direct[1]*F,direct[2]*F
     @inbounds @simd for j in eachindex(m.p)
         dw = m.a[j]*m.p[j]+m.b[j]*m.u[j]+b.drive[j]*F
+        w = m.p[j]+dw
+        du = m.θ[j]*w
+        u = m.u[j]+du
+        l += b.re1[j]*w+b.im1[j]*u
+        r += b.re2[j]*w+b.im2[j]*u
+        m.p[j] += 2dw
+        m.u[j] += 2du
+    end
+    l,r
+end
+# T-060: the coupled modes (1:nc) still receive the transverse force only, so the passive
+# mechanical energy is unchanged; the feed-forward modes and the direct gain radiate the
+# transverse plus the longitudinal (phantom) force. F_long == 0 keeps the original path.
+@inline function advance_board!(b,F_trans,F_long,direct)
+    F_long == 0.0 && return advance_board!(b,F_trans,direct)
+    m = b.m
+    Frad = F_trans + F_long
+    l,r = direct[1]*Frad,direct[2]*Frad
+    @inbounds @simd for j in 1:b.nc
+        dw = m.a[j]*m.p[j]+m.b[j]*m.u[j]+b.drive[j]*F_trans
+        w = m.p[j]+dw
+        du = m.θ[j]*w
+        u = m.u[j]+du
+        l += b.re1[j]*w+b.im1[j]*u
+        r += b.re2[j]*w+b.im2[j]*u
+        m.p[j] += 2dw
+        m.u[j] += 2du
+    end
+    @inbounds @simd for j in (b.nc+1):length(m.p)
+        dw = m.a[j]*m.p[j]+m.b[j]*m.u[j]+b.drive[j]*Frad
         w = m.p[j]+dw
         du = m.θ[j]*w
         u = m.u[j]+du
@@ -479,7 +683,14 @@ function step_sample!(st::PhysicalState)
             deleteat!(st.contacts,i)
         end
     end
-    advance_board!(board,F,st.model.soundboard.direct_gain)
+    F_long = 0.0
+    if st.phantom_amount > 0 && !isempty(st.phantom_keys)
+        @inbounds for k in st.phantom_keys
+            F_long += step_phantom!(st,k)
+        end
+        F_long *= st.phantom_amount
+    end
+    advance_board!(board,F,F_long,st.model.soundboard.direct_gain)
 end
 
 energy(m,j) = (m.u[j]^2+m.p[j]^2)/2

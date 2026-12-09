@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_model_format::piano::PianoModelV7;
+use instruments_model_format::piano::PianoModelV8;
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 64;
@@ -42,7 +42,7 @@ fn med(v: &mut [f64]) -> f64 {
 
 /// Per key (engine index, MIDI − 21): `(real modes, padded span length)`, mirroring
 /// `piano::coeffs::CoeffSet::build`: the modes below fs/2, the span rounded up to `PAD`.
-fn key_spans(model: &PianoModelV7) -> Vec<(usize, usize)> {
+fn key_spans(model: &PianoModelV8) -> Vec<(usize, usize)> {
     let man = model.manifest();
     let (strings, pols) = (man.max_strings, man.polarisations);
     (0..man.keys.count as usize)
@@ -200,8 +200,8 @@ fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) {
 
 fn main() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5/2026-12-08");
-    let model = PianoModelV7::load(&dir).expect("model");
+        .join("../../models/piano/salamander-c5/2026-12-09");
+    let model = PianoModelV8::load(&dir).expect("model");
     let spans = key_spans(&model);
     let mut e = PianoEngine::new(&model).expect("engine");
     e.prepare(RATE, BLOCK);

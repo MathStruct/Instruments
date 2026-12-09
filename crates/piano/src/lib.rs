@@ -30,7 +30,7 @@ use clack_extensions::preset_discovery::prelude::{
 use clack_extensions::state::{HostState, PluginState};
 use clack_plugin::entry::prelude::*;
 use clack_plugin::prelude::*;
-use instruments_model_format::piano::PianoModelV7;
+use instruments_model_format::piano::PianoModelV8;
 use instruments_params::Theme;
 
 pub use audio::{PianoAudioProcessor, shape_velocity};
@@ -127,7 +127,7 @@ pub struct PianoShared {
     selected_string: Arc<AtomicU8>,
     selected_note: Arc<AtomicU8>,
     /// The built-in model, parsed once per process.
-    model: &'static PianoModelV7,
+    model: &'static PianoModelV8,
 }
 
 impl PluginShared<'_> for PianoShared {}
@@ -290,16 +290,16 @@ pub mod testing {
     pub(crate) fn editor_scope() -> u8 {
         EDITOR_SCOPE.get()
     }
-    pub(crate) fn active_model() -> Result<&'static super::PianoModelV7, super::PluginError> {
+    pub(crate) fn active_model() -> Result<&'static super::PianoModelV8, super::PluginError> {
         if !USE_PHYSICAL.get() {
             return super::model::model();
         }
-        static MODEL: std::sync::OnceLock<Option<super::PianoModelV7>> = std::sync::OnceLock::new();
+        static MODEL: std::sync::OnceLock<Option<super::PianoModelV8>> = std::sync::OnceLock::new();
         MODEL
             .get_or_init(|| {
-                super::PianoModelV7::load(
+                super::PianoModelV8::load(
                     &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../models/piano/salamander-c5-physical/2026-12-08"),
+                        .join("../../models/piano/salamander-c5-physical/2026-12-09"),
                 )
                 .ok()
             })

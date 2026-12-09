@@ -1,11 +1,12 @@
 """
     PianoModelFile
 
-The piano model file, `format = "piano-modal"`, `format_version = 7`, supporting both
+The piano model file, `format = "piano-modal"`, `format_version = 8`, supporting both
 `model = "measured-modal"` (T-015, v2: T-042, v3: T-050, v4: T-035, v5: T-063, v6: T-057)
 and `model = "physical"` (T-058 / T-067: coupled physical strings, nonlinear hammer, passive
-modal soundboard, optional refitted parametric knock and mechanical noises; spec on
-docs/architecture/piano-model-file.md). Only v7 is accepted. [`write_piano_model`](@ref)
+modal soundboard, optional refitted parametric knock and mechanical noises; v8 / T-060: the
+optional `[phantom]` longitudinal modes of the bass; spec on
+docs/architecture/piano-model-file.md). Only v8 is accepted. [`write_piano_model`](@ref)
 validates and writes a directory through `write_model`; [`validate_piano_model`](@ref) checks
 one on disk. The Rust reader (`crates/model-format`) applies the same rules; keep the two
 lists equal.
@@ -14,10 +15,11 @@ module PianoModelFile
 
 using ..InstrumentsTraining: write_model, read_model, tensor_list, DTYPE_NAMES
 
-export write_piano_model, validate_piano_model, validate_piano, PIANO_FORMAT_VERSION
+export write_piano_model, validate_piano_model, validate_piano, PIANO_FORMAT_VERSION,
+    PHANTOM_KIND, MAX_PHANTOM_MODES, MAX_PHANTOM_DC_BLOCK_HZ
 
 const PIANO_FORMAT = "piano-modal"
-const PIANO_FORMAT_VERSION = 7
+const PIANO_FORMAT_VERSION = 8
 const MAX_CONTACT_S = 0.010
 # Sanity bounds on the excitation / attack extrapolation slopes (dB per velocity step).
 const MAX_BELOW_FIRST_DB_PER_VELOCITY = 10.0
@@ -46,6 +48,12 @@ const FIRST_MIDI = 21
 const NKEYS = 88
 const MAX_PHYSICAL_STRINGS = 3
 const MAX_POL_ANGLE_F32 = Float32(pi / 2)
+# T-060: the physical model's optional [phantom] longitudinal modes
+const PHANTOM_KIND = "longitudinal_modes"
+const MAX_PHANTOM_MODES = 8
+const MAX_PHANTOM_DC_BLOCK_HZ = 100.0
+const PHANTOM_TENSORS = ("phantom.n_modes", "phantom.freq_hz", "phantom.sigma", "phantom.gain",
+                         "phantom.parity")
 
 # Manifest fields: name => required. Unknown fields are refused (as Rust's deny_unknown_fields).
 const COMMON_TOP_FIELDS = Dict(
@@ -62,6 +70,7 @@ const TOP_FIELDS_MEASURED = merge(COMMON_TOP_FIELDS, Dict(
 const TOP_FIELDS_PHYSICAL = merge(COMMON_TOP_FIELDS, Dict(
     "soundboard_modes" => true, "coupled_soundboard_modes" => true,
     "velocity" => true, "bridge" => true,
+    "phantom" => false,
 ))
 
 const COMMON_SUB_FIELDS = Dict(
@@ -86,6 +95,8 @@ const SUB_FIELDS_PHYSICAL = merge(COMMON_SUB_FIELDS, Dict(
     "velocity" => Dict("v_min" => true, "v_max" => true, "gamma" => true),
     "bridge" => Dict("y0" => true, "direct_gain" => true),
     "attack" => Dict("kind" => true, "step_s" => true, "below_first_db_per_velocity" => true),
+    "phantom" => Dict("kind" => true, "max_modes" => true, "max_partial_hz" => true,
+                      "dc_block_hz" => true),
 ))
 const SOURCE_FIELDS = Dict("name" => true, "license" => true, "author" => false, "url" => false,
                            "sha256" => false, "attribution" => false)
@@ -180,6 +191,20 @@ function check_manifest(m)
         dg = br["direct_gain"]
         dg isa AbstractVector && length(dg) == m["channels"] && all(x -> num(x) && isfinite(x), dg) ||
             invalid("bridge.direct_gain must have one finite value per channel")
+        if haskey(m, "phantom")
+            ph = m["phantom"]
+            ph["kind"] == PHANTOM_KIND ||
+                invalid("phantom.kind must be \"$PHANTOM_KIND\", got $(repr(ph["kind"]))")
+            mm = ph["max_modes"]
+            (mm isa Integer && !(mm isa Bool) && 1 <= mm <= MAX_PHANTOM_MODES) ||
+                invalid("phantom.max_modes must be an integer in 1..$MAX_PHANTOM_MODES, got $(repr(mm))")
+            mph = ph["max_partial_hz"]
+            (posreal(mph) && mph < m["reference_rate_hz"] / 2) ||
+                invalid("phantom.max_partial_hz must be finite and in (0, reference_rate_hz / 2)")
+            dcb = ph["dc_block_hz"]
+            (num(dcb) && isfinite(dcb) && 0 < dcb <= MAX_PHANTOM_DC_BLOCK_HZ) ||
+                invalid("phantom.dc_block_hz must be finite and in (0, $MAX_PHANTOM_DC_BLOCK_HZ]")
+        end
     end
 
     m["damper"]["placeholder"] isa Bool || invalid("damper.placeholder must be a boolean")
@@ -230,13 +255,13 @@ function check_manifest(m)
     end
 end
 
-"The tensors v7 always expects for the model kind (besides `curve.*`, `[attack]` and `[noises]`): name => (eltype, Julia shape)."
+"The tensors v8 always expects for the model kind (besides `curve.*`, `[attack]`, `[noises]` and the `[phantom]` tensors of a physical model): name => (eltype, Julia shape)."
 function expected_tensors(m)
     K, S, Q, P = NKEYS, m["max_strings"], m["polarisations"], m["max_partials"]
     C = m["channels"]
     if is_physical(m)
         M = m["soundboard_modes"]
-        return Dict(
+        d = Dict(
             "key.n_strings" => (UInt8, (K,)),
             "key.has_damper" => (UInt8, (K,)),
             "key.modal_mass_kg" => (Float32, (K,)),
@@ -258,6 +283,15 @@ function expected_tensors(m)
             "soundboard.bridge_mu" => (Float32, (M,)),
             "soundboard.out_gain" => (Float32, (C, M, 2)),
         )
+        if haskey(m, "phantom")
+            R = m["phantom"]["max_modes"]
+            d["phantom.n_modes"] = (UInt8, (K,))
+            d["phantom.freq_hz"] = (Float32, (K, R))
+            d["phantom.sigma"] = (Float32, (K, R))
+            d["phantom.gain"] = (Float32, (K, R))
+            d["phantom.parity"] = (UInt8, (K, R))
+        end
+        return d
     else
         V = m["velocity_layers"]
         return Dict(
@@ -277,6 +311,16 @@ end
 curve_part(name) = (m = match(r"^curve\.([A-Za-z0-9_]+)\.(knots|values)$", name); m === nothing ? nothing : (m[1], m[2]))
 
 function check_structure(m, tensors)
+    # The [phantom] tensors come as one group, in a fixed order (T-060).
+    if is_physical(m) && haskey(m, "phantom")
+        for name in PHANTOM_TENSORS
+            haskey(tensors, name) || invalid("missing tensor `$name`")
+        end
+    else
+        for name in PHANTOM_TENSORS
+            haskey(tensors, name) && invalid("unexpected tensor `$name`")
+        end
+    end
     exp = expected_tensors(m)
     phys = is_physical(m)
     attack_tensors = phys ? ATTACK_TENSORS_PHYSICAL : ATTACK_TENSORS_MEASURED
@@ -471,6 +515,33 @@ function check_values_physical(m, t, nyq)
     all(iszero, view(sbm, (Mc + 1):M)) ||
         invalid("soundboard.bridge_mu beyond coupled_soundboard_modes ($Mc) must be 0")
     all(isfinite, sbg) || invalid("soundboard.out_gain must be finite")
+
+    if haskey(m, "phantom")
+        R = m["phantom"]["max_modes"]
+        nm, pf, ps, pg, pp = t["phantom.n_modes"], t["phantom.freq_hz"], t["phantom.sigma"],
+            t["phantom.gain"], t["phantom.parity"]
+        for k in 1:NKEYS
+            n = Int(nm[k])
+            0 <= n <= R || invalid("phantom.n_modes at key $(FIRST_MIDI + k - 1) must be in 0..$R, got $n")
+            for r in 1:R
+                where = "key $(FIRST_MIDI + k - 1), phantom mode $r"
+                if r <= n
+                    0 < pf[k, r] < nyq ||
+                        invalid("phantom.freq_hz at $where is $(pf[k, r]); must be in (0, $nyq)")
+                    isfinite(ps[k, r]) && ps[k, r] > 0 ||
+                        invalid("phantom.sigma at $where must be finite and > 0")
+                    isfinite(pg[k, r]) && pg[k, r] >= 0 ||
+                        invalid("phantom.gain at $where must be finite and >= 0")
+                    pp[k, r] in (0x00, 0x01) || invalid("phantom.parity at $where must be 0 or 1")
+                else
+                    iszero(pf[k, r]) || invalid("phantom.freq_hz at $where (beyond n_modes) must be zero")
+                    iszero(ps[k, r]) || invalid("phantom.sigma at $where (beyond n_modes) must be zero")
+                    iszero(pg[k, r]) || invalid("phantom.gain at $where (beyond n_modes) must be zero")
+                    iszero(pp[k, r]) || invalid("phantom.parity at $where (beyond n_modes) must be zero")
+                end
+            end
+        end
+    end
 end
 
 function check_values(m, t)
@@ -562,7 +633,7 @@ end
 """
     validate_piano(manifest, tensors, golden = nothing)
 
-Check a v7 piano model (manifest with its `[tensors]` table, model tensors, optional golden
+Check a v8 piano model (manifest with its `[tensors]` table, model tensors, optional golden
 tensors) against the format; throws `ArgumentError` on the first violation.
 """
 function validate_piano(manifest, tensors, golden = nothing)
@@ -577,7 +648,7 @@ end
 """
     write_piano_model(dir; tensors, manifest, golden = nothing)
 
-Validate and write a v7 piano model directory. `manifest` is without `[tensors]`
+Validate and write a v8 piano model directory. `manifest` is without `[tensors]`
 (generated); `golden` holds `events.sample` (U32, 0-based), `events.kind` (U8: 1 note-on,
 2 note-off, 3 pedal down, 4 pedal up, 5 sustain travel, 6 soft travel, 7 sostenuto),
 `events.key` (U8, MIDI; 0 for pedal events), `events.velocity` (F32) and `output` [N, C] (F32).
@@ -594,7 +665,7 @@ end
 """
     validate_piano_model(dir) -> (; tensors, manifest, golden)
 
-Read a model directory and validate it as a v7 piano model (also that the manifest's
+Read a model directory and validate it as a v8 piano model (also that the manifest's
 `[tensors]` table equals the file's header); throws `ArgumentError` if it fails.
 """
 function validate_piano_model(dir::AbstractString)

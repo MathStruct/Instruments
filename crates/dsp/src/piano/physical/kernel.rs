@@ -138,6 +138,62 @@ pub(super) fn contact_probe_simd<S: Simd>(
     )
 }
 
+/// Contiguous SIMD-friendly transverse slope accumulation for regular `(p, q, s)` bass keys
+/// (T-060): computes `(e_k, o_k)` without indirect gathers or stack-spilled slot arrays.
+#[inline(always)]
+pub(super) fn phantom_slope_regular(w: &[f32], u: &[f32], stride: u8) -> (f64, f64) {
+    match stride {
+        4 => {
+            let mut acc = [0.0f32; 16];
+            for (wc, uc) in w.as_chunks::<16>().0.iter().zip(u.as_chunks::<16>().0) {
+                for j in 0..16 {
+                    acc[j] = wc[j].mul_add(uc[j], acc[j]);
+                }
+            }
+            let odd_v = f64::from((acc[0] + acc[4]) + (acc[8] + acc[12]));
+            let odd_h = f64::from((acc[1] + acc[5]) + (acc[9] + acc[13]));
+            let even_v = f64::from((acc[2] + acc[6]) + (acc[10] + acc[14]));
+            let even_h = f64::from((acc[3] + acc[7]) + (acc[11] + acc[15]));
+            let e_k = even_v * even_v + odd_v * odd_v + even_h * even_h + odd_h * odd_h;
+            let o_k = 2.0 * (even_v * odd_v + even_h * odd_h);
+            (e_k, o_k)
+        }
+        8 => {
+            let mut acc = [0.0f32; 16];
+            for (wc, uc) in w.as_chunks::<16>().0.iter().zip(u.as_chunks::<16>().0) {
+                for j in 0..16 {
+                    acc[j] = wc[j].mul_add(uc[j], acc[j]);
+                }
+            }
+            let (mut e_k, mut o_k) = (0.0f64, 0.0f64);
+            for j in 0..4 {
+                let so = f64::from(acc[j] + acc[j + 8]);
+                let se = f64::from(acc[j + 4] + acc[j + 12]);
+                e_k += se * se + so * so;
+                o_k += se * so;
+            }
+            (e_k, 2.0 * o_k)
+        }
+        12 => {
+            let mut acc = [0.0f32; 12];
+            for (wc, uc) in w.as_chunks::<12>().0.iter().zip(u.as_chunks::<12>().0) {
+                for j in 0..12 {
+                    acc[j] = wc[j].mul_add(uc[j], acc[j]);
+                }
+            }
+            let (mut e_k, mut o_k) = (0.0f64, 0.0f64);
+            for j in 0..6 {
+                let so = f64::from(acc[j]);
+                let se = f64::from(acc[j + 6]);
+                e_k += se * se + so * so;
+                o_k += se * so;
+            }
+            (e_k, 2.0 * o_k)
+        }
+        _ => (0.0, 0.0),
+    }
+}
+
 #[inline(always)]
 pub(super) fn ff_board_block_simd<S: Simd>(
     s: S,
@@ -618,6 +674,66 @@ mod tests {
                 assert!(
                     (f64::from(p2[i]) - p_o[i]).abs() <= 1e-3 * scale,
                     "block {block}, state p[{i}]"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn phantom_slope_regular_matches_scalar_reference_for_all_string_counts() {
+        let mut seed = 0x51A7_E060u64;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let u = ((seed >> 33) as f64) / ((1u64 << 31) as f64);
+            2.0 * u - 1.0
+        };
+        for ns in 1usize..=3 {
+            let stride = (4 * ns) as u8;
+            let chunk = if ns == 3 { 12 } else { 16 };
+            for n_partials in [1usize, 7, 17, 45, 60] {
+                let n_real = n_partials * 2 * ns;
+                let padded = n_real.div_ceil(chunk) * chunk;
+                let mut w = vec![0.0f32; padded];
+                let mut u = vec![0.0f32; padded];
+                let mut sums = [0.0f64; 12];
+                for p in 1..=n_partials {
+                    for q in 0..2 {
+                        for s in 0..ns {
+                            let idx = (p - 1) * 2 * ns + q * ns + s;
+                            // Exercise zero weights (muted / above-cutoff lanes) as well as active ones.
+                            let wv = if p % 11 == 0 {
+                                0.0
+                            } else {
+                                (0.2 + 0.8 * next().abs()) as f32
+                            };
+                            let uv = next() as f32;
+                            w[idx] = wv;
+                            u[idx] = uv;
+                            let slot = s * 4 + q * 2 + (p & 1);
+                            sums[slot] += f64::from(wv) * f64::from(uv);
+                        }
+                    }
+                }
+                // Fill padding lanes of `u` with non-zero junk to verify `w == 0` masks them out.
+                for val in &mut u[n_real..padded] {
+                    *val = 123.456;
+                }
+                let (mut want_e, mut want_o) = (0.0f64, 0.0f64);
+                for sq in 0..6 {
+                    let se = sums[2 * sq];
+                    let so = sums[2 * sq + 1];
+                    want_e += se * se + so * so;
+                    want_o += se * so;
+                }
+                want_o *= 2.0;
+                let (got_e, got_o) = phantom_slope_regular(&w, &u, stride);
+                let scale = want_e.abs().max(want_o.abs()).max(1.0);
+                assert!(
+                    (got_e - want_e).abs() <= 1e-5 * scale
+                        && (got_o - want_o).abs() <= 1e-5 * scale,
+                    "ns={ns} n_partials={n_partials}: got=({got_e}, {got_o}) want=({want_e}, {want_o})"
                 );
             }
         }

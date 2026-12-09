@@ -24,7 +24,7 @@ const OUT66 = joinpath(ROOT66, "data", "t066")
 const EXCERPTS66 = joinpath(OUT66, "excerpts")
 const RES66 = joinpath(ROOT66, "training", "results", "maestro")
 const PRESET66 = joinpath(ROOT66, "presets", "maestro", "maestro-velocity.inpiano")
-const MODEL66 = joinpath(ROOT66, "models", "piano", "salamander-c5", "2026-12-08")
+const MODEL66 = joinpath(ROOT66, "models", "piano", "salamander-c5", "2026-12-09")
 const BIN66 = joinpath(ROOT66, "target", "release", "instruments-demos")
 
 const WIN_S = 4096 / 48000          # frame length (T-012 What 6's late window) …

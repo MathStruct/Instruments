@@ -113,4 +113,5 @@ end
     include("attack.jl")
     include("t051_soft_layers.jl")
     include("physicalpiano.jl")
+    include("phantom_spec.jl")
 end

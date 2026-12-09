@@ -20,17 +20,17 @@ use std::sync::OnceLock;
 use super::*;
 use crate::piano::model::PianoModel;
 use assert_no_alloc::assert_no_alloc;
-use instruments_model_format::piano::PianoModelV7;
+use instruments_model_format::piano::PianoModelV8;
 
 const AUDIBLE: f32 = 1.0e-6;
 const SILENT: f32 = 1.0e-9;
 
-fn v6() -> &'static PianoModelV7 {
-    static MODEL: OnceLock<PianoModelV7> = OnceLock::new();
+fn v6() -> &'static PianoModelV8 {
+    static MODEL: OnceLock<PianoModelV8> = OnceLock::new();
     MODEL.get_or_init(|| {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-08");
-        PianoModelV7::load(&dir).expect("committed v6 model loads")
+            .join("../../models/piano/salamander-c5/2026-12-09");
+        PianoModelV8::load(&dir).expect("committed v6 model loads")
     })
 }
 

@@ -8,7 +8,7 @@ description = "Werckmeister III temperament in C over the piano's recorded tunin
 
 [model]
 name = "salamander-c5"
-version = "2026-12-08"
+version = "2026-12-09"
 
 [params]
 "7" = 3.0 # Temperament

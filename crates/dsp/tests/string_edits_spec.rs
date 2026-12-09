@@ -20,7 +20,7 @@ use instruments_dsp::piano::{
     StringField,
 };
 use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_model_format::piano::{FIRST_MIDI, KEYS, PianoModelV7};
+use instruments_model_format::piano::{FIRST_MIDI, KEYS, PianoModelV8};
 use instruments_tuning::mts::NOTES;
 
 #[cfg(debug_assertions)]
@@ -179,7 +179,7 @@ fn repo_dir(relative: &str) -> PathBuf {
 fn model() -> &'static PhysicalModelData {
     static M: OnceLock<PhysicalModelData> = OnceLock::new();
     M.get_or_init(|| {
-        let m = PianoModelV7::load(&repo_dir("models/piano/salamander-c5-physical/2026-12-08"))
+        let m = PianoModelV8::load(&repo_dir("models/piano/salamander-c5-physical/2026-12-09"))
             .expect("committed physical model loads");
         PhysicalModelData::new(&m).expect("engine layout")
     })

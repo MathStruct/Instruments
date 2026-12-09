@@ -1,11 +1,12 @@
-//! T-015, T-042, T-050, T-035, T-063: the v6 piano model file. A small valid model built in memory loads; every validation
+//! T-015, T-042, T-050, T-035, T-063: the v8 piano model file. A small valid model built in memory loads; every validation
 //! rule refuses one broken fixture with `Error::Invalid` (or `Error::Manifest` for schema
-//! errors); the committed `salamander-c5` model and its golden vectors load.
+//! errors); the committed `salamander-c5` model and its golden vectors load. The `[phantom]`
+//! rules of `physical` are covered by `piano_v8_phantom_spec.rs`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV7};
+use instruments_model_format::piano::{EventKind, PianoGolden, PianoModelV8};
 use instruments_model_format::{Error, Result};
 use safetensors::Dtype;
 use safetensors::tensor::TensorView;
@@ -68,7 +69,7 @@ struct Fixture {
 
 const MANIFEST: &str = r#"
 format = "piano-modal"
-format_version = 7
+format_version = 8
 model = "measured-modal"
 name = "small"
 model_version = "2026-12-01"
@@ -245,8 +246,8 @@ impl Fixture {
         toml::to_string(&m).unwrap()
     }
 
-    fn model(&self) -> Result<PianoModelV7> {
-        PianoModelV7::from_bytes(&self.manifest_text(), &serialize(&self.model))
+    fn model(&self) -> Result<PianoModelV8> {
+        PianoModelV8::from_bytes(&self.manifest_text(), &serialize(&self.model))
     }
 
     fn golden(&self) -> Result<PianoGolden> {
@@ -307,8 +308,8 @@ fn small_model_loads() {
             e.tilt_at(midi)
         );
     }
-    assert_eq!(PianoModelV7::key_index(21), Some(0));
-    assert_eq!(PianoModelV7::key_index(109), None);
+    assert_eq!(PianoModelV8::key_index(21), Some(0));
+    assert_eq!(PianoModelV8::key_index(109), None);
     let g = fx.golden().unwrap();
     assert_eq!(g.events().len(), 4);
     assert_eq!(g.events()[1].kind, EventKind::NoteOn);
@@ -384,6 +385,9 @@ const BROKEN: &[(&str, bool, Mutation)] = &[
     }),
     ("version 6", false, |f| {
         f.manifest.insert("format_version".into(), 6.into());
+    }),
+    ("version 7", false, |f| {
+        f.manifest.insert("format_version".into(), 7.into());
     }),
     // T-063: the attack
     ("attack table without tensors", false, |f| {
@@ -643,13 +647,14 @@ const EXPECT: &[(&str, &str)] = &[
     ),
     ("manifest/header mismatch", "[tensors] table"),
     ("wrong format", "format must be"),
-    ("wrong version", "format_version must be 7"),
-    ("version 1", "format_version must be 7"),
-    ("version 2", "format_version must be 7"),
-    ("version 3", "format_version must be 7"),
-    ("version 4", "format_version must be 7"),
-    ("version 5", "format_version must be 7"),
-    ("version 6", "format_version must be 7"),
+    ("wrong version", "format_version must be 8"),
+    ("version 1", "format_version must be 8"),
+    ("version 2", "format_version must be 8"),
+    ("version 3", "format_version must be 8"),
+    ("version 4", "format_version must be 8"),
+    ("version 5", "format_version must be 8"),
+    ("version 6", "format_version must be 8"),
+    ("version 7", "format_version must be 8"),
     (
         "attack table without tensors",
         "missing tensor `attack.power_db`",
@@ -857,19 +862,19 @@ fn malformed_safetensors_is_refused() {
     let mut bytes = serialize(&fx.model);
     bytes.truncate(bytes.len() - 1);
     assert!(matches!(
-        PianoModelV7::from_bytes(&fx.manifest_text(), &bytes),
+        PianoModelV8::from_bytes(&fx.manifest_text(), &bytes),
         Err(Error::SafeTensors { .. })
     ));
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-08")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-09")
 }
 
 #[test]
 fn committed_salamander_model_loads() {
     let dir = salamander();
-    let m = PianoModelV7::load(&dir).unwrap();
+    let m = PianoModelV8::load(&dir).unwrap();
     let man = m.manifest();
     let mm = man.measured().unwrap();
     let dm = m.measured().unwrap();
@@ -937,7 +942,7 @@ fn committed_salamander_model_loads() {
 #[test]
 fn missing_directory_is_an_io_error() {
     assert!(matches!(
-        PianoModelV7::load(&salamander().join("nope")),
+        PianoModelV8::load(&salamander().join("nope")),
         Err(Error::Io { .. })
     ));
 }
@@ -1053,10 +1058,10 @@ pedal_breath_rise_s = 0.02
 
 const PHYS_MANIFEST: &str = r#"
 format = "piano-modal"
-format_version = 7
+format_version = 8
 model = "physical"
 name = "small-phys"
-model_version = "2026-12-08"
+model_version = "2026-12-09"
 units = "SI"
 reference_rate_hz = 48000
 max_strings = 3
@@ -1249,7 +1254,7 @@ fn physical_fixture() -> Fixture {
 }
 
 #[test]
-fn physical_v7_model_loads_and_refuses_invalid() {
+fn physical_v8_model_loads_and_refuses_invalid() {
     let fx = physical_fixture();
     let m = fx.model().unwrap();
     assert!(m.manifest().is_physical());
@@ -1331,8 +1336,8 @@ fn physical_v7_model_loads_and_refuses_invalid() {
 #[test]
 fn committed_physical_salamander_model_loads() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5-physical/2026-12-08");
-    let m = PianoModelV7::load(&dir).expect("committed physical v7 model loads");
+        .join("../../models/piano/salamander-c5-physical/2026-12-09");
+    let m = PianoModelV8::load(&dir).expect("committed physical v8 model loads");
     let man = m.manifest();
     assert!(man.is_physical());
     assert_eq!(
@@ -1357,7 +1362,7 @@ fn committed_physical_salamander_model_loads() {
     assert!(m.attack().is_some());
     assert!(m.noises().is_some());
     let g = PianoGolden::load(&dir, &m).expect("committed physical golden loads");
-    assert_eq!(g.events().len(), 25);
+    assert_eq!(g.events().len(), 27);
     assert_eq!(g.output().shape(), &[96000, 2]);
     let peak = g.output().data().iter().fold(0.0f32, |a, x| a.max(x.abs()));
     assert!(peak > 0.5 && peak < 5.0, "physical golden peak {peak}");

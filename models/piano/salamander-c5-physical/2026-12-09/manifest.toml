@@ -1,37 +1,35 @@
 channel_names = ["Salamander mic 1", "Salamander mic 2"]
 channels = 2
-components = ["prompt", "slow", "slow_partner", "fast"]
+coupled_soundboard_modes = 11
 format = "piano-modal"
-format_version = 7
+format_version = 8
 license = "CC-BY-4.0"
 max_partials = 60
-max_strings = 4
-model = "measured-modal"
-model_version = "2026-12-08"
-name = "salamander-c5"
-polarisations = 1
+max_strings = 3
+model = "physical"
+model_version = "2026-12-09"
+name = "salamander-c5-physical"
+polarisations = 2
 reference_rate_hz = 48000
+soundboard_modes = 334
 units = "SI"
-velocity_layers = 6
 
 [attack]
+below_first_db_per_velocity = 0.36
 kind = "noise_bands"
 step_s = 0.01
+
+[bridge]
+direct_gain = [0.0007990135721667937, 0.0019092897557931045]
+y0 = 0.002
 
 [damper]
 placeholder = false
 
-[excitation]
-below_first_layer_db_per_velocity = 0.36
-below_first_layer_tilt_db_per_octave_per_velocity = [0.115, 0.323, 0.298, 0.117, 0.0]
-below_first_layer_tilt_knots = [36.0, 48.0, 66.0, 78.0, 90.0]
-below_first_layer_tilt_pivot_octaves = 0.244
-kind = "hann_contact"
-
 [fit]
-commit = "128a82a54ee534244087dd8ffab27dba98d06acc"
+commit = "0683e13cba39d72a28cde0b8fd5c24d4917bd310"
 julia_manifest_sha256 = "d10a434766cc81aaa664429f62c757cf749b7a05963e7eb64728e27fa9000578"
-tasks = ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063", "T-064", "T-065", "T-057"]
+tasks = ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-060", "T-067"]
 
 [golden]
 block_sizes = [1, 64, 513]
@@ -51,8 +49,11 @@ release_max_hold_decay_db = 12.0
 release_vel_track = 0.82
 step_s = 0.01
 
-[output]
-kind = "re_complex_gain"
+[phantom]
+dc_block_hz = 15.0
+kind = "longitudinal_modes"
+max_modes = 4
+max_partial_hz = 5000.0
 
 [[sources]]
 attribution = "Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)"
@@ -74,27 +75,15 @@ shape = [30]
 dtype = "F32"
 shape = [6, 30, 2, 28, 51]
 
+[tensors."attack.velocities"]
+dtype = "F32"
+shape = [6]
+
 [tensors."curve.cents_et.knots"]
 dtype = "F32"
 shape = [88]
 
 [tensors."curve.cents_et.values"]
-dtype = "F32"
-shape = [88]
-
-[tensors."curve.damper_a.knots"]
-dtype = "F32"
-shape = [88]
-
-[tensors."curve.damper_a.values"]
-dtype = "F32"
-shape = [88]
-
-[tensors."curve.damper_b.knots"]
-dtype = "F32"
-shape = [88]
-
-[tensors."curve.damper_b.values"]
 dtype = "F32"
 shape = [88]
 
@@ -106,44 +95,48 @@ shape = [88]
 dtype = "F32"
 shape = [88]
 
-[tensors."curve.log_alpha_d.knots"]
+[tensors."key.felt_alpha"]
 dtype = "F32"
 shape = [88]
 
-[tensors."curve.log_alpha_d.values"]
+[tensors."key.felt_k"]
 dtype = "F32"
 shape = [88]
 
-[tensors."curve.log_alpha_s.knots"]
+[tensors."key.felt_p"]
 dtype = "F32"
 shape = [88]
 
-[tensors."curve.log_alpha_s.values"]
+[tensors."key.hammer_mass_kg"]
 dtype = "F32"
 shape = [88]
-
-[tensors."curve.log_beta_d.knots"]
-dtype = "F32"
-shape = [88]
-
-[tensors."curve.log_beta_d.values"]
-dtype = "F32"
-shape = [88]
-
-[tensors."curve.log_beta_s.knots"]
-dtype = "F32"
-shape = [88]
-
-[tensors."curve.log_beta_s.values"]
-dtype = "F32"
-shape = [88]
-
-[tensors."key.contact_s"]
-dtype = "F32"
-shape = [6, 88]
 
 [tensors."key.has_damper"]
 dtype = "U8"
+shape = [88]
+
+[tensors."key.modal_mass_kg"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.n_strings"]
+dtype = "U8"
+shape = [88]
+
+[tensors."key.pol_angle"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.strike_pos"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.uc_felt_scale"]
+dtype = "F32"
+shape = [88]
+
+[tensors."key.width_ratio"]
+dtype = "F32"
 shape = [88]
 
 [tensors."noise.band_hz"]
@@ -152,7 +145,7 @@ shape = [28]
 
 [tensors."noise.pedal_breath_excite_db"]
 dtype = "F32"
-shape = [88, 4, 1, 60]
+shape = [88, 3, 2, 60]
 
 [tensors."noise.pedal_down_power_db"]
 dtype = "F32"
@@ -170,30 +163,63 @@ shape = [30]
 dtype = "F32"
 shape = [30, 2, 28, 26]
 
-[tensors."partial.damped_decay"]
+[tensors."partial.bridge_gamma"]
 dtype = "F32"
-shape = [88, 4, 60]
-
-[tensors."partial.decay"]
-dtype = "F32"
-shape = [88, 4, 1, 60]
-
-[tensors."partial.excite_db"]
-dtype = "F32"
-shape = [6, 88, 4, 1, 60]
+shape = [88, 3, 2, 60]
 
 [tensors."partial.freq_hz"]
 dtype = "F32"
-shape = [88, 4, 1, 60]
+shape = [88, 3, 2, 60]
 
-[tensors."partial.out_gain"]
+[tensors."partial.sigma_damped"]
 dtype = "F32"
-shape = [2, 88, 4, 1, 60, 2]
+shape = [88, 3, 2, 60]
+
+[tensors."partial.sigma_int"]
+dtype = "F32"
+shape = [88, 3, 2, 60]
+
+[tensors."phantom.freq_hz"]
+dtype = "F32"
+shape = [88, 4]
+
+[tensors."phantom.gain"]
+dtype = "F32"
+shape = [88, 4]
+
+[tensors."phantom.n_modes"]
+dtype = "U8"
+shape = [88]
+
+[tensors."phantom.parity"]
+dtype = "U8"
+shape = [88, 4]
+
+[tensors."phantom.sigma"]
+dtype = "F32"
+shape = [88, 4]
+
+[tensors."soundboard.bridge_mu"]
+dtype = "F32"
+shape = [334]
+
+[tensors."soundboard.freq_hz"]
+dtype = "F32"
+shape = [334]
+
+[tensors."soundboard.out_gain"]
+dtype = "F32"
+shape = [2, 334, 2]
+
+[tensors."soundboard.sigma"]
+dtype = "F32"
+shape = [334]
 
 [tensors."string.n_partials"]
 dtype = "U16"
-shape = [88, 4]
+shape = [88, 3]
 
-[tensors."velocity.layers"]
-dtype = "F32"
-shape = [6]
+[velocity]
+gamma = 0.26
+v_max = 19.41089809170191
+v_min = 0.07727617717189729

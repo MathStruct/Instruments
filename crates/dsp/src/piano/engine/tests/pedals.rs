@@ -290,9 +290,9 @@ fn no_allocation_while_all_pedals_move() {
 #[test]
 fn level_table_follows_the_exact_level_on_the_model() {
     let model = PianoModel::new(
-        &PianoModelV7::load(
+        &PianoModelV8::load(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../models/piano/salamander-c5/2026-12-08"),
+                .join("../../models/piano/salamander-c5/2026-12-09"),
         )
         .unwrap(),
     )

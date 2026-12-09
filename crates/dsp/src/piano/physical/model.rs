@@ -1,8 +1,8 @@
-//! The engine's own copy of a v7 `physical` model: per key its strings' modes, the hammer, and
+//! The engine's own copy of a v8 `physical` model: per key its strings' modes, the hammer, and
 //! the soundboard, rate-independent and independent of the settings. Built off the audio thread
-//! from `instruments_model_format::piano::PianoModelV7`, which has already validated it.
+//! from `instruments_model_format::piano::PianoModelV8`, which has already validated it.
 
-use instruments_model_format::piano::{FIRST_MIDI, KEYS, ModelData, PianoModelV7};
+use instruments_model_format::piano::{FIRST_MIDI, KEYS, ModelData, PianoModelV8};
 
 use super::super::attack::{AttackModel, NoisesModel};
 use super::super::model::ModelError;
@@ -97,6 +97,44 @@ pub struct VelocitySpec {
     pub gamma: f64,
 }
 
+/// The parity of a longitudinal (phantom) mode (T-060): driven either by the even part of the
+/// transverse slope (sum of squares: `2f`, `f + f'`) or by its odd part (cross product:
+/// `f + f'`, `f - f'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PhantomParity {
+    /// 0: even.
+    Even = 0,
+    /// 1: odd.
+    Odd = 1,
+}
+
+/// One longitudinal (phantom) mode of a key (T-060).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PhantomMode {
+    /// Frequency (Hz).
+    pub freq_hz: f64,
+    /// Decay rate (1/s).
+    pub sigma: f64,
+    /// Radiated-force gain.
+    pub gain: f64,
+    /// Even (sum of squares) or odd (cross product) drive.
+    pub parity: PhantomParity,
+}
+
+/// A piano's phantom configuration (T-060): the transverse partials below `max_partial_hz`
+/// feed the keys' longitudinal resonators; the even-parity drive is DC-blocked at
+/// `dc_block_hz`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhantomModelData {
+    /// Transverse partials above this frequency do not drive the resonators (Hz).
+    pub max_partial_hz: f64,
+    /// The even-parity drive's DC block (Hz).
+    pub dc_block_hz: f64,
+    /// 88 keys, key `k` is MIDI `21 + k`; its longitudinal modes.
+    pub keys: Vec<Vec<PhantomMode>>,
+}
+
 /// The rate-independent physical model the engine plays.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhysicalModelData {
@@ -116,11 +154,13 @@ pub struct PhysicalModelData {
     pub attack_below_first_db: f64,
     /// Mechanical noise envelopes and trigger settings, if present.
     pub noises: Option<NoisesModel>,
+    /// The longitudinal modes of the bass (T-060), if the model has `[phantom]`.
+    pub phantom: Option<PhantomModelData>,
 }
 
 impl PhysicalModelData {
-    /// Copies a validated v7 `physical` model into the engine's layout. Allocates.
-    pub fn new(m: &PianoModelV7) -> Result<Self, ModelError> {
+    /// Copies a validated v8 `physical` model into the engine's layout. Allocates.
+    pub fn new(m: &PianoModelV8) -> Result<Self, ModelError> {
         let man = m.manifest();
         let (Some(pm), ModelData::Physical(dp)) = (man.physical(), m.data()) else {
             return Err(ModelError::WrongModelKind("physical"));
@@ -218,6 +258,27 @@ impl PhysicalModelData {
                 release_max_hold_decay_db: spec.release_max_hold_decay_db,
                 pedal_breath_rise_s: spec.pedal_breath_rise_s,
             });
+        let phantom = dp.phantom().map(|ph| PhantomModelData {
+            max_partial_hz: ph.spec().max_partial_hz,
+            dc_block_hz: ph.spec().dc_block_hz,
+            keys: (0..KEYS)
+                .map(|k| {
+                    let n = usize::from(ph.n_modes().at(&[k]));
+                    (0..n)
+                        .map(|r| PhantomMode {
+                            freq_hz: f64::from(ph.freq_hz().at(&[k, r])),
+                            sigma: f64::from(ph.sigma().at(&[k, r])),
+                            gain: f64::from(ph.gain().at(&[k, r])),
+                            parity: if ph.parity().at(&[k, r]) == 1 {
+                                PhantomParity::Odd
+                            } else {
+                                PhantomParity::Even
+                            },
+                        })
+                        .collect()
+                })
+                .collect(),
+        });
         Ok(Self {
             keys,
             log10_b: m.curves().get("log10_B").map(|curve| {
@@ -242,6 +303,7 @@ impl PhysicalModelData {
                 .unwrap_or(0.0),
             attack,
             noises,
+            phantom,
         })
     }
 
@@ -285,10 +347,10 @@ mod tests {
 
     use super::*;
 
-    fn physical() -> PianoModelV7 {
+    fn physical() -> PianoModelV8 {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5-physical/2026-12-08");
-        PianoModelV7::load(&dir).unwrap()
+            .join("../../models/piano/salamander-c5-physical/2026-12-09");
+        PianoModelV8::load(&dir).unwrap()
     }
 
     /// The committed model's first mode of every key is the fundamental of string 0, and the
@@ -324,8 +386,8 @@ mod tests {
     #[test]
     fn a_measured_model_is_rejected() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-08");
-        let err = PhysicalModelData::new(&PianoModelV7::load(&dir).unwrap()).unwrap_err();
+            .join("../../models/piano/salamander-c5/2026-12-09");
+        let err = PhysicalModelData::new(&PianoModelV8::load(&dir).unwrap()).unwrap_err();
         assert_eq!(err, ModelError::WrongModelKind("physical"));
     }
 

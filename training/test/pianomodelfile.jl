@@ -1,4 +1,4 @@
-# Tests of the v6 piano model file (T-015, T-042, T-050, T-035, T-063, T-057, InstrumentsTraining.PianoModelFile): a small valid
+# Tests of the v8 piano model file (T-015, T-042, T-050, T-035, T-063, T-057, T-060, InstrumentsTraining.PianoModelFile): a small valid
 # model round-trips; every validation rule refuses one broken fixture and writes nothing.
 using InstrumentsTraining.PianoModelFile
 using InstrumentsTraining: write_model, read_model
@@ -35,7 +35,7 @@ function small_piano()
         "noise.pedal_breath_excite_db" => Float32[p <= np[k, s] ? (k <= 20 && p == 1 ? -65.0f0 : -200.0f0) : 0.0f0
                                                   for k in 1:K_, s in 1:S_, _ in 1:Q_, p in 1:P_])
     m = Dict{String,Any}(
-        "format" => "piano-modal", "format_version" => 7, "model" => "measured-modal",
+        "format" => "piano-modal", "format_version" => 8, "model" => "measured-modal",
         "name" => "small", "model_version" => "2026-12-01", "units" => "SI", "reference_rate_hz" => 48000,
         "keys" => Dict("first_midi" => 21, "count" => 88), "max_strings" => S_, "polarisations" => Q_,
         "max_partials" => P_, "velocity_layers" => V_, "channels" => C_, "channel_names" => ["l", "r"],
@@ -74,13 +74,14 @@ const BROKEN = [
     ("unexpected tensor", "unexpected tensor `partial.extra`", (t, m, g) -> t["partial.extra"] = zeros(Float32, 3)),
     ("curve without values", "curve `cents_et` needs both", (t, m, g) -> delete!(t, "curve.cents_et.values")),
     ("wrong format", "format must be", (t, m, g) -> m["format"] = "piano"),
-    ("wrong version", "format_version must be 7", (t, m, g) -> m["format_version"] = 0),
-    ("version 1 (impulse)", "format_version must be 7", (t, m, g) -> m["format_version"] = 1),
-    ("version 2 (per-decade slope)", "format_version must be 7", (t, m, g) -> m["format_version"] = 2),
-    ("version 3 (no tilt)", "format_version must be 7", (t, m, g) -> m["format_version"] = 3),
-    ("version 4 (no attack)", "format_version must be 7", (t, m, g) -> m["format_version"] = 4),
-    ("version 5 (no noises)", "format_version must be 7", (t, m, g) -> m["format_version"] = 5),
-    ("version 6 (no physical)", "format_version must be 7", (t, m, g) -> m["format_version"] = 6),
+    ("wrong version", "format_version must be 8", (t, m, g) -> m["format_version"] = 0),
+    ("version 1 (impulse)", "format_version must be 8", (t, m, g) -> m["format_version"] = 1),
+    ("version 2 (per-decade slope)", "format_version must be 8", (t, m, g) -> m["format_version"] = 2),
+    ("version 3 (no tilt)", "format_version must be 8", (t, m, g) -> m["format_version"] = 3),
+    ("version 4 (no attack)", "format_version must be 8", (t, m, g) -> m["format_version"] = 4),
+    ("version 5 (no noises)", "format_version must be 8", (t, m, g) -> m["format_version"] = 5),
+    ("version 6 (no physical)", "format_version must be 8", (t, m, g) -> m["format_version"] = 6),
+    ("version 7 (no phantom)", "format_version must be 8", (t, m, g) -> m["format_version"] = 7),
     # T-057: mechanical noises
     ("noises table without tensors", "missing tensor `noise.release_power_db`", (t, m, g) -> delete!(t, "noise.release_power_db")),
     ("noises tensors without table", "without [noises] in the manifest", (t, m, g) -> delete!(m, "noises")),
@@ -138,9 +139,9 @@ const BROKEN = [
     ("tilt knot outside the keyboard", "below_first_layer_tilt_knots", (t, m, g) -> m["excitation"]["below_first_layer_tilt_knots"][3] = 109.0),
     # review (Codex, 2026-12-04): the real v3 manifest is refused for its version, not a missing field;
     # a float version is refused as in Rust; values large enough to overflow f32 in the engine are refused
-    ("real v3 manifest", "format_version must be 7", (t, m, g) -> (m["format_version"] = 3; foreach(k -> delete!(m["excitation"], k),
+    ("real v3 manifest", "format_version must be 8", (t, m, g) -> (m["format_version"] = 3; foreach(k -> delete!(m["excitation"], k),
         ["below_first_layer_tilt_knots", "below_first_layer_tilt_db_per_octave_per_velocity", "below_first_layer_tilt_pivot_octaves"]))),
-    ("float version", "format_version must be 7", (t, m, g) -> m["format_version"] = 7.0),
+    ("float version", "format_version must be 8", (t, m, g) -> m["format_version"] = 8.0),
     ("huge tilt", "below_first_layer_tilt_db_per_octave_per_velocity", (t, m, g) -> m["excitation"]["below_first_layer_tilt_db_per_octave_per_velocity"][2] = 1e40),
     ("huge level slope", "below_first_layer_db_per_velocity", (t, m, g) -> m["excitation"]["below_first_layer_db_per_velocity"] = 1e40),
     ("pivot beyond the partials", "below_first_layer_tilt_pivot_octaves", (t, m, g) -> m["excitation"]["below_first_layer_tilt_pivot_octaves"] = 30.0),
@@ -182,13 +183,13 @@ const BROKEN = [
     ("golden without table", "without a [golden] table", (t, m, g) -> delete!(m, "golden")),
 ]
 
-@testset "PianoModelFile v7" begin
+@testset "PianoModelFile v8" begin
     t, m, g = small_piano()
     @testset "valid measured model round-trips" begin
         mktempdir() do dir
             write_piano_model(dir; tensors = t, manifest = m, golden = g)
             r = validate_piano_model(dir)
-            @test r.manifest["format_version"] == 7
+            @test r.manifest["format_version"] == 8
             @test r.manifest["tensors"]["partial.out_gain"]["shape"] == [C_, K_, S_, Q_, P_, 2]
             for (k, v) in t
                 @test r.tensors[k] == v && eltype(r.tensors[k]) == eltype(v)
@@ -296,8 +297,8 @@ const BROKEN = [
                                                       for k in 1:K_, s in 1:S_p, _ in 1:Q_p, p in 1:P_p],
         )
         mp = Dict{String,Any}(
-            "format" => "piano-modal", "format_version" => 7, "model" => "physical",
-            "name" => "small-phys", "model_version" => "2026-12-08", "units" => "SI",
+            "format" => "piano-modal", "format_version" => 8, "model" => "physical",
+            "name" => "small-phys", "model_version" => "2026-12-09", "units" => "SI",
             "reference_rate_hz" => 48000,
             "keys" => Dict("first_midi" => 21, "count" => 88),
             "max_strings" => S_p, "polarisations" => Q_p, "max_partials" => P_p,

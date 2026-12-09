@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use instruments_model_format::piano::{FIRST_MIDI, KEYS, ModelData, PianoModelV7};
+use instruments_model_format::piano::{FIRST_MIDI, KEYS, ModelData, PianoModelV8};
 
 use super::attack::{AttackBank, NoisesModel};
 use super::coeffs::{CoeffSet, Settings};
@@ -133,7 +133,7 @@ impl PedalNoiseTracker {
 /// [`Processor::render`] never allocate, lock or block. `render` sets flush-to-zero for its own
 /// duration.
 ///
-/// The same type also plays format-v7 `physical` models (T-067): `new` dispatches on the model
+/// The same type also plays format-v8 `physical` models (T-067): `new` dispatches on the model
 /// kind, and every method routes to the [`PhysicalEngine`] core when there is one. The
 /// measured-modal path is unchanged in either core's presence.
 #[derive(Debug)]
@@ -152,6 +152,8 @@ pub struct PianoEngine {
     sympathetic_amount: f32,
     release_noise_amount: f32,
     pedal_noise_amount: f32,
+    /// The longitudinal (phantom) mode amount (T-060); only the physical core uses it.
+    phantom_amount: f32,
     pedal_tracker: PedalNoiseTracker,
     /// Uncoupled, non-contact spans. A struck key can contribute both its prefix and rest span.
     spans: [Span; 2 * KEYS],
@@ -184,6 +186,7 @@ impl Clone for PianoEngine {
             sympathetic_amount: self.sympathetic_amount,
             release_noise_amount: self.release_noise_amount,
             pedal_noise_amount: self.pedal_noise_amount,
+            phantom_amount: self.phantom_amount,
             pedal_tracker: self.pedal_tracker,
             spans: self.spans,
             coupled_runs: self.coupled_runs.clone(),
@@ -218,9 +221,12 @@ impl PianoEngine {
     pub const PEDAL_NOISE_MIN: f32 = 0.0;
     pub const PEDAL_NOISE_MAX: f32 = 2.0;
     pub const PEDAL_NOISE_DEFAULT: f32 = 1.0;
+    pub const PHANTOM_MIN: f32 = 0.0;
+    pub const PHANTOM_MAX: f32 = 2.0;
+    pub const PHANTOM_DEFAULT: f32 = 1.0;
 
     /// Copies the model into the engine's layout and prepares it for 48 kHz. Allocates.
-    pub fn new(model: &PianoModelV7) -> Result<Self, ModelError> {
+    pub fn new(model: &PianoModelV8) -> Result<Self, ModelError> {
         match model.data() {
             ModelData::Measured(_) => Ok(Self::from_model(PianoModel::new(model)?)),
             ModelData::Physical(_) => Ok(Self::from_physical(PhysicalModelData::new(model)?)),
@@ -243,6 +249,7 @@ impl PianoEngine {
             sympathetic_amount: Self::SYMPATHETIC_DEFAULT,
             release_noise_amount: Self::RELEASE_NOISE_DEFAULT,
             pedal_noise_amount: Self::PEDAL_NOISE_DEFAULT,
+            phantom_amount: Self::PHANTOM_DEFAULT,
             pedal_tracker: PedalNoiseTracker::default(),
             spans: [Span::default(); 2 * KEYS],
             coupled_runs: std::array::from_fn(|_| 0..0),
@@ -507,6 +514,23 @@ impl PianoEngine {
         self.pedal_noise_amount
     }
 
+    /// Sets the longitudinal (phantom) mode amount of the physical core (T-060): 0 silences
+    /// the phantom path (its resonator states zero from the next chunk), 1 the model as
+    /// fitted, 2 double its residual. `NaN` as 0, clamped to `0..=2`. Real-time safe; applies
+    /// from the next chunk.
+    pub fn set_phantom_amount(&mut self, amount: f32) {
+        self.phantom_amount = if amount.is_nan() {
+            Self::PHANTOM_MIN
+        } else {
+            amount.clamp(Self::PHANTOM_MIN, Self::PHANTOM_MAX)
+        };
+    }
+
+    /// The longitudinal (phantom) mode amount (T-060).
+    pub fn phantom_amount(&self) -> f32 {
+        self.phantom_amount
+    }
+
     /// What the sustain pedal leaves of a released key's damping, 0…1.
     fn rest(&self) -> f32 {
         self.pedal_settings.rest(self.pedals.sustain)
@@ -576,7 +600,7 @@ impl PianoEngine {
     }
 
     fn key_index(key: u8) -> Option<usize> {
-        PianoModelV7::key_index(key)
+        PianoModelV8::key_index(key)
     }
 
     fn note_on(&mut self, k: usize, midi_velocity: f64) {
@@ -976,7 +1000,8 @@ impl PianoEngine {
             Some(core) => {
                 let (sustain, settings) = (self.pedals.sustain, &self.pedal_settings);
                 let sympathetic = self.sympathetic_amount > 0.0;
-                core.render_chunk(left, right, sustain, settings, sympathetic);
+                let phantom = f64::from(self.phantom_amount);
+                core.render_chunk(left, right, sustain, settings, sympathetic, phantom);
                 core.process_noises(left, right, release, pedal);
             }
             None => {

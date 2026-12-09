@@ -15,7 +15,7 @@ use instruments_dsp::piano::{
     NoteEdits, NoteField, PedalSettings, Pedals, PhysicalModelData, Settings, SettingsRequests,
 };
 use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_model_format::piano::{EventKind, FIRST_MIDI, KEYS, PianoGolden, PianoModelV7};
+use instruments_model_format::piano::{EventKind, FIRST_MIDI, KEYS, PianoGolden, PianoModelV8};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -37,13 +37,13 @@ fn repo_dir(relative: &str) -> PathBuf {
 }
 
 fn model_dir() -> PathBuf {
-    repo_dir("models/piano/salamander-c5-physical/2026-12-08")
+    repo_dir("models/piano/salamander-c5-physical/2026-12-09")
 }
 
-fn model() -> &'static (PianoModelV7, PianoGolden) {
-    static M: OnceLock<(PianoModelV7, PianoGolden)> = OnceLock::new();
+fn model() -> &'static (PianoModelV8, PianoGolden) {
+    static M: OnceLock<(PianoModelV8, PianoGolden)> = OnceLock::new();
     M.get_or_init(|| {
-        let m = PianoModelV7::load(&model_dir()).expect("committed physical model loads");
+        let m = PianoModelV8::load(&model_dir()).expect("committed physical model loads");
         let g = PianoGolden::load(&model_dir(), &m).expect("golden vectors load");
         (m, g)
     })
@@ -366,7 +366,7 @@ fn golden_spec_is_the_committed_one() {
     assert_eq!(spec.rate_hz, 48_000);
     assert_eq!(spec.block_sizes, [1, 64, 513]);
     assert!(spec.max_abs_error_rel_peak <= 1e-4);
-    assert_eq!(golden.events().len(), 25);
+    assert_eq!(golden.events().len(), 27);
     assert_eq!(golden_output()[0].len(), 96_000);
     assert!(PianoEngine::new(m).expect("engine").modes() > 0);
 }
@@ -1224,7 +1224,7 @@ fn choke_silences_one_key() {
 
 #[test]
 fn measured_modal_and_physical_models_coexist() {
-    let modal = PianoModelV7::load(&repo_dir("models/piano/salamander-c5/2026-12-08"))
+    let modal = PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-09"))
         .expect("measured-modal model loads");
     let mut a = PianoEngine::new(&modal).expect("measured-modal engine");
     a.prepare(RATE, 512);

@@ -18,7 +18,7 @@ use instruments_dsp::PianoEngine;
 use instruments_dsp::piano::{
     NoteEdits, NoteField, PedalSettings, Settings, SettingsRequests, StringEdits, StringField,
 };
-use instruments_model_format::piano::{KEYS, PianoModelV7};
+use instruments_model_format::piano::{KEYS, PianoModelV8};
 use instruments_params::{
     Class, GuiEvent, ModelId, NoteRecord, ParamCell, ParamDesc, ParamStore, ParamTable, Scale,
     Snapshot, StringRecord,
@@ -569,7 +569,7 @@ pub const STRING_HELP: [&str; StringField::COUNT] = [
 pub fn string_desc(field: StringField) -> &'static ParamDesc {
     &STRING_FIELD_DESCRIPTIONS[field as usize]
 }
-pub fn string_counts(model: &PianoModelV7) -> Option<[u8; KEYS]> {
+pub fn string_counts(model: &PianoModelV8) -> Option<[u8; KEYS]> {
     model
         .physical()
         .map(|p| std::array::from_fn(|k| p.n_strings().at(&[k])))

@@ -31,3 +31,5 @@ These are the **phantom partials** (Conklin 1999): extra spectral lines between 
 ## Should we model this?
 
 Yes, but after the linear piano works: without phantom partials, *ff* bass notes sound too smooth. A practical model (Bank & Sujbert 2005): compute the squared transverse slope from the modal string, feed it into a few **longitudinal resonators** per string, and add their output at the bridge. The cost is small because only the bass needs it.
+
+Implemented for `model = "physical"` (format v8) in [[t-060-phantom-partials|T-060]]: per-string parity-split slope sums ($S_+^2 + S_-^2$ even DC-blocked at 15 Hz, $2S_+S_-$ odd, alias-free cap $f_n < \min(f_{\text{cut}}, 0.24 f_s)$) drive four damped longitudinal resonators per copper-wound bass key (`A0–G#2`), radiating feed-forward through the modal soundboard while preserving the transverse bridge's exact passivity.

@@ -27,5 +27,5 @@ pub use edits::{MAX_STRINGS, NoteEdits, NoteField, StringEdits, StringField};
 pub use engine::{ACTIVITY_THRESHOLD, PedalSettings, Pedals, PianoEngine, PianoKeyState};
 pub use exchange::{ExternalTuning, SettingsRequests};
 pub use model::{ModelError, PianoModel};
-pub use physical::PhysicalModelData;
+pub use physical::{PhantomMode, PhantomModelData, PhantomParity, PhysicalModelData};
 pub use tuning::KeyTargets;

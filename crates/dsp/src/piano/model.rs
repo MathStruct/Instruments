@@ -1,8 +1,8 @@
-//! The engine's own copy of a v7 measured-modal model: per key, the list of its modes with
+//! The engine's own copy of a measured-modal model: per key, the list of its modes with
 //! everything the engine needs, independent of the sample rate. Built off the audio thread from
-//! `instruments_model_format::piano::PianoModelV7` (T-015 / T-067), which has already validated it.
+//! `instruments_model_format::piano::PianoModelV8` (T-015 / T-067), which has already validated it.
 
-use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, ModelData, PianoModelV7};
+use instruments_model_format::piano::{Curve, FIRST_MIDI, KEYS, ModelData, PianoModelV8};
 
 use super::attack::{AttackModel, NoisesModel};
 
@@ -87,8 +87,8 @@ pub struct PianoModel {
 }
 
 impl PianoModel {
-    /// Copies a validated v7 `measured-modal` model into the engine's layout. Allocates.
-    pub fn new(m: &PianoModelV7) -> Result<Self, ModelError> {
+    /// Copies a validated v8 `measured-modal` model into the engine's layout. Allocates.
+    pub fn new(m: &PianoModelV8) -> Result<Self, ModelError> {
         let man = m.manifest();
         let (Some(mm), ModelData::Measured(dm)) = (man.measured(), m.data()) else {
             return Err(ModelError::WrongModelKind("measured-modal"));
@@ -297,8 +297,8 @@ mod tests {
     #[test]
     fn committed_model_tilts_each_mode_by_its_partial_number() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-08");
-        let file = PianoModelV7::load(&dir).unwrap();
+            .join("../../models/piano/salamander-c5/2026-12-09");
+        let file = PianoModelV8::load(&dir).unwrap();
         let m = PianoModel::new(&file).unwrap();
         // (MIDI key, s)
         for (midi, slope) in [

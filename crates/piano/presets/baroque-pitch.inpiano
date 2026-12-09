@@ -8,7 +8,7 @@ description = "Tunes A4 to 415 Hz."
 
 [model]
 name = "salamander-c5"
-version = "2026-12-08"
+version = "2026-12-09"
 
 [params]
 "1" = 0.0 # Gain

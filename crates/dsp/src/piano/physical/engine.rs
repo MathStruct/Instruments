@@ -1,4 +1,4 @@
-//! [`PhysicalEngine`]: the state and the per-sample physics of the format-v7 physical piano —
+//! [`PhysicalEngine`]: the state and the per-sample physics of the format-v8 physical piano —
 //! the Rust counterpart of `PhysicalPiano.PhysicalState` and `step_sample!`. All buffers are
 //! preallocated in [`Self::prepare`]; `render_chunk` (at most [`MAX_BLOCK`] samples) never
 //! allocates, locks or does I/O.
@@ -8,8 +8,9 @@
 //! with vibration energy, plus — while the bridge is on — every key whose damper is lifted).
 //! Per sample it then runs the reference's coupled step: the coupled board modes' free force,
 //! every active key's free force, up to three hammer/bridge sweeps over the keys in contact,
-//! the resulting bridge force and velocity, the strings' advance, the hammers' advance, and
-//! the board's radiation.
+//! the resulting bridge force and velocity, the strings' advance, the hammers' advance, the
+//! longitudinal (phantom) resonators of the bass (T-060, added to the direct and feed-forward
+//! radiation only), and the board's radiation.
 
 use std::sync::Arc;
 
@@ -22,7 +23,7 @@ use super::super::engine::{PedalSettings, PianoKeyState};
 use super::super::exchange::{AudioExchange, Worker};
 use super::super::resonator::MAX_BLOCK;
 use super::super::tuning::KeyTargets;
-use super::coeffs::{PhysicalCoeffSet, coeff_trapezoid_f32};
+use super::coeffs::{MAX_PHANTOM_MODES, PhysicalCoeffSet, coeff_trapezoid_f32};
 use super::hammer;
 use super::kernel::{self, ActiveRun, RunDecay};
 use super::model::PhysicalModelData;
@@ -109,6 +110,14 @@ pub struct PhysicalEngine {
     /// The feed-forward board modes' state.
     ff_u: Vec<f32>,
     ff_p: Vec<f32>,
+    /// The longitudinal (phantom) resonators' state, per key and mode (T-060).
+    phantom_u: Box<[[f64; MAX_PHANTOM_MODES]; KEYS]>,
+    /// Their velocity-like state.
+    phantom_p: Box<[[f64; MAX_PHANTOM_MODES]; KEYS]>,
+    /// The even-parity drive's DC blocker mean per key.
+    phantom_dc: Box<[f64; KEYS]>,
+    /// Whether a key's phantom resonators can still radiate (T-060).
+    phantom_live: [bool; KEYS],
     /// The bridge force of the chunk's samples.
     f_board: [f32; MAX_BLOCK],
     /// The chunk's active keys, merged runs and keys in hammer contact.
@@ -151,6 +160,10 @@ impl Clone for PhysicalEngine {
             coupled_p: self.coupled_p.clone(),
             ff_u: self.ff_u.clone(),
             ff_p: self.ff_p.clone(),
+            phantom_u: self.phantom_u.clone(),
+            phantom_p: self.phantom_p.clone(),
+            phantom_dc: self.phantom_dc.clone(),
+            phantom_live: self.phantom_live,
             f_board: self.f_board,
             active: self.active,
             force_runs: self.force_runs,
@@ -191,6 +204,10 @@ impl PhysicalEngine {
             coupled_p: Vec::new(),
             ff_u: Vec::new(),
             ff_p: Vec::new(),
+            phantom_u: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
+            phantom_p: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
+            phantom_dc: Box::new([0.0; KEYS]),
+            phantom_live: [false; KEYS],
             f_board: [0.0; MAX_BLOCK],
             active: [0; KEYS],
             force_runs: [ActiveRun::default(); KEYS],
@@ -262,6 +279,10 @@ impl PhysicalEngine {
         }
         self.coupled_u.fill(0.0);
         self.coupled_p.fill(0.0);
+        *self.phantom_u = [[0.0; MAX_PHANTOM_MODES]; KEYS];
+        *self.phantom_p = [[0.0; MAX_PHANTOM_MODES]; KEYS];
+        *self.phantom_dc = [0.0; KEYS];
+        self.phantom_live = [false; KEYS];
         self.keys = [PhysicalKeyState::default(); KEYS];
         self.gs_blend = [0.0; KEYS];
         self.last_w = [-1.0; KEYS];
@@ -579,6 +600,7 @@ impl PhysicalEngine {
         sustain: f32,
         pedal_settings: &PedalSettings,
         sympathetic: bool,
+        phantom_amount: f64,
     ) {
         let n = left.len();
         debug_assert_eq!(n, right.len());
@@ -591,8 +613,19 @@ impl PhysicalEngine {
                 ks.hold_samples = ks.hold_samples.saturating_add(samples);
             }
         }
+        // T-060: at amount 0 the phantom resonator states and DC means are zeroed, so toggling
+        // 1 → 0 → 1 never emits stale state (the reference's `set_phantom_amount!`).
+        if phantom_amount == 0.0 && self.phantom_live.iter().any(|&v| v) {
+            *self.phantom_u = [[0.0; MAX_PHANTOM_MODES]; KEYS];
+            *self.phantom_p = [[0.0; MAX_PHANTOM_MODES]; KEYS];
+            *self.phantom_dc = [0.0; KEYS];
+            self.phantom_live = [false; KEYS];
+        }
         // Zero CPU at rest: nothing is live, the board is silent and no hammer touches.
-        if !self.keys.iter().any(|k| k.live) && !self.board_live {
+        if !self.keys.iter().any(|k| k.live)
+            && !self.board_live
+            && !self.phantom_live.iter().any(|&v| v)
+        {
             return;
         }
         // Merge contiguous active keys with the same damping mode into runs, and compute the
@@ -660,6 +693,10 @@ impl PhysicalEngine {
             coupled_p,
             ff_u,
             ff_p,
+            phantom_u,
+            phantom_p,
+            phantom_dc,
+            phantom_live,
             f_board,
             active,
             force_runs,
@@ -671,7 +708,7 @@ impl PhysicalEngine {
             h,
             ..
         } = self;
-        let bridge_any_moved = arch.dispatch(StepChunk {
+        arch.dispatch(StepChunk {
             coeff,
             keys,
             u,
@@ -683,11 +720,18 @@ impl PhysicalEngine {
             a_blend,
             b_blend,
             c_gamma_blend,
+            gs_blend,
             coupled_u,
             coupled_p,
             ff_u,
             ff_p,
+            phantom_amount,
+            phantom_u,
+            phantom_p,
+            phantom_dc,
+            phantom_live,
             f_board: &mut f_board[..n],
+            active: &active[..active_n],
             force_runs: &force_runs[..force_runs_n],
             adv_runs: &adv_runs[..adv_runs_n],
             contacts: &contacts[..contact_n],
@@ -698,21 +742,6 @@ impl PhysicalEngine {
             right,
             board_live,
         });
-        if bridge_any_moved {
-            for &k in &active[..active_n] {
-                let w_k = w[k];
-                let gs_k = if w_k <= 0.0 {
-                    coeff.gs_free[k]
-                } else if w_k >= 1.0 {
-                    coeff.gs_damped[k]
-                } else {
-                    gs_blend[k]
-                };
-                if gs_k > 0.0 {
-                    keys[k].live = true;
-                }
-            }
-        }
         self.since_check += n;
         if self.since_check >= CHECK_INTERVAL {
             self.since_check = 0;
@@ -759,6 +788,25 @@ impl PhysicalEngine {
                 ks.struck = false;
             }
         }
+        // T-060: retire a key's phantom resonators once the key itself is silent and their
+        // state fell below the bound.
+        for k in 0..KEYS {
+            if !self.phantom_live[k] || self.keys[k].live {
+                continue;
+            }
+            let mut bound = self.phantom_dc[k].abs();
+            for r in 0..MAX_PHANTOM_MODES {
+                bound = bound
+                    .max(self.phantom_u[k][r].abs())
+                    .max(self.phantom_p[k][r].abs());
+            }
+            if bound < PRUNE_BOUND {
+                self.phantom_u[k] = [0.0; MAX_PHANTOM_MODES];
+                self.phantom_p[k] = [0.0; MAX_PHANTOM_MODES];
+                self.phantom_dc[k] = 0.0;
+                self.phantom_live[k] = false;
+            }
+        }
         let mut board_bound = 0.0f64;
         for j in 0..self.coeff.board.nc {
             board_bound = board_bound
@@ -793,11 +841,19 @@ struct StepChunk<'a> {
     a_blend: &'a [f32],
     b_blend: &'a [f32],
     c_gamma_blend: &'a [f32],
+    gs_blend: &'a [f64; KEYS],
     coupled_u: &'a mut [f64],
     coupled_p: &'a mut [f64],
     ff_u: &'a mut [f32],
     ff_p: &'a mut [f32],
+    /// The phantom (longitudinal) amount of the chunk (T-060).
+    phantom_amount: f64,
+    phantom_u: &'a mut [[f64; MAX_PHANTOM_MODES]; KEYS],
+    phantom_p: &'a mut [[f64; MAX_PHANTOM_MODES]; KEYS],
+    phantom_dc: &'a mut [f64; KEYS],
+    phantom_live: &'a mut [bool; KEYS],
     f_board: &'a mut [f32],
+    active: &'a [usize],
     force_runs: &'a [ActiveRun],
     adv_runs: &'a [ActiveRun],
     contacts: &'a [usize],
@@ -810,10 +866,10 @@ struct StepChunk<'a> {
 }
 
 impl pulp::WithSimd for StepChunk<'_> {
-    type Output = bool;
+    type Output = ();
 
     #[inline(always)]
-    fn with_simd<S: pulp::Simd>(self, simd: S) -> bool {
+    fn with_simd<S: pulp::Simd>(self, simd: S) {
         let coeff = self.coeff;
         let board = &coeff.board;
         let d = 1.0 + self.gsum * board.y;
@@ -904,14 +960,7 @@ impl pulp::WithSimd for StepChunk<'_> {
             // Bridge force and velocity.
             let big_f = (ffree - self.gsum * vfree + extra) / d;
             let vbridge = vfree + board.y * big_f;
-            self.f_board[t] = big_f as f32;
-            if big_f != 0.0 {
-                *self.board_live = true;
-            }
             let vb = vbridge as f32;
-            if vbridge != 0.0 {
-                bridge_any_moved = true;
-            }
             // Non-contact active string runs.
             for run in self.adv_runs {
                 let (s, e) = (run.start, run.end);
@@ -978,9 +1027,87 @@ impl pulp::WithSimd for StepChunk<'_> {
                     );
                 }
             }
-            // Coupled board modes and direct radiation.
-            let mut l = board.direct_gain[0] * big_f;
-            let mut r = board.direct_gain[1] * big_f;
+            // Mark sympathetically excited active keys live on the exact sample the bridge
+            // first moves (matching `PhysicalPiano.advance_strings!`), before `step_phantom`
+            // runs, so block-size 1 vs 64/513 stay bit-tightly aligned.
+            if !bridge_any_moved && vbridge != 0.0 {
+                bridge_any_moved = true;
+                for &k in self.active {
+                    let w_k = self.w[k];
+                    let gs_k = if w_k <= 0.0 {
+                        coeff.gs_free[k]
+                    } else if w_k >= 1.0 {
+                        coeff.gs_damped[k]
+                    } else {
+                        self.gs_blend[k]
+                    };
+                    if gs_k > 0.0 {
+                        self.keys[k].live = true;
+                    }
+                }
+            }
+            // T-060: the longitudinal (phantom) resonators of the bass, stepped on the freshly
+            // advanced string state (the reference's `step_phantom!`); their force adds to the
+            // direct and feed-forward radiation only, never to the coupled board modes.
+            let mut f_long = 0.0f64;
+            let ph = &coeff.phantom;
+            if self.phantom_amount > 0.0 && ph.has_phantom {
+                for &kb in &ph.active_keys {
+                    let k = usize::from(kb);
+                    if !self.keys[k].live && !self.phantom_live[k] {
+                        continue;
+                    }
+                    let n_m = usize::from(ph.n_modes[k]);
+                    let (e_k, o_k) = if !self.keys[k].live {
+                        (0.0, 0.0)
+                    } else if ph.simd_stride[k] != 0 {
+                        kernel::phantom_slope_regular(
+                            &ph.simd_w[ph.simd_w_spans[k].clone()],
+                            &self.u[ph.simd_u_spans[k].clone()],
+                            ph.simd_stride[k],
+                        )
+                    } else {
+                        let mut sums = [0.0f64; 12];
+                        for idx in ph.slope_spans[k].clone() {
+                            sums[usize::from(ph.slope_slot[idx])] += ph.slope_weight[idx]
+                                * f64::from(self.u[ph.slope_mode_idx[idx] as usize]);
+                        }
+                        let (mut ek, mut ok) = (0.0f64, 0.0f64);
+                        for sq in 0..6 {
+                            let se = sums[2 * sq];
+                            let so = sums[2 * sq + 1];
+                            ek += se * se + so * so;
+                            ok += se * so;
+                        }
+                        (ek, 2.0 * ok)
+                    };
+                    self.phantom_dc[k] += ph.alpha_dc * (e_k - self.phantom_dc[k]);
+                    let e_ac = e_k - self.phantom_dc[k];
+                    for r in 0..n_m {
+                        let drv = if ph.parity[k][r] == 0 { e_ac } else { o_k };
+                        let dw = ph.a[k][r] * self.phantom_p[k][r]
+                            + ph.b[k][r] * self.phantom_u[k][r]
+                            + ph.drive[k][r] * drv;
+                        let w = self.phantom_p[k][r] + dw;
+                        let du = ph.theta[k][r] * w;
+                        f_long += ph.gain[k][r] * (self.phantom_u[k][r] + du);
+                        self.phantom_p[k][r] += 2.0 * dw;
+                        self.phantom_u[k][r] += 2.0 * du;
+                    }
+                    if self.keys[k].live {
+                        self.phantom_live[k] = true;
+                    }
+                }
+                f_long *= self.phantom_amount;
+            }
+            let f_rad = big_f + f_long;
+            self.f_board[t] = f_rad as f32;
+            if f_rad != 0.0 {
+                *self.board_live = true;
+            }
+            // Coupled board modes (transverse force only, exact passivity) and direct radiation.
+            let mut l = board.direct_gain[0] * f_rad;
+            let mut r = board.direct_gain[1] * f_rad;
             for j in 0..board.nc {
                 let dw = board.a[j] * self.coupled_p[j]
                     + board.b[j] * self.coupled_u[j]
@@ -1006,7 +1133,6 @@ impl pulp::WithSimd for StepChunk<'_> {
             self.left,
             self.right,
         );
-        bridge_any_moved
     }
 }
 
@@ -1018,8 +1144,8 @@ mod tests {
 
     fn physical_engine() -> PhysicalEngine {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5-physical/2026-12-08");
-        let file = instruments_model_format::piano::PianoModelV7::load(&dir).unwrap();
+            .join("../../models/piano/salamander-c5-physical/2026-12-09");
+        let file = instruments_model_format::piano::PianoModelV8::load(&dir).unwrap();
         let data = Arc::new(PhysicalModelData::new(&file).unwrap());
         let mut e = PhysicalEngine::new(data);
         e.prepare(48_000.0, &Settings::default(), None, None, None);
@@ -1036,9 +1162,9 @@ mod tests {
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
         // First settle `last_w[k] = 1.0` on a released sounding note.
         e.note_on(k, 80.0, 0.0);
-        e.render_chunk(&mut l, &mut r, 0.0, &ps, false);
+        e.render_chunk(&mut l, &mut r, 0.0, &ps, false, 1.0);
         e.note_off(k, 0.0);
-        e.render_chunk(&mut l, &mut r, 0.0, &ps, false);
+        e.render_chunk(&mut l, &mut r, 0.0, &ps, false, 1.0);
         assert_eq!(e.last_w[k], 1.0);
         // Now strike and immediately release before any chunk renders.
         e.note_on(k, 80.0, 0.0);
@@ -1072,7 +1198,7 @@ mod tests {
         e.keys[k].held = true;
         e.keys[k].hold_samples = 0;
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
-        e.render_chunk(&mut l, &mut r, 0.0, &ps, false);
+        e.render_chunk(&mut l, &mut r, 0.0, &ps, false, 1.0);
         assert_eq!(e.keys[k].hold_samples, 64);
     }
 

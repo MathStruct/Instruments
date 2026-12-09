@@ -18,6 +18,10 @@ use super::super::resonator::PAD;
 use super::super::tuning::{KeyTargets, key_cents_from};
 use super::model::{PhysicalMode, PhysicalModelData};
 
+/// Most longitudinal (phantom) modes per key (T-060), as the format's
+/// `phantom.max_modes` bound.
+pub const MAX_PHANTOM_MODES: usize = instruments_model_format::piano::MAX_PHANTOM_MODES;
+
 /// Everything rate-dependent the physical engine needs.
 #[derive(Debug, Clone)]
 pub struct PhysicalCoeffSet {
@@ -78,6 +82,8 @@ pub struct PhysicalCoeffSet {
     pub level_scale: [f64; KEYS],
     /// Samples after which a hammer contact ends whatever the force (`0.025 s`).
     pub max_contact_samples: u64,
+    /// The longitudinal (phantom) resonators (T-060).
+    pub phantom: PhantomCoeffs,
     /// The soundboard.
     pub board: BoardCoeffs,
 }
@@ -122,6 +128,77 @@ pub struct FfBank {
     pub im1: Vec<f32>,
     pub re2: Vec<f32>,
     pub im2: Vec<f32>,
+}
+
+/// The longitudinal (phantom) resonators of the bass (T-060), `f64` per key as the Julia
+/// reference's `PhantomBank`: the kept modes' trapezoidal coefficients, the DC blocker of the
+/// even-parity drive, and the compact slope table into the key's span of the string bank (bank
+/// index, 12-slot parity pair, weight `n · f₁ / f` of the tuned fundamental). Empty and inert
+/// when the model has no `[phantom]`.
+#[derive(Debug, Clone)]
+pub struct PhantomCoeffs {
+    /// Whether the model has `[phantom]`.
+    pub has_phantom: bool,
+    /// `1 − exp(−2π · dc_block_hz / f_s)`: the even drive's DC-block coefficient.
+    pub alpha_dc: f64,
+    /// Kept longitudinal modes (below `0.49 f_s`) per key.
+    pub n_modes: [u8; KEYS],
+    /// `θ = tan(π f / f_s)` of the kept longitudinal modes.
+    pub theta: Box<[[f64; MAX_PHANTOM_MODES]; KEYS]>,
+    /// Trapezoidal `a` of the kept longitudinal modes.
+    pub a: Box<[[f64; MAX_PHANTOM_MODES]; KEYS]>,
+    /// Trapezoidal `b`.
+    pub b: Box<[[f64; MAX_PHANTOM_MODES]; KEYS]>,
+    /// `c (1 + θ²)`: the drive's midpoint response to unit force.
+    pub drive: Box<[[f64; MAX_PHANTOM_MODES]; KEYS]>,
+    /// Radiated-force gain of each mode.
+    pub gain: Box<[[f64; MAX_PHANTOM_MODES]; KEYS]>,
+    /// 0: even (sum of squares), 1: odd (cross product).
+    pub parity: Box<[[u8; MAX_PHANTOM_MODES]; KEYS]>,
+    /// Keys that carry at least one kept longitudinal mode (compact list for the audio loop).
+    pub active_keys: Vec<u8>,
+    /// Regular `(p, q, s)` stride (`4`, `8`, or `12`) for the contiguous SIMD slope path, or `0`
+    /// to use the general compact slope table.
+    pub simd_stride: [u8; KEYS],
+    /// Each regular phantom key's contiguous slice inside the string bank's `u`.
+    pub simd_u_spans: [Range<usize>; KEYS],
+    /// Matching contiguous slice inside [`Self::simd_w`].
+    pub simd_w_spans: [Range<usize>; KEYS],
+    /// Contiguous `f32` slope weights for regular phantom keys (`0.0` on muted/above-cutoff/pad lanes).
+    pub simd_w: Vec<f32>,
+    /// Each key's span in the compact slope table (fallback when `simd_stride[k] == 0`).
+    pub slope_spans: [Range<usize>; KEYS],
+    /// Bank index of the driving transverse mode.
+    pub slope_mode_idx: Vec<u32>,
+    /// `n · f₁_tuned / f_tuned` of the driving transverse mode.
+    pub slope_weight: Vec<f64>,
+    /// `s · 4 + q · 2 + (partial mod 2)`, one of the 12 (string, polarisation, parity) slots.
+    pub slope_slot: Vec<u8>,
+}
+
+impl Default for PhantomCoeffs {
+    fn default() -> Self {
+        Self {
+            has_phantom: false,
+            alpha_dc: 0.0,
+            n_modes: [0; KEYS],
+            theta: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
+            a: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
+            b: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
+            drive: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
+            gain: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
+            parity: Box::new([[0; MAX_PHANTOM_MODES]; KEYS]),
+            active_keys: Vec::new(),
+            simd_stride: [0; KEYS],
+            simd_u_spans: std::array::from_fn(|_| 0..0),
+            simd_w_spans: std::array::from_fn(|_| 0..0),
+            simd_w: Vec::new(),
+            slope_spans: std::array::from_fn(|_| 0..0),
+            slope_mode_idx: Vec::new(),
+            slope_weight: Vec::new(),
+            slope_slot: Vec::new(),
+        }
+    }
 }
 
 /// The trapezoidal prewarped coefficient triple of `PhysicalPiano.coeff!` in `f64`:
@@ -205,6 +282,7 @@ impl Default for PhysicalCoeffSet {
             level_db: [0.0; KEYS],
             level_scale: [1.0; KEYS],
             max_contact_samples: 0,
+            phantom: PhantomCoeffs::default(),
             board: BoardCoeffs::default(),
         }
     }
@@ -272,8 +350,35 @@ impl PhysicalCoeffSet {
             level_db: [0.0; KEYS],
             level_scale: [1.0; KEYS],
             max_contact_samples: (0.025 * fs).ceil() as u64,
+            phantom: PhantomCoeffs::default(),
             board: BoardCoeffs::default(),
         };
+
+        // T-060: the longitudinal (phantom) resonators' slope table is collected during the
+        // key loop below, from the tuned frequencies. Only keys with kept resonators get
+        // entries; the transverse cutoff is `min(max_partial_hz, 0.24 f_s)`.
+        let f_nl = model
+            .phantom
+            .as_ref()
+            .map_or(f64::INFINITY, |ph| ph.max_partial_hz.min(0.24 * fs));
+        let mut phantom_n = [0usize; KEYS];
+        if let Some(ph) = &model.phantom {
+            for (k, modes) in ph.keys.iter().take(KEYS).enumerate() {
+                phantom_n[k] = modes
+                    .iter()
+                    .filter(|m| m.freq_hz < 0.49 * fs)
+                    .take(MAX_PHANTOM_MODES)
+                    .count();
+            }
+        }
+        let mut slope_mode_idx: Vec<u32> = Vec::new();
+        let mut slope_weight: Vec<f64> = Vec::new();
+        let mut slope_slot: Vec<u8> = Vec::new();
+        let mut slope_spans: [Range<usize>; KEYS] = std::array::from_fn(|_| 0..0);
+        let mut simd_stride = [0u8; KEYS];
+        let mut simd_u_spans: [Range<usize>; KEYS] = std::array::from_fn(|_| 0..0);
+        let mut simd_w_spans: [Range<usize>; KEYS] = std::array::from_fn(|_| 0..0);
+        let mut simd_w: Vec<f32> = Vec::new();
 
         for (k, key) in model.keys.iter().enumerate() {
             // The tuning: the target's cents on the recorded fundamental, the external target's
@@ -319,10 +424,30 @@ impl PhysicalCoeffSet {
 
             // A missing fit is inferred from this string's vertical partials once per build.
             let mut stiffness = [None; MAX_STRINGS];
-            let mut i = set.spans[k].start;
+            // T-060: this key's entries in the compact slope table (only when it carries
+            // kept longitudinal resonators).
+            let slope = phantom_n[k] > 0;
+            let slope_start = slope_mode_idx.len();
+            let key_span_start = set.spans[k].start;
+            let key_span_len = set.spans[k].len();
+            let ns_k = usize::from(key.n_strings);
+            let mut regular = slope && (1..=3).contains(&ns_k);
+            let mut last_slope_rel = 0usize;
+            let mut any_slope_mode = false;
+            let mut f1 = [[0.0f64; 2]; MAX_STRINGS];
+            let mut i = key_span_start;
             for mode in &key.modes {
                 if mode.freq_hz >= 0.49 * fs {
                     continue;
+                }
+                if regular {
+                    let rel = i - key_span_start;
+                    let expected = usize::from(mode.partial - 1) * (2 * ns_k)
+                        + usize::from(mode.pol_idx) * ns_k
+                        + usize::from(mode.string_idx);
+                    if rel != expected {
+                        regular = false;
+                    }
                 }
                 let s = usize::from(mode.string_idx);
                 let local = |field: StringField| {
@@ -357,6 +482,20 @@ impl PhysicalCoeffSet {
                 if muted {
                     i += 1;
                     continue;
+                }
+                if slope {
+                    let q = usize::from(mode.pol_idx);
+                    if mode.partial == 1 {
+                        f1[s][q] = tuned;
+                    }
+                    let f1_sq = f1[s][q];
+                    if f1_sq > 0.0 && tuned < f_nl {
+                        slope_mode_idx.push(i as u32);
+                        slope_weight.push(f64::from(mode.partial) * f1_sq / tuned);
+                        slope_slot.push((s * 4 + q * 2 + usize::from(mode.partial & 1)) as u8);
+                        last_slope_rel = i - key_span_start;
+                        any_slope_mode = true;
+                    }
                 }
                 let theta = (PI * tuned / fs).tan();
                 let sustain_s = (sustain_k * local(StringField::Sustain)).max(1e-6);
@@ -394,8 +533,39 @@ impl PhysicalCoeffSet {
                 set.gs_damped[k] += cd * gamma * gamma;
                 i += 1;
             }
+            if slope {
+                slope_spans[k] = slope_start..slope_mode_idx.len();
+                if regular && any_slope_mode {
+                    let chunk = if ns_k == 3 { 12 } else { 16 };
+                    let padded = (last_slope_rel + 1).div_ceil(chunk) * chunk;
+                    if padded <= key_span_len {
+                        let w_start = simd_w.len();
+                        simd_w.resize(w_start + padded, 0.0);
+                        for idx in slope_start..slope_mode_idx.len() {
+                            let rel = slope_mode_idx[idx] as usize - key_span_start;
+                            simd_w[w_start + rel] = slope_weight[idx] as f32;
+                        }
+                        simd_stride[k] = (4 * ns_k) as u8;
+                        simd_u_spans[k] = key_span_start..(key_span_start + padded);
+                        simd_w_spans[k] = w_start..(w_start + padded);
+                    }
+                }
+            }
         }
 
+        set.phantom = phantom_coeffs(
+            model.phantom.as_ref(),
+            fs,
+            &phantom_n,
+            simd_stride,
+            simd_u_spans,
+            simd_w_spans,
+            simd_w,
+            slope_spans,
+            slope_mode_idx,
+            slope_weight,
+            slope_slot,
+        );
         set.board = board_coeffs(&model.soundboard, fs);
         set
     }
@@ -417,6 +587,65 @@ fn estimated_b(modes: &[PhysicalMode], string: u8) -> f64 {
     } else {
         0.0
     }
+}
+
+/// The longitudinal (phantom) resonators' coefficients (T-060), the Rust counterpart of the
+/// Julia reference's `PhantomBank`: the kept modes' (below `0.49 f_s`) trapezoidal triples in
+/// `f64`, the DC blocker's coefficient, and the compact slope table collected by
+/// [`PhysicalCoeffSet::build`]. Neutral (empty) when the model has no `[phantom]`.
+#[allow(clippy::too_many_arguments)]
+fn phantom_coeffs(
+    phantom: Option<&super::model::PhantomModelData>,
+    fs: f64,
+    phantom_n: &[usize; KEYS],
+    simd_stride: [u8; KEYS],
+    simd_u_spans: [Range<usize>; KEYS],
+    simd_w_spans: [Range<usize>; KEYS],
+    simd_w: Vec<f32>,
+    slope_spans: [Range<usize>; KEYS],
+    slope_mode_idx: Vec<u32>,
+    slope_weight: Vec<f64>,
+    slope_slot: Vec<u8>,
+) -> PhantomCoeffs {
+    let mut out = PhantomCoeffs {
+        simd_stride,
+        simd_u_spans,
+        simd_w_spans,
+        simd_w,
+        slope_spans,
+        slope_mode_idx,
+        slope_weight,
+        slope_slot,
+        ..PhantomCoeffs::default()
+    };
+    let Some(ph) = phantom else {
+        return out;
+    };
+    let h = 1.0 / fs;
+    out.has_phantom = true;
+    out.alpha_dc = 1.0 - (-2.0 * PI * ph.dc_block_hz / fs).exp();
+    for (k, modes) in ph.keys.iter().take(KEYS).enumerate() {
+        out.n_modes[k] = phantom_n[k] as u8;
+        if phantom_n[k] > 0 {
+            out.active_keys.push(k as u8);
+        }
+        for (r, m) in modes
+            .iter()
+            .filter(|m| m.freq_hz < 0.49 * fs)
+            .take(MAX_PHANTOM_MODES)
+            .enumerate()
+        {
+            let theta = (PI * m.freq_hz / fs).tan();
+            let (a, b, c) = coeff_trapezoid(theta, h, m.sigma);
+            out.theta[k][r] = theta;
+            out.a[k][r] = a;
+            out.b[k][r] = b;
+            out.drive[k][r] = c * (1.0 + theta * theta);
+            out.gain[k][r] = m.gain;
+            out.parity[k][r] = m.parity as u8;
+        }
+    }
+    out
 }
 
 /// The soundboard's coefficients (`PhysicalPiano.BoardBank`): modes below `0.49 f_s`, the low
@@ -545,8 +774,8 @@ mod tests {
 
     fn model() -> PhysicalModelData {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5-physical/2026-12-08");
-        PhysicalModelData::new(&instruments_model_format::piano::PianoModelV7::load(&dir).unwrap())
+            .join("../../models/piano/salamander-c5-physical/2026-12-09");
+        PhysicalModelData::new(&instruments_model_format::piano::PianoModelV8::load(&dir).unwrap())
             .unwrap()
     }
 

@@ -1,7 +1,8 @@
-//! The piano model file, `format = "piano-modal"`, `format_version = 7`, supporting both
+//! The piano model file, `format = "piano-modal"`, `format_version = 8`, supporting both
 //! `model = "measured-modal"` (T-015, v2: T-042, v3: T-050, v4: T-035, v5: T-063, v6: T-057)
 //! and `model = "physical"` (T-058 / T-067: coupled physical strings, nonlinear hammer, passive
-//! modal soundboard, optional refitted parametric knock and mechanical noises;
+//! modal soundboard, optional refitted parametric knock and mechanical noises; T-060 / v8: the
+//! optional `[phantom]` longitudinal modes of the bass;
 //! `docs/architecture/piano-model-file.md`).
 //!
 //! The Julia writer (`InstrumentsTraining.PianoModelFile`) applies the same checks; keep the two
@@ -19,7 +20,7 @@ use crate::{Error, GOLDEN_FILE, MANIFEST_FILE, MODEL_FILE, Result};
 /// The format name this module reads.
 pub const FORMAT: &str = "piano-modal";
 /// The only `format_version` this module reads.
-pub const FORMAT_VERSION: i64 = 7;
+pub const FORMAT_VERSION: i64 = 8;
 /// Upper bound of `below_first_layer_db_per_velocity` and `attack.below_first_db_per_velocity`.
 pub const MAX_BELOW_FIRST_DB_PER_VELOCITY: f64 = 10.0;
 /// Upper bound of the tilt's slope (dB per octave per velocity step; T-035's fit: at most 0.33).
@@ -36,6 +37,12 @@ pub const MAX_ATTACK_DB: f32 = 60.0;
 pub const MODEL_MEASURED: &str = "measured-modal";
 /// `model` value for the physical piano.
 pub const MODEL_PHYSICAL: &str = "physical";
+/// `phantom.kind`: the longitudinal modes of the bass strings (T-060).
+pub const PHANTOM_KIND: &str = "longitudinal_modes";
+/// Most phantom modes per key (`phantom.max_modes`, T-060).
+pub const MAX_PHANTOM_MODES: usize = 8;
+/// Highest `phantom.dc_block_hz` (T-060).
+pub const MAX_PHANTOM_DC_BLOCK_HZ: f64 = 100.0;
 /// Backward-compatible alias for [`MODEL_MEASURED`].
 pub const MODEL_KIND: &str = MODEL_MEASURED;
 /// The excitation of `measured-modal`: the strike spread over a hammer contact (T-042).
@@ -49,7 +56,7 @@ pub const KEYS: usize = 88;
 /// Maximum strings per key for a physical piano.
 pub const MAX_PHYSICAL_STRINGS: usize = 3;
 
-/// `manifest.toml` of a v7 piano model. Unknown fields are refused.
+/// `manifest.toml` of a v8 piano model. Unknown fields are refused.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PianoManifest {
     /// `"piano-modal"`.
@@ -152,6 +159,9 @@ pub struct PhysicalManifest {
     pub velocity: VelocitySpec,
     /// Bridge admittance and broadband continuum radiation `[bridge]`.
     pub bridge: BridgeSpec,
+    /// The longitudinal modes of the bass `[phantom]` (T-060), present exactly when the file
+    /// has the `phantom.*` tensors.
+    pub phantom: Option<PhantomSpec>,
 }
 
 /// `[velocity]` for `model = "physical"`: `v_H = v_min * (v_max / v_min)^((vel/127)^gamma)`.
@@ -174,6 +184,20 @@ pub struct BridgeSpec {
     pub y0: f64,
     /// Broadband direct bridge-to-mic gain per channel.
     pub direct_gain: Vec<f64>,
+}
+
+/// `[phantom]` for `model = "physical"` (T-060): the longitudinal modes of the bass strings.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhantomSpec {
+    /// `"longitudinal_modes"`.
+    pub kind: String,
+    /// R: most phantom modes per key, 1..=[`MAX_PHANTOM_MODES`].
+    pub max_modes: usize,
+    /// Transverse partials below this frequency drive the longitudinal resonators (Hz).
+    pub max_partial_hz: f64,
+    /// The even-parity drive is DC-blocked at this frequency (Hz).
+    pub dc_block_hz: f64,
 }
 
 #[derive(Deserialize)]
@@ -236,6 +260,8 @@ struct RawPhysicalManifest {
     coupled_soundboard_modes: usize,
     velocity: VelocitySpec,
     bridge: BridgeSpec,
+    #[serde(default)]
+    phantom: Option<PhantomSpec>,
     damper: Damper,
     license: String,
     sources: Vec<Source>,
@@ -547,6 +573,7 @@ pub struct PhysicalModel {
     soundboard_sigma: Array<f32>,
     soundboard_bridge_mu: Array<f32>,
     soundboard_out_gain: Array<f32>,
+    phantom: Option<PhantomModel>,
 }
 
 impl PhysicalModel {
@@ -618,6 +645,48 @@ impl PhysicalModel {
     pub fn soundboard_out_gain(&self) -> &Array<f32> {
         &self.soundboard_out_gain
     }
+    /// The `[phantom]` tensors (T-060), present exactly when the manifest has `[phantom]`.
+    pub fn phantom(&self) -> Option<&PhantomModel> {
+        self.phantom.as_ref()
+    }
+}
+
+/// The `[phantom]` tensors of a `physical` model (T-060): the longitudinal modes of the bass.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhantomModel {
+    spec: PhantomSpec,
+    n_modes: Array<u8>,
+    freq_hz: Array<f32>,
+    sigma: Array<f32>,
+    gain: Array<f32>,
+    parity: Array<u8>,
+}
+
+impl PhantomModel {
+    /// The manifest's `[phantom]` spec.
+    pub fn spec(&self) -> &PhantomSpec {
+        &self.spec
+    }
+    /// `phantom.n_modes` [K]: longitudinal modes per key (`0..=max_modes`).
+    pub fn n_modes(&self) -> &Array<u8> {
+        &self.n_modes
+    }
+    /// `phantom.freq_hz` [K, R]: longitudinal mode frequencies (Hz).
+    pub fn freq_hz(&self) -> &Array<f32> {
+        &self.freq_hz
+    }
+    /// `phantom.sigma` [K, R]: longitudinal mode decay rates (1/s).
+    pub fn sigma(&self) -> &Array<f32> {
+        &self.sigma
+    }
+    /// `phantom.gain` [K, R]: longitudinal mode output gains.
+    pub fn gain(&self) -> &Array<f32> {
+        &self.gain
+    }
+    /// `phantom.parity` [K, R]: 0 even, 1 odd.
+    pub fn parity(&self) -> &Array<u8> {
+        &self.parity
+    }
 }
 
 /// Model-kind-specific validated tensors.
@@ -627,10 +696,10 @@ pub enum ModelData {
     Physical(Box<PhysicalModel>),
 }
 
-/// A validated v7 piano model (`measured-modal` or `physical`). Indices are 0-based: key `k` is
+/// A validated v8 piano model (`measured-modal` or `physical`). Indices are 0-based: key `k` is
 /// MIDI `21 + k`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PianoModelV7 {
+pub struct PianoModelV8 {
     manifest: PianoManifest,
     has_damper: Array<u8>,
     n_partials: Array<u16>,
@@ -646,7 +715,7 @@ fn read(path: PathBuf) -> Result<Vec<u8>> {
 }
 
 /// Parses a manifest: first the format, version and model kind (so an old file gets a clear
-/// message), then the full v7 schema for that kind, then the field values.
+/// message), then the full v8 schema for that kind, then the field values.
 pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
     let table: toml::Table = toml::from_str(text).map_err(Error::Manifest)?;
     match table.get("format_version").and_then(|v| v.as_integer()) {
@@ -699,6 +768,11 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
             }
         }
         Some(MODEL_PHYSICAL) => {
+            // The `[phantom]` table's fields first, so its schema errors name it (as the Julia
+            // writer's `check_fields` does); serde's own refusal is the backstop.
+            if let Some(t) = table.get("phantom") {
+                check_phantom_fields(t)?;
+            }
             let raw: RawPhysicalManifest = toml::from_str(text).map_err(Error::Manifest)?;
             PianoManifest {
                 format: raw.format,
@@ -719,6 +793,7 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
                     coupled_soundboard_modes: raw.coupled_soundboard_modes,
                     velocity: raw.velocity,
                     bridge: raw.bridge,
+                    phantom: raw.phantom,
                 }),
                 damper: raw.damper,
                 license: raw.license,
@@ -746,6 +821,28 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
 
 fn nonempty(s: &str) -> bool {
     !s.trim().is_empty()
+}
+
+/// The `[phantom]` table's own fields (`check_fields` of the Julia writer): only the four known
+/// keys, all of them required.
+fn check_phantom_fields(value: &toml::Value) -> Result<()> {
+    let Some(t) = value.as_table() else {
+        return invalid!("phantom must be a table");
+    };
+    for key in t.keys() {
+        if !matches!(
+            key.as_str(),
+            "kind" | "max_modes" | "max_partial_hz" | "dc_block_hz"
+        ) {
+            return invalid!("unknown field `phantom.{key}`");
+        }
+    }
+    for field in ["kind", "max_modes", "max_partial_hz", "dc_block_hz"] {
+        if !t.contains_key(field) {
+            return invalid!("missing field `phantom.{field}`");
+        }
+    }
+    Ok(())
 }
 
 fn finite_pos(x: f64) -> bool {
@@ -881,6 +978,35 @@ fn check_manifest(m: &PianoManifest) -> Result<()> {
             {
                 return invalid!("bridge.direct_gain must have one finite value per channel");
             }
+            if let Some(spec) = &pm.phantom {
+                if spec.kind != PHANTOM_KIND {
+                    return invalid!(
+                        "phantom.kind must be \"{PHANTOM_KIND}\", got {:?}",
+                        spec.kind
+                    );
+                }
+                if !(1..=MAX_PHANTOM_MODES).contains(&spec.max_modes) {
+                    return invalid!(
+                        "phantom.max_modes must be an integer in 1..={MAX_PHANTOM_MODES}, got {}",
+                        spec.max_modes
+                    );
+                }
+                let nyquist = f64::from(m.reference_rate_hz) / 2.0;
+                if !(spec.max_partial_hz.is_finite()
+                    && spec.max_partial_hz > 0.0
+                    && spec.max_partial_hz < nyquist)
+                {
+                    return invalid!("phantom.max_partial_hz must be finite and in (0, {nyquist})");
+                }
+                if !(spec.dc_block_hz.is_finite()
+                    && spec.dc_block_hz > 0.0
+                    && spec.dc_block_hz <= MAX_PHANTOM_DC_BLOCK_HZ)
+                {
+                    return invalid!(
+                        "phantom.dc_block_hz must be finite and in (0, {MAX_PHANTOM_DC_BLOCK_HZ}]"
+                    );
+                }
+            }
         }
     }
 
@@ -1014,6 +1140,15 @@ const NOISE_TABLES: [&str; 6] = [
     "noise.pedal_up_power_db",
     "noise.pedal_breath_excite_db",
 ];
+
+/// The `[phantom]` tensors (T-060), present exactly when the manifest has `[phantom]`.
+const PHANTOM_TENSORS: [&str; 5] = [
+    "phantom.n_modes",
+    "phantom.freq_hz",
+    "phantom.sigma",
+    "phantom.gain",
+    "phantom.parity",
+];
 const MAX_NOISE_DB: f32 = 60.0;
 
 /// `curve.<name>.knots` / `curve.<name>.values` → (name, part).
@@ -1024,7 +1159,7 @@ fn curve_part(tensor: &str) -> Option<(&str, &str)> {
     (ok && (part == "knots" || part == "values")).then_some((name, part))
 }
 
-impl PianoModelV7 {
+impl PianoModelV8 {
     /// Loads and validates `dir/manifest.toml` and `dir/model.safetensors`. Also checks that the
     /// manifest has a `[golden]` table exactly when `dir/golden.safetensors` exists.
     pub fn load(dir: &Path) -> Result<Self> {
@@ -1048,6 +1183,7 @@ impl PianoModelV7 {
             return invalid!("the manifest's [tensors] table does not match {MODEL_FILE}");
         }
         let phys = m.is_physical();
+        let phantom_on = m.physical().is_some_and(|pm| pm.phantom.is_some());
         let tables: &[&str] = if phys {
             &PHYSICAL_TABLES
         } else {
@@ -1059,7 +1195,11 @@ impl PianoModelV7 {
             &ATTACK_TABLES_MEASURED
         };
         for name in file.names() {
-            if ATTACK_TABLES_PHYSICAL.contains(&name) {
+            if PHANTOM_TENSORS.contains(&name) {
+                if !phantom_on {
+                    return invalid!("{MODEL_FILE}: unexpected tensor `{name}`");
+                }
+            } else if ATTACK_TABLES_PHYSICAL.contains(&name) {
                 if m.attack.is_none() {
                     return invalid!(
                         "{MODEL_FILE}: tensor `{name}` without [attack] in the manifest"
@@ -1146,6 +1286,21 @@ impl PianoModelV7 {
             }
             ManifestKind::Physical(pm) => {
                 let nm = Some(pm.soundboard_modes);
+                let phantom = pm
+                    .phantom
+                    .as_ref()
+                    .map(|spec| -> Result<PhantomModel> {
+                        let r = Some(spec.max_modes);
+                        Ok(PhantomModel {
+                            spec: spec.clone(),
+                            n_modes: file.take::<u8>("phantom.n_modes", &[k])?,
+                            freq_hz: file.take::<f32>("phantom.freq_hz", &[k, r])?,
+                            sigma: file.take::<f32>("phantom.sigma", &[k, r])?,
+                            gain: file.take::<f32>("phantom.gain", &[k, r])?,
+                            parity: file.take::<u8>("phantom.parity", &[k, r])?,
+                        })
+                    })
+                    .transpose()?;
                 ModelData::Physical(Box::new(PhysicalModel {
                     n_strings: file.take("key.n_strings", &[k])?,
                     modal_mass_kg: file.take("key.modal_mass_kg", &[k])?,
@@ -1164,6 +1319,7 @@ impl PianoModelV7 {
                     soundboard_sigma: file.take("soundboard.sigma", &[nm])?,
                     soundboard_bridge_mu: file.take("soundboard.bridge_mu", &[nm])?,
                     soundboard_out_gain: file.take("soundboard.out_gain", &[c, nm, Some(2)])?,
+                    phantom,
                 }))
             }
         };
@@ -1621,6 +1777,64 @@ impl PianoModelV7 {
         if !dp.soundboard_out_gain.data().iter().all(|x| x.is_finite()) {
             return invalid!("soundboard.out_gain must be finite");
         }
+        if let Some(spec) = &pm.phantom {
+            let Some(ph) = &dp.phantom else {
+                return invalid!("missing phantom tensors");
+            };
+            let r = spec.max_modes;
+            for k in 0..KEYS {
+                let n = usize::from(ph.n_modes.at(&[k]));
+                if n > r {
+                    return invalid!(
+                        "phantom.n_modes at key {} must be in 0..={r}, got {n}",
+                        usize::from(FIRST_MIDI) + k
+                    );
+                }
+                for rr in 0..r {
+                    let at = || {
+                        format!(
+                            "key {}, phantom mode {}",
+                            usize::from(FIRST_MIDI) + k,
+                            rr + 1
+                        )
+                    };
+                    if rr < n {
+                        let f = ph.freq_hz.at(&[k, rr]);
+                        if !(f > 0.0 && f64::from(f) < nyquist) {
+                            return invalid!(
+                                "phantom.freq_hz at {} is {f}; must be in (0, {nyquist})",
+                                at()
+                            );
+                        }
+                        let sigma = ph.sigma.at(&[k, rr]);
+                        if !(sigma.is_finite() && sigma > 0.0) {
+                            return invalid!("phantom.sigma at {} must be finite and > 0", at());
+                        }
+                        let gain = ph.gain.at(&[k, rr]);
+                        if !(gain.is_finite() && gain >= 0.0) {
+                            return invalid!("phantom.gain at {} must be finite and >= 0", at());
+                        }
+                        if ph.parity.at(&[k, rr]) > 1 {
+                            return invalid!("phantom.parity at {} must be 0 or 1", at());
+                        }
+                    } else {
+                        for (name, bad) in [
+                            ("phantom.freq_hz", ph.freq_hz.at(&[k, rr]) != 0.0),
+                            ("phantom.sigma", ph.sigma.at(&[k, rr]) != 0.0),
+                            ("phantom.gain", ph.gain.at(&[k, rr]) != 0.0),
+                            ("phantom.parity", ph.parity.at(&[k, rr]) != 0),
+                        ] {
+                            if bad {
+                                return invalid!(
+                                    "{name} at {} (beyond n_modes) must be zero",
+                                    at()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -1742,7 +1956,7 @@ pub struct GoldenEvent {
     pub velocity: f32,
 }
 
-/// Validated golden vectors of a v7 piano model.
+/// Validated golden vectors of a v8 piano model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PianoGolden {
     spec: GoldenSpec,
@@ -1760,7 +1974,7 @@ const GOLDEN_TENSORS: [&str; 5] = [
 
 impl PianoGolden {
     /// Loads and validates `dir/golden.safetensors` against `model`'s manifest.
-    pub fn load(dir: &Path, model: &PianoModelV7) -> Result<Self> {
+    pub fn load(dir: &Path, model: &PianoModelV8) -> Result<Self> {
         Self::from_bytes(&read(dir.join(GOLDEN_FILE))?, model.manifest())
     }
 
@@ -1816,7 +2030,7 @@ impl PianoGolden {
                 );
             }
             let note = matches!(kind, EventKind::NoteOn | EventKind::NoteOff);
-            if note && PianoModelV7::key_index(ky).is_none() {
+            if note && PianoModelV8::key_index(ky).is_none() {
                 return invalid!("{GOLDEN_FILE}: event {} has key {ky}", i + 1);
             }
             if kind == EventKind::NoteOn && !(vel.is_finite() && vel > 0.0 && vel <= 127.0) {

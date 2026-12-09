@@ -362,3 +362,11 @@ under `data/t051/smoke/`.
 - **t058_soundboard.csv** — the 334 tuned modal soundboard resonators (`f_hz`, `sigma`, `bridge_mu`, `out_re1`, `out_im1`, `out_re2`, `out_im2`).
 - **t058_eval.csv** and **t058_summary.md** — side-by-side evaluation of `v6`, `physical`, and `physical_knock` (D5 refitted broadband knock) across all 30 sampled keys × 6 layers × 2 mics against Salamander recordings and T-012's radiation targets (a)/(b).
 - **t058_physical.png** — 4-panel summary plot (hammer curves, low-frequency bridge admittance, stereo radiation vs T-012 targets, and model error comparison).
+
+## T-060 — Bass longitudinal phantom partials
+
+Produced by `training/scripts/t060_phantom.jl fit | eval | render` (CC BY 4.0, fitted on Salamander Grand Piano V3 bass keys `A0–F#2` × `v4, v8, v12, v16` only):
+
+- **t060_phantom.toml** — fitted 4-mode parity-split longitudinal resonator table (`odd, even, odd, even`, `max_partial_hz = 5000 Hz`, `dc_block_hz = 15 Hz`) interpolated across the 24 copper-wound bass keys `A0–G#2` (MIDI 21–44, with gentle taper on `G2–G#2`), loaded by `t058_physical.jl export` into format v8 `salamander-c5-physical`.
+- **t060_keys.csv** — per-key longitudinal frequencies (`f1..f4`, Hz), dampings (`s1..s4`, 1/s), and bridge-force coupling gains (`g1..g4`) for MIDI 21–44.
+- **t060_eval.csv** & **t060_summary.md** — side-by-side clean non-transverse even & odd phantom partial MAE (dB), transverse partial MAE, `v16` top phantom level, and `v16 − v4` quadratic growth ratio comparing Salamander recordings, linear physical (`T-058`/`T-067`), and physical + phantom (`T-060`).

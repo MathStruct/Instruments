@@ -25,7 +25,7 @@ use instruments_demos::{
     CEILING_DBFS, GAIN_DB, SAMPLE_RATE, SET, compose, midi, render, render_score, wav,
 };
 use instruments_dsp::{Event, PianoEngine, Processor, db_to_gain};
-use instruments_model_format::piano::PianoModelV7;
+use instruments_model_format::piano::PianoModelV8;
 use instruments_piano::shape_velocity;
 
 fn main() -> ExitCode {
@@ -188,12 +188,12 @@ fn render_all(args: &[String]) -> Result<(), String> {
 
 /// The model to play: the plugin's built-in one, or the directory given with `--model`
 /// (a format-v7 `measured-modal` or `physical` model).
-fn load_model(dir: Option<&Path>) -> Result<PianoModelV7, String> {
+fn load_model(dir: Option<&Path>) -> Result<PianoModelV8, String> {
     match dir {
         None => instruments_piano::model::model()
             .cloned()
             .map_err(|e| format!("model: {e:?}")),
-        Some(dir) => PianoModelV7::load(dir).map_err(|e| format!("{}: {e}", dir.display())),
+        Some(dir) => PianoModelV8::load(dir).map_err(|e| format!("{}: {e}", dir.display())),
     }
 }
 

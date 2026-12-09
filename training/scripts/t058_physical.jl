@@ -367,7 +367,7 @@ function calibrate_modal_mass!(specs, sb, law, levels)
 end
 
 function save_params(specs,sb,law,curves)
-    provenance = TOML.parsefile(joinpath(ROOT,"models/piano/salamander-c5/2026-12-08/manifest.toml"))["sources"]
+    provenance = TOML.parsefile(joinpath(ROOT,"models/piano/salamander-c5/2026-12-09/manifest.toml"))["sources"]
     params = Dict("license"=>"CC-BY-4.0","sources"=>provenance,"y0"=>sb.y0,"n_coupled"=>sb.n_coupled,
         "direct_gain"=>sb.direct_gain,"velocity_law"=>Dict("v_min"=>law.v_min,"v_max"=>law.v_max,"gamma"=>law.gamma),
         "curves"=>curves,"curve_midi"=>collect(21:108),"half_pedal_start"=>0.35,"half_pedal_end"=>0.65)
@@ -380,7 +380,21 @@ function save_params(specs,sb,law,curves)
     csvwrite(out("soundboard.csv"),(:f_hz,:sigma,:bridge_mu,:out_re1,:out_im1,:out_re2,:out_im2),
         [(f,sb.sigma[m],sb.bridge_mu[m],sb.out_re[1,m],sb.out_im[1,m],sb.out_re[2,m],sb.out_im[2,m]) for (m,f) in enumerate(sb.freq_hz)])
 end
-function load_physical()
+function load_phantom_toml(path = file("t060_phantom.toml"))
+    isfile(path) || return nothing
+    d = TOML.parsefile(path)
+    kt = Dict{Int, KeyPhantom}()
+    for entry in d["keys"]
+        kt[Int(entry["midi"])] = KeyPhantom(
+            Float64.(entry["freq_hz"]),
+            Float64.(entry["sigma"]),
+            Float64.(entry["gain"]),
+            Int.(entry["parity"]),
+        )
+    end
+    PhantomConfig(Float64(d["max_partial_hz"]), Float64(d["dc_block_hz"]), kt)
+end
+function load_physical(; with_phantom::Bool = false)
     p = TOML.parsefile(out("params.toml"))
     v = p["velocity_law"]; law = VelocityLaw(v["v_min"],v["v_max"],v["gamma"])
     br = rows("t058_soundboard.csv")
@@ -394,7 +408,8 @@ function load_physical()
             detune_cents=unpack(r.detune_cents),pol_detune_cents=number(r.pol_detune_cents),sigma_int=unpack(r.sigma_int),
             sigma_damped=unpack(r.sigma_damped),gamma_v=unpack(r.gamma_v),gamma_h_ratio=number(r.gamma_h_ratio),hammer=H)
     end
-    PhysicalPianoModel(keys,sb,law;half_pedal_start=p["half_pedal_start"],half_pedal_end=p["half_pedal_end"])
+    ph = with_phantom ? load_phantom_toml() : nothing
+    PhysicalPianoModel(keys,sb,law;half_pedal_start=p["half_pedal_start"],half_pedal_end=p["half_pedal_end"],phantom=ph)
 end
 
 function fit()
@@ -418,7 +433,7 @@ function fit()
 end
 
 function load_reference()
-    m = read_model(joinpath(ROOT,"models/piano/salamander-c5/2026-12-08"))
+    m = read_model(joinpath(ROOT,"models/piano/salamander-c5/2026-12-09"))
     t = m.tensors
     G = dropdims(t["partial.out_gain"];dims=4)
     A = RP.AttackTable(Int.(t["attack.keys"]),t["attack.band_hz"],m.manifest["attack"]["step_s"],t["attack.power_db"])
@@ -716,7 +731,28 @@ function physical_from_f32_tensors(t, manifest)
     )
     vel = manifest["velocity"]
     law = VelocityLaw(Float64(vel["v_min"]), Float64(vel["v_max"]), Float64(vel["gamma"]))
-    PhysicalPianoModel(keys, sb, law)
+    ph = nothing
+    if haskey(manifest, "phantom")
+        pm = manifest["phantom"]
+        nm = t["phantom.n_modes"]
+        pf = t["phantom.freq_hz"]
+        ps = t["phantom.sigma"]
+        pg = t["phantom.gain"]
+        pp = t["phantom.parity"]
+        kt = Dict{Int, KeyPhantom}()
+        for k in 1:88
+            n = Int(nm[k])
+            n == 0 && continue
+            kt[20 + k] = KeyPhantom(
+                Float64.(pf[k, 1:n]),
+                Float64.(ps[k, 1:n]),
+                Float64.(pg[k, 1:n]),
+                Int.(pp[k, 1:n]),
+            )
+        end
+        ph = PhantomConfig(Float64(pm["max_partial_hz"]), Float64(pm["dc_block_hz"]), kt)
+    end
+    PhysicalPianoModel(keys, sb, law; phantom = ph)
 end
 
 function interp_attack_db(velocities, keys_u8, power_db, slope_below, key, vel)
@@ -857,7 +893,7 @@ end
 
 function export_model()
     dir = sample_directory()
-    model = load_physical()
+    model = load_physical(; with_phantom = true)
     key_rows = rows("t058_keys.csv")
     noises_dir = joinpath(RESULTS, "t057_noises")
     noises_raw = read_model(noises_dir)
@@ -959,13 +995,39 @@ function export_model()
         "curve.cents_et.knots" => midi_knots,
         "curve.cents_et.values" => cents_et,
     )
+    if model.phantom !== nothing
+        ph = model.phantom
+        R = maximum(isempty(kp.freq_hz) ? 0 : length(kp.freq_hz) for kp in values(ph.keys); init = 0)
+        R > 0 || error("phantom config has no modes")
+        ph_n = zeros(UInt8, 88)
+        ph_f = zeros(Float32, 88, R)
+        ph_s = zeros(Float32, 88, R)
+        ph_g = zeros(Float32, 88, R)
+        ph_p = zeros(UInt8, 88, R)
+        for (midi, kp) in ph.keys
+            k = midi - 20
+            n = length(kp.freq_hz)
+            ph_n[k] = UInt8(n)
+            for r in 1:n
+                ph_f[k, r] = Float32(kp.freq_hz[r])
+                ph_s[k, r] = Float32(kp.sigma[r])
+                ph_g[k, r] = Float32(kp.gain[r])
+                ph_p[k, r] = UInt8(kp.parity[r])
+            end
+        end
+        tensors["phantom.n_modes"] = ph_n
+        tensors["phantom.freq_hz"] = ph_f
+        tensors["phantom.sigma"] = ph_s
+        tensors["phantom.gain"] = ph_g
+        tensors["phantom.parity"] = ph_p
+    end
     nm = noises_raw.manifest
     manifest = Dict{String,Any}(
         "format" => "piano-modal",
-        "format_version" => 7,
+        "format_version" => 8,
         "model" => "physical",
         "name" => "salamander-c5-physical",
-        "model_version" => "2026-12-08",
+        "model_version" => "2026-12-09",
         "units" => "SI",
         "reference_rate_hz" => FS,
         "keys" => Dict("first_midi" => 21, "count" => 88),
@@ -998,7 +1060,7 @@ function export_model()
         "fit" => Dict(
             "commit" => git_commit(),
             "julia_manifest_sha256" => file_sha(joinpath(ROOT, "training", "Manifest.toml")),
-            "tasks" => ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-067"],
+            "tasks" => ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-060", "T-067"],
         ),
         "golden" => Dict(
             "rate_hz" => FS,
@@ -1020,14 +1082,26 @@ function export_model()
             "pedal_breath_rise_s" => Float64(nm["pedal_breath_rise_s"]),
         ),
     )
+    if model.phantom !== nothing
+        ph = model.phantom
+        R = maximum(length(kp.freq_hz) for kp in values(ph.keys))
+        manifest["phantom"] = Dict(
+            "kind" => "longitudinal_modes",
+            "max_modes" => R,
+            "max_partial_hz" => ph.max_partial_hz,
+            "dc_block_hz" => ph.dc_block_hz,
+        )
+    end
 
-    println("Rendering 2.0 s physical golden vectors (25 events)...")
+    println("Rendering 2.0 s physical golden vectors (27 events, incl. bass ff phantom)...")
     f32_model = physical_from_f32_tensors(tensors, manifest)
     raw_ev = [
-        (0,     1, 21,  95.0),
+        (0,     1, 21, 124.0),
+        (2400,  1, 36, 120.0),
         (4800,  1, 48, 105.0),
         (4800,  1, 55,  80.0),
         (9600,  2, 21,   0.0),
+        (12000, 2, 36,   0.0),
         (14400, 1, 60, 110.0),
         (14460, 1, 60,  70.0),
         (19200, 5,  0,   0.5),
@@ -1062,7 +1136,7 @@ function export_model()
         "events.velocity" => ev_vel,
         "output" => golden_out,
     )
-    out_dir = joinpath(ROOT, "models", "piano", "salamander-c5-physical", "2026-12-08")
+    out_dir = joinpath(ROOT, "models", "piano", "salamander-c5-physical", "2026-12-09")
     mkpath(out_dir)
     write_piano_model(out_dir; tensors, manifest, golden)
     validate_piano_model(out_dir)
