@@ -37,7 +37,7 @@ fn repo_dir(relative: &str) -> PathBuf {
 }
 
 fn model_dir() -> PathBuf {
-    repo_dir("models/piano/salamander-c5-physical/2026-12-09")
+    repo_dir("models/piano/salamander-c5-physical/2026-12-10")
 }
 
 fn model() -> &'static (PianoModelV8, PianoGolden) {

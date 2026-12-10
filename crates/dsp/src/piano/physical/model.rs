@@ -349,7 +349,7 @@ mod tests {
 
     fn physical() -> PianoModelV8 {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5-physical/2026-12-09");
+            .join("../../models/piano/salamander-c5-physical/2026-12-10");
         PianoModelV8::load(&dir).unwrap()
     }
 

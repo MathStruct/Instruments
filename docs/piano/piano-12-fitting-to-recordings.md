@@ -83,6 +83,8 @@ The analysis gives good starting values, but they are fitted one effect at a tim
 
 Render MAESTRO MIDI (notes **and pedals**) through the fitted model and compare with the audio: spectrogram distances, but above all listening. This tests what isolated notes can't: overlapping notes, repeated notes, pedalling, sympathetic resonance.
 
+**Done for `model = "physical"` in [[t-061-fit-and-validate|T-061]]** (`InstrumentsTraining.PhysicalFit`, `training/scripts/t061_refine.jl`, model `models/piano/salamander-c5-physical/2026-12-10/`, validation scorecard [[t061-validation|T-061 validation]]): exact discrete reverse-mode adjoint of `PhysicalPiano`'s delta-form trapezoidal recurrence with Implicit Function Theorem hammer-contact differentiation, fitted strictly on 24 Salamander training keys × 6 layers (CC BY 4.0, holding out T-022's 5 frozen keys and 4 interior velocity layers) and validated on Salamander + 10-piece and 50-piece MAESTRO (CC BY-NC-SA 4.0, research only). Held-out MRSTFT dropped 7.52 → **6.20 dB** (5-key unseen 7.63 → **6.41 dB**), partial envelopes 7.91/9.09 → **5.66/6.50 dB**, 16-layer centroid MAE 376 → **164 cents** (Spearman $r$ **0.932** vs `measured-modal` 0.739), and 50-piece MAESTRO band MAE 6.05 → **5.02 dB** (`pedal_down` −2.46 → **−1.25 dB**, `soft_pedal` **−0.22 dB**, `restrike` **+0.01 dB**, `notes_8plus` **−1.17 dB**). Shipped plugin stays on `measured-modal` pending blinded listening in `data/t022/t061-2026-12-10/`.
+
 ## What in a recording makes the difference — and should it be modelled?
 
 | In the recording | Mechanism | Model it? |

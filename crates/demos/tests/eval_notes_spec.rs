@@ -29,7 +29,7 @@ fn root() -> PathBuf {
 
 fn physical_model() -> String {
     root()
-        .join("models/piano/salamander-c5-physical/2026-12-09")
+        .join("models/piano/salamander-c5-physical/2026-12-10")
         .to_str()
         .expect("a utf-8 repository path")
         .to_string()

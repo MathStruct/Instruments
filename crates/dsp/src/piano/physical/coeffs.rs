@@ -774,7 +774,7 @@ mod tests {
 
     fn model() -> PhysicalModelData {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5-physical/2026-12-09");
+            .join("../../models/piano/salamander-c5-physical/2026-12-10");
         PhysicalModelData::new(&instruments_model_format::piano::PianoModelV8::load(&dir).unwrap())
             .unwrap()
     }

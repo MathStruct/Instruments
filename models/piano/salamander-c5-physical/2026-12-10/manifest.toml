@@ -7,7 +7,7 @@ license = "CC-BY-4.0"
 max_partials = 60
 max_strings = 3
 model = "physical"
-model_version = "2026-12-09"
+model_version = "2026-12-10"
 name = "salamander-c5-physical"
 polarisations = 2
 reference_rate_hz = 48000
@@ -20,16 +20,16 @@ kind = "noise_bands"
 step_s = 0.01
 
 [bridge]
-direct_gain = [0.0007990135721667937, 0.0019092897557931045]
-y0 = 0.002
+direct_gain = [0.002860960102494269, 0.005041243048413276]
+y0 = 0.000758959889917966
 
 [damper]
 placeholder = false
 
 [fit]
-commit = "0683e13cba39d72a28cde0b8fd5c24d4917bd310"
+commit = "4d32ec7cf8c507c6c4f64fedd0ba7a431309150e"
 julia_manifest_sha256 = "d10a434766cc81aaa664429f62c757cf749b7a05963e7eb64728e27fa9000578"
-tasks = ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-060", "T-067"]
+tasks = ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-060", "T-067", "T-061"]
 
 [golden]
 block_sizes = [1, 64, 513]
@@ -220,6 +220,6 @@ dtype = "U16"
 shape = [88, 3]
 
 [velocity]
-gamma = 0.26
-v_max = 19.41089809170191
-v_min = 0.07727617717189729
+gamma = 0.5994437927264248
+v_max = 6.358813105322781
+v_min = 0.37690435478249995

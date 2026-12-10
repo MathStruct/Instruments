@@ -832,7 +832,7 @@ fn committed_v8_measured_model_loads_without_phantom() {
 
 #[test]
 fn committed_v8_physical_model_loads_with_phantom() {
-    let dir = repo_dir("models/piano/salamander-c5-physical/2026-12-09");
+    let dir = repo_dir("models/piano/salamander-c5-physical/2026-12-10");
     let m = PianoModelV8::load(&dir).expect("committed physical v8 model loads");
     assert_eq!(m.manifest().format_version, 8);
     let pm = m.manifest().physical().expect("physical manifest");

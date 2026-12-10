@@ -372,7 +372,7 @@ function smooth_log(vals::Vector{Float64})
     return exp.(out_lv)
 end
 
-function save_phantom_toml(path::String, key_table::Dict{Int, KeyPhantom})
+function save_phantom_toml(path::String, key_table::Dict{Int, KeyPhantom}; provenance=Dict())
     d = Dict{String, Any}(
         "kind" => "longitudinal_modes",
         "max_modes" => MAX_MODES,
@@ -389,6 +389,7 @@ function save_phantom_toml(path::String, key_table::Dict{Int, KeyPhantom})
             for midi in sort(collect(keys(key_table)))
         ],
     )
+    merge!(d,provenance)
     open(io -> TOML.print(io, d; sorted = true), path, "w")
 end
 
@@ -408,24 +409,22 @@ function load_phantom_config(path::String = out("phantom.toml"))
     return PhantomConfig(Float64(d["max_partial_hz"]), Float64(d["dc_block_hz"]), kt)
 end
 
-function fit()
-    dir = T058.sample_directory()
-    model = T058.load_physical()
+function fit_modes(model,dir,bass_keys)
     freqs = collect(rfftfreq(WIN_LEN, FS))
     Hff = ff_board_transfer(model.soundboard, freqs)
 
-    println("Fitting longitudinal phantom modes across $(length(BASS_MEASURED)) Salamander bass keys × $(length(EVAL_LAYERS)) layers...")
-    raw = Vector{NamedTuple}(undef, length(BASS_MEASURED))
-    Threads.@threads for idx in eachindex(BASS_MEASURED)
-        midi = BASS_MEASURED[idx]
+    println("Fitting longitudinal phantom modes across $(length(bass_keys)) Salamander bass keys × $(length(EVAL_LAYERS)) layers...")
+    raw = Vector{NamedTuple}(undef, length(bass_keys))
+    Threads.@threads for idx in eachindex(bass_keys)
+        midi = bass_keys[idx]
         raw[idx] = fit_one_key(model, dir, midi, Hff, freqs)
         @printf("  %-3s (MIDI %2d): f=[%.0f, %.0f, %.0f, %.0f] Hz | σ=[%.1f, %.1f, %.1f, %.1f] | g=[%.2e, %.2e, %.2e, %.2e]\n",
                 T058.note(midi), midi,
                 raw[idx].freq..., raw[idx].sigma..., raw[idx].gain...)
     end
 
-    # Smooth curves across the 8 sampled keys and interpolate across MIDI 21..44 (with taper on 43..44)
-    xs = Float64.(BASS_MEASURED)
+    # Smooth curves across the sampled keys and interpolate across MIDI 21..44 (with taper on 43..44)
+    xs = Float64.(bass_keys)
     sm_f = [smooth_log([r.freq[m] for r in raw]) for m in 1:MAX_MODES]
     sm_s = [smooth_log([r.sigma[m] for r in raw]) for m in 1:MAX_MODES]
     sm_g = [smooth_log([max(r.gain[m], 1e-6) for r in raw]) for m in 1:MAX_MODES]
@@ -443,6 +442,13 @@ function fit()
         key_table[midi] = KeyPhantom(f, s, g, copy(PARITIES))
     end
 
+    key_table
+end
+
+function fit()
+    dir = T058.sample_directory()
+    model = T058.load_physical()
+    key_table = fit_modes(model,dir,BASS_MEASURED)
     save_phantom_toml(out("phantom.toml"), key_table)
     open(out("keys.csv"), "w") do io
         println(io, "midi,note,n_modes,f1_hz,f2_hz,f3_hz,f4_hz,s1,s2,s3,s4,g1,g2,g3,g4")

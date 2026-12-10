@@ -299,7 +299,7 @@ pub mod testing {
             .get_or_init(|| {
                 super::PianoModelV8::load(
                     &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join("../../models/piano/salamander-c5-physical/2026-12-09"),
+                        .join("../../models/piano/salamander-c5-physical/2026-12-10"),
                 )
                 .ok()
             })

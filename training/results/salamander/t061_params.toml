@@ -1,0 +1,23 @@
+direct_gain = [0.002860960102494269, 0.005041243048413276]
+half_pedal_end = 0.65
+half_pedal_start = 0.35
+held_out_keys = [30, 51, 60, 69, 78]
+held_out_layers = [3, 6, 10, 14]
+license = "CC-BY-4.0"
+n_coupled = 11
+train_keys = [21, 24, 27, 33, 36, 39, 42, 45, 48, 54, 57, 63, 66, 72, 75, 81, 84, 87, 90, 93, 96, 99, 102, 105]
+train_layers = [1, 2, 4, 8, 12, 16]
+y0 = 0.000758959889917966
+
+[[sources]]
+attribution = "Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)"
+author = "Alexander Holm"
+license = "CC-BY-3.0"
+name = "Salamander Grand Piano V3"
+sha256 = "ae30854d2cb686f81dbfae3c0475173838b0053454feb28df0ec425fdc64ad1e"
+url = "https://sfzinstruments.github.io/pianos/salamander"
+
+[velocity_law]
+gamma = 0.5994437927264248
+v_max = 6.358813105322781
+v_min = 0.37690435478249995

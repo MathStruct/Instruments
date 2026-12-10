@@ -179,7 +179,7 @@ fn repo_dir(relative: &str) -> PathBuf {
 fn model() -> &'static PhysicalModelData {
     static M: OnceLock<PhysicalModelData> = OnceLock::new();
     M.get_or_init(|| {
-        let m = PianoModelV8::load(&repo_dir("models/piano/salamander-c5-physical/2026-12-09"))
+        let m = PianoModelV8::load(&repo_dir("models/piano/salamander-c5-physical/2026-12-10"))
             .expect("committed physical model loads");
         PhysicalModelData::new(&m).expect("engine layout")
     })

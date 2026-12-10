@@ -1336,7 +1336,7 @@ fn physical_v8_model_loads_and_refuses_invalid() {
 #[test]
 fn committed_physical_salamander_model_loads() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5-physical/2026-12-09");
+        .join("../../models/piano/salamander-c5-physical/2026-12-10");
     let m = PianoModelV8::load(&dir).expect("committed physical v8 model loads");
     let man = m.manifest();
     assert!(man.is_physical());

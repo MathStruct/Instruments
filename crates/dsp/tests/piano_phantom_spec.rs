@@ -1,6 +1,6 @@
 //! Spec-driven tests of T-060 (phantom partials in the bass): the longitudinal-mode physics
 //! of the format-v8 physical engine (`instruments_dsp`), the `set_phantom_amount` API, and the
-//! committed `salamander-c5-physical/2026-12-09` v8 model.
+//! committed `salamander-c5-physical/2026-12-10` v8 model.
 //!
 //! Written from the specification and the public API only, before the implementation exists:
 //! this file has not been compiled or executed. Numerical margins the specification does not
@@ -47,7 +47,7 @@ fn repo_dir(relative: &str) -> PathBuf {
 fn v8_model() -> &'static (PianoModelV8, PianoGolden) {
     static M: OnceLock<(PianoModelV8, PianoGolden)> = OnceLock::new();
     M.get_or_init(|| {
-        let dir = repo_dir("models/piano/salamander-c5-physical/2026-12-09");
+        let dir = repo_dir("models/piano/salamander-c5-physical/2026-12-10");
         let m = PianoModelV8::load(&dir).expect("committed physical v8 model loads");
         let g = PianoGolden::load(&dir, &m).expect("v8 golden vectors load");
         (m, g)

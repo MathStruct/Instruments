@@ -442,12 +442,12 @@ function load_reference()
         t["partial.damped_decay"],dropdims(t["partial.excite_db"];dims=4),complex.(G[:,:,:,:,1],G[:,:,:,:,2]),t["key.contact_s"],A)
 end
 
-function sample_directory()
+function sample_directory(marker="C4v8.wav")
     for root in (ROOT,joinpath(dirname(ROOT),"Instruments"))
         path = joinpath(root,"data/salamander")
         isdir(path) || continue
         for (dir,_,files) in walkdir(path)
-            "C4v8.wav" in files && return dir
+            marker in files && return dir
         end
     end
     error("Salamander WAVs missing from data/salamander and ../Instruments/data/salamander")
@@ -891,19 +891,21 @@ function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sampl
     Float32.(y)
 end
 
-function export_model()
-    dir = sample_directory()
-    model = load_physical(; with_phantom = true)
-    key_rows = rows("t058_keys.csv")
+function export_model(; dir=sample_directory(), model=load_physical(;with_phantom=true),
+        key_rows=rows("t058_keys.csv"), attack_keys=MEASURED, version="2026-12-09",
+        extra_tasks=String[],
+        out_dir=joinpath(ROOT,"models/piano/salamander-c5-physical",version))
+    issorted(attack_keys) && allunique(attack_keys) && !isempty(attack_keys) &&
+        issubset(attack_keys,MEASURED) || throw(ArgumentError("invalid attack fit grid"))
     noises_dir = joinpath(RESULTS, "t057_noises")
     noises_raw = read_model(noises_dir)
     bands = Float64.(noises_raw.tensors["noise.band_hz"])
     K_an = knock_analysis(bands)
 
-    println("Fitting D5 residual knock across 30 keys × 6 layers...")
+    println("Fitting D5 residual knock across $(length(attack_keys)) keys × $(length(LAYERS)) layers...")
     power_db = fill(-200.0f0, length(VELOCITIES), length(MEASURED), 2, length(bands), 51)
-    Threads.@threads for ki in eachindex(MEASURED)
-        key = MEASURED[ki]
+    Threads.@threads for key in attack_keys
+        ki = searchsortedfirst(MEASURED,key)
         freq = model.keys[key - 20].freq_hz[1, 1, :]
         for v in eachindex(VELOCITIES)
             x, fs = read_wav(joinpath(dir, "$(note(key))v$(LAYERS[v]).wav"))
@@ -924,6 +926,15 @@ function export_model()
                 power_db[v, ki, c, :, 51] .= -200.0f0
             end
         end
+    end
+
+    # All unmeasured keys use interpolation in dB, with constant extension at C8.
+    for key in setdiff(MEASURED,attack_keys)
+        lo = attack_keys[clamp(searchsortedlast(attack_keys,key),1,length(attack_keys))]
+        hi = attack_keys[clamp(searchsortedfirst(attack_keys,key),1,length(attack_keys))]
+        w = hi==lo ? 0.0 : (key-lo)/(hi-lo)
+        i,l,r = searchsortedfirst.(Ref(MEASURED),(key,lo,hi))
+        @views power_db[:,i,:,:,:] .= (1-w).*power_db[:,l,:,:,:] .+ w.*power_db[:,r,:,:,:]
     end
 
     S, Q, P = 3, 2, maximum(k.n_partials for k in model.keys)
@@ -1027,7 +1038,7 @@ function export_model()
         "format_version" => 8,
         "model" => "physical",
         "name" => "salamander-c5-physical",
-        "model_version" => "2026-12-09",
+        "model_version" => version,
         "units" => "SI",
         "reference_rate_hz" => FS,
         "keys" => Dict("first_midi" => 21, "count" => 88),
@@ -1060,7 +1071,7 @@ function export_model()
         "fit" => Dict(
             "commit" => git_commit(),
             "julia_manifest_sha256" => file_sha(joinpath(ROOT, "training", "Manifest.toml")),
-            "tasks" => ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-060", "T-067"],
+            "tasks" => ["T-006", "T-012", "T-035", "T-037", "T-038", "T-039", "T-057", "T-058", "T-060", "T-067", extra_tasks...],
         ),
         "golden" => Dict(
             "rate_hz" => FS,
@@ -1136,7 +1147,6 @@ function export_model()
         "events.velocity" => ev_vel,
         "output" => golden_out,
     )
-    out_dir = joinpath(ROOT, "models", "piano", "salamander-c5-physical", "2026-12-09")
     mkpath(out_dir)
     write_piano_model(out_dir; tensors, manifest, golden)
     validate_piano_model(out_dir)
