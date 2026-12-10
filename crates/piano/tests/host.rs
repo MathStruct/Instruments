@@ -376,7 +376,7 @@ fn parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 19);
+    assert_eq!(params.count(&handle), 30);
     let mut info = ParamInfoBuffer::new();
     for (index, id, name, min, max, default) in [
         (1, 2, b"String sustain".as_slice(), 0.25, 4.0, 1.0),
@@ -1358,7 +1358,7 @@ fn noise_parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 19);
+    assert_eq!(params.count(&handle), 30);
     let mut buffer = ParamInfoBuffer::new();
     for (index, id, name) in [
         (17, PARAM_RELEASE_NOISE, b"Key release noise".as_slice()),

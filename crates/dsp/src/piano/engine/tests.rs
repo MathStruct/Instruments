@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 
 use super::*;
-use crate::piano::exchange::{AudioExchange, SettingsRequests};
+use crate::piano::exchange::{AudioExchange, INCOMING_CAPACITY, SettingsRequests};
 use crate::piano::model::{KeyModel, Mode};
 
 #[cfg(debug_assertions)]
@@ -34,6 +34,8 @@ fn partial(frequency: f64) -> PianoEngine {
         excite_db: vec![0.0],
         tilt_db_per_velocity: vec![0.0],
         contact_s: vec![0.005],
+        component: vec![],
+        polarisation: vec![],
         partial: vec![1],
         breath_excite_db: Vec::new(),
     };
@@ -197,7 +199,7 @@ fn full_retire_ring_defers_the_swap_without_allocating_or_freeing() {
     let mut engine = partial(C4);
     let (audio, mut incoming, mut retired) = AudioExchange::new();
     engine.exchange = Some(audio);
-    for sustain in [2.0, 3.0] {
+    for sustain in [1.25, 1.5, 2.0, 3.0] {
         incoming
             .push(set(
                 &engine,
@@ -221,7 +223,8 @@ fn full_retire_ring_defers_the_swap_without_allocating_or_freeing() {
         .unwrap();
     block(&mut engine);
     assert_eq!(engine.set.settings.sustain, 3.0);
-    assert!(incoming.is_full());
+    // the set still waits in the ring (wait-free `rtrb`, review M1)
+    assert_eq!(incoming.slots(), INCOMING_CAPACITY - 1);
     retired.pop().unwrap();
     block(&mut engine);
     assert_eq!(engine.set.settings.sustain, 4.0);
@@ -249,7 +252,7 @@ fn segmented_host_block_keeps_the_same_coefficients_until_the_next_block() {
         }
     });
     assert_eq!(engine.set.settings, Settings::default());
-    assert!(incoming.is_full());
+    assert_eq!(incoming.slots(), INCOMING_CAPACITY - 1);
     assert!(retired.pop().is_err());
 
     block(&mut engine);
@@ -359,6 +362,8 @@ fn tilted(tilt: [f32; 4]) -> PianoEngine {
         excite_db: vec![-10.0, -14.0, -18.0, -22.0, 0.0, -2.0, -4.0, -6.0],
         tilt_db_per_velocity: tilt.to_vec(),
         contact_s: vec![0.002, 0.001],
+        component: vec![],
+        polarisation: vec![],
         partial: vec![1, 2, 3, 4],
         breath_excite_db: Vec::new(),
     };
@@ -874,3 +879,443 @@ fn non_finite_note_on_velocity_does_not_poison_engine_state() {
 }
 
 mod noises_spec;
+
+// ---------------------------------------------------------------------------------------------
+// T-029 review regressions (H1, H2, M2, M4, M5, M7)
+// ---------------------------------------------------------------------------------------------
+
+fn at_level(level: crate::piano::QualityLevel) -> Settings {
+    Settings {
+        quality: crate::piano::QualitySettings {
+            level,
+            custom: QualityProfile::ULTRA,
+        },
+        ..Settings::default()
+    }
+}
+
+/// The amplitude decay rate (1/s) between two consecutive 512-sample blocks of the test partial.
+fn decay_rate(a: &[[f32; 512]; 2], b: &[[f32; 512]; 2]) -> f64 {
+    let amp = |x: &[[f32; 512]; 2], i: usize| amplitude([x[0][i], x[1][i]]);
+    (amp(a, 0) / amp(b, 0)).ln() * RATE / 512.0
+}
+
+/// Review M1: the exchange is wait-free `rtrb` both ways. When several builds wait, the audio
+/// thread takes the newest in one pass and hands every superseded one (and the old current set)
+/// to the worker to free; a full ring refuses a further build (the worker keeps it) instead of
+/// replacing a queued one under the audio thread.
+#[test]
+fn the_newest_of_several_waiting_sets_wins() {
+    let mut engine = partial(C4);
+    let (audio, mut incoming, mut retired) = AudioExchange::new();
+    engine.exchange = Some(audio);
+    let with_sustain = |engine: &PianoEngine, sustain: f32| {
+        set(
+            engine,
+            Settings {
+                sustain,
+                ..Settings::default()
+            },
+        )
+    };
+    for sustain in [1.25, 1.5, 2.0] {
+        incoming.push(with_sustain(&engine, sustain)).unwrap();
+    }
+    block(&mut engine);
+    assert_eq!(engine.set.settings.sustain, 2.0);
+    let mut freed = 0;
+    while retired.pop().is_ok() {
+        freed += 1;
+    }
+    assert_eq!(freed, 3, "two superseded sets and the old current one");
+    for _ in 0..INCOMING_CAPACITY {
+        incoming.push(with_sustain(&engine, 3.0)).unwrap();
+    }
+    assert!(incoming.push(with_sustain(&engine, 4.0)).is_err());
+    block(&mut engine);
+    assert_eq!(engine.set.settings.sustain, 3.0);
+}
+
+/// Review H1: a layout swap silences what sounds but keeps the pedals, the keys that are down
+/// and the dampers the sostenuto holds. Afterwards a key released under the sustain pedal rings
+/// at the free (undamped) rate.
+#[test]
+fn layout_swap_keeps_the_pedals_and_the_keys_down() {
+    use crate::piano::QualityLevel;
+    let mut engine = partial(C4);
+    let (audio, mut incoming, _retired) = AudioExchange::new();
+    engine.exchange = Some(audio);
+    engine.event(Event::Sustain(1.0));
+    engine.event(Event::Soft(1.0));
+    engine.event(STRIKE); // C4 down
+    engine.event(Event::Sostenuto(true)); // catches C4
+    engine.keys[41].held = true; // D4 down (no modes in this model), not caught
+    block(&mut engine);
+    let age = engine.keys[39].hold_samples;
+    assert!(age > 0);
+    incoming
+        .push(set(&engine, at_level(QualityLevel::Low)))
+        .unwrap();
+    // the 20 ms fade-out, then the swap
+    for _ in 0..4 {
+        block(&mut engine);
+    }
+    assert_eq!(engine.set.quality, QualityProfile::LOW, "swapped");
+    assert_eq!(
+        engine.pedals(),
+        Pedals {
+            sustain: 1.0,
+            sostenuto: true,
+            soft: 1.0,
+        }
+    );
+    assert!(engine.keys[39].held && engine.keys[39].caught, "C4");
+    assert!(engine.keys[41].held && !engine.keys[41].caught, "D4");
+    assert!(engine.keys[39].hold_samples > age, "C4's age was reset");
+
+    // Sustain still down: C4 struck again and released rings at the free rate, not damped.
+    engine.event(Event::Sostenuto(false));
+    engine.event(STRIKE);
+    engine.event(Event::NoteOff { key: 60 });
+    assert!(engine.key_states().nth(39).unwrap().undamped);
+    block(&mut engine); // the hammer contact
+    let (a, b) = (block(&mut engine), block(&mut engine));
+    let rate = decay_rate(&a, &b);
+    assert!(
+        (rate / DECAY - 1.0).abs() < 0.05,
+        "released under the pedal: decay {rate}, free {DECAY}, damped {}",
+        2.0 * DECAY
+    );
+    // and lifting the pedal damps it
+    engine.event(Event::Sustain(0.0));
+    block(&mut engine);
+    let (a, b) = (block(&mut engine), block(&mut engine));
+    let rate = decay_rate(&a, &b);
+    assert!((rate / (2.0 * DECAY) - 1.0).abs() < 0.05, "up: {rate}");
+}
+
+/// Review H1: a swap to another engine rate (Off → 48 kHz cap at 96 kHz) keeps the keys down
+/// and rescales their ages to the new rate (release noises keep their length).
+#[test]
+fn rate_swap_keeps_held_keys_and_rescales_their_ages() {
+    use crate::piano::{EngineRateCap, QualityLevel};
+    let mut engine = partial(C4);
+    engine.prepare_settings(96_000.0, Settings::default(), None, None, None);
+    let (audio, mut incoming, _retired) = AudioExchange::new();
+    engine.exchange = Some(audio);
+    engine.event(Event::Sustain(1.0));
+    // D4 (no modes in this model) is down but silent, so the swap is immediate (no fade)
+    engine.keys[41].held = true;
+    block(&mut engine);
+    assert!(!engine.is_active());
+    assert_eq!(engine.keys[41].hold_samples, 512);
+    let capped = Settings {
+        quality: crate::piano::QualitySettings {
+            level: QualityLevel::Custom,
+            custom: QualityProfile {
+                engine_rate_cap: EngineRateCap::Hz48000,
+                ..QualityProfile::ULTRA
+            },
+        },
+        ..Settings::default()
+    };
+    incoming
+        .push(Box::new(CoeffSet::new(&engine.model, 96_000.0, &capped)))
+        .unwrap();
+    engine.begin_block();
+    assert_eq!(engine.engine_sample_rate(), 48_000.0);
+    assert!(engine.keys[41].held);
+    assert_eq!(engine.keys[41].hold_samples, 256);
+    assert_eq!(engine.pedals().sustain, 1.0);
+}
+
+/// Two-mode fixture (C4 + 5 kHz): Low's 4 kHz cap drops the upper mode, so Ultra ↔ Low
+/// changes the bank layout.
+fn two_mode_c4() -> PianoEngine {
+    let mut keys = vec![KeyModel::default(); KEYS];
+    keys[39] = KeyModel {
+        has_damper: true,
+        modes: vec![
+            Mode {
+                freq: C4,
+                decay: DECAY,
+                bridge_decay: 0.0,
+                damped: DECAY * 2.0,
+                gain: [1.0, 0.0, 0.0, -1.0],
+            },
+            Mode {
+                freq: 5000.0,
+                decay: DECAY * 2.0,
+                bridge_decay: 0.0,
+                damped: DECAY * 4.0,
+                gain: [0.25, 0.0, 0.0, -0.25],
+            },
+        ],
+        excite_db: vec![0.0, -6.0],
+        tilt_db_per_velocity: vec![0.0, 0.0],
+        contact_s: vec![0.005],
+        component: vec![],
+        polarisation: vec![],
+        partial: vec![1, 19],
+        breath_excite_db: Vec::new(),
+    };
+    let mut engine = PianoEngine::from_model(PianoModel {
+        keys,
+        layers: vec![127.0],
+        below_first_db_per_velocity: 0.5,
+        attack: None,
+        noises: None,
+        log10_b: None,
+    });
+    engine.prepare(RATE, 512);
+    engine
+}
+
+/// Review H2: a note struck during the 20 ms fade-out sounds on the new set once it is
+/// installed (the host believes the key is down and sounding).
+#[test]
+fn a_strike_during_the_fade_sounds_on_the_new_set() {
+    use crate::piano::QualityLevel;
+    let mut engine = two_mode_c4();
+    let (audio, mut incoming, _retired) = AudioExchange::new();
+    engine.exchange = Some(audio);
+    engine.event(STRIKE);
+    engine.event(Event::NoteOff { key: 60 });
+    block(&mut engine);
+    incoming
+        .push(set(&engine, at_level(QualityLevel::Low)))
+        .unwrap();
+    engine.begin_block();
+    assert_eq!(engine.fade, Fade::Out, "fixture: the fade started");
+    engine.render_segment(&mut [0.0; 128], &mut [0.0; 128]);
+    engine.event(Event::NoteOn {
+        key: 60,
+        velocity: 0.8,
+    });
+    engine.render_segment(&mut [0.0; 128], &mut [0.0; 128]);
+    engine.end_block();
+    for _ in 0..3 {
+        block(&mut engine);
+    }
+    assert_eq!(engine.set.quality, QualityProfile::LOW, "swapped");
+    assert_eq!(engine.fade, Fade::Idle);
+    let ks = engine.keys[39];
+    assert!(ks.held && ks.struck && ks.active);
+    let out = block(&mut engine);
+    let level = out[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(level > 1e-3, "the strike of the fade is silent ({level})");
+    // the key's release still works
+    engine.event(Event::NoteOff { key: 60 });
+    assert!(!engine.keys[39].held);
+}
+
+/// Review H2: a set built for offline rendering installs at once, even while a tail rings: a
+/// strike in the very next block renders at Ultra from its first sample, exactly as a fresh
+/// Ultra engine would.
+#[test]
+fn an_offline_set_installs_without_the_fade() {
+    use crate::piano::QualityLevel;
+    let mut engine = two_mode_c4();
+    engine.prepare_settings(RATE, at_level(QualityLevel::Low), None, None, None);
+    let (audio, mut incoming, _retired) = AudioExchange::new();
+    engine.exchange = Some(audio);
+    engine.event(STRIKE);
+    engine.event(Event::NoteOff { key: 60 });
+    block(&mut engine);
+    assert!(engine.is_active(), "fixture: a tail rings");
+    let mut ultra = set(&engine, Settings::default());
+    ultra.offline = true;
+    incoming.push(ultra).unwrap();
+    engine.begin_block();
+    assert_eq!(engine.set.quality, QualityProfile::ULTRA, "at once");
+    assert_eq!(engine.fade, Fade::Idle);
+    let (mut l, mut r) = ([0.0; 512], [0.0; 512]);
+    engine.event(STRIKE);
+    engine.render_segment(&mut l, &mut r);
+    engine.end_block();
+
+    let mut fresh = two_mode_c4();
+    fresh.event(STRIKE);
+    let want = block(&mut fresh);
+    for (got, want) in [l, r].iter().zip(&want) {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() <= 1e-6, "{g} vs {w}");
+        }
+    }
+}
+
+/// Review M2: a layout change reverted during its fade-out cancels the swap and ramps the level
+/// back up over the fade instead of jumping to full level (a click).
+#[test]
+fn a_layout_change_reverted_mid_fade_ramps_back_without_a_click() {
+    use crate::piano::QualityLevel;
+    const N: usize = 64;
+    let mut engine = two_mode_c4();
+    let mut control = engine.clone();
+    let (audio, mut incoming, _retired) = AudioExchange::new();
+    engine.exchange = Some(audio);
+    let ultra_hash = engine.set.layout_hash;
+    let mut heard: Vec<f32> = Vec::new();
+    let mut quiet: Vec<f32> = Vec::new();
+    let mut run = |engine: &mut PianoEngine, control: &mut PianoEngine, blocks: usize| {
+        for _ in 0..blocks {
+            let (mut l, mut r) = ([0.0; N], [0.0; N]);
+            assert_no_alloc(|| engine.render(&mut l, &mut r));
+            heard.extend_from_slice(&l);
+            let (mut l, mut r) = ([0.0; N], [0.0; N]);
+            control.render(&mut l, &mut r);
+            quiet.extend_from_slice(&l);
+        }
+    };
+    engine.event(STRIKE);
+    control.event(STRIKE);
+    run(&mut engine, &mut control, 8);
+    incoming
+        .push(set(&engine, at_level(QualityLevel::Low)))
+        .unwrap();
+    run(&mut engine, &mut control, 4); // about 5 ms into the 20 ms fade
+    assert_eq!(engine.fade, Fade::Out, "fixture: mid fade");
+    incoming.push(set(&engine, Settings::default())).unwrap();
+    run(&mut engine, &mut control, 30);
+    assert_eq!(engine.fade, Fade::Idle, "the level is back");
+    assert_eq!(engine.set.layout_hash, ultra_hash, "the old layout stayed");
+    assert!(engine.keys[39].active, "the note kept sounding");
+    let max_step = |x: &[f32]| {
+        x.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    };
+    let (got, reference) = (max_step(&heard[8 * N..]), max_step(&quiet[8 * N..]));
+    assert!(
+        got <= 1.1 * reference,
+        "click at the reverted swap: step {got} vs {reference}"
+    );
+}
+
+/// Review M4: the quality's cull level (−60 dB at Low) trims trailing chunks only; the key
+/// itself rings on below it and retires at the activity threshold, as at Ultra.
+#[test]
+fn the_cull_level_never_retires_a_whole_key() {
+    use crate::piano::QualityLevel;
+    let mut engine = partial(C4);
+    engine.prepare_settings(RATE, at_level(QualityLevel::Low), None, None, None);
+    engine.event(STRIKE); // held: free decay at DECAY
+    // 1.2 s: e^(−9.6) ≈ −83 dB, below the −60 dB cull level, far above −110 dBFS
+    for _ in 0..(1.2 * RATE / 512.0) as usize {
+        block(&mut engine);
+    }
+    let mut bound = 0.0f32;
+    for i in engine.set.rest_spans[39].range() {
+        bound += engine.set.gain_abs[i] * (engine.state.zr[i].abs() + engine.state.zi[i].abs());
+    }
+    let ks = engine.keys[39];
+    assert!(
+        bound < 1e-3 * ks.peak_bound,
+        "fixture: {bound} not 60 dB below {}",
+        ks.peak_bound
+    );
+    assert!(
+        bound > ACTIVITY_THRESHOLD,
+        "fixture: {bound} below the threshold"
+    );
+    assert!(
+        ks.active && ks.struck,
+        "the key was retired at the cull level"
+    );
+    assert!(block(&mut engine)[0].iter().any(|&s| s != 0.0));
+}
+
+/// Review M5: the adaptive controller observes the load once per host block, however many
+/// segments the block was split into (a dense MIDI block used to count each 1-sample segment
+/// as a whole, nearly free block's worth of load).
+#[test]
+fn adaptive_load_is_observed_once_per_host_block() {
+    use crate::piano::QualityLevel;
+    let mut engine = partial(C4);
+    engine.prepare_settings(RATE, at_level(QualityLevel::Low), None, None, None);
+    assert!(engine.adaptive.enabled, "fixture: Low adapts");
+    engine.event(STRIKE);
+    let before = engine.adaptive.observations;
+    // 16 segments, eight of them a single sample, 512 frames in all
+    let sizes = [1, 1, 1, 1, 1, 1, 1, 1, 63, 63, 63, 63, 63, 63, 63, 63];
+    assert_eq!(sizes.iter().sum::<usize>(), 512);
+    let (mut l, mut r) = ([0.0; 512], [0.0; 512]);
+    assert_no_alloc(|| {
+        engine.begin_block();
+        let mut at = 0;
+        for n in sizes {
+            engine.render_segment(&mut l[at..at + n], &mut r[at..at + n]);
+            engine.event(Event::Soft(0.0));
+            at += n;
+        }
+        engine.end_block();
+    });
+    assert_eq!(engine.adaptive.observations, before + 1);
+    // a host that leaves the block open: the next block closes it, still once
+    engine.begin_block();
+    for n in sizes {
+        engine.render_segment(&mut l[..n], &mut r[..n]);
+    }
+    engine.begin_block();
+    assert_eq!(engine.adaptive.observations, before + 2);
+    // and `render` is one block
+    block(&mut engine);
+    assert_eq!(engine.adaptive.observations, before + 3);
+}
+
+/// Review M7: the ¼-rate sympathetic prefix returns to the engine rate through a windowed-sinc
+/// interpolator; a 1 kHz partial's images at 11 and 13 kHz (48 kHz engine) lie more than 65 dB
+/// below it (linear interpolation left them 42 dB down).
+#[test]
+fn quarter_rate_prefix_images_are_65_db_down() {
+    use crate::piano::{QualityLevel, SympatheticRate};
+    let rate = 48_000.0;
+    // a bridge-coupled 1 kHz partial: it belongs to the sympathetic prefix
+    let mut model = (*partial(1000.0).model).clone();
+    model.keys[39].modes[0].bridge_decay = DECAY;
+    let mut engine = PianoEngine::from_model(model);
+    let quarter = Settings {
+        quality: crate::piano::QualitySettings {
+            level: QualityLevel::Custom,
+            custom: QualityProfile {
+                sympathetic_partials: 4,
+                sympathetic_fmax_hz: 2000.0,
+                sympathetic_rate: SympatheticRate::Quarter,
+                ..QualityProfile::ULTRA
+            },
+        },
+        ..Settings::default()
+    };
+    engine.prepare_settings(rate, quarter, None, None, None);
+    assert_eq!(engine.set.symp_rate_div, 4, "fixture: the ¼-rate path");
+    assert!(
+        !engine.set.symp_ranges[39].is_empty(),
+        "fixture: 1 kHz in the prefix"
+    );
+    engine.event(STRIKE);
+    for _ in 0..8 {
+        block(&mut engine);
+    }
+    let mut x = Vec::with_capacity(8192);
+    while x.len() < 8192 {
+        x.extend_from_slice(&block(&mut engine)[0]);
+    }
+    let n = x.len() as f64;
+    let magnitude = |hz: f64| {
+        let k = 2.0 * (2.0 * std::f64::consts::PI * hz / rate).cos();
+        let (mut s1, mut s2) = (0.0f64, 0.0f64);
+        for (i, &v) in x.iter().enumerate() {
+            let w = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / n).cos();
+            let s0 = f64::from(v) * w + k * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        (s1 * s1 + s2 * s2 - k * s1 * s2).max(0.0).sqrt()
+    };
+    let fundamental = magnitude(1000.0);
+    for image in [11_000.0, 13_000.0] {
+        let down = 20.0 * (fundamental / magnitude(image).max(1e-300)).log10();
+        eprintln!("¼-rate image at {image} Hz: -{down:.1} dB");
+        assert!(down > 65.0, "image at {image} Hz only {down:.1} dB down");
+    }
+}

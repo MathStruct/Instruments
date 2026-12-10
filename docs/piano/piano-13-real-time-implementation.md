@@ -95,7 +95,7 @@ Some controls are cheap to apply per sample; others change thousands of coeffici
 
 Recomputing the full set (88 keys × ≤ 3 strings × 2 polarisations × up to a few hundred partials) is milliseconds of work, fast enough for interactive tuning without blocking the audio thread.
 
-**Built (T-016, [[t-016-parameter-changes-and-coefficient-swap|T-016]]):** the recompute path exists in `crates/dsp` for *Sustain* (free decay ×0.25 … ×4) and *A4* (415–466 Hz): a worker thread per engine polls the requests every 5 ms and builds a `CoeffSet`; two wait-free `rtrb` rings carry new sets to the audio thread and old ones back; the swap happens once at the start of a block, the mode states stay (no crossfade), and a change lands ~10 ms after it is requested. Layout changes (model switch, quality levels) are not built yet: the rule for them is D6 on T-016's page.
+**Built ([[t-016-parameter-changes-and-coefficient-swap|T-016]], [[t-029-quality-levels-and-cost-settings|T-029]]):** the recompute path runs in `crates/dsp` for tuning, voicing, edits, and quality levels: a worker thread per engine polls requests every 5 ms (and wakes immediately via a main-thread `Condvar` on CLAP offline mode changes) and builds `CoeffSet` / `PhysicalCoeffSet`; two wait-free `rtrb` rings carry new sets to the audio thread and retired sets back. In-place parameter changes swap between blocks without clicking; layout or internal-rate changes (T-016 D6, T-029) swap immediately when silent or offline, and otherwise fade out over 20 ms while preserving pedals/held keys and replaying strikes arriving during the fade, with smooth ramp-back if reverted mid-fade.
 
 **Pedals ([[t-010-pedals|T-010]])** take the *smoothed* row: no recompute. Each chunk of at most 512 samples a key runs on its free or damped coefficients, or on a blend $(1-w)\,c_\text{free} + w\,c_\text{damped}$ written for that chunk (one multiply-add per mode), with $w$ from the key, the sustain travel and the sostenuto. The soft pedal reads a per-key strike-level table in the `CoeffSet` at the strike.
 
@@ -130,8 +130,10 @@ piano/
   attack.rs         shared 28-band RBJ noise filterbank (T-063 attack + T-057 noises)
   noises.rs         continuous pedal noise tracker + hysteresis (T-057)
   tuning.rs         stretch from B, temperaments, Scala, MTS-ESP (T-018, T-049)
-  edits.rs          per-note edits (T-047)
-  exchange.rs       generic wait-free rtrb coefficient swap + background Worker<T> (T-016)
+  edits.rs          per-note and per-string edits (T-047, T-068)
+  quality.rs        QualityLevel, QualityProfile, QualitySettings, AdaptiveController (T-029)
+  resample.rs       zero-alloc 32/16-tap Kaiser polyphase upsamplers for rate cap & ¼-rate symp (T-029)
+  exchange.rs       generic wait-free rtrb coefficient swap + background Worker<T> (T-016, T-029)
   engine.rs         PianoEngine facade: measured core + internal dispatch to physical/
   physical/         coupled physical piano engine (T-058, T-067):
     model.rs          PhysicalModelData from PianoModelV7 (15,930 string + 334 board modes)

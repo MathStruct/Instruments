@@ -1,0 +1,325 @@
+//! Polyphase upsamplers with Kaiser-windowed sinc filters (review M6, M7).
+//!
+//! - [`Upsampler`]: the engine's output, from a capped engine rate up to the host rate by 2, 3
+//!   or 4; 32 taps per phase, cutoff [`ENGINE_CUTOFF`] of the engine rate. At 48 kHz it is flat
+//!   to 0.2 dB up to 18 kHz and rejects the images of everything below 20 kHz by more than
+//!   70 dB (T-029 D6).
+//! - [`SympUpsampler`]: the ¼-rate sympathetic prefix (T-029 D5) back to the engine rate by 4;
+//!   16 taps per phase, cutoff half the ¼ rate. The prefix's partials stay below a tenth of the
+//!   engine rate (`CoeffSet::build`); at a 48 kHz engine the images of partials up to about
+//!   3.5 kHz lie > 70 dB down (the stopband begins near 7.9 kHz).
+//!
+//! Each phase is normalised to unit DC gain. The tables are computed once, off the audio thread
+//! ([`init`], called when an engine is built); the filters' state is a fixed array, so neither
+//! allocates.
+
+use std::f64::consts::PI;
+use std::sync::OnceLock;
+
+/// Taps per phase of the engine output's filter.
+pub(super) const ENGINE_TAPS: usize = 32;
+/// Taps per phase of the ¼-rate sympathetic prefix's filter.
+pub(super) const SYMP_TAPS: usize = 16;
+/// The engine output filter's cutoff (−6 dB), as a fraction of its input (engine) rate.
+pub(super) const ENGINE_CUTOFF: f64 = 0.48;
+/// The sympathetic filter's cutoff, as a fraction of the ¼ rate.
+pub(super) const SYMP_CUTOFF: f64 = 0.5;
+/// The Kaiser window's shape: about 80 dB of stopband.
+const BETA: f64 = 8.0;
+const MAX_TAPS: usize = 32;
+const MAX_FACTOR: usize = 4;
+
+type Phases = [[f32; MAX_TAPS]; MAX_FACTOR];
+
+struct Tables {
+    /// For factors 2, 3 and 4.
+    engine: [Phases; 3],
+    symp: Phases,
+}
+
+fn tables() -> &'static Tables {
+    static TABLES: OnceLock<Tables> = OnceLock::new();
+    TABLES.get_or_init(|| Tables {
+        engine: [2, 3, 4].map(|factor| design(factor, ENGINE_TAPS, ENGINE_CUTOFF)),
+        symp: design(4, SYMP_TAPS, SYMP_CUTOFF),
+    })
+}
+
+/// Computes the filter tables. Call off the audio thread before rendering; later calls are free.
+pub(super) fn init() {
+    tables();
+}
+
+/// The modified Bessel function of the first kind, order 0.
+fn bessel_i0(x: f64) -> f64 {
+    let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
+    while term > 1e-16 * sum {
+        term *= (x / (2.0 * k)).powi(2);
+        sum += term;
+        k += 1.0;
+    }
+    sum
+}
+
+/// A `taps · factor` Kaiser-windowed sinc at `cutoff` (fraction of the input rate), split into
+/// its `factor` phases (phase `p`, tap `j`: prototype tap `p + j · factor`, applied to the input
+/// `j` samples back), each scaled to unit DC gain.
+fn design(factor: usize, taps: usize, cutoff: f64) -> Phases {
+    let len = taps * factor;
+    let centre = (len - 1) as f64 / 2.0;
+    let fc = cutoff / factor as f64;
+    let norm = bessel_i0(BETA);
+    let mut out = [[0.0; MAX_TAPS]; MAX_FACTOR];
+    for (p, phase) in out.iter_mut().enumerate().take(factor) {
+        let mut h = [0.0f64; MAX_TAPS];
+        for (j, h) in h.iter_mut().enumerate().take(taps) {
+            let x = (p + j * factor) as f64 - centre;
+            let sinc = if x == 0.0 {
+                2.0 * fc
+            } else {
+                (2.0 * PI * fc * x).sin() / (PI * x)
+            };
+            let r = x / centre;
+            let window = bessel_i0(BETA * (1.0 - r * r).max(0.0).sqrt()) / norm;
+            *h = sinc * window;
+        }
+        let sum: f64 = h[..taps].iter().sum();
+        for (out, h) in phase.iter_mut().zip(&h[..taps]) {
+            *out = (h / sum) as f32;
+        }
+    }
+    out
+}
+
+/// The input history of a stereo polyphase filter: each channel twice in a row, so the newest
+/// `taps` samples are always one contiguous slice.
+#[derive(Clone, Debug)]
+struct Polyphase {
+    history: [[f32; 2 * MAX_TAPS]; 2],
+    pos: usize,
+    /// The next output's phase; a new input sample arrives with phase 0.
+    phase: usize,
+}
+
+impl Default for Polyphase {
+    fn default() -> Self {
+        Self {
+            history: [[0.0; 2 * MAX_TAPS]; 2],
+            pos: 0,
+            phase: 0,
+        }
+    }
+}
+
+impl Polyphase {
+    #[inline]
+    fn output(
+        &mut self,
+        phases: &Phases,
+        taps: usize,
+        factor: usize,
+        input: Option<[f32; 2]>,
+    ) -> [f32; 2] {
+        if let Some(frame) = input {
+            self.pos = (self.pos + taps - 1) % taps;
+            for (h, x) in self.history.iter_mut().zip(frame) {
+                h[self.pos] = x;
+                h[self.pos + taps] = x;
+            }
+        }
+        let coeffs = &phases[self.phase][..taps];
+        self.phase = (self.phase + 1) % factor;
+        let pos = self.pos;
+        self.history.each_ref().map(|h| {
+            h[pos..pos + taps]
+                .iter()
+                .zip(coeffs)
+                .map(|(x, w)| x * w)
+                .sum()
+        })
+    }
+}
+
+/// The engine output's upsampler by 2, 3 or 4.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Upsampler {
+    core: Polyphase,
+}
+
+impl Upsampler {
+    /// The next output frame; `input` is the next engine frame, given exactly when
+    /// [`Self::phase`] is 0.
+    pub fn output(&mut self, factor: usize, input: Option<[f32; 2]>) -> [f32; 2] {
+        let phases = &tables().engine[factor - 2];
+        self.core.output(phases, ENGINE_TAPS, factor, input)
+    }
+
+    pub fn phase(&self) -> usize {
+        self.core.phase
+    }
+}
+
+/// The ¼-rate sympathetic prefix's upsampler by 4.
+#[derive(Clone, Debug, Default)]
+pub(super) struct SympUpsampler {
+    core: Polyphase,
+}
+
+impl SympUpsampler {
+    pub const FACTOR: usize = 4;
+
+    /// The next engine-rate frame; `input` is the next ¼-rate frame, given exactly when
+    /// [`Self::phase`] is 0.
+    pub fn output(&mut self, input: Option<[f32; 2]>) -> [f32; 2] {
+        self.core
+            .output(&tables().symp, SYMP_TAPS, Self::FACTOR, input)
+    }
+
+    pub fn phase(&self) -> usize {
+        self.core.phase
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Magnitude of `x` at `hz` (Hann window, Goertzel), normalised so a unit sine reads 1.
+    fn magnitude(x: &[f64], rate: f64, hz: f64) -> f64 {
+        let n = x.len() as f64;
+        let k = 2.0 * (2.0 * PI * hz / rate).cos();
+        let (mut s1, mut s2) = (0.0, 0.0);
+        for (i, &v) in x.iter().enumerate() {
+            let w = 0.5 - 0.5 * (2.0 * PI * i as f64 / n).cos();
+            let s0 = v * w + k * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        (s1 * s1 + s2 * s2 - k * s1 * s2).max(0.0).sqrt() / (n / 4.0)
+    }
+
+    /// Upsamples a unit sine at `hz` (input rate `rate`) by `factor` with `step`; returns the
+    /// output after the filter has settled.
+    fn upsample(
+        rate: f64,
+        hz: f64,
+        factor: usize,
+        mut step: impl FnMut(Option<[f32; 2]>) -> [f32; 2],
+    ) -> Vec<f64> {
+        let inputs = 16_384;
+        let mut out = Vec::with_capacity(inputs * factor);
+        for n in 0..inputs {
+            let x = (2.0 * PI * hz * n as f64 / rate).sin() as f32;
+            for p in 0..factor {
+                let y = step((p == 0).then_some([x, x]));
+                out.push(f64::from(y[0]));
+            }
+        }
+        out.split_off(256 * factor)
+    }
+
+    fn engine_response(factor: usize, hz: f64) -> (f64, f64) {
+        let rate = 48_000.0;
+        let mut up = Upsampler::default();
+        let out = upsample(rate, hz, factor, |x| up.output(factor, x));
+        let out_rate = rate * factor as f64;
+        let pass = magnitude(&out, out_rate, hz);
+        // every image of the sine below the output's Nyquist
+        let mut worst_image = 0.0f64;
+        for k in 1..factor {
+            for image in [k as f64 * rate - hz, k as f64 * rate + hz] {
+                if image < out_rate / 2.0 {
+                    worst_image = worst_image.max(magnitude(&out, out_rate, image));
+                }
+            }
+        }
+        (pass, worst_image)
+    }
+
+    fn db(x: f64) -> f64 {
+        20.0 * x.log10()
+    }
+
+    /// Review regression (M6): the engine output's upsampler meets D6 at a 48 kHz engine rate,
+    /// for factors 2 and 4 (and 3): flat within 0.2 dB to 18 kHz and 0.5 dB at 19 kHz, every
+    /// image of a tone up to 18 kHz at least 70 dB down. (The old 8-tap filter drooped 2.1 dB
+    /// and left an image 13 dB down.)
+    #[test]
+    fn engine_upsampler_is_flat_and_rejects_images_by_70_db() {
+        for factor in [2, 3, 4] {
+            for hz in [
+                100.0, 1000.0, 6000.0, 10_000.0, 15_000.0, 18_000.0, 19_000.0,
+            ] {
+                let (pass, image) = engine_response(factor, hz);
+                let droop = db(pass);
+                let rejection = db(pass) - db(image.max(1e-300));
+                eprintln!(
+                    "factor {factor}, {hz} Hz: passband {droop:+.3} dB, image -{rejection:.1} dB"
+                );
+                let limit = if hz > 18_000.0 { 0.5 } else { 0.2 };
+                assert!(
+                    droop.abs() <= limit,
+                    "factor {factor}, {hz} Hz: passband {droop:+.3} dB"
+                );
+                if hz <= 18_000.0 {
+                    assert!(
+                        rejection >= 70.0,
+                        "factor {factor}, {hz} Hz: image only {rejection:.1} dB down"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Every phase has unit DC gain: a constant input gives the same constant output.
+    #[test]
+    fn every_phase_has_unit_dc_gain() {
+        for factor in [2, 3, 4] {
+            let mut up = Upsampler::default();
+            for n in 0..200 {
+                for p in 0..factor {
+                    let y = up.output(factor, (p == 0).then_some([0.5, -0.25]));
+                    if n > 40 {
+                        assert!((y[0] - 0.5).abs() < 1e-6, "factor {factor}: {y:?}");
+                        assert!((y[1] + 0.25).abs() < 1e-6, "factor {factor}: {y:?}");
+                    }
+                }
+            }
+            assert_eq!(up.phase(), 0);
+        }
+    }
+
+    /// Review regression (M7): the ¼-rate sympathetic path's upsampler puts the images of a
+    /// 1 kHz partial (11 and 13 kHz at a 48 kHz engine) more than 70 dB below it; the old
+    /// linear interpolation left them 42 dB down. Its passband covers the prefix's partials
+    /// within 0.5 dB. (At the 4 kHz maximum the image at 8 kHz sits at the 16-tap filter's
+    /// stopband edge, about 7.9 kHz at a 48 kHz engine, so the bound is checked up to 3.5 kHz.)
+    #[test]
+    fn symp_upsampler_rejects_images_of_the_quarter_rate_prefix() {
+        let engine = 48_000.0;
+        let rate = engine / 4.0;
+        for hz in [250.0, 1000.0, 2000.0, 3500.0] {
+            let mut up = SympUpsampler::default();
+            let out = upsample(rate, hz, 4, |x| up.output(x));
+            let pass = magnitude(&out, engine, hz);
+            let image = [rate - hz, rate + hz, 2.0 * rate - hz, 2.0 * rate + hz]
+                .into_iter()
+                .map(|f| magnitude(&out, engine, f))
+                .fold(0.0, f64::max);
+            let rejection = db(pass) - db(image.max(1e-300));
+            eprintln!(
+                "symp {hz} Hz: passband {:+.3} dB, image -{rejection:.1} dB",
+                db(pass)
+            );
+            assert!(
+                db(pass).abs() <= 0.5,
+                "{hz} Hz: passband {:+.3} dB",
+                db(pass)
+            );
+            assert!(
+                rejection >= 70.0,
+                "{hz} Hz: image only {rejection:.1} dB down"
+            );
+        }
+    }
+}

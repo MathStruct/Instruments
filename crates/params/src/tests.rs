@@ -1019,3 +1019,32 @@ fn note_names_and_numbers_parse_within_the_keyboard() {
     assert_eq!(note_name(21), "A0");
     assert_eq!(field_key("Hammer contact"), "hammer_contact");
 }
+
+/// Review regression (L3): typed text for a whole-number control parses to the whole number
+/// the store would hold (`clamp` rounds `Scale::Integer`), not a fractional value.
+#[test]
+fn integer_scale_parse_rounds_like_clamp() {
+    const PARTIALS: ParamDesc = ParamDesc {
+        id: 40,
+        name: "Partials",
+        group: "",
+        unit: "",
+        labels: &[],
+        min: 0.0,
+        max: 64.0,
+        default: 64.0,
+        scale: Scale::Integer,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: false,
+    };
+    assert_eq!(PARTIALS.parse("12.7"), Some(13.0));
+    assert_eq!(PARTIALS.parse("12.2"), Some(12.0));
+    assert_eq!(PARTIALS.parse("99.6"), Some(64.0));
+    assert_eq!(
+        PARTIALS.parse("12.7").map(|v| v as f32),
+        Some(PARTIALS.clamp(12.7))
+    );
+    // Continuous controls keep their fraction.
+    assert_eq!(GAIN.parse("-3.5 dB"), Some(-3.5));
+}

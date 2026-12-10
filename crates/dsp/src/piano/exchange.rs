@@ -3,15 +3,16 @@
 use std::fmt::Debug;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use rtrb::{Consumer, Producer, RingBuffer};
+use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 use super::coeffs::Settings;
 use super::edits::{NoteEdits, StringEdits};
+use super::quality::*;
 use super::tuning::KeyTargets;
 use instruments_tuning::MtsClient;
 use instruments_tuning::mts::NOTES;
@@ -55,6 +56,20 @@ impl ExternalTuning for MtsClient {
 /// thread. The worker samples the latest values when the generation advances.
 #[derive(Debug)]
 pub struct SettingsRequests {
+    offline: AtomicBool,
+    worker_progress: Mutex<Option<usize>>,
+    wake: std::sync::Condvar,
+    quality_level: AtomicUsize,
+    partial_fmax_hz: AtomicU32,
+    cull_db: AtomicU32,
+    separate_string_partials: AtomicUsize,
+    second_polarisation_partials: AtomicUsize,
+    sympathetic_partials: AtomicUsize,
+    sympathetic_fmax_hz: AtomicU32,
+    sympathetic_rate: AtomicUsize,
+    phantom_max_key: AtomicUsize,
+    engine_rate_cap: AtomicUsize,
+    adaptive_quality: AtomicBool,
     sustain: AtomicU32,
     a4_hz: AtomicU32,
     tuning: AtomicUsize,
@@ -79,6 +94,28 @@ impl Default for SettingsRequests {
     fn default() -> Self {
         let settings = Settings::default();
         Self {
+            offline: AtomicBool::new(false),
+            worker_progress: Mutex::new(None),
+            wake: Default::default(),
+            quality_level: AtomicUsize::new(settings.quality.level as usize),
+            partial_fmax_hz: AtomicU32::new(settings.quality.custom.partial_fmax_hz.to_bits()),
+            cull_db: AtomicU32::new(settings.quality.custom.cull_db.to_bits()),
+            separate_string_partials: AtomicUsize::new(
+                settings.quality.custom.separate_string_partials as usize,
+            ),
+            second_polarisation_partials: AtomicUsize::new(
+                settings.quality.custom.second_polarisation_partials as usize,
+            ),
+            sympathetic_partials: AtomicUsize::new(
+                settings.quality.custom.sympathetic_partials as usize,
+            ),
+            sympathetic_fmax_hz: AtomicU32::new(
+                settings.quality.custom.sympathetic_fmax_hz.to_bits(),
+            ),
+            sympathetic_rate: AtomicUsize::new(settings.quality.custom.sympathetic_rate as usize),
+            phantom_max_key: AtomicUsize::new(settings.quality.custom.phantom_max_key as usize),
+            engine_rate_cap: AtomicUsize::new(settings.quality.custom.engine_rate_cap as usize),
+            adaptive_quality: AtomicBool::new(settings.quality.custom.adaptive_quality),
             sustain: AtomicU32::new(settings.sustain.to_bits()),
             a4_hz: AtomicU32::new(settings.a4_hz.to_bits()),
             tuning: AtomicUsize::new(settings.tuning),
@@ -102,6 +139,34 @@ impl SettingsRequests {
     /// Latest requested values. Independent writes can be observed independently.
     pub fn settings(&self) -> Settings {
         Settings {
+            quality: QualitySettings {
+                level: QualityLevel::from_index(self.quality_level.load(Ordering::Relaxed)),
+                custom: QualityProfile {
+                    partial_fmax_hz: f32::from_bits(self.partial_fmax_hz.load(Ordering::Relaxed)),
+                    cull_db: f32::from_bits(self.cull_db.load(Ordering::Relaxed)),
+                    separate_string_partials: self.separate_string_partials.load(Ordering::Relaxed)
+                        as u16,
+                    second_polarisation_partials: self
+                        .second_polarisation_partials
+                        .load(Ordering::Relaxed)
+                        as u16,
+                    sympathetic_partials: self.sympathetic_partials.load(Ordering::Relaxed) as u16,
+                    sympathetic_fmax_hz: f32::from_bits(
+                        self.sympathetic_fmax_hz.load(Ordering::Relaxed),
+                    ),
+                    sympathetic_rate: SympatheticRate::from_index(
+                        self.sympathetic_rate.load(Ordering::Relaxed),
+                    ),
+                    phantom_max_key: PhantomKeyCap::from_index(
+                        self.phantom_max_key.load(Ordering::Relaxed),
+                    ),
+                    engine_rate_cap: EngineRateCap::from_index(
+                        self.engine_rate_cap.load(Ordering::Relaxed),
+                    ),
+                    adaptive_quality: self.adaptive_quality.load(Ordering::Relaxed),
+                }
+                .sanitized(),
+            },
             sustain: f32::from_bits(self.sustain.load(Ordering::Relaxed)),
             a4_hz: f32::from_bits(self.a4_hz.load(Ordering::Relaxed)),
             tuning: self.tuning.load(Ordering::Relaxed),
@@ -117,6 +182,41 @@ impl SettingsRequests {
 
     /// Requests all settings, for example when loading a saved state.
     pub fn request(&self, settings: Settings) {
+        let quality = settings.quality;
+        let quality = QualitySettings {
+            custom: quality.custom.sanitized(),
+            ..quality
+        };
+        self.quality_level
+            .store(quality.level as usize, Ordering::Relaxed);
+        self.partial_fmax_hz
+            .store(quality.custom.partial_fmax_hz.to_bits(), Ordering::Relaxed);
+        self.cull_db
+            .store(quality.custom.cull_db.to_bits(), Ordering::Relaxed);
+        self.separate_string_partials.store(
+            quality.custom.separate_string_partials as usize,
+            Ordering::Relaxed,
+        );
+        self.second_polarisation_partials.store(
+            quality.custom.second_polarisation_partials as usize,
+            Ordering::Relaxed,
+        );
+        self.sympathetic_partials.store(
+            quality.custom.sympathetic_partials as usize,
+            Ordering::Relaxed,
+        );
+        self.sympathetic_fmax_hz.store(
+            quality.custom.sympathetic_fmax_hz.to_bits(),
+            Ordering::Relaxed,
+        );
+        self.sympathetic_rate
+            .store(quality.custom.sympathetic_rate as usize, Ordering::Relaxed);
+        self.phantom_max_key
+            .store(quality.custom.phantom_max_key as usize, Ordering::Relaxed);
+        self.engine_rate_cap
+            .store(quality.custom.engine_rate_cap as usize, Ordering::Relaxed);
+        self.adaptive_quality
+            .store(quality.custom.adaptive_quality, Ordering::Relaxed);
         self.store_sustain(settings.sustain);
         self.store_a4_hz(settings.a4_hz);
         self.store_stretch(settings.stretch);
@@ -135,6 +235,84 @@ impl SettingsRequests {
         self.publish();
     }
 
+    pub fn set_quality_level(&self, value: usize) {
+        self.quality_level.store(value, Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_partial_fmax_hz(&self, value: f32) {
+        self.partial_fmax_hz
+            .store(value.to_bits(), Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_cull_db(&self, value: f32) {
+        self.cull_db.store(value.to_bits(), Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_separate_string_partials(&self, value: u16) {
+        self.separate_string_partials
+            .store(value as usize, Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_second_polarisation_partials(&self, value: u16) {
+        self.second_polarisation_partials
+            .store(value as usize, Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_sympathetic_partials(&self, value: u16) {
+        self.sympathetic_partials
+            .store(value as usize, Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_sympathetic_fmax_hz(&self, value: f32) {
+        self.sympathetic_fmax_hz
+            .store(value.to_bits(), Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_sympathetic_rate(&self, value: usize) {
+        self.sympathetic_rate.store(value, Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_phantom_max_key(&self, value: usize) {
+        self.phantom_max_key.store(value, Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_engine_rate_cap(&self, value: usize) {
+        self.engine_rate_cap.store(value, Ordering::Relaxed);
+        self.publish();
+    }
+    pub fn set_adaptive_quality(&self, value: bool) {
+        self.adaptive_quality.store(value, Ordering::Relaxed);
+        self.publish();
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline.load(Ordering::Acquire)
+    }
+    pub fn set_offline(&self, offline: bool) {
+        self.offline.store(offline, Ordering::Release);
+        self.publish();
+    }
+    pub fn set_offline_sync(&self, offline: bool, timeout: Duration) -> bool {
+        let progress = self
+            .worker_progress
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        self.set_offline(offline);
+        let generation = self.generation();
+        self.wake.notify_all();
+        let (progress, _) = self
+            .wake
+            .wait_timeout_while(progress, timeout, |p| p.is_some_and(|g| g < generation))
+            .unwrap_or_else(PoisonError::into_inner);
+        progress.is_none_or(|g| g >= generation)
+    }
+    pub(super) fn build_settings(&self) -> Settings {
+        let mut settings = self.settings();
+        if self.is_offline() {
+            settings.quality.level = QualityLevel::Ultra;
+        }
+        settings
+    }
     /// Requests a new free-decay multiplier.
     pub fn set_sustain(&self, sustain: f32) {
         self.store_sustain(sustain);
@@ -339,31 +517,69 @@ impl SettingsRequests {
     }
 }
 
+/// Builds the worker can hand over before the audio thread takes one (review M1). Both rings are
+/// wait-free SPSC (`rtrb`); the worker never replaces an item in the ring, it keeps a build the
+/// ring has no room for and retries at its next poll, and the audio thread drains the ring so
+/// the newest build wins.
+pub(super) const INCOMING_CAPACITY: usize = 4;
+/// Retired sets waiting for the worker to free them.
+const RETIRED_CAPACITY: usize = 4;
+
 /// The only part of the exchange touched by rendering, generic over the coefficient set it
 /// carries (the measured engine's [`CoeffSet`], the physical engine's
 /// [`PhysicalCoeffSet`](super::physical::PhysicalCoeffSet)).
 #[derive(Debug)]
 pub(super) struct AudioExchange<T> {
     incoming: Consumer<Box<T>>,
+    pending: Option<Box<T>>,
     retired: Producer<Box<T>>,
 }
 
 impl<T> AudioExchange<T> {
     pub fn new() -> (Self, Producer<Box<T>>, Consumer<Box<T>>) {
-        let (send_new, incoming) = RingBuffer::new(1);
-        let (retired, receive_retired) = RingBuffer::new(2);
-        (Self { incoming, retired }, send_new, receive_retired)
+        let (incoming, receive) = RingBuffer::new(INCOMING_CAPACITY);
+        let (retired, receive_retired) = RingBuffer::new(RETIRED_CAPACITY);
+        (
+            Self {
+                incoming: receive,
+                pending: None,
+                retired,
+            },
+            incoming,
+            receive_retired,
+        )
     }
 
-    /// Swap once if both rings permit it. The audio thread owns the only retire producer, so
-    /// after checking for space only the consumer can change availability, by making more room.
-    pub fn swap(&mut self, current: &mut Box<T>) -> bool {
+    /// Retain the newest published build throughout the fade. Every set taken from the ring
+    /// reserves a retire slot first (one for the later swap, one more for each superseded
+    /// pending set), so a superseded set is destroyed only by the worker. Wait-free: at most
+    /// [`INCOMING_CAPACITY`] pops, never a spin.
+    pub fn pending(&mut self) -> Option<&T> {
         if self.retired.is_full() {
-            return false;
+            return None;
         }
-        let Ok(next) = self.incoming.pop() else {
+        loop {
+            let need = if self.pending.is_some() { 2 } else { 1 };
+            if self.retired.slots() < need {
+                break;
+            }
+            match self.incoming.pop() {
+                Ok(next) => {
+                    if let Some(old) = self.pending.replace(next) {
+                        self.retired.push(old).expect("reserved retire slot");
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        self.pending.as_deref()
+    }
+
+    pub fn swap(&mut self, current: &mut Box<T>, transfer: impl FnOnce(&mut T, &mut T)) -> bool {
+        let Some(mut next) = self.pending.take() else {
             return false;
         };
+        transfer(current, &mut next);
         let old = std::mem::replace(current, next);
         self.retired.push(old).expect("retire slot reserved");
         true
@@ -372,6 +588,7 @@ impl<T> AudioExchange<T> {
 
 #[derive(Debug)]
 pub(super) struct Worker<T> {
+    mailbox: Arc<SettingsRequests>,
     shutdown: Sender<Shutdown<T>>,
     thread: JoinHandle<()>,
     #[cfg(test)]
@@ -391,6 +608,9 @@ pub(super) struct BuildRequest<'a> {
     pub targets: Option<&'a KeyTargets>,
     pub edits: &'a NoteEdits,
     pub string_edits: &'a StringEdits,
+    /// The build is for offline rendering: the engine installs it at once, without the
+    /// real-time crossfade (D7, review H2).
+    pub offline: bool,
     /// The worker's test counters (present only in test builds).
     #[cfg(test)]
     pub stats: &'a Arc<WorkerStats>,
@@ -416,36 +636,53 @@ impl<T: Send + 'static> Worker<T> {
         let stats = Arc::new(WorkerStats::default());
         #[cfg(test)]
         let thread_stats = Arc::clone(&stats);
+        let mailbox = Arc::clone(&requests);
+        *requests.worker_progress.lock().unwrap() = Some(seen);
+        // A finished build the incoming ring had no room for (the audio thread is not taking
+        // sets, e.g. the host paused callbacks); a newer build replaces it here, on the worker.
+        let mut unsent: Option<Box<T>> = None;
         let thread = thread::Builder::new()
             .name("piano-coefficients".into())
             .spawn(move || {
                 loop {
-                    match quit.recv_timeout(POLL_INTERVAL) {
+                    let progress = requests.worker_progress.lock().unwrap();
+                    let _wait = requests
+                        .wake
+                        .wait_timeout_while(progress, POLL_INTERVAL, |_| {
+                            requests.generation() == seen
+                        })
+                        .unwrap();
+                    drop(_wait);
+                    match quit.try_recv() {
                         Ok(Shutdown {
                             mut exchange,
                             current,
                         }) => {
                             drop(current);
+                            drop(exchange.pending.take());
                             while let Ok(waiting) = exchange.incoming.pop() {
                                 drop(waiting);
                             }
+                            drop(unsent.take());
                             while let Ok(old) = retired.pop() {
                                 drop(old);
                             }
                             return;
                         }
-                        Err(RecvTimeoutError::Disconnected) => return,
-                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(TryRecvError::Disconnected) => return,
+                        Err(TryRecvError::Empty) => {}
                     }
                     while let Ok(old) = retired.pop() {
                         drop(old);
                     }
+                    send(&mut incoming, &mut unsent);
                     let generation = requests.generation();
-                    if incoming.is_full() || (generation == seen && !requests.polls_external()) {
+                    if generation == seen && !requests.polls_external() {
                         continue;
                     }
                     seen = generation;
-                    let latest = requests.settings();
+                    let offline = requests.is_offline();
+                    let latest = requests.build_settings();
                     let targets = requests.targets(&latest);
                     let moved = match (&targets, &applied_targets) {
                         (Some(a), Some(b)) => a.differs(b, RETUNE_CENTS),
@@ -463,6 +700,8 @@ impl<T: Send + 'static> Worker<T> {
                         && edits == applied_edits
                         && (!watch_strings || string_edits == applied_string_edits)
                     {
+                        *requests.worker_progress.lock().unwrap() = Some(seen);
+                        requests.wake.notify_all();
                         continue;
                     }
                     let next = build(&BuildRequest {
@@ -470,10 +709,15 @@ impl<T: Send + 'static> Worker<T> {
                         targets: targets.as_ref(),
                         edits: &edits,
                         string_edits: &string_edits,
+                        offline,
                         #[cfg(test)]
                         stats: &thread_stats,
                     });
-                    incoming.push(next).expect("new coefficient slot reserved");
+                    // A superseded unsent build is freed here, on the worker.
+                    drop(unsent.replace(next));
+                    send(&mut incoming, &mut unsent);
+                    *requests.worker_progress.lock().unwrap() = Some(seen);
+                    requests.wake.notify_all();
                     applied = latest;
                     applied_targets = targets;
                     applied_edits = edits;
@@ -482,6 +726,7 @@ impl<T: Send + 'static> Worker<T> {
             })?;
         Ok((
             Self {
+                mailbox,
                 shutdown,
                 thread,
                 #[cfg(test)]
@@ -493,7 +738,20 @@ impl<T: Send + 'static> Worker<T> {
 
     pub fn stop(self, exchange: AudioExchange<T>, current: Box<T>) {
         let _ = self.shutdown.send(Shutdown { exchange, current });
+        self.mailbox.wake.notify_all();
         let _ = self.thread.join();
+        *self.mailbox.worker_progress.lock().unwrap() = None;
+        self.mailbox.wake.notify_all();
+    }
+}
+
+/// Hands the worker's newest build to the audio thread if the ring has room; otherwise keeps it
+/// for the next poll. Never blocks.
+fn send<T>(incoming: &mut Producer<Box<T>>, unsent: &mut Option<Box<T>>) {
+    if let Some(next) = unsent.take()
+        && let Err(PushError::Full(next)) = incoming.push(next)
+    {
+        *unsent = Some(next);
     }
 }
 

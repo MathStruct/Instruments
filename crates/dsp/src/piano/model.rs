@@ -65,6 +65,8 @@ pub struct KeyModel {
     /// Per mode, its partial number (1 = the fundamental), for edits by partial (T-047).
     /// Empty means every mode counts as partial 1.
     pub partial: Vec<u16>,
+    pub component: Vec<u8>,
+    pub polarisation: Vec<u8>,
     /// Per-mode pedal-down string excitation in dB. Empty for models without noises.
     pub breath_excite_db: Vec<f32>,
 }
@@ -159,6 +161,8 @@ impl PianoModel {
                     contact_s: (0..v_n)
                         .map(|v| f64::from(dm.contact_s().at(&[v, k])))
                         .collect(),
+                    component: index.iter().map(|&(s, _, _)| s as u8).collect(),
+                    polarisation: index.iter().map(|&(_, q, _)| q as u8).collect(),
                     partial: index.iter().map(|&(_, _, n)| (n + 1) as u16).collect(),
                 }
             })

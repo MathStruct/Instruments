@@ -22,6 +22,8 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scale {
     Linear,
+    /// A linear range with whole-number steps and numeric text.
+    Integer,
     Log,
 }
 
@@ -56,7 +58,7 @@ impl ParamDesc {
             self.default
         } else {
             let value = value.clamp(self.min, self.max);
-            if self.labels.is_empty() {
+            if self.labels.is_empty() && self.scale != Scale::Integer {
                 value
             } else {
                 value.round()
@@ -91,9 +93,15 @@ impl ParamDesc {
             .trim()
             .parse::<f64>()
             .ok()?;
-        value
-            .is_finite()
-            .then(|| value.clamp(f64::from(self.min), f64::from(self.max)))
+        value.is_finite().then(|| {
+            let value = value.clamp(f64::from(self.min), f64::from(self.max));
+            // Whole-number steps, as `clamp` stores them (review L3).
+            if self.scale == Scale::Integer {
+                value.round()
+            } else {
+                value
+            }
+        })
     }
 }
 

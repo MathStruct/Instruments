@@ -89,11 +89,11 @@ So the **bass is where the effort is**: one A1 key at full detail (2 strings × 
 
 ## As parameters
 
-The level is a preset over individual settings, all in `crates/params` (T-025) and all in the **recompute** class (they change which resonators exist; applied off the audio thread):
+The level is a preset over individual settings, all in `crates/params` (T-025) and all in the **recompute** class (they change which resonators exist; applied off the audio thread), built by [[t-029-quality-levels-and-cost-settings|T-029]]:
 
-`quality` (Ultra/High/Medium/Low/Custom) · `partial_fmax_hz` · `cull_db` · `separate_string_partials` · `second_polarisation_partials` · `sympathetic_partials`, `sympathetic_fmax_hz`, `sympathetic_rate_div` · `soundboard_length_s`, `soundboard_stereo` · `hammer_mode` · `phantom_max_key` · `engine_rate_cap_hz` · `adaptive_quality`.
+`quality` (Ultra/High/Medium/Low/Custom, ID 20; default Ultra, individual controls IDs 21–30 active under Custom and dimmed otherwise in the editor's *Quality* group) · `partial_fmax_hz` · `cull_db` · `separate_string_partials` · `second_polarisation_partials` · `sympathetic_partials`, `sympathetic_fmax_hz`, `sympathetic_rate` (Full / ¼ rate) · `phantom_max_key` (Off / A1 / C3 / C4) · `engine_rate_cap` (Off / 96 kHz / 48 kHz) · `adaptive_quality`. Soundboard IR length/stereo (`soundboard_length_s`, `soundboard_stereo`, waits for T-017) and `hammer_mode` remain deferred (on `physical`, feed-forward soundboard modes follow `partial_fmax_hz`).
 
-Offline rendering (a DAW's bounce) can switch to Ultra automatically: CLAP tells the plugin when it renders offline (`render` extension).
+Offline rendering (a DAW's bounce) switches to Ultra automatically via CLAP's `render` extension (`PluginRender` / `RenderMode::Offline`), without changing the user's saved `Quality` parameter.
 
 ## How to keep this page true
 

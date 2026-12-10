@@ -15,7 +15,7 @@ fn layout_has_one_control_per_parameter_in_spec_order() {
         control_sections(cells, &EDIT_GROUPS)
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
-        ["Microtuning", "Resonance & noises"]
+        ["Microtuning", "Resonance & noises", "Quality"]
     );
 
     // T-047 D3: *Voicing* is only in the inspector's Instrument scope (with *Strings*).

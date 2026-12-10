@@ -40,7 +40,7 @@ const A4: u32 = 3;
 const TUNING: u32 = 5;
 const SYMPATHETIC: u32 = 17;
 const RELEASE_NOISE: u32 = 18;
-const PARAM_COUNT: u32 = 19;
+const PARAM_COUNT: u32 = 30;
 /// `Tuning = Scala`.
 const TUNING_SCALA: f32 = 2.0;
 
@@ -832,7 +832,7 @@ fn round_trip(physical: bool) {
     assert_eq!(
         snapshot.params.len(),
         PARAM_COUNT as usize,
-        "all 19 parameters"
+        "all 30 parameters"
     );
     for (id, value) in configured_params() {
         assert!(snapshot.params.contains(&(id, value)), "{id} = {value}");

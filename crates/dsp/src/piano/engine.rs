@@ -15,6 +15,9 @@ use super::exchange::{AudioExchange, SettingsRequests, Worker};
 use super::key::KeyState;
 use super::model::{KeyModel, ModelError, PianoModel};
 use super::physical::{PhysicalCoeffSet, PhysicalEngine, PhysicalModelData};
+use super::quality::{AdaptiveController, QualityProfile};
+use super::resample::{self, SympUpsampler, Upsampler};
+use super::resonator::PAD;
 use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
 use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
@@ -96,6 +99,25 @@ impl Default for PedalSettings {
     }
 }
 
+/// The direction of the layout swap's crossfade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fade {
+    Idle,
+    /// Towards silence; the new layout installs at its end.
+    Out,
+    /// Back to full level after a reverted swap (review M2).
+    In,
+}
+
+/// A sample count at a new rate: `samples · scale`, rounded; `u64::MAX` (never) stays never.
+pub(crate) fn rescale_samples(samples: u64, scale: f64) -> u64 {
+    if samples == u64::MAX || scale == 1.0 || !scale.is_finite() {
+        samples
+    } else {
+        (samples as f64 * scale).round() as u64
+    }
+}
+
 /// Sustain travel and independent retrigger clocks for down and up edges.
 #[derive(Clone, Copy, Debug)]
 struct PedalNoiseTracker {
@@ -162,6 +184,23 @@ pub struct PianoEngine {
     shares: [[f32; MAX_BLOCK]; KEYS],
     arch: pulp::Arch,
     sample_rate: f64,
+    host_rate: f64,
+    adaptive: AdaptiveController,
+    /// Rendering time and frames of the current host block, observed once at its end (review
+    /// M5).
+    block_elapsed_s: f64,
+    block_frames: usize,
+    upsampler: Upsampler,
+    /// The layout swap's crossfade (T-016 D6): its direction, length and position (the gain
+    /// is `fade_pos / fade_len`).
+    fade: Fade,
+    fade_len: usize,
+    fade_pos: usize,
+    /// The latest strike `(velocity, soft pedal)` per key during a fade-out, replayed on the
+    /// new set once it is installed (review H2).
+    fade_strikes: [Option<(f32, f32)>; KEYS],
+    /// The ¼-rate sympathetic prefix back to the engine rate (review M7).
+    symp_up: SympUpsampler,
     sample_step: f32,
     gain: f32,
     gain_target: f32,
@@ -194,6 +233,16 @@ impl Clone for PianoEngine {
             shares: self.shares,
             arch: self.arch,
             sample_rate: self.sample_rate,
+            host_rate: self.host_rate,
+            adaptive: self.adaptive,
+            block_elapsed_s: self.block_elapsed_s,
+            block_frames: self.block_frames,
+            upsampler: self.upsampler.clone(),
+            fade: self.fade,
+            fade_len: self.fade_len,
+            fade_pos: self.fade_pos,
+            fade_strikes: self.fade_strikes,
+            symp_up: self.symp_up.clone(),
             sample_step: self.sample_step,
             gain: self.gain,
             gain_target: self.gain_target,
@@ -257,6 +306,16 @@ impl PianoEngine {
             shares: [[0.0; MAX_BLOCK]; KEYS],
             arch: pulp::Arch::new(),
             sample_rate: DEFAULT_RATE,
+            host_rate: Default::default(),
+            adaptive: Default::default(),
+            block_elapsed_s: 0.0,
+            block_frames: 0,
+            upsampler: Default::default(),
+            fade: Fade::Idle,
+            fade_len: 1,
+            fade_pos: 0,
+            fade_strikes: [None; KEYS],
+            symp_up: Default::default(),
             sample_step: (1.0 / DEFAULT_RATE) as f32,
             gain: 1.0,
             gain_target: 1.0,
@@ -286,7 +345,7 @@ impl PianoEngine {
     ) -> std::io::Result<()> {
         self.stop_worker();
         let generation = requests.generation();
-        let settings = requests.settings();
+        let settings = requests.build_settings();
         let targets = requests.targets(&settings);
         let edits = requests.note_edits();
         let string_edits = requests.string_edits();
@@ -309,14 +368,16 @@ impl PianoEngine {
                 string_edits,
                 true,
                 move |req| {
-                    Box::new(PhysicalCoeffSet::build(
+                    let mut next = Box::new(PhysicalCoeffSet::build(
                         &model,
                         rate,
                         req.settings,
                         req.targets,
                         Some(req.edits),
                         Some(req.string_edits),
-                    ))
+                    ));
+                    next.offline = req.offline;
+                    next
                 },
             )?;
             core.worker = Some(worker);
@@ -333,7 +394,6 @@ impl PianoEngine {
                 string_edits,
                 false,
                 move |req| {
-                    #[allow(unused_mut)]
                     let mut next = Box::new(CoeffSet::build(
                         &model,
                         rate,
@@ -341,6 +401,7 @@ impl PianoEngine {
                         req.targets,
                         Some(req.edits),
                     ));
+                    next.offline = req.offline;
                     #[cfg(test)]
                     {
                         next.drop_probe = Some(DropProbe::build(req.stats));
@@ -369,21 +430,98 @@ impl PianoEngine {
 
     /// Applies a waiting coefficient set at the start of a block. Hosts that split a block
     /// at event offsets call this once, then use [Self::render_segment] for its audio.
+    ///
+    /// A set with a new layout waits for a 20 ms fade-out while anything sounds (T-016 D6); one
+    /// built for offline rendering is installed at once (D7, review H2). A set that returns to
+    /// the current layout during the fade-out cancels it, and the level rises back over the
+    /// same ramp (review M2). Also closes the previous host block's load measurement if the
+    /// host did not call [`Self::end_block`].
     pub fn begin_block(&mut self) {
-        match self.physical.as_mut() {
-            Some(core) => {
-                let swapped = core
-                    .exchange
-                    .as_mut()
-                    .is_some_and(|exchange| exchange.swap(&mut core.coeff));
-                if swapped {
-                    core.apply_swap();
+        self.end_block();
+        let next = match &mut self.physical {
+            Some(c) => c
+                .exchange
+                .as_mut()
+                .and_then(|x| x.pending())
+                .map(|next| (next.layout_hash != c.coeff.layout_hash, next.offline)),
+            None => self
+                .exchange
+                .as_mut()
+                .and_then(|x| x.pending())
+                .map(|next| (next.layout_hash != self.set.layout_hash, next.offline)),
+        };
+        let Some((layout, off)) = next else { return };
+        if layout && !off && self.is_active() {
+            match self.fade {
+                Fade::Out => {}
+                Fade::In => self.fade = Fade::Out,
+                Fade::Idle => {
+                    self.fade = Fade::Out;
+                    self.fade_len = self.fade_total();
+                    self.fade_pos = self.fade_len;
                 }
             }
+            return;
+        }
+        if layout {
+            self.fade = Fade::Idle;
+        } else if self.fade == Fade::Out {
+            // The old layout stays: the strikes of the fade already sound on it.
+            self.fade = Fade::In;
+            self.fade_strikes = [None; KEYS];
+        }
+        self.install(layout);
+    }
+
+    /// Ends a host block: observes its rendering load once for the adaptive quality (review
+    /// M5). [`Processor::render`] calls it; hosts that split a block call it after the block's
+    /// last [`Self::render_segment`] (or leave it to the next [`Self::begin_block`]).
+    pub fn end_block(&mut self) {
+        let frames = std::mem::take(&mut self.block_frames);
+        let elapsed = std::mem::take(&mut self.block_elapsed_s);
+        if frames == 0 || !self.adaptive.enabled || self.adaptive.externally_timed {
+            return;
+        }
+        let budget = frames as f64 / self.host_rate;
+        self.adaptive
+            .observe((elapsed / budget) as f32, budget as f32);
+    }
+
+    fn fade_total(&self) -> usize {
+        ((0.020 * self.host_rate).round() as usize).max(1)
+    }
+
+    fn install(&mut self, layout: bool) {
+        let old_rate = self.engine_sample_rate();
+        let swapped = match self.physical.as_mut() {
+            Some(core) => {
+                let swapped = core.exchange.as_mut().is_some_and(|exchange| {
+                    exchange.swap(&mut core.coeff, |old, next| {
+                        if layout {
+                            std::mem::swap(&mut next.replacement_noise, &mut core.noise_bank);
+                            std::mem::swap(&mut next.replacement_noise, &mut old.replacement_noise);
+                        }
+                    })
+                });
+                if swapped {
+                    if layout {
+                        core.install_layout();
+                    } else {
+                        core.apply_swap();
+                    }
+                }
+                swapped
+            }
             None => {
-                if let Some(exchange) = &mut self.exchange
-                    && exchange.swap(&mut self.set)
-                {
+                let swapped = self.exchange.as_mut().is_some_and(|exchange| {
+                    exchange.swap(&mut self.set, |old, next| {
+                        if layout {
+                            std::mem::swap(&mut next.replacement_noise, &mut self.noise_bank);
+                            std::mem::swap(&mut next.replacement_noise, &mut old.replacement_noise);
+                        }
+                    })
+                });
+                if swapped {
                     for (i, &muted) in self.set.muted.iter().enumerate() {
                         if muted {
                             self.state.zr[i] = 0.0;
@@ -393,8 +531,138 @@ impl PianoEngine {
                         }
                     }
                 }
+                swapped
+            }
+        };
+        if layout && swapped {
+            self.set_clock();
+            let scale = self.engine_sample_rate() / old_rate;
+            self.clear_for_layout_swap(scale);
+            self.replay_fade_strikes();
+        }
+        self.update_adaptive();
+    }
+
+    /// Silences what sounds for a new layout (review H1): every mode, the board, the noise
+    /// voices and the resamplers' histories. The pedals, the keys that are down and the dampers
+    /// the sostenuto holds stay as they are; held keys' ages are rescaled by `scale` (new engine
+    /// rate over the old), as are the pedal noise clocks. Never allocates.
+    fn clear_for_layout_swap(&mut self, scale: f64) {
+        self.upsampler = Default::default();
+        self.symp_up = Default::default();
+        match self.physical.as_mut() {
+            Some(core) => core.clear_for_layout_swap(scale),
+            None => {
+                self.state.zr.fill(0.0);
+                self.state.zi.fill(0.0);
+                self.state.ur.fill(0.0);
+                self.state.ui.fill(0.0);
+                for ks in &mut self.keys {
+                    *ks = KeyState {
+                        held: ks.held,
+                        caught: ks.caught,
+                        strike_vel: ks.strike_vel,
+                        hold_samples: rescale_samples(ks.hold_samples, scale),
+                        ..KeyState::default()
+                    };
+                }
+                if let Some(a) = &mut self.noise_bank {
+                    a.silence();
+                }
             }
         }
+        let t = &mut self.pedal_tracker;
+        t.samples_since_move = rescale_samples(t.samples_since_move, scale);
+        t.samples_since_down = rescale_samples(t.samples_since_down, scale);
+        t.samples_since_up = rescale_samples(t.samples_since_up, scale);
+        self.since_check = 0;
+    }
+
+    /// Strikes again, on the set just installed, the keys struck during its fade-out (review
+    /// H2), each with the soft pedal as it was at its strike. Never allocates.
+    fn replay_fade_strikes(&mut self) {
+        for k in 0..KEYS {
+            if let Some((velocity, soft)) = self.fade_strikes[k].take() {
+                let now = self.pedals.soft;
+                self.pedals.soft = soft;
+                self.strike(k, velocity);
+                self.pedals.soft = now;
+            }
+        }
+    }
+
+    fn set_clock(&mut self) {
+        self.sample_rate = self.engine_sample_rate();
+        self.sample_step = (1. / self.sample_rate) as f32;
+        self.gain_coef = (1. - (-1. / (GAIN_SMOOTH_S * self.sample_rate)).exp()) as f32;
+    }
+    fn update_adaptive(&mut self) {
+        let enabled = self.effective_quality().adaptive_quality;
+        if enabled != self.adaptive.enabled {
+            self.adaptive = Default::default();
+            self.adaptive.enabled = enabled;
+        }
+    }
+    pub fn prepare_with_settings(&mut self, rate: f64, settings: Settings) {
+        self.stop_worker();
+        self.prepare_settings(rate, settings, None, None, None);
+    }
+    pub fn host_sample_rate(&self) -> f64 {
+        self.host_rate
+    }
+    pub fn engine_sample_rate(&self) -> f64 {
+        self.physical
+            .as_ref()
+            .map_or(self.set.engine_rate, |c| c.coeff.engine_rate)
+    }
+    pub fn rate_factor(&self) -> usize {
+        self.physical
+            .as_ref()
+            .map_or(self.set.rate_factor, |c| c.coeff.rate_factor)
+    }
+    pub fn total_bank_modes(&self) -> usize {
+        self.physical
+            .as_ref()
+            .map_or(self.set.real_mode_count, |c| c.coeff.real_mode_count)
+    }
+    pub fn effective_quality(&self) -> QualityProfile {
+        self.physical
+            .as_ref()
+            .map_or(self.set.quality, |c| c.coeff.quality)
+    }
+    pub fn effective_cull_db(&self) -> f32 {
+        (self.effective_quality().cull_db + self.adaptive.boost_db).min(-40.)
+    }
+    pub fn adaptive_boost_db(&self) -> f32 {
+        self.adaptive.boost_db
+    }
+    /// Supplies a host-measured load instead of timing subsequent segments locally.
+    /// This also permits deterministic playback against a recorded series of load reports.
+    pub fn observe_block_load(&mut self, load: f32, seconds: f32) {
+        if self.adaptive.enabled && load.is_finite() && seconds.is_finite() && seconds > 0. {
+            self.adaptive.externally_timed = true;
+        }
+        self.adaptive.observe(load, seconds)
+    }
+    pub fn active_resonators(&self) -> usize {
+        if let Some(c) = &self.physical {
+            return c.active_resonators();
+        }
+        self.keys
+            .iter()
+            .enumerate()
+            .map(|(k, ks)| {
+                (if ks.active || ks.symp_active {
+                    self.set.symp_ranges[k].len()
+                } else {
+                    0
+                }) + if ks.active {
+                    ks.active_rest_len.min(self.set.rest_modes[k])
+                } else {
+                    0
+                }
+            })
+            .sum()
     }
 
     /// Renders a segment using the block's coefficients.
@@ -403,9 +671,75 @@ impl PianoEngine {
         let _ftz = DenormalGuard::new();
         left.fill(0.0);
         right.fill(0.0);
-        for (l, r) in left.chunks_mut(MAX_BLOCK).zip(right.chunks_mut(MAX_BLOCK)) {
-            self.render_chunk(l, r);
+        let start = (self.adaptive.enabled && !self.adaptive.externally_timed)
+            .then(std::time::Instant::now);
+        let mut offset = 0;
+        while offset < left.len() {
+            let factor = self.rate_factor();
+            let remaining = if self.fade == Fade::Out {
+                self.fade_pos
+            } else {
+                usize::MAX
+            };
+            let n = (left.len() - offset).min(MAX_BLOCK).min(remaining);
+            let (l, r) = (
+                &mut left[offset..offset + n],
+                &mut right[offset..offset + n],
+            );
+            if factor == 1 {
+                self.render_chunk(l, r);
+            } else {
+                let phase = self.upsampler.phase();
+                let ticks = (n + phase).div_ceil(factor) - usize::from(phase > 0);
+                let (mut il, mut ir) = ([0.; MAX_BLOCK], [0.; MAX_BLOCK]);
+                self.render_chunk(&mut il[..ticks], &mut ir[..ticks]);
+                let mut i = 0;
+                for (l, r) in l.iter_mut().zip(r.iter_mut()) {
+                    let sample = (self.upsampler.phase() == 0).then(|| {
+                        let frame = [il[i], ir[i]];
+                        i += 1;
+                        frame
+                    });
+                    [*l, *r] = self.upsampler.output(factor, sample);
+                }
+            }
+            match self.fade {
+                Fade::Idle => {}
+                Fade::Out => {
+                    let total = self.fade_len as f32;
+                    for (l, r) in l.iter_mut().zip(r) {
+                        let gain = self.fade_pos as f32 / total;
+                        *l *= gain;
+                        *r *= gain;
+                        self.fade_pos -= 1;
+                    }
+                    if self.fade_pos == 0 {
+                        self.fade = Fade::Idle;
+                        self.install(true);
+                    }
+                }
+                Fade::In => {
+                    let total = self.fade_len as f32;
+                    for (l, r) in l.iter_mut().zip(r) {
+                        if self.fade_pos >= self.fade_len {
+                            break;
+                        }
+                        let gain = self.fade_pos as f32 / total;
+                        *l *= gain;
+                        *r *= gain;
+                        self.fade_pos += 1;
+                    }
+                    if self.fade_pos >= self.fade_len {
+                        self.fade = Fade::Idle;
+                    }
+                }
+            }
+            offset += n;
         }
+        if let Some(start) = start {
+            self.block_elapsed_s += start.elapsed().as_secs_f64();
+        }
+        self.block_frames += left.len();
     }
 
     fn prepare_settings(
@@ -416,28 +750,31 @@ impl PianoEngine {
         edits: Option<&NoteEdits>,
         string_edits: Option<&StringEdits>,
     ) {
-        self.sample_rate = sample_rate;
-        self.sample_step = (1.0 / sample_rate) as f32;
-        self.gain_coef = (1.0 - (-1.0 / (GAIN_SMOOTH_S * sample_rate)).exp()) as f32;
+        self.host_rate = sample_rate;
+        resample::init();
+        self.fade = Fade::Idle;
+        self.fade_strikes = [None; KEYS];
+        self.block_elapsed_s = 0.0;
+        self.block_frames = 0;
         if let Some(core) = &mut self.physical {
             core.prepare(sample_rate, &settings, targets, edits, string_edits);
         } else {
             *self.set = CoeffSet::build(&self.model, sample_rate, &settings, targets, edits);
-            self.state =
-                ModeState::with_sympathetic_prefix(self.set.bank.len(), self.set.symp_total);
-            self.noise_bank = AttackBank::new(
-                self.model.attack.as_ref(),
-                self.model.noises.as_ref(),
-                sample_rate,
-            )
-            .map(Box::new);
+            let modes: usize = self.model.keys.iter().map(|key| key.modes.len()).sum();
+            self.state = ModeState::with_sympathetic_prefix(
+                modes + (KEYS + 1) * PAD,
+                modes.div_ceil(PAD) * PAD,
+            );
+            self.noise_bank = self.set.replacement_noise.take();
         }
+        self.set_clock();
+        self.adaptive = Default::default();
+        self.update_adaptive();
         self.reset();
     }
 
-    /// The rate the coefficients were computed for.
     pub fn sample_rate(&self) -> f64 {
-        self.sample_rate
+        self.host_sample_rate()
     }
 
     /// Number of struck keys whose modes are still ringing.
@@ -560,6 +897,9 @@ impl PianoEngine {
     }
 
     fn silence(&mut self) {
+        self.upsampler = Default::default();
+        self.symp_up = Default::default();
+        self.fade_strikes = [None; KEYS];
         match self.physical.as_mut() {
             Some(core) => core.silence(),
             None => {
@@ -583,6 +923,7 @@ impl PianoEngine {
         let Some(k) = Self::key_index(key) else {
             return;
         };
+        self.fade_strikes[k] = None;
         match self.physical.as_mut() {
             Some(core) => core.choke(k),
             None => {
@@ -632,6 +973,9 @@ impl PianoEngine {
             bank.start(k, len);
         }
         let ks = &mut self.keys[k];
+        ks.active_rest_len = self.set.rest_spans[k].len;
+        ks.peak_bound = 0.;
+        ks.symp_step = 0;
         ks.len = len;
         ks.steps = contact::steps(len);
         ks.step = 0;
@@ -640,6 +984,18 @@ impl PianoEngine {
         ks.struck = true;
         ks.strike_vel = midi_velocity;
         ks.hold_samples = 0;
+    }
+
+    /// A strike of key `k` at `velocity` (0 to 1, finite and positive) on either core, with
+    /// the soft pedal as it is now.
+    fn strike(&mut self, k: usize, velocity: f32) {
+        match self.physical.as_mut() {
+            Some(core) => {
+                let soft = self.pedals.soft;
+                core.note_on(k, (velocity.clamp(0.0, 1.0) * 127.0) as f64, soft);
+            }
+            None => self.note_on(k, f64::from(velocity) * 127.0),
+        }
     }
 
     fn note_off(&mut self, k: usize) {
@@ -770,6 +1126,9 @@ impl PianoEngine {
                 }
             }
             ks.active = true;
+            ks.active_rest_len = self.set.rest_spans[k].len;
+            ks.peak_bound = 0.;
+            ks.symp_step = 0;
             ks.len = len;
             ks.steps = if len > 0.0 { contact::steps(len) } else { 0 };
             ks.step = 0;
@@ -793,6 +1152,7 @@ impl PianoEngine {
                 .nth(1)
                 .is_some();
 
+        let ratio = 10f32.powf(self.effective_cull_db() / 20.);
         let b = &mut self.state;
         let mut prefix_bounds = [0.0f32; KEYS];
         let mut rest_bounds = [0.0f32; KEYS];
@@ -837,9 +1197,32 @@ impl PianoEngine {
             let prefix = self.set.symp_ranges[k].clone();
             let rest_span = self.set.rest_spans[k];
             let coupled = bridge_possible && weights[k] < 1.0 && !prefix.is_empty();
+            let bound = prefix_bounds[k] + rest_bounds[k];
+            ks.peak_bound = ks.peak_bound.max(bound);
+            // The quality's cull level only trims trailing chunks of the rest span; the key
+            // itself retires at the activity threshold, as at every level (review M4). Without
+            // a sympathetic prefix the rest span's first chunk holds the fundamental and stays.
+            let threshold = (ks.peak_bound * ratio).max(ACTIVITY_THRESHOLD);
+            let keep = if prefix.is_empty() { PAD } else { 0 };
+            if ks.active && !ks.in_contact() {
+                let chunk_threshold = threshold / (rest_span.len / PAD).max(1) as f32;
+                while ks.active_rest_len >= keep + PAD {
+                    let end = rest_span.start + ks.active_rest_len;
+                    let range = end - PAD..end;
+                    let cb: f32 = range
+                        .clone()
+                        .map(|i| self.set.gain_abs[i] * (b.zr[i].abs() + b.zi[i].abs()))
+                        .sum();
+                    if cb >= chunk_threshold {
+                        break;
+                    }
+                    b.clear(range.into());
+                    ks.active_rest_len -= PAD;
+                }
+            }
             if coupled && coupled_group_alive {
                 // Keep the coupled prefix alive; retire only a finished struck rest span.
-                if ks.active && prefix_bounds[k] + rest_bounds[k] < ACTIVITY_THRESHOLD {
+                if ks.active && bound < ACTIVITY_THRESHOLD {
                     b.clear(rest_span);
                     *ks = KeyState {
                         held: ks.held,
@@ -852,7 +1235,7 @@ impl PianoEngine {
                 }
                 continue;
             }
-            if prefix_bounds[k] + rest_bounds[k] < ACTIVITY_THRESHOLD {
+            if bound < ACTIVITY_THRESHOLD {
                 b.clear(prefix.into());
                 if ks.active {
                     b.clear(rest_span);
@@ -869,6 +1252,40 @@ impl PianoEngine {
     }
 
     fn render_modes(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if self.set.symp_rate_div == 1 {
+            self.render_mode_group(left, right, true, true);
+            return;
+        }
+        let mut sl = [0.; MAX_BLOCK];
+        let mut sr = [0.; MAX_BLOCK];
+        let phase = self.symp_up.phase();
+        let factor = SympUpsampler::FACTOR;
+        let ticks = (left.len() + phase).div_ceil(factor) - usize::from(phase > 0);
+        if ticks > 0 {
+            self.render_mode_group(&mut sl[..ticks], &mut sr[..ticks], true, false);
+        }
+        self.render_mode_group(left, right, false, true);
+        // The prefix back to the engine rate through a windowed-sinc interpolator (review
+        // M7), continuous across segments of any length.
+        let mut i = 0;
+        for (l, r) in left.iter_mut().zip(right) {
+            let sample = (self.symp_up.phase() == 0).then(|| {
+                let frame = [sl[i], sr[i]];
+                i += 1;
+                frame
+            });
+            let [a, b] = self.symp_up.output(sample);
+            *l += a;
+            *r += b;
+        }
+    }
+    fn render_mode_group(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        prefix_on: bool,
+        rest_on: bool,
+    ) {
         if !self.keys.iter().any(|ks| ks.active || ks.symp_active) {
             return;
         }
@@ -879,7 +1296,8 @@ impl PianoEngine {
         let has_coupled_source = self.keys.iter().enumerate().any(|(k, ks)| {
             (ks.active || ks.symp_active) && weights[k] < 1.0 && !self.set.symp_ranges[k].is_empty()
         });
-        let bridge_on = self.sympathetic_amount > 0.0
+        let bridge_on = prefix_on
+            && self.sympathetic_amount > 0.0
             && has_coupled_source
             && weights
                 .iter()
@@ -887,7 +1305,8 @@ impl PianoEngine {
                 .filter(|&(&w, range)| w < 1.0 && !range.is_empty())
                 .nth(1)
                 .is_some();
-        let h = self.sample_step;
+        let div = if rest_on { 1 } else { 4 };
+        let h = self.sample_step * div as f32;
         let strength = self.sympathetic_amount.sqrt();
         let mut alpha2_sum = 0.0;
         let (mut spans, mut runs, mut contacts) = (0, 0, 0);
@@ -900,9 +1319,19 @@ impl PianoEngine {
             }
             let mut prefix = Span::from(range.clone());
             let mut rest = self.set.rest_spans[k];
-            let in_contact = ks.in_contact();
+            if !prefix_on {
+                prefix.len = 0;
+            }
+            rest.len = if rest_on { ks.active_rest_len } else { 0 };
+            let step = if rest_on { ks.step } else { ks.symp_step };
+            let len = ks.len / div as f64;
+            let in_contact = if rest_on {
+                ks.in_contact()
+            } else {
+                ks.steps > 0 && step < contact::steps(len)
+            };
             if in_contact {
-                contact::shares(ks.step, ks.len, &mut self.shares[k][..n]);
+                contact::shares(step, len, &mut self.shares[k][..n]);
             }
             if coupled {
                 alpha2_sum += sympathetic::prepare_run(
@@ -977,11 +1406,24 @@ impl PianoEngine {
             right,
         );
         for (k, ks) in self.keys.iter_mut().enumerate() {
+            if !rest_on {
+                if ks.steps == 0 || ks.symp_step >= contact::steps(ks.len / 4.) {
+                    continue;
+                }
+                ks.symp_step = ks.symp_step.saturating_add(n as u32);
+                if ks.symp_step >= contact::steps(ks.len / 4.) {
+                    self.state
+                        .clear_pending(self.set.symp_ranges[k].clone().into());
+                }
+                continue;
+            }
             if ks.in_contact() {
                 ks.step = ks.step.saturating_add(n as u32);
                 if !ks.in_contact() {
-                    self.state
-                        .clear_pending(self.set.symp_ranges[k].clone().into());
+                    if prefix_on {
+                        self.state
+                            .clear_pending(self.set.symp_ranges[k].clone().into());
+                    }
                     self.state.clear_pending(self.set.rest_spans[k]);
                 }
             }
@@ -989,6 +1431,24 @@ impl PianoEngine {
     }
 
     fn render_chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let mut offset = 0;
+        while offset < left.len() {
+            let n = (MAX_BLOCK - self.since_check).min(left.len() - offset);
+            self.render_internal(
+                &mut left[offset..offset + n],
+                &mut right[offset..offset + n],
+            );
+            offset += n;
+            self.since_check += n;
+            if self.since_check == MAX_BLOCK {
+                self.since_check = 0;
+                if self.physical.is_none() {
+                    self.check_activity();
+                }
+            }
+        }
+    }
+    fn render_internal(&mut self, left: &mut [f32], right: &mut [f32]) {
         if left.is_empty() {
             return;
         }
@@ -999,7 +1459,9 @@ impl PianoEngine {
         match self.physical.as_mut() {
             Some(core) => {
                 let (sustain, settings) = (self.pedals.sustain, &self.pedal_settings);
-                let sympathetic = self.sympathetic_amount > 0.0;
+                let sympathetic =
+                    self.sympathetic_amount > 0.0 && core.coeff.quality.sympathetic_partials > 0;
+                core.cull_db = (core.coeff.quality.cull_db + self.adaptive.boost_db).min(-40.);
                 let phantom = f64::from(self.phantom_amount);
                 core.render_chunk(left, right, sustain, settings, sympathetic, phantom);
                 core.process_noises(left, right, release, pedal);
@@ -1024,11 +1486,6 @@ impl PianoEngine {
                 if ks.held {
                     ks.hold_samples = ks.hold_samples.saturating_add(samples);
                 }
-            }
-            self.since_check += left.len();
-            if self.since_check >= MAX_BLOCK {
-                self.since_check = 0;
-                self.check_activity();
             }
         }
         self.pedal_tracker.advance(samples);
@@ -1069,34 +1526,30 @@ impl Processor for PianoEngine {
                 let Some(k) = Self::key_index(key) else {
                     return;
                 };
-                match self.physical.as_mut() {
-                    Some(core) => {
-                        if !velocity.is_finite() {
-                            return;
-                        }
-                        if velocity <= 0.0 {
+                if !velocity.is_finite() {
+                    return;
+                }
+                // a note-on without velocity is a note-off, as in MIDI
+                if velocity <= 0.0 {
+                    self.fade_strikes[k] = None;
+                    match self.physical.as_mut() {
+                        Some(core) => {
                             let amount = f64::from(self.release_noise_amount);
                             core.note_off(k, amount);
-                        } else {
-                            let soft = self.pedals.soft;
-                            core.note_on(k, (velocity.clamp(0.0, 1.0) * 127.0) as f64, soft);
                         }
+                        None => self.note_off(k),
                     }
-                    None => {
-                        if !velocity.is_finite() {
-                            return;
-                        }
-                        // a note-on without velocity is a note-off, as in MIDI
-                        if velocity <= 0.0 {
-                            self.note_off(k);
-                        } else {
-                            self.note_on(k, f64::from(velocity) * 127.0);
-                        }
-                    }
+                    return;
                 }
+                if self.fade == Fade::Out {
+                    // The old set plays it while it fades; the new one strikes it again.
+                    self.fade_strikes[k] = Some((velocity, self.pedals.soft));
+                }
+                self.strike(k, velocity);
             }
             Event::NoteOff { key } => {
                 if let Some(k) = Self::key_index(key) {
+                    self.fade_strikes[k] = None;
                     match self.physical.as_mut() {
                         Some(core) => {
                             let amount = f64::from(self.release_noise_amount);
@@ -1139,6 +1592,7 @@ impl Processor for PianoEngine {
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         self.begin_block();
         self.render_segment(left, right);
+        self.end_block();
     }
 
     fn is_active(&self) -> bool {

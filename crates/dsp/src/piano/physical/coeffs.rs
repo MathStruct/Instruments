@@ -7,8 +7,11 @@
 //! `0.49 f_s`; tuning that moves a mode's tuned frequency to or above `0.49 f_s` mutes it in
 //! place (zero coefficients, its state cleared at the swap), exactly one layout for a rate.
 
+use super::super::attack::AttackBank;
+use super::super::quality::QualityProfile;
 use core::ops::Range;
 use std::f64::consts::PI;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use instruments_model_format::piano::KEYS;
 
@@ -25,6 +28,17 @@ pub const MAX_PHANTOM_MODES: usize = instruments_model_format::piano::MAX_PHANTO
 /// Everything rate-dependent the physical engine needs.
 #[derive(Debug, Clone)]
 pub struct PhysicalCoeffSet {
+    pub layout_hash: u64,
+    pub real_mode_count: usize,
+    pub quality: QualityProfile,
+    pub engine_rate: f64,
+    pub rate_factor: usize,
+    pub symp_rate_div: usize,
+    pub replacement_noise: Option<Box<AttackBank>>,
+    /// Built for offline rendering: installed at once, without the real-time crossfade (D7).
+    pub offline: bool,
+    pub symp_len: [usize; KEYS],
+
     /// Each key's padded span in the bank.
     pub spans: Vec<Range<usize>>,
     /// Real (unpadded) modes per key.
@@ -51,6 +65,13 @@ pub struct PhysicalCoeffSet {
     pub two_theta: Vec<f32>,
     /// Bridge coupling `γ_b √(1 + θ²)` (`f32`; zero when muted).
     pub gamma: Vec<f32>,
+    /// Per-mode contribution to the longitudinal drive (which can radiate even at zero bridge coupling).
+    pub slope_weight: Vec<f32>,
+    /// Per-mode weight of the partial culling's bound: the larger of `|γ|` and the slope
+    /// weight, each relative to its key's largest, so both lie in `0..=1` and the bound stays
+    /// in the strings' own units, comparable with the prune floor (review: physical cull
+    /// bound). Zero on muted and pad lanes.
+    pub cull_weight: Vec<f32>,
     /// The tuned `tan(π f / f_s)` (`f64`, zero when muted), for the half-pedal blend.
     pub theta: Vec<f64>,
     /// Effective intrinsic decay rate (settings applied, `f64`).
@@ -61,6 +82,10 @@ pub struct PhysicalCoeffSet {
     pub base_g: Vec<f64>,
     /// The mode's string index (una corda weight's index).
     pub string_idx: Vec<u8>,
+    /// How many strings' modes a resonator stands for: 1 for a separate string, `n` for the
+    /// strings merged above `separate_string_partials` (review M9; the una corda weight of a
+    /// merged resonator is the RMS of the merged strings' weights).
+    pub merged_count: Vec<u8>,
     /// Modes muted by the tuning.
     pub muted: Vec<bool>,
     /// Per key, `Σ c γ²` of the free state (`f64`).
@@ -251,6 +276,15 @@ fn base_g(mode: &PhysicalMode, hammer: &super::model::HammerParams, modal_mass_k
 impl Default for PhysicalCoeffSet {
     fn default() -> Self {
         Self {
+            layout_hash: Default::default(),
+            real_mode_count: Default::default(),
+            quality: Default::default(),
+            engine_rate: Default::default(),
+            rate_factor: Default::default(),
+            symp_rate_div: Default::default(),
+            replacement_noise: Default::default(),
+            offline: false,
+            symp_len: [0; KEYS],
             spans: Vec::new(),
             n_modes: Vec::new(),
             total: 0,
@@ -264,11 +298,14 @@ impl Default for PhysicalCoeffSet {
             c_gamma_damped: Vec::new(),
             two_theta: Vec::new(),
             gamma: Vec::new(),
+            slope_weight: Vec::new(),
+            cull_weight: Vec::new(),
             theta: Vec::new(),
             sigma_int: Vec::new(),
             sigma_damped: Vec::new(),
             base_g: Vec::new(),
             string_idx: Vec::new(),
+            merged_count: Vec::new(),
             muted: Vec::new(),
             gs_free: vec![0.0; KEYS],
             gs_damped: vec![0.0; KEYS],
@@ -299,7 +336,14 @@ impl PhysicalCoeffSet {
         edits: Option<&NoteEdits>,
         string_edits: Option<&StringEdits>,
     ) -> Self {
-        let h = 1.0 / fs;
+        let quality = settings.quality.resolve(false);
+        let rate_factor = quality.engine_rate_cap.factor_for(fs);
+        let fs = fs / rate_factor as f64;
+        let h = 1. / fs;
+        let mut hash = DefaultHasher::new();
+        fs.to_bits().hash(&mut hash);
+        rate_factor.hash(&mut hash);
+        let cap = quality.cutoff(0.49 * fs);
         let edit =
             |k: usize, field: NoteField| edits.map_or(field.neutral(), |e| e.key_value(k, field));
         let recorded = recorded_cents(&model.keys);
@@ -310,8 +354,39 @@ impl PhysicalCoeffSet {
         let mut spans = Vec::with_capacity(KEYS);
         let mut n_modes = Vec::with_capacity(KEYS);
         let mut total = 0usize;
-        for key in &model.keys {
-            let n = key.modes.iter().filter(|m| m.freq_hz < 0.49 * fs).count();
+        // Each resonator is a group of source modes: one for a separate string, the strings of
+        // one (partial, polarisation) above `separate_string_partials` merged. The group keeps
+        // its sources so each string's edits apply before the merge (review M8).
+        let packed: Vec<Vec<Vec<PhysicalMode>>> = model
+            .keys
+            .iter()
+            .map(|key| {
+                let mut modes: Vec<Vec<PhysicalMode>> = Vec::new();
+                for &m in &key.modes {
+                    if m.freq_hz >= cap || (m.pol_idx > 0 && !quality.both_polarisations(m.partial))
+                    {
+                        continue;
+                    }
+                    (m.partial, m.pol_idx, m.string_idx).hash(&mut hash);
+                    if !quality.separate(m.partial)
+                        && let Some(group) = modes.last_mut()
+                        && (group[0].partial, group[0].pol_idx) == (m.partial, m.pol_idx)
+                    {
+                        group.push(m);
+                    } else {
+                        modes.push(vec![m]);
+                    }
+                }
+                modes.len().hash(&mut hash);
+                for group in &modes {
+                    let m = &group[0];
+                    (m.partial, m.pol_idx, m.string_idx, group.len()).hash(&mut hash);
+                }
+                modes
+            })
+            .collect();
+        for modes in &packed {
+            let n = modes.len();
             let padded = n.div_ceil(PAD) * PAD;
             spans.push(total..total + padded);
             n_modes.push(n);
@@ -319,6 +394,16 @@ impl PhysicalCoeffSet {
         }
 
         let mut set = Self {
+            quality,
+            rate_factor,
+            engine_rate: fs,
+            layout_hash: hash.finish(),
+            replacement_noise: AttackBank::new(model.attack.as_ref(), model.noises.as_ref(), fs)
+                .map(Box::new),
+            offline: false,
+            symp_rate_div: 1,
+            real_mode_count: n_modes.iter().sum(),
+            symp_len: [0; KEYS],
             spans,
             n_modes,
             total,
@@ -332,11 +417,14 @@ impl PhysicalCoeffSet {
             c_gamma_damped: vec![0.0; total],
             two_theta: vec![0.0; total],
             gamma: vec![0.0; total],
+            slope_weight: vec![0.; total],
+            cull_weight: vec![0.; total],
             theta: vec![0.0; total],
             sigma_int: vec![0.0; total],
             sigma_damped: vec![0.0; total],
             base_g: vec![0.0; total],
             string_idx: vec![0; total],
+            merged_count: vec![1; total],
             muted: vec![true; total],
             gs_free: vec![0.0; KEYS],
             gs_damped: vec![0.0; KEYS],
@@ -364,6 +452,13 @@ impl PhysicalCoeffSet {
         let mut phantom_n = [0usize; KEYS];
         if let Some(ph) = &model.phantom {
             for (k, modes) in ph.keys.iter().take(KEYS).enumerate() {
+                if quality
+                    .phantom_max_key
+                    .max_midi()
+                    .is_none_or(|max| k + 21 > usize::from(max))
+                {
+                    continue;
+                }
                 phantom_n[k] = modes
                     .iter()
                     .filter(|m| m.freq_hz < 0.49 * fs)
@@ -436,10 +531,23 @@ impl PhysicalCoeffSet {
             let mut any_slope_mode = false;
             let mut f1 = [[0.0f64; 2]; MAX_STRINGS];
             let mut i = key_span_start;
-            for mode in &key.modes {
-                if mode.freq_hz >= 0.49 * fs {
-                    continue;
-                }
+            set.symp_len[k] =
+                if quality.sympathetic_partials == 16 && quality.sympathetic_fmax_hz >= 4000. {
+                    key_span_len
+                } else {
+                    packed[k]
+                        .iter()
+                        .take_while(|group| {
+                            group[0].partial <= quality.sympathetic_partials
+                                && group_hz(group) < f64::from(quality.sympathetic_fmax_hz)
+                        })
+                        .count()
+                        .div_ceil(PAD)
+                        * PAD
+                };
+            for group in &packed[k] {
+                let mode = &group[0];
+                let n_merged = group.len();
                 if regular {
                     let rel = i - key_span_start;
                     let expected = usize::from(mode.partial - 1) * (2 * ns_k)
@@ -450,35 +558,86 @@ impl PhysicalCoeffSet {
                     }
                 }
                 let s = usize::from(mode.string_idx);
-                let local = |field: StringField| {
-                    f64::from(
-                        string_edits.map_or(field.neutral(), |edits| edits.key_value(k, s, field)),
-                    )
-                };
-                let mut tuned = mode.freq_hz * ratio;
-                let detune = local(StringField::Detune);
-                if detune != 0.0 {
-                    tuned *= (detune / 1200.0).exp2();
-                }
-                let inharm = local(StringField::Inharmonicity).max(0.0);
-                if inharm != 1.0 && mode.partial > 1 {
-                    let b = *stiffness[s].get_or_insert_with(|| {
-                        model.log10_b.as_ref().map_or_else(
-                            || estimated_b(&key.modes, mode.string_idx),
-                            |log| 10f64.powf(log[k]),
+                // Each source string's own edits apply before the merge (review M8): its
+                // tuning, decay and bridge coupling, then the group's mean frequency and decay
+                // and the root-sum-square of its couplings.
+                let (mut tuned_sum, mut sigma_int_sum, mut sigma_damped_sum) = (0.0, 0.0, 0.0);
+                let (mut gamma_sq_sum, mut single_gamma) = (0.0, 0.0);
+                for src in group {
+                    let s = usize::from(src.string_idx);
+                    let local = |field: StringField| {
+                        f64::from(
+                            string_edits
+                                .map_or(field.neutral(), |edits| edits.key_value(k, s, field)),
                         )
-                    });
-                    if b > 0.0 {
-                        let n2 = f64::from(mode.partial).powi(2);
-                        tuned *= (((1.0 + b * inharm * n2) / (1.0 + b * n2))
-                            * ((1.0 + b) / (1.0 + b * inharm)))
-                            .sqrt();
+                    };
+                    let mut tuned = src.freq_hz * ratio;
+                    let detune = local(StringField::Detune);
+                    if detune != 0.0 {
+                        tuned *= (detune / 1200.0).exp2();
                     }
+                    let inharm = local(StringField::Inharmonicity).max(0.0);
+                    if inharm != 1.0 && src.partial > 1 {
+                        let b = *stiffness[s].get_or_insert_with(|| {
+                            model.log10_b.as_ref().map_or_else(
+                                || estimated_b(&key.modes, src.string_idx),
+                                |log| 10f64.powf(log[k]),
+                            )
+                        });
+                        if b > 0.0 {
+                            let n2 = f64::from(src.partial).powi(2);
+                            tuned *= (((1.0 + b * inharm * n2) / (1.0 + b * n2))
+                                * ((1.0 + b) / (1.0 + b * inharm)))
+                                .sqrt();
+                        }
+                    }
+                    let sustain_s = (sustain_k * local(StringField::Sustain)).max(1e-6);
+                    let release_s = (release_k * local(StringField::Release)).max(1e-6);
+                    let sigma_int = src.sigma_int / sustain_s;
+                    let sigma_damped = (src.sigma_damped / release_s).max(sigma_int);
+                    let bridge = local(StringField::BridgeCoupling).max(0.0);
+                    let pol = if src.pol_idx == 1 {
+                        local(StringField::PolarisationCoupling).max(0.0)
+                    } else {
+                        1.0
+                    };
+                    let raw_gamma = if bridge == 1.0 && pol == 1.0 {
+                        src.bridge_gamma
+                    } else {
+                        src.bridge_gamma * bridge * pol
+                    };
+                    tuned_sum += tuned;
+                    sigma_int_sum += sigma_int;
+                    sigma_damped_sum += sigma_damped;
+                    gamma_sq_sum += raw_gamma * raw_gamma;
+                    single_gamma = raw_gamma;
                 }
-                let muted = tuned >= 0.49 * fs;
+                let count = n_merged as f64;
+                let tuned = tuned_sum / count;
+                let sigma_int = sigma_int_sum / count;
+                // each source's damped rate is at least its free one, so is their mean
+                let sigma_damped = (sigma_damped_sum / count).max(sigma_int);
+                let raw_gamma = if n_merged == 1 {
+                    single_gamma
+                } else {
+                    gamma_sq_sum.sqrt()
+                };
+                let muted = tuned >= cap;
                 set.muted[i] = muted;
                 set.string_idx[i] = mode.string_idx;
-                set.base_g[i] = base_g(mode, &key.hammer, key.modal_mass_kg);
+                set.merged_count[i] = n_merged.min(usize::from(u8::MAX)) as u8;
+                set.base_g[i] = base_g(
+                    mode,
+                    &if !quality.both_polarisations(mode.partial) {
+                        super::model::HammerParams {
+                            pol_angle: 0.,
+                            ..key.hammer
+                        }
+                    } else {
+                        key.hammer
+                    },
+                    key.modal_mass_kg,
+                ) * count.sqrt();
                 if muted {
                     i += 1;
                     continue;
@@ -491,28 +650,15 @@ impl PhysicalCoeffSet {
                     let f1_sq = f1[s][q];
                     if f1_sq > 0.0 && tuned < f_nl {
                         slope_mode_idx.push(i as u32);
-                        slope_weight.push(f64::from(mode.partial) * f1_sq / tuned);
+                        let weight = f64::from(mode.partial) * f1_sq / tuned;
+                        slope_weight.push(weight);
+                        set.slope_weight[i] = weight as f32;
                         slope_slot.push((s * 4 + q * 2 + usize::from(mode.partial & 1)) as u8);
                         last_slope_rel = i - key_span_start;
                         any_slope_mode = true;
                     }
                 }
                 let theta = (PI * tuned / fs).tan();
-                let sustain_s = (sustain_k * local(StringField::Sustain)).max(1e-6);
-                let release_s = (release_k * local(StringField::Release)).max(1e-6);
-                let sigma_int = mode.sigma_int / sustain_s;
-                let sigma_damped = (mode.sigma_damped / release_s).max(sigma_int);
-                let bridge = local(StringField::BridgeCoupling).max(0.0);
-                let pol = if mode.pol_idx == 1 {
-                    local(StringField::PolarisationCoupling).max(0.0)
-                } else {
-                    1.0
-                };
-                let raw_gamma = if bridge == 1.0 && pol == 1.0 {
-                    mode.bridge_gamma
-                } else {
-                    mode.bridge_gamma * bridge * pol
-                };
                 let gamma = raw_gamma * (1.0 + theta * theta).sqrt();
                 let (a, b, c) = coeff_trapezoid_f32(theta, h, sigma_int);
                 let (ad, bd, cd) = coeff_trapezoid_f32(theta, h, sigma_damped);
@@ -553,6 +699,15 @@ impl PhysicalCoeffSet {
             }
         }
 
+        for span in &set.spans {
+            let max_of = |c: &[f32]| c[span.clone()].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+            let (gamma_max, slope_max) = (max_of(&set.gamma), max_of(&set.slope_weight));
+            let rel = |x: f32, max: f32| if max > 0.0 { x.abs() / max } else { 0.0 };
+            for i in span.clone() {
+                set.cull_weight[i] =
+                    rel(set.gamma[i], gamma_max).max(rel(set.slope_weight[i], slope_max));
+            }
+        }
         set.phantom = phantom_coeffs(
             model.phantom.as_ref(),
             fs,
@@ -566,9 +721,28 @@ impl PhysicalCoeffSet {
             slope_weight,
             slope_slot,
         );
-        set.board = board_coeffs(&model.soundboard, fs);
+        phantom_n.hash(&mut hash);
+        set.symp_len.hash(&mut hash);
+        set.board = board_coeffs(&model.soundboard, fs, cap);
+        for (i, m) in model
+            .soundboard
+            .modes
+            .iter()
+            .enumerate()
+            .skip(model.soundboard.n_coupled)
+        {
+            if m.freq_hz < cap {
+                i.hash(&mut hash)
+            }
+        }
+        set.layout_hash = hash.finish();
         set
     }
+}
+
+/// The untuned frequency of a group of merged modes: its sources' mean.
+fn group_hz(group: &[PhysicalMode]) -> f64 {
+    group.iter().map(|m| m.freq_hz).sum::<f64>() / group.len() as f64
 }
 
 fn estimated_b(modes: &[PhysicalMode], string: u8) -> f64 {
@@ -629,6 +803,9 @@ fn phantom_coeffs(
         if phantom_n[k] > 0 {
             out.active_keys.push(k as u8);
         }
+        if phantom_n[k] == 0 {
+            continue;
+        }
         for (r, m) in modes
             .iter()
             .filter(|m| m.freq_hz < 0.49 * fs)
@@ -651,7 +828,7 @@ fn phantom_coeffs(
 /// The soundboard's coefficients (`PhysicalPiano.BoardBank`): modes below `0.49 f_s`, the low
 /// `n_coupled` ones two-way coupled with their radiation compensated by `√(1 + θ²)`, the rest
 /// feed-forward, padded to [`PAD`].
-fn board_coeffs(board: &super::model::SoundboardData, fs: f64) -> BoardCoeffs {
+fn board_coeffs(board: &super::model::SoundboardData, fs: f64, cap: f64) -> BoardCoeffs {
     let h = 1.0 / fs;
     let keep: Vec<usize> = (0..board.modes.len())
         .filter(|&j| board.modes[j].freq_hz < 0.49 * fs)
@@ -664,7 +841,7 @@ fn board_coeffs(board: &super::model::SoundboardData, fs: f64) -> BoardCoeffs {
     let feed: Vec<usize> = keep
         .iter()
         .copied()
-        .filter(|&j| j >= board.n_coupled)
+        .filter(|&j| j >= board.n_coupled && board.modes[j].freq_hz < cap)
         .collect();
     let nc = coupled.len();
     let mut out = BoardCoeffs {
@@ -938,6 +1115,90 @@ mod tests {
                 "non-contractive f32 rounding at f = {f} Hz: det - 1 = {:e}",
                 det - 1.0
             );
+        }
+    }
+
+    /// Review M8: above `separate_string_partials` the merged resonator takes every merged
+    /// string's edits, not only the first string's: decoupling string 3 lowers every merged
+    /// coupling, decoupling string 1 silences none, and a longer sustain on string 3 slows the
+    /// merged decays.
+    #[test]
+    fn merged_strings_apply_every_strings_edits() {
+        use crate::piano::{QualityLevel, QualityProfile, QualitySettings};
+        let m = model();
+        let settings = Settings {
+            quality: QualitySettings {
+                level: QualityLevel::Custom,
+                custom: QualityProfile {
+                    separate_string_partials: 4,
+                    ..QualityProfile::ULTRA
+                },
+            },
+            ..Settings::default()
+        };
+        let build = |edits: &StringEdits| {
+            PhysicalCoeffSet::build(&m, 48_000.0, &settings, None, None, Some(edits))
+        };
+        let k = 39; // C4, MIDI 60
+        let plain = build(&StringEdits::default());
+        assert_eq!(plain.n_strings[k], 3, "fixture: C4 has three strings");
+        let merged: Vec<usize> = plain.spans[k]
+            .clone()
+            .filter(|&i| !plain.muted[i] && plain.merged_count[i] == 3)
+            .collect();
+        assert!(!merged.is_empty(), "fixture: C4 merges its upper partials");
+        // the layout does not depend on string edits
+        let edited = |string: u8, field: StringField, value: f32| {
+            let mut edits = StringEdits::default();
+            edits.set(60, string, field, value);
+            let set = build(&edits);
+            assert_eq!(set.layout_hash, plain.layout_hash);
+            set
+        };
+
+        let third_off = edited(2, StringField::BridgeCoupling, 0.0);
+        let first_off = edited(0, StringField::BridgeCoupling, 0.0);
+        let third_long = edited(2, StringField::Sustain, 2.0);
+        for &i in &merged {
+            assert!(
+                third_off.gamma[i].abs() < 0.99 * plain.gamma[i].abs(),
+                "mode {i}: string 3's coupling ignored ({} vs {})",
+                third_off.gamma[i],
+                plain.gamma[i]
+            );
+            assert!(
+                first_off.gamma[i] != 0.0,
+                "mode {i}: string 1's coupling decoupled the whole merged partial"
+            );
+            assert!(
+                third_long.sigma_int[i] < plain.sigma_int[i],
+                "mode {i}: string 3's sustain ignored"
+            );
+        }
+    }
+
+    /// Review (physical cull bound): the culling weights are the bridge coupling and the
+    /// phantom slope weight each relative to its key's largest, so they lie in `0..=1` and a
+    /// key's strongest radiator weighs 1, with or without phantom slope weights.
+    #[test]
+    fn cull_weights_are_relative_per_key() {
+        let m = model();
+        let set = PhysicalCoeffSet::build(&m, 48_000.0, &Settings::default(), None, None, None);
+        for k in 0..KEYS {
+            let span = set.spans[k].clone();
+            let max = span
+                .clone()
+                .map(|i| set.cull_weight[i])
+                .fold(0.0f32, f32::max);
+            for i in span.clone() {
+                assert!((0.0..=1.0).contains(&set.cull_weight[i]), "key {k}");
+                if set.muted[i] {
+                    assert_eq!(set.cull_weight[i], 0.0, "key {k}: muted lane");
+                }
+            }
+            if span.clone().any(|i| set.gamma[i] != 0.0) {
+                assert_eq!(max, 1.0, "key {k}");
+            }
         }
     }
 

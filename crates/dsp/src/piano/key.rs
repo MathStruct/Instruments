@@ -7,6 +7,9 @@ use super::contact;
 /// The state of one key besides its modes.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct KeyState {
+    pub active_rest_len: usize,
+    pub peak_bound: f32,
+    pub symp_step: u32,
     /// The key is down.
     pub held: bool,
     /// The sostenuto pedal holds this key's damper up (T-010 D3).

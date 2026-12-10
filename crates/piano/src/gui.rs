@@ -70,7 +70,7 @@ const GROUPS: [&str; 6] = [
 
 /// Groups on the Edit tab; Play shows them too when the window is wide (T-045 D5). The pedal
 /// settings (T-010) are set up once, not played, and the default Play view has no room left.
-const EDIT_GROUPS: [&str; 2] = ["Microtuning", "Resonance & noises"];
+const EDIT_GROUPS: [&str; 3] = ["Microtuning", "Resonance & noises", "Quality"];
 
 /// The Play tab's controls: [`GROUPS`] without the ones on the Edit tab.
 fn play_sections(
@@ -225,6 +225,7 @@ impl<'host> EditorHost<'host> {
     fn new(host: HostSharedHandle<'host>) -> Self {
         // SAFETY: this private handle is accessed only while holding its mutex. Drop clears it
         // before the plugin can be destroyed, including if window creation fails.
+        #[allow(unsafe_code)]
         let host = unsafe { host.with_arbitrary_lifetime() };
         Self {
             handle: Arc::new(Mutex::new(Some(host))),

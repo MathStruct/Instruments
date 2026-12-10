@@ -24,7 +24,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 ## [[backlog-piano|Piano]]
 
 - **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
-- **T-029** Quality levels and cost settings — after T-008, T-025
 
 ## [[backlog-electric-piano|Electric piano]]
 
@@ -55,3 +54,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: take the T-022 baseline blinded listening test (`python3 scripts/listening-test.py data/t022/baseline-2026-12-10`, 16 ABX + 12 MUSHRA items; [[t-022-evaluation-protocol|T-022]], [[t022-baseline|T-022 baseline]]), then import the saved JSON with `julia --project=training training/scripts/t022_eval.jl report data/t022/baseline-2026-12-10 <results.json> --out docs/evaluation/t022-baseline-listening.md`.
 - Maintainer: take the T-061 3-way blinded listening test (`python3 scripts/listening-test.py data/t022/t061-2026-12-10`, 16 ABX vs `physical-t061` + 12 MUSHRA items comparing `measured-modal`, `physical-t058`, and `physical-t061`; [[t-061-fit-and-validate|T-061]], [[t061-validation|T-061 validation]]), import results with `julia --project=training training/scripts/t022_eval.jl report data/t022/t061-2026-12-10 <results.json> --out docs/evaluation/t061-listening.md`, and decide whether to switch the shipped CLAP plugin default from `measured-modal` to `physical`.
 - Maintainer: test the editor's **Presets** overlay in a DAW ([[t-030-settings-export-import|T-030]]): export a setup with note edits and Scala tuning, confirm overwrite protection, import back, and verify the host's preset browser and dirty indicator update cleanly.
+- Maintainer: test **Quality** levels and offline Ultra bounce in a DAW ([[t-029-quality-levels-and-cost-settings|T-029]]): switch Ultra/High/Medium/Low/Custom while holding the sustain pedal, verify Custom activates the individual cost controls in the Edit tab's *Quality* group, and bounce a project set to Low to confirm the offline render upgrades transparently to Ultra.

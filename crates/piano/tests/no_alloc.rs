@@ -221,7 +221,7 @@ fn settings_io_without_allocating(physical: bool) {
 fn process_without_allocating(master: Option<&Master>, physical: bool) {
     let (_entry, mut plugin) = load();
     let config = PluginAudioConfiguration {
-        sample_rate: 48_000.0,
+        sample_rate: 96_000.0,
         min_frames_count: 1,
         max_frames_count: BLOCK as u32,
     };
@@ -266,6 +266,9 @@ fn process_without_allocating(master: Option<&Master>, physical: bool) {
         (17, 200.0),
         (18, 175.0),
         (19, 50.0),
+        (20, 4.),
+        (29, 2.),
+        (30, 1.),
     ] {
         events.push(&ParamValueEvent::new(
             215,
@@ -297,7 +300,7 @@ fn process_without_allocating(master: Option<&Master>, physical: bool) {
     let mut output_events = EventBuffer::with_capacity(16);
     let mut out_ports = AudioPorts::with_capacity(2, 1);
     let inputs = InputAudioBuffers::empty();
-    for b in 0..20 {
+    for b in 0..30 {
         let mut outputs = out_ports.with_output_buffers([AudioPortBuffer {
             channels: AudioPortBufferType::f32_output_only(
                 out.iter_mut().map(|b| b.as_mut_slice()),
@@ -328,6 +331,21 @@ fn process_without_allocating(master: Option<&Master>, physical: bool) {
             // next blocks swap it in under `assert_no_alloc`.
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+        if matches!(b, 10 | 16) {
+            use clack_extensions::render::{PluginRender, RenderMode};
+            let handle = plugin.plugin_handle();
+            let extension = handle.get_extension::<PluginRender>().unwrap();
+            extension
+                .set(
+                    &handle,
+                    if b == 10 {
+                        RenderMode::Offline
+                    } else {
+                        RenderMode::Realtime
+                    },
+                )
+                .unwrap();
+        }
         // Publish the chord with the pedal down in the first block and up in the second.
         let input = match b {
             0 => &events,
@@ -347,6 +365,7 @@ fn process_without_allocating(master: Option<&Master>, physical: bool) {
                 editor.release(55); // a tap within one block
             }
             6 => editor.release(50),
+            28 => editor.press(57, 100), // re-strike after the final layout fade
             _ => {}
         }
         let input = input.as_input();

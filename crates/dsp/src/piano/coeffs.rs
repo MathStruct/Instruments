@@ -1,7 +1,10 @@
 //! The coefficient set for one sample rate: the [`Bank`] with delta-form coefficients and
 //! gains, each key's [`Span`], and the excitation tables in bank order. Built off the audio thread.
 
+use super::attack::AttackBank;
+use super::quality::QualityProfile;
 use core::ops::Range;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use instruments_model_format::piano::KEYS;
 
@@ -13,6 +16,7 @@ use super::tuning::{KeyTargets, key_cents, recorded_cents, recorded_hz};
 /// Controls that require rebuilding the coefficients.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
+    pub quality: super::QualitySettings,
     /// Multiplier on free decay times.
     pub sustain: f32,
     /// Reference pitch in Hz.
@@ -73,6 +77,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            quality: Default::default(),
             sustain: Self::SUSTAIN_DEFAULT,
             a4_hz: Self::A4_DEFAULT,
             tuning: Self::TUNING_DEFAULT,
@@ -87,21 +92,47 @@ impl Default for Settings {
     }
 }
 
-const SYMP_MAX_PARTIAL: u16 = 16;
-const SYMP_MAX_FREQ_HZ: f64 = 4000.0;
 const SYMP_DEFAULT_ETA: f64 = 0.25;
-
-/// Called after untuned Nyquist culling. Settings must never affect bank membership.
-fn is_sympathetic(key: &KeyModel, i: usize) -> bool {
-    let mode = &key.modes[i];
-    mode.bridge_decay > 0.0
-        && key.partial.get(i).copied().unwrap_or(1) <= SYMP_MAX_PARTIAL
-        && mode.freq < SYMP_MAX_FREQ_HZ
+fn packed_modes(key: &KeyModel, quality: QualityProfile, cap: f64) -> (Vec<usize>, Vec<usize>) {
+    let mut primary = std::collections::BTreeMap::new();
+    let partial = |i: usize| key.partial.get(i).copied().unwrap_or(1);
+    let pol = |i: usize| key.polarisation.get(i).copied().unwrap_or(0);
+    let eligible = |i: usize| {
+        key.modes[i].freq < cap && (pol(i) == 0 || quality.both_polarisations(partial(i)))
+    };
+    for i in (0..key.modes.len()).filter(|&i| eligible(i) && !quality.separate(partial(i))) {
+        let s = key.component.get(i).copied().unwrap_or(0);
+        let entry = primary.entry((partial(i), pol(i))).or_insert((s, i));
+        *entry = (*entry).min((s, i));
+    }
+    let (symp, mut rest): (Vec<_>, Vec<_>) = (0..key.modes.len())
+        .filter(|&i| {
+            eligible(i)
+                && primary
+                    .get(&(partial(i), pol(i)))
+                    .is_none_or(|&(_, j)| j == i)
+        })
+        .partition(|&i| {
+            key.modes[i].bridge_decay > 0.
+                && partial(i) <= quality.sympathetic_partials
+                && key.modes[i].freq < f64::from(quality.sympathetic_fmax_hz)
+        });
+    rest.sort_by(|&a, &b| key.modes[a].decay.total_cmp(&key.modes[b].decay));
+    (symp, rest)
 }
-
 /// Everything rate-dependent the engine needs.
 #[derive(Debug)]
 pub struct CoeffSet {
+    pub layout_hash: u64,
+    pub real_mode_count: usize,
+    pub quality: QualityProfile,
+    pub engine_rate: f64,
+    pub rate_factor: usize,
+    pub symp_rate_div: usize,
+    pub replacement_noise: Option<Box<AttackBank>>,
+    /// Built for offline rendering: installed at once, without the real-time crossfade (D7).
+    pub offline: bool,
+
     /// All modes of all keys.
     pub bank: Bank,
     /// The compact sympathetic prefix, including its single pad at the end.
@@ -143,6 +174,14 @@ pub struct CoeffSet {
 impl Default for CoeffSet {
     fn default() -> Self {
         Self {
+            layout_hash: Default::default(),
+            real_mode_count: Default::default(),
+            quality: Default::default(),
+            engine_rate: Default::default(),
+            rate_factor: Default::default(),
+            symp_rate_div: Default::default(),
+            replacement_noise: Default::default(),
+            offline: false,
             bank: Bank::default(),
             symp_total: 0,
             symp_ranges: Vec::new(),
@@ -170,6 +209,14 @@ impl Default for CoeffSet {
 impl Clone for CoeffSet {
     fn clone(&self) -> Self {
         Self {
+            layout_hash: self.layout_hash,
+            real_mode_count: self.real_mode_count,
+            quality: self.quality,
+            engine_rate: self.engine_rate,
+            rate_factor: self.rate_factor,
+            symp_rate_div: self.symp_rate_div,
+            replacement_noise: self.replacement_noise.clone(),
+            offline: self.offline,
             bank: self.bank.clone(),
             symp_total: self.symp_total,
             symp_ranges: self.symp_ranges.clone(),
@@ -224,6 +271,13 @@ impl CoeffSet {
         targets: Option<&KeyTargets>,
         edits: Option<&NoteEdits>,
     ) -> Self {
+        let quality = settings.quality.resolve(false);
+        let rate_factor = quality.engine_rate_cap.factor_for(fs);
+        let fs = fs / rate_factor as f64;
+        let mut hash = DefaultHasher::new();
+        fs.to_bits().hash(&mut hash);
+        rate_factor.hash(&mut hash);
+        let cap = quality.cutoff(fs / 2.);
         let edit =
             |k: usize, field: NoteField| edits.map_or(field.neutral(), |e| e.key_value(k, field));
         let tuning = f64::from(settings.a4_hz) / f64::from(Settings::A4_DEFAULT);
@@ -233,14 +287,23 @@ impl CoeffSet {
         let mut symp_ranges = Vec::with_capacity(model.keys.len());
         let mut kept = Vec::with_capacity(model.keys.len());
         for key in &model.keys {
-            let (symp, rest): (Vec<_>, Vec<_>) = (0..key.modes.len())
-                .filter(|&i| key.modes[i].freq < fs / 2.0)
-                .partition(|&i| is_sympathetic(key, i));
+            let (symp, rest) = packed_modes(key, quality, cap);
+            symp.hash(&mut hash);
+            rest.hash(&mut hash);
             symp_ranges.push(symp_count..symp_count + symp.len());
             symp_count += symp.len();
             kept.push((symp, rest));
         }
         let symp_total = symp_count.div_ceil(PAD) * PAD;
+        let symp_rate_div = if quality.sympathetic_partials > 0
+            && f64::from(quality.sympathetic_fmax_hz) < fs / 10.
+        {
+            quality.sympathetic_rate.divisor()
+        } else {
+            1
+        };
+        symp_total.hash(&mut hash);
+        symp_rate_div.hash(&mut hash);
         let mut rest_spans = Vec::with_capacity(kept.len());
         let mut start = symp_total;
         for (_, rest) in &kept {
@@ -293,12 +356,37 @@ impl CoeffSet {
                 NoteField::Contact.compose(settings.contact, edit(k, NoteField::Contact)),
             ));
             let n = key.modes.len();
+            // Sum each merged component group once per layer, in linear excitation power.
+            let mut merged = std::collections::BTreeMap::new();
+            for (i, &partial) in key.partial.iter().enumerate() {
+                if quality.separate(partial) || key.modes[i].freq >= cap {
+                    continue;
+                }
+                let pol = key.polarisation.get(i).copied().unwrap_or(0);
+                if pol > 0 && !quality.both_polarisations(partial) {
+                    continue;
+                }
+                let power = merged
+                    .entry((partial, pol))
+                    .or_insert_with(|| vec![0.0_f64; layers]);
+                for (v, p) in power.iter_mut().enumerate() {
+                    let db = key.excite_db[v * n + i];
+                    if db.is_finite() && db > -199. {
+                        *p += (f64::from(db) * DB_POWER).exp();
+                    }
+                }
+            }
             let prefix = symp_ranges[k].clone().zip(symp.iter().copied());
             let other = (rest_spans[k].start..).zip(rest.iter().copied());
             for (b, i) in prefix.chain(other) {
                 let m = &key.modes[i];
                 let freq = m.freq * tuning;
-                if freq >= fs / 2.0 {
+                let fs = if b < symp_total {
+                    fs / symp_rate_div as f64
+                } else {
+                    fs
+                };
+                if freq >= cap.min(fs / 2.) {
                     muted[b] = true;
                     continue;
                 }
@@ -336,8 +424,19 @@ impl CoeffSet {
                     let p = key.partial.get(i).map_or(1.0, |&p| f32::from(p));
                     level + brightness * p.log2()
                 };
+                let folded = key
+                    .partial
+                    .get(i)
+                    .and_then(|&p| merged.get(&(p, key.polarisation.get(i).copied().unwrap_or(0))));
                 for v in 0..layers {
-                    excite_db[v * total + b] = key.excite_db[v * n + i] + voicing;
+                    let db = folded.map_or(key.excite_db[v * n + i], |power| {
+                        if power[v] > 0. {
+                            (10. * power[v].log10()) as f32
+                        } else {
+                            -200.
+                        }
+                    });
+                    excite_db[v * total + b] = db + voicing;
                 }
                 let tilt = key
                     .tilt_db_per_velocity
@@ -347,6 +446,15 @@ impl CoeffSet {
             }
         }
         let mut set = Self {
+            quality,
+            rate_factor,
+            engine_rate: fs,
+            layout_hash: hash.finish(),
+            replacement_noise: AttackBank::new(model.attack.as_ref(), model.noises.as_ref(), fs)
+                .map(Box::new),
+            offline: false,
+            symp_rate_div,
+            real_mode_count: symp_count + kept.iter().map(|(_, r)| r.len()).sum::<usize>(),
             bank,
             symp_total,
             symp_ranges,
@@ -388,16 +496,12 @@ impl CoeffSet {
         key: &KeyModel,
         fs: f64,
     ) -> impl Iterator<Item = (usize, usize)> {
-        let source = |sympathetic| {
-            (0..key.modes.len()).filter(move |&i| {
-                key.modes[i].freq < fs / 2.0 && is_sympathetic(key, i) == sympathetic
-            })
-        };
+        let (symp, rest) = packed_modes(key, self.quality, self.quality.cutoff(fs / 2.));
         let start = self.rest_spans[k].start;
         self.symp_ranges[k]
             .clone()
-            .zip(source(true))
-            .chain((start..start + self.rest_modes[k]).zip(source(false)))
+            .zip(symp)
+            .chain((start..start + self.rest_modes[k]).zip(rest))
     }
 
     /// The excitation in dB of bank mode `b` for the velocity weights `(j, w, below)` of

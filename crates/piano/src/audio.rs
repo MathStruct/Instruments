@@ -117,6 +117,8 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
                 None => render_mono(&mut self.engine, &mut left[range]),
             }
         }
+        // One load observation per host block, however many segments it was split into.
+        self.engine.end_block();
 
         self.shared.view.publish_keys(&self.engine);
         self.shared.view.publish_peaks(left, right.as_deref());

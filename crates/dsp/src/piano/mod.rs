@@ -14,6 +14,11 @@ pub mod contact;
 mod edits;
 mod engine;
 mod exchange;
+mod quality;
+mod resample;
+pub use quality::{
+    EngineRateCap, PhantomKeyCap, QualityLevel, QualityProfile, QualitySettings, SympatheticRate,
+};
 mod key;
 mod model;
 pub mod physical;

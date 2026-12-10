@@ -81,6 +81,8 @@ fn key_with(freq: f64, bridge_decay: f64, partial: &[u16], has_damper: bool) -> 
         excite_db: vec![0.0],
         tilt_db_per_velocity: vec![0.0],
         contact_s: vec![0.0],
+        component: vec![],
+        polarisation: vec![],
         partial: partial.to_vec(),
         breath_excite_db: Vec::new(),
     }

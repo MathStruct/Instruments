@@ -19,7 +19,7 @@ use instruments_model_format::piano::{FIRST_MIDI, KEYS};
 use super::super::attack::AttackBank;
 use super::super::coeffs::Settings;
 use super::super::edits::{NoteEdits, StringEdits};
-use super::super::engine::{PedalSettings, PianoKeyState};
+use super::super::engine::{PedalSettings, PianoKeyState, rescale_samples};
 use super::super::exchange::{AudioExchange, Worker};
 use super::super::resonator::MAX_BLOCK;
 use super::super::tuning::KeyTargets;
@@ -80,6 +80,11 @@ pub struct PhysicalEngine {
     pub(crate) coeff: Box<PhysicalCoeffSet>,
     pub(in crate::piano) exchange: Option<AudioExchange<PhysicalCoeffSet>>,
     pub(in crate::piano) worker: Option<Worker<PhysicalCoeffSet>>,
+    pub(crate) cull_db: f32,
+    active_len: [usize; KEYS],
+    peak_vel: [f64; KEYS],
+    gs_free: [f64; KEYS],
+    gs_damped: [f64; KEYS],
     keys: [PhysicalKeyState; KEYS],
     /// The strings' velocity-like state, in bank order.
     u: Vec<f32>,
@@ -130,6 +135,9 @@ pub struct PhysicalEngine {
     /// Whether the board can still radiate (its state's bound was above [`PRUNE_BOUND`]).
     board_live: bool,
     since_check: usize,
+    /// Whether the last chunk ran the sympathetic bridge (culling keeps an undamped key's
+    /// sympathetic prefix while it does; review M3).
+    sympathetic: bool,
     arch: pulp::Arch,
     /// `1 / f_s`.
     h: f64,
@@ -142,6 +150,11 @@ impl Clone for PhysicalEngine {
             coeff: self.coeff.clone(),
             exchange: None,
             worker: None,
+            cull_db: self.cull_db,
+            active_len: self.active_len,
+            peak_vel: self.peak_vel,
+            gs_free: self.gs_free,
+            gs_damped: self.gs_damped,
             keys: self.keys,
             u: self.u.clone(),
             p: self.p.clone(),
@@ -172,6 +185,7 @@ impl Clone for PhysicalEngine {
             noise_bank: self.noise_bank.clone(),
             board_live: self.board_live,
             since_check: self.since_check,
+            sympathetic: self.sympathetic,
             arch: self.arch,
             h: self.h,
         }
@@ -186,6 +200,11 @@ impl PhysicalEngine {
             coeff: Box::default(),
             exchange: None,
             worker: None,
+            cull_db: -100.,
+            active_len: [0; KEYS],
+            peak_vel: [0.; KEYS],
+            gs_free: [0.; KEYS],
+            gs_damped: [0.; KEYS],
             keys: [PhysicalKeyState::default(); KEYS],
             u: Vec::new(),
             p: Vec::new(),
@@ -216,6 +235,7 @@ impl PhysicalEngine {
             noise_bank: None,
             board_live: false,
             since_check: 0,
+            sympathetic: false,
             arch: pulp::Arch::new(),
             h: 1.0 / 48_000.0,
         }
@@ -231,10 +251,17 @@ impl PhysicalEngine {
         edits: Option<&NoteEdits>,
         string_edits: Option<&StringEdits>,
     ) {
-        self.h = 1.0 / rate;
         *self.coeff =
             PhysicalCoeffSet::build(&self.model, rate, settings, targets, edits, string_edits);
-        let total = self.coeff.total;
+        self.h = 1. / self.coeff.engine_rate;
+        let total = self
+            .model
+            .keys
+            .iter()
+            .map(|k| {
+                k.modes.len().div_ceil(super::super::resonator::PAD) * super::super::resonator::PAD
+            })
+            .sum();
         let zeros32 = |n: usize| vec![0.0f32; n];
         let zeros64 = |n: usize| vec![0.0f64; n];
         self.u = zeros32(total);
@@ -247,18 +274,50 @@ impl PhysicalEngine {
         self.b_blend = zeros32(total);
         self.c_blend = zeros32(total);
         self.c_gamma_blend = zeros32(total);
-        let nc = self.coeff.board.nc;
+        let nc = self.model.soundboard.n_coupled;
         self.coupled_u = zeros64(nc);
         self.coupled_p = zeros64(nc);
-        let ff = self.coeff.board.ff.len;
+        let ff = self
+            .model
+            .soundboard
+            .modes
+            .len()
+            .div_ceil(super::super::resonator::PAD)
+            * super::super::resonator::PAD;
         self.ff_u = zeros32(ff);
         self.ff_p = zeros32(ff);
-        self.noise_bank =
-            AttackBank::new(self.model.attack.as_ref(), self.model.noises.as_ref(), rate)
-                .map(Box::new);
+        self.noise_bank = self.coeff.replacement_noise.take();
         self.silence();
     }
 
+    pub(crate) fn install_layout(&mut self) {
+        self.h = 1. / self.coeff.engine_rate;
+    }
+    pub(crate) fn active_resonators(&self) -> usize {
+        self.keys
+            .iter()
+            .enumerate()
+            .filter(|(_, key)| key.live)
+            .map(|(k, _)| self.active_len[k].min(self.coeff.n_modes[k]))
+            .sum()
+    }
+    fn set_active_len(&mut self, k: usize, len: usize) {
+        self.active_len[k] = len;
+        self.last_w[k] = -1.;
+        if len == self.coeff.spans[k].len() {
+            self.gs_free[k] = self.coeff.gs_free[k];
+            self.gs_damped[k] = self.coeff.gs_damped[k];
+        } else {
+            let s = self.coeff.spans[k].start;
+            let gs = |c: &[f32]| {
+                (s..s + len)
+                    .map(|i| f64::from(c[i]) * f64::from(self.coeff.gamma[i]).powi(2))
+                    .sum()
+            };
+            self.gs_free[k] = gs(&self.coeff.c_free);
+            self.gs_damped[k] = gs(&self.coeff.c_damped);
+        }
+    }
     /// Silences the strings, the hammers, the board and every noise voice. Never allocates.
     pub(crate) fn silence(&mut self) {
         for array in [
@@ -286,10 +345,29 @@ impl PhysicalEngine {
         self.keys = [PhysicalKeyState::default(); KEYS];
         self.gs_blend = [0.0; KEYS];
         self.last_w = [-1.0; KEYS];
+        self.peak_vel.fill(0.);
+        for k in 0..KEYS {
+            self.set_active_len(k, self.coeff.spans[k].len());
+        }
         self.board_live = false;
         self.since_check = 0;
         if let Some(bank) = &mut self.noise_bank {
             bank.silence();
+        }
+    }
+
+    /// Silences everything that sounds, as [`Self::silence`], for a layout swap (review H1):
+    /// which keys are down and which dampers the sostenuto holds survive, and each held key's
+    /// age is rescaled by `scale` (new engine rate over the old) so its release noise keeps its
+    /// length. Never allocates.
+    pub(crate) fn clear_for_layout_swap(&mut self, scale: f64) {
+        let kept = self.keys;
+        self.silence();
+        for (ks, old) in self.keys.iter_mut().zip(kept) {
+            ks.held = old.held;
+            ks.caught = old.caught;
+            ks.strike_vel = old.strike_vel;
+            ks.hold_samples = rescale_samples(old.hold_samples, scale);
         }
     }
 
@@ -374,6 +452,8 @@ impl PhysicalEngine {
         };
         let n = usize::from(n_strings);
         let (uc_w, uc_total) = hammer::una_corda_weights(n, f64::from(soft));
+        self.set_active_len(k, self.coeff.spans[k].len());
+        self.peak_vel[k] = 0.;
         self.keys[k] = PhysicalKeyState {
             held: true,
             caught: self.keys[k].caught,
@@ -421,6 +501,13 @@ impl PhysicalEngine {
         let mut pos = 0.0;
         let mut cross = 0.0;
         let mut compliance = 0.0;
+        // A resonator standing for `m` merged strings takes the RMS of their una corda weights
+        // so hammer compliance `Σ c g²` and total strike energy match `m` separate strings
+        // exactly (review M9).
+        let merged_weight = |m: usize| {
+            let m = m.clamp(1, hammer.uc_w.len());
+            (hammer.uc_w[..m].iter().map(|w| w * w).sum::<f64>() / m as f64).sqrt()
+        };
         for i in s..e {
             if coeff.muted[i] {
                 self.g[i] = 0.0;
@@ -428,8 +515,13 @@ impl PhysicalEngine {
                 self.c_g[i] = 0.0;
                 continue;
             }
-            let gv =
-                coeff.base_g[i] * hammer.uc_w[usize::from(coeff.string_idx[i])] / hammer.uc_total;
+            let merged = coeff.merged_count.get(i).map_or(1, |&m| usize::from(m));
+            let weight = if merged > 1 {
+                merged_weight(merged)
+            } else {
+                hammer.uc_w[usize::from(coeff.string_idx[i])]
+            };
+            let gv = coeff.base_g[i] * weight / hammer.uc_total;
             self.g[i] = gv as f32;
             self.gdisp[i] = (gv * self.h / (2.0 * coeff.theta[i])) as f32;
             pos += f64::from(self.gdisp[i]) * f64::from(self.u[i]);
@@ -491,6 +583,7 @@ impl PhysicalEngine {
         }
         self.last_w.fill(-1.0);
         for k in 0..KEYS {
+            self.set_active_len(k, self.active_len[k]);
             if self.keys[k].hammer.in_contact {
                 self.fill_strike_geometry(k, false);
             }
@@ -515,6 +608,7 @@ impl PhysicalEngine {
     fn refresh_blend(&mut self, k: usize, w: f32) {
         let coeff = &*self.coeff;
         let (s, e) = (coeff.spans[k].start, coeff.spans[k].end);
+        let e = e.min(s + self.active_len[k]);
         let h = self.h;
         let mut gs = 0.0;
         for i in s..e {
@@ -573,6 +667,14 @@ impl PhysicalEngine {
             if !self.keys[k].live && !(sympathetic && w < 1.0) {
                 continue;
             }
+            if !self.keys[k].struck && self.active_len[k] != self.coeff.symp_len[k] {
+                self.set_active_len(k, self.coeff.symp_len[k]);
+            } else if sympathetic && w < 1.0 && self.active_len[k] < self.coeff.symp_len[k] {
+                // A struck key whose culling went below its sympathetic prefix gets the prefix
+                // back while its damper is lifted (review M3): the culled modes are zero and
+                // pick the bridge's energy up again like an unstruck key's.
+                self.set_active_len(k, self.coeff.symp_len[k]);
+            }
             if w != self.last_w[k] {
                 if w > 0.0 && w < 1.0 {
                     self.refresh_blend(k, w);
@@ -605,6 +707,7 @@ impl PhysicalEngine {
         let n = left.len();
         debug_assert_eq!(n, right.len());
         let rest = pedal_settings.rest(sustain);
+        self.sympathetic = sympathetic;
         let (active_n, contact_n) = self.prepare_chunk(rest, sympathetic);
         // Held keys always age (for release-noise hold decay), even after strings decay to silence.
         let samples = n as u64;
@@ -637,16 +740,17 @@ impl PhysicalEngine {
             let k = self.active[idx];
             let w_k = self.w[k];
             let decay = if w_k <= 0.0 {
-                gsum += self.coeff.gs_free[k];
+                gsum += self.gs_free[k];
                 RunDecay::Free
             } else if w_k >= 1.0 {
-                gsum += self.coeff.gs_damped[k];
+                gsum += self.gs_damped[k];
                 RunDecay::Damped
             } else {
                 gsum += self.gs_blend[k];
                 RunDecay::Blended
             };
-            let span = &self.coeff.spans[k];
+            let start = self.coeff.spans[k].start;
+            let span = start..start + self.active_len[k];
             if force_runs_n > 0
                 && self.force_runs[force_runs_n - 1].end == span.start
                 && self.force_runs[force_runs_n - 1].decay == decay
@@ -688,6 +792,8 @@ impl PhysicalEngine {
             a_blend,
             b_blend,
             c_gamma_blend,
+            gs_free,
+            gs_damped,
             gs_blend,
             coupled_u,
             coupled_p,
@@ -720,6 +826,8 @@ impl PhysicalEngine {
             a_blend,
             b_blend,
             c_gamma_blend,
+            gs_free,
+            gs_damped,
             gs_blend,
             coupled_u,
             coupled_p,
@@ -763,6 +871,41 @@ impl PhysicalEngine {
                 continue;
             }
             let (s, e) = (self.coeff.spans[k].start, self.coeff.spans[k].end);
+            if ks.struck {
+                // Weights in 0..=1 per key (`cull_weight`): the bound stays in the strings'
+                // units, so the prune floor means the same on keys with and without phantom
+                // slope weights.
+                let contribution = |i: usize| {
+                    f64::from(self.coeff.cull_weight[i])
+                        * (f64::from(self.p[i]).abs() + f64::from(self.u[i]).abs())
+                };
+                let mut len = self.active_len[k];
+                self.peak_vel[k] = self.peak_vel[k].max((s..s + len).map(contribution).sum());
+                let pad = super::super::resonator::PAD;
+                let threshold = (self.peak_vel[k] * 10f64.powf(f64::from(self.cull_db) / 20.))
+                    .max(PRUNE_BOUND)
+                    / (self.coeff.spans[k].len() / pad).max(1) as f64;
+                // Culling trims trailing chunks only: the first chunk (the fundamental) is
+                // left to the prune bound, and an undamped key keeps its sympathetic prefix
+                // while the bridge runs (review M3).
+                let floor = if self.sympathetic && self.w[k] < 1.0 {
+                    self.coeff.symp_len[k].max(pad)
+                } else {
+                    pad
+                };
+                while len >= floor + pad
+                    && (s + len - pad..s + len).map(contribution).sum::<f64>() < threshold
+                {
+                    len -= pad;
+                }
+                if len < self.active_len[k] {
+                    let end = s + self.active_len[k];
+                    self.u[s + len..end].fill(0.);
+                    self.p[s + len..end].fill(0.);
+                    self.delta[s + len..end].fill(0.);
+                    self.set_active_len(k, len);
+                }
+            }
             let mut bound = 0.0f64;
             for i in s..e {
                 bound = bound
@@ -841,6 +984,8 @@ struct StepChunk<'a> {
     a_blend: &'a [f32],
     b_blend: &'a [f32],
     c_gamma_blend: &'a [f32],
+    gs_free: &'a [f64; KEYS],
+    gs_damped: &'a [f64; KEYS],
     gs_blend: &'a [f64; KEYS],
     coupled_u: &'a mut [f64],
     coupled_p: &'a mut [f64],
@@ -1035,9 +1180,9 @@ impl pulp::WithSimd for StepChunk<'_> {
                 for &k in self.active {
                     let w_k = self.w[k];
                     let gs_k = if w_k <= 0.0 {
-                        coeff.gs_free[k]
+                        self.gs_free[k]
                     } else if w_k >= 1.0 {
-                        coeff.gs_damped[k]
+                        self.gs_damped[k]
                     } else {
                         self.gs_blend[k]
                     };
@@ -1127,8 +1272,8 @@ impl pulp::WithSimd for StepChunk<'_> {
         kernel::ff_board_block_simd(
             simd,
             &board.ff,
-            self.ff_u,
-            self.ff_p,
+            &mut self.ff_u[..board.ff.len],
+            &mut self.ff_p[..board.ff.len],
             self.f_board,
             self.left,
             self.right,
@@ -1200,6 +1345,201 @@ mod tests {
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
         e.render_chunk(&mut l, &mut r, 0.0, &ps, false, 1.0);
         assert_eq!(e.keys[k].hold_samples, 64);
+    }
+
+    fn at_level(level: crate::piano::QualityLevel) -> Settings {
+        Settings {
+            quality: crate::piano::QualitySettings {
+                level,
+                custom: crate::piano::QualityProfile::ULTRA,
+            },
+            ..Settings::default()
+        }
+    }
+
+    /// Renders `seconds` in 64-sample chunks at the given sustain travel.
+    fn run(e: &mut PhysicalEngine, seconds: f64, sustain: f32, sympathetic: bool) {
+        let ps = PedalSettings::default();
+        let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+        for _ in 0..(seconds * 48_000.0 / 64.0) as usize {
+            e.render_chunk(&mut l, &mut r, sustain, &ps, sympathetic, 1.0);
+        }
+    }
+
+    /// `Σ |u| + |p|` over the key's sympathetic prefix.
+    fn prefix_level(e: &PhysicalEngine, k: usize) -> f64 {
+        let s = e.coeff.spans[k].start;
+        (s..s + e.coeff.symp_len[k])
+            .map(|i| f64::from(e.u[i]).abs() + f64::from(e.p[i]).abs())
+            .sum()
+    }
+
+    /// Review M3: a struck key whose decayed partials were culled keeps (or gets back) its
+    /// sympathetic prefix while its damper is lifted, so it still answers another key's strike
+    /// through the bridge, as an unstruck key does.
+    #[test]
+    fn a_culled_struck_key_keeps_its_sympathetic_prefix() {
+        let (c2, c3) = (15, 27);
+        let mut e = physical_engine();
+        e.prepare(
+            48_000.0,
+            &at_level(crate::piano::QualityLevel::High),
+            None,
+            None,
+            None,
+        );
+        let symp = e.coeff.symp_len[c2];
+        assert!(
+            symp > 0 && symp < e.coeff.spans[c2].len(),
+            "fixture: C2 has a sympathetic prefix shorter than its span"
+        );
+        // culling far harsher than any level, so it reaches the prefix quickly
+        e.cull_db = -40.0;
+        e.note_on(c2, 110.0, 0.0);
+        e.note_off(c2, 0.0);
+        run(&mut e, 1.5, 1.0, true); // sustain down: the bridge runs
+        assert!(e.keys[c2].struck, "fixture: C2 still sounds");
+        assert!(
+            e.active_len[c2] >= symp,
+            "C2 culled into its sympathetic prefix: {} < {symp}",
+            e.active_len[c2]
+        );
+        // a struck key whose culling went below the prefix gets it back while undamped
+        let s = e.coeff.spans[c2].start;
+        e.u[s..s + e.active_len[c2]].fill(0.0);
+        e.p[s..s + e.active_len[c2]].fill(0.0);
+        e.set_active_len(c2, 0);
+        let mut quiet = e.clone();
+        e.note_on(c3, 110.0, 0.0);
+        run(&mut e, 0.2, 1.0, true);
+        run(&mut quiet, 0.2, 1.0, true);
+        assert_eq!(e.active_len[c2], symp);
+        let (struck, alone) = (prefix_level(&e, c2), prefix_level(&quiet, c2));
+        assert!(
+            struck > 1.1 * alone && struck > 0.0,
+            "C2 did not answer C3 sympathetically: {struck:e} vs {alone:e} without C3"
+        );
+    }
+
+    /// Review M9: a resonator standing for `m` merged strings takes the RMS of the strings'
+    /// una corda weights (the first string's weight, always 1, made merged partials 1.8–3 dB
+    /// too loud under the soft pedal); separate strings keep their own weight.
+    #[test]
+    fn merged_strings_take_the_rms_una_corda_weight() {
+        let mut e = physical_engine();
+        let settings = Settings {
+            quality: crate::piano::QualitySettings {
+                level: crate::piano::QualityLevel::Custom,
+                custom: crate::piano::QualityProfile {
+                    separate_string_partials: 4,
+                    ..crate::piano::QualityProfile::ULTRA
+                },
+            },
+            ..Settings::default()
+        };
+        e.prepare(48_000.0, &settings, None, None, None);
+        let k = 39;
+        e.note_on(k, 100.0, 1.0);
+        let n = usize::from(e.coeff.n_strings[k]);
+        let (w, total) = hammer::una_corda_weights(n, 1.0);
+        assert!(
+            n > 1 && w[n - 1] < 1.0,
+            "fixture: una corda lightens a string"
+        );
+        let mut merged = 0;
+        for i in e.coeff.spans[k].clone() {
+            if e.coeff.muted[i] {
+                continue;
+            }
+            let m = usize::from(e.coeff.merged_count[i]);
+            let weight = if m > 1 {
+                merged += 1;
+                (w[..m].iter().map(|x| x * x).sum::<f64>() / m as f64).sqrt()
+            } else {
+                w[usize::from(e.coeff.string_idx[i])]
+            };
+            let want = (e.coeff.base_g[i] * weight / total) as f32;
+            assert!(
+                (e.g[i] - want).abs() <= 1e-6 * want.abs(),
+                "mode {i} (merged {m}): g {} vs {want}",
+                e.g[i]
+            );
+        }
+        assert!(merged > 0, "fixture: separate 4 merges C4's upper partials");
+    }
+
+    /// The strings' and the coupled board's energy `Σ u² + p²`.
+    fn energy(e: &PhysicalEngine) -> f64 {
+        let strings: f64 =
+            e.u.iter()
+                .zip(&e.p)
+                .map(|(&u, &p)| f64::from(u).powi(2) + f64::from(p).powi(2))
+                .sum();
+        let board: f64 = e
+            .coupled_u
+            .iter()
+            .zip(&e.coupled_p)
+            .map(|(u, p)| u * u + p * p)
+            .sum();
+        strings + board
+    }
+
+    /// Review (physical cull bound): culling at Low (−60 dB) only removes decayed state: after
+    /// the hammer has left and the key is released, the strings' and coupled board's energy
+    /// never grows from one activity check to the next, phantom keys (slope weights)
+    /// included. The cull weights stay within 0..=1, so the prune floor keeps its meaning.
+    #[test]
+    fn culling_at_low_keeps_the_released_strings_passive() {
+        // Low, with the phantom resonators kept up to C4 so A0 carries slope weights
+        let settings = Settings {
+            quality: crate::piano::QualitySettings {
+                level: crate::piano::QualityLevel::Custom,
+                custom: crate::piano::QualityProfile {
+                    phantom_max_key: crate::piano::PhantomKeyCap::C4,
+                    ..crate::piano::QualityProfile::LOW
+                },
+            },
+            ..Settings::default()
+        };
+        for key in [0usize, 15, 39] {
+            let mut e = physical_engine();
+            e.prepare(48_000.0, &settings, None, None, None);
+            for i in e.coeff.spans[key].clone() {
+                let w = e.coeff.cull_weight[i];
+                assert!(
+                    (0.0..=1.0).contains(&w),
+                    "key {key}, mode {i}: cull weight {w}"
+                );
+            }
+            if key == 0 {
+                assert!(
+                    e.coeff.spans[key]
+                        .clone()
+                        .any(|i| e.coeff.slope_weight[i] != 0.0),
+                    "fixture: key {key} has slope weights"
+                );
+            }
+            e.cull_db = -60.0;
+            e.note_on(key, 120.0, 0.0);
+            run(&mut e, 0.05, 0.0, false);
+            assert!(!e.keys[key].hammer.in_contact, "key {key}: fixture");
+            e.note_off(key, 0.0);
+            let start_len = e.active_len[key];
+            let mut last = energy(&e);
+            for step in 0..400 {
+                run(&mut e, 512.0 / 48_000.0, 0.0, false);
+                let now = energy(&e);
+                assert!(
+                    now <= last * (1.0 + 1e-5),
+                    "key {key}, check {step}: energy grew {last:e} -> {now:e}"
+                );
+                last = now;
+            }
+            assert!(
+                e.active_len[key] < start_len || !e.keys[key].live,
+                "key {key}: nothing was culled at -60 dB"
+            );
+        }
     }
 
     /// Review regression (Opus #4): a sequence of tiny half-pedal moves (`<= 1e-7`) must not

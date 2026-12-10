@@ -16,7 +16,9 @@ use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
 use instruments_dsp::PianoEngine;
 use instruments_dsp::piano::{
-    NoteEdits, NoteField, PedalSettings, Settings, SettingsRequests, StringEdits, StringField,
+    EngineRateCap, NoteEdits, NoteField, PedalSettings, PhantomKeyCap, QualityLevel,
+    QualityProfile, QualitySettings, Settings, SettingsRequests, StringEdits, StringField,
+    SympatheticRate,
 };
 use instruments_model_format::piano::{KEYS, PianoModelV8};
 use instruments_params::{
@@ -46,7 +48,18 @@ pub const SOFT_DEPTH: usize = 15;
 pub const SYMPATHETIC: usize = 16;
 pub const RELEASE_NOISE: usize = 17;
 pub const PEDAL_NOISE: usize = 18;
-pub const PARAM_COUNT: usize = 19;
+const QUALITY_LEVEL: usize = 19;
+const PARTIAL_FMAX_HZ: usize = 20;
+const CULL_DB: usize = 21;
+const SEPARATE_STRING_PARTIALS: usize = 22;
+const SECOND_POLARISATION_PARTIALS: usize = 23;
+const SYMPATHETIC_PARTIALS: usize = 24;
+const SYMPATHETIC_FMAX_HZ: usize = 25;
+const SYMPATHETIC_RATE: usize = 26;
+const PHANTOM_MAX_KEY: usize = 27;
+const ENGINE_RATE_CAP: usize = 28;
+const ADAPTIVE_QUALITY: usize = 29;
+pub const PARAM_COUNT: usize = 30;
 
 // IDs are stable forever. Hosts store automation and state by id.
 const GAIN_ID: u32 = 1;
@@ -366,6 +379,160 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         decimals: 0,
         automatable: true,
     },
+    ParamDesc {
+        id: 20,
+        name: "Quality",
+        group: "Quality",
+        unit: "",
+        labels: &["Ultra", "High", "Medium", "Low", "Custom"],
+        min: 0.,
+        max: 4.,
+        default: 0.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 21,
+        name: "Partial cap",
+        group: "Quality",
+        unit: "Hz",
+        labels: &[],
+        min: 2000.,
+        max: 20000.,
+        default: 20000.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 22,
+        name: "Cull threshold",
+        group: "Quality",
+        unit: "dB",
+        labels: &[],
+        min: -100.,
+        max: -60.,
+        default: -100.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 1,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 23,
+        name: "Separate strings",
+        group: "Quality",
+        unit: "",
+        labels: &[],
+        min: 0.,
+        max: 64.,
+        default: 64.,
+        scale: Scale::Integer,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 24,
+        name: "Second polarisation",
+        group: "Quality",
+        unit: "",
+        labels: &[],
+        min: 0.,
+        max: 64.,
+        default: 64.,
+        scale: Scale::Integer,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 25,
+        name: "Sympathetic partials",
+        group: "Quality",
+        unit: "",
+        labels: &[],
+        min: 0.,
+        max: 16.,
+        default: 16.,
+        scale: Scale::Integer,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 26,
+        name: "Sympathetic cap",
+        group: "Quality",
+        unit: "Hz",
+        labels: &[],
+        min: 500.,
+        max: 4000.,
+        default: 4000.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 27,
+        name: "Sympathetic rate",
+        group: "Quality",
+        unit: "",
+        labels: &["Full", "¼ rate"],
+        min: 0.,
+        max: 1.,
+        default: 0.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 28,
+        name: "Phantom max key",
+        group: "Quality",
+        unit: "",
+        labels: &["Off", "A1", "C3", "C4"],
+        min: 0.,
+        max: 3.,
+        default: 3.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 29,
+        name: "Engine rate cap",
+        group: "Quality",
+        unit: "",
+        labels: &["Off", "96 kHz", "48 kHz"],
+        min: 0.,
+        max: 2.,
+        default: 0.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: 30,
+        name: "Adaptive quality",
+        group: "Quality",
+        unit: "",
+        labels: &["Off", "On"],
+        min: 0.,
+        max: 1.,
+        default: 0.,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
 ];
 pub const PARAMETERS: ParamTable = ParamTable::new(&DESCRIPTIONS);
 
@@ -628,6 +795,8 @@ pub fn is_inactive(
 ) -> bool {
     let scala = cells[TUNING].value() as usize == Settings::TUNING_SCALA;
     match index {
+        PARTIAL_FMAX_HZ..=ADAPTIVE_QUALITY if cells[QUALITY_LEVEL].value() != 4. => true,
+        SYMPATHETIC_FMAX_HZ | SYMPATHETIC_RATE if cells[SYMPATHETIC_PARTIALS].value() < 0.5 => true,
         A4 => mts_following || (scala && scala_has_mapping),
         TUNING => mts_following,
         STRETCH | TEMPERAMENT | ROOT => mts_following || scala,
@@ -662,6 +831,32 @@ impl SharedParams {
     pub fn sync_recompute(&self) {
         let cells = self.store.cells();
         let settings = Settings {
+            quality: QualitySettings {
+                level: QualityLevel::from_index(cells[QUALITY_LEVEL].applied_value() as usize),
+                custom: QualityProfile {
+                    partial_fmax_hz: cells[PARTIAL_FMAX_HZ].applied_value(),
+                    cull_db: cells[CULL_DB].applied_value(),
+                    separate_string_partials: cells[SEPARATE_STRING_PARTIALS]
+                        .applied_value()
+                        .round() as u16,
+                    second_polarisation_partials: cells[SECOND_POLARISATION_PARTIALS]
+                        .applied_value()
+                        .round() as u16,
+                    sympathetic_partials: cells[SYMPATHETIC_PARTIALS].applied_value().round()
+                        as u16,
+                    sympathetic_fmax_hz: cells[SYMPATHETIC_FMAX_HZ].applied_value(),
+                    sympathetic_rate: SympatheticRate::from_index(
+                        cells[SYMPATHETIC_RATE].applied_value() as usize,
+                    ),
+                    phantom_max_key: PhantomKeyCap::from_index(
+                        cells[PHANTOM_MAX_KEY].applied_value() as usize,
+                    ),
+                    engine_rate_cap: EngineRateCap::from_index(
+                        cells[ENGINE_RATE_CAP].applied_value() as usize,
+                    ),
+                    adaptive_quality: cells[ADAPTIVE_QUALITY].applied_value() >= 0.5,
+                },
+            },
             sustain: cells[SUSTAIN].applied_value(),
             a4_hz: cells[A4].applied_value(),
             tuning: cells[TUNING].applied_value() as usize,
@@ -691,6 +886,24 @@ impl SharedParams {
             BRIGHTNESS => self.recompute.set_brightness(value),
             RELEASE => self.recompute.set_release(value),
             CONTACT => self.recompute.set_contact(value),
+            QUALITY_LEVEL => self.recompute.set_quality_level(value as usize),
+            PARTIAL_FMAX_HZ => self.recompute.set_partial_fmax_hz(value),
+            CULL_DB => self.recompute.set_cull_db(value),
+            SEPARATE_STRING_PARTIALS => self
+                .recompute
+                .set_separate_string_partials(value.round() as u16),
+            SECOND_POLARISATION_PARTIALS => self
+                .recompute
+                .set_second_polarisation_partials(value.round() as u16),
+            SYMPATHETIC_PARTIALS => self
+                .recompute
+                .set_sympathetic_partials(value.round() as u16),
+            SYMPATHETIC_FMAX_HZ => self.recompute.set_sympathetic_fmax_hz(value),
+            SYMPATHETIC_RATE => self.recompute.set_sympathetic_rate(value as usize),
+            PHANTOM_MAX_KEY => self.recompute.set_phantom_max_key(value as usize),
+            ENGINE_RATE_CAP => self.recompute.set_engine_rate_cap(value as usize),
+            ADAPTIVE_QUALITY => self.recompute.set_adaptive_quality(value >= 0.5),
+
             _ => {}
         }
     }
@@ -732,6 +945,9 @@ impl PluginMainThreadParams for PianoMainThread<'_> {
             let mut flags = ParamInfoFlags::empty();
             if param.automatable {
                 flags |= ParamInfoFlags::IS_AUTOMATABLE;
+            }
+            if param.scale == Scale::Integer {
+                flags |= ParamInfoFlags::IS_STEPPED;
             }
             if !param.labels.is_empty() {
                 flags |= ParamInfoFlags::IS_STEPPED | ParamInfoFlags::IS_ENUM;
@@ -1044,6 +1260,12 @@ mod tests {
     fn inactive_tuning_controls_follow_the_active_source() {
         let params = SharedParams::default();
         let cells = params.store.cells();
+        assert!((PARTIAL_FMAX_HZ..=ADAPTIVE_QUALITY).all(|i| is_inactive(i, cells, false, false)));
+        cells[QUALITY_LEVEL].set_from_gui(4.);
+        cells[SYMPATHETIC_PARTIALS].set_from_gui(0.);
+        assert!(is_inactive(SYMPATHETIC_RATE, cells, false, false));
+        assert!(is_inactive(SYMPATHETIC_FMAX_HZ, cells, false, false));
+        cells[SYMPATHETIC_PARTIALS].set_from_gui(16.);
         let inactive = |mts, mapping| {
             (0..PARAM_COUNT)
                 .filter(|&index| is_inactive(index, cells, mts, mapping))

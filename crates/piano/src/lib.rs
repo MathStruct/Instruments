@@ -6,6 +6,7 @@
 //! window (ADR-0006). Notes and velocity-curve edits are sample-accurate, the sustain pedal is
 //! MIDI CC 64, and the parameter table drives automation, state and editor controls.
 
+#![deny(unsafe_code)]
 mod audio;
 mod gui;
 pub mod model;
@@ -28,6 +29,7 @@ use clack_extensions::params::*;
 use clack_extensions::preset_discovery::prelude::{
     HostPresetLoad, Location, PluginPresetLoad, PresetDiscoveryFactoryWrapper,
 };
+use clack_extensions::render::{PluginRender, PluginRenderImpl, RenderMode};
 use clack_extensions::state::{HostState, PluginState};
 use clack_plugin::entry::prelude::*;
 use clack_plugin::prelude::*;
@@ -57,6 +59,7 @@ impl Plugin for PianoPlugin {
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
+            .register::<PluginRender>()
             .register::<PluginParams>()
             .register::<PluginState>()
             .register::<PluginPresetLoad>()
@@ -64,6 +67,21 @@ impl Plugin for PianoPlugin {
     }
 }
 
+impl PluginRenderImpl for PianoMainThread<'_> {
+    fn has_hard_realtime_requirement(&self) -> bool {
+        false
+    }
+    fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
+        // The mode is committed (and the worker woken) whether or not the worker finishes the
+        // build within the wait; reporting a timeout as an error would leave the host believing
+        // the old mode while the plugin already follows the new one (review L1).
+        let _built = self.shared.params.recompute.set_offline_sync(
+            mode == RenderMode::Offline,
+            std::time::Duration::from_millis(250),
+        );
+        Ok(())
+    }
+}
 impl DefaultPluginFactory for PianoPlugin {
     fn get_descriptor() -> PluginDescriptor {
         use clack_plugin::plugin::features::*;
