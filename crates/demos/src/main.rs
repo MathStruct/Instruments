@@ -12,8 +12,12 @@
 //!   `OUT_DIR/events.csv`, the engine events as played (`sample,event,key,value`; a strike's
 //!   value is the shaped velocity). Its output is CC BY-NC-SA 4.0 when the MIDI is MAESTRO's:
 //!   keep it in `data/`.
+//! * `render-demos eval-notes SPEC.csv OUT_DIR [--model DIR] [--rate 48000]` — isolated notes
+//!   from a CSV batch, each from silence, with raw float stereo WAVs and a level manifest.
 //! * Both `render` and `measure` accept `--model DIR` to play a model directory (for instance
 //!   the format-v7 `physical` model) instead of the plugin's built-in `measured-modal` one.
+
+mod eval_notes;
 
 use std::fmt::Write as _;
 use std::fs;
@@ -33,11 +37,13 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("render") => render_all(&args[1..]),
         Some("compose") => compose_all(),
+        Some("eval-notes") => eval_notes::run(&args[1..]),
         Some("measure") => measure(&args[1..]),
         _ => Err(
             "usage: render-demos render [--out DIR] [--no-ogg] [--model DIR] \
                   | render-demos compose \
-                  | render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR]"
+                  | render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR] \
+                  | render-demos eval-notes SPEC.csv OUT_DIR [--model DIR] [--rate 48000]"
                 .into(),
         ),
     };

@@ -3,7 +3,7 @@
 //!
 //! * [`midi`] reads standard MIDI files into engine events at sample offsets;
 //! * [`render`] plays them block by block without allocating;
-//! * [`wav`] writes 24-bit stereo WAV;
+//! * [`wav`] writes stereo PCM and IEEE float WAV;
 //! * [`compose`] writes the demo pieces that are the project's own;
 //! * [`SET`] is the demo set in `demos/midi/` (sources and licences in `demos/README.md`).
 

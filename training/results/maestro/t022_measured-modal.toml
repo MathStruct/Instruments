@@ -1,0 +1,63 @@
+attribution = "MAESTRO v3.0.0, Hawthorne et al."
+dataset = "MAESTRO"
+license = "CC BY-NC-SA 4.0"
+model_sha256 = "95a5deebbfc4991cc1c03c7af5e33add1f1055dbec666ca722f874447a9bb28f"
+name = "measured-modal"
+pieces = 10
+
+[contexts.after_release]
+cost_db = -1.3866190252817536
+frames = 9933
+signed_cost_db = 2.2210264726753057
+
+[contexts.half_pedal]
+cost_db = 0.23945197141987673
+frames = 4352
+signed_cost_db = -1.4895130998109067
+
+[contexts.notes_2to3]
+cost_db = -0.013385692617493339
+frames = 6629
+signed_cost_db = -0.6743118437493956
+
+[contexts.notes_4to7]
+cost_db = 0.12836021059588587
+frames = 6223
+signed_cost_db = -0.923693768244117
+
+[contexts.notes_8plus]
+cost_db = 0.07891426183367467
+frames = 13349
+signed_cost_db = -1.1419101294366882
+
+[contexts.onset]
+cost_db = -1.812459233502672
+frames = 16659
+signed_cost_db = 2.614643794598469
+
+[contexts.pedal_down]
+cost_db = 0.37546425635434655
+frames = 11430
+signed_cost_db = -1.8776946743251925
+
+[contexts.restrike]
+cost_db = -0.12355888026297801
+frames = 10501
+signed_cost_db = -0.3401536993884695
+
+[contexts.silent]
+cost_db = 0.7399367732780842
+frames = 546
+signed_cost_db = 1.9735219648742832
+
+[contexts.soft_pedal]
+cost_db = 0.5739499543647458
+frames = 8970
+signed_cost_db = -1.3613870740704725
+
+[overall]
+aligned_db = 5.931368716175208
+band_bias_db = -1.839707733658716
+band_mae_db = 3.9594582772567426
+gain_db = -1.5198669011662207
+raw_db = 7.043706168544207

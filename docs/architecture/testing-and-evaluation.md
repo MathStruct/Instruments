@@ -39,18 +39,20 @@ Runs in `nix develop .#pure` ([[toolchain|Toolchain]]) with a binary cache (Cach
 
 ## Objective evaluation of the sound
 
-On **held-out** recordings (keys and velocities not used for fitting):
+Implemented in [[t-022-evaluation-protocol|T-022]] (`InstrumentsTraining.EvalProtocol`, `training/scripts/t022_eval.jl`, rendered through the real Rust `PianoEngine` via `render-demos eval-notes` and `measure --model DIR`). On **held-out** recordings (Salamander unfitted interior layers `{v3, v6, v10, v14}` × 29 valid keys `A0–A7` = 116 notes, plus the frozen 5-key slice `F#1, D#3, C4, A4, F#5` reserved for T-061; CC BY 4.0):
 
-- multi-resolution STFT log-magnitude distance on the first 1–2 s;
-- partial frequency error (cents) and decay-rate error per partial;
-- spectral centroid against velocity, compared with the recordings;
-- for performances (MAESTRO, research only per [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]): spectrogram distance of MIDI renders against the audio.
+- multi-resolution STFT log-magnitude distance on the first 2.0 s (512 / 2048 / 8192 periodic Hann, raw and RMS gain-aligned);
+- partial frequency error (cents) and effective early/mid decay-rate error (0.05–0.5 s & 0.5–2.0 s where SNR ≥ 10 dB) plus envelope MAE;
+- spectral centroid against velocity across all 16 Salamander layers (`v1..v16`, first 0.5 s), compared with the recordings (MAE in cents, monotonicity, Spearman $r$);
+- for performances (MAESTRO frozen 10-piece test slice, 1/year from T-014, research only per [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]): lag-aligned multi-res STFT distance + [[t-066-performance-error-measure|T-066]] third-octave band-envelope and context excess-error costs.
 
 ## Listening tests
 
-Numbers don't decide whether it sounds like a piano. Two small, documented protocols:
+Numbers don't decide whether it sounds like a piano. Two small, documented blinded protocols built by `t022_eval.jl listening` (ITU-R BS.1770-4 K-weighted loudness-matched, seeded permutation with `answer_key.json` never served to the browser) and run locally via `python3 scripts/listening-test.py <pack-dir>` (zero-dependency HTML5 / Web Audio UI on `127.0.0.1`), scored into Markdown reports by `t022_eval.jl report`:
 
-1. **ABX discrimination:** recording vs model for isolated notes (loudness-matched, same length). If listeners can't tell above chance, that note range is done.
-2. **MUSHRA-style rating** (0–100) of short excerpts: hidden reference recording, model versions, and a low anchor (e.g. a plain harmonic additive synth) — to compare model stages and track progress.
+1. **ABX discrimination:** recording vs model for 16 held-out Salamander isolated notes across all 4 registers (3.0 s, loudness-matched), scored with exact one-sided binomial $p$-value and Clopper–Pearson 95 % CI. If listeners can't tell above chance, that note range is done.
+2. **MUSHRA-style rating** (0–100) across two blocks — 6 dry held-out Salamander notes (no hall-reverb confound) and 6 MAESTRO 7 s musical excerpts — with hidden reference recording, candidate model versions, and a deterministic plain harmonic additive low anchor ($B = 0$), scored with medians, means, 95 % bootstrap CIs, hidden-reference checks (< 90 flagged), and paired Wilcoxon signed-rank tests.
 
-Results (listeners, setup, scores) go into a page per test run, linked from here.
+Results (listeners, setup, scores) go into a page per test run under `docs/evaluation/`, linked here:
+
+- [[t022-baseline|T-022 baseline]] — v8 `salamander-c5` (`measured-modal`) vs `salamander-c5-physical` (`physical` + T-060 phantoms); listening pack ready in `data/t022/baseline-2026-12-10/`.

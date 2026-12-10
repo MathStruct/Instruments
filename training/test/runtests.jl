@@ -114,4 +114,5 @@ end
     include("t051_soft_layers.jl")
     include("physicalpiano.jl")
     include("phantom_spec.jl")
+    include("evalprotocol_spec.jl")
 end

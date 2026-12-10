@@ -169,5 +169,6 @@ include("VelocityFit.jl")
 include("Soundboard.jl")
 include("PhysicalPiano.jl")
 include("PerformanceError.jl")
+include("EvalProtocol.jl")
 
 end # module
