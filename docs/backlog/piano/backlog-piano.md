@@ -15,4 +15,3 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | --- | --- | --- | --- | --- |
 | T-024 | Multithreading across keys: CLAP's thread-pool extension in the plugin, own real-time worker threads in the standalone app. Not needed on the desktop; **needed on the Raspberry Pi 3 for Ultra** (T-011 §4: peak 1.4 cores, 0.40 on four threads) ([[piano-13-real-time-implementation\|Piano 13]], *Threads*) | rust | T-011, T-008 | open |
 | T-029 | Quality levels and cost settings in the engine (culling, separate low partials, $f_\text{max}$, sympathetic multirate, engine rate cap, adaptive quality, offline Ultra via CLAP `render`) ([[piano-14-computational-cost\|Piano 14]]) | rust, piano | T-008, T-025 | open |
-| T-030 | Piano settings export/import: write all user settings to a file and load them back (versioned, validated on load, file I/O off the audio thread), from the GUI | rust, piano | T-019, T-020 | open |

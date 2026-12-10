@@ -46,6 +46,178 @@ fn string_edits_on_sounding_physical_chords_do_not_allocate() {
     process_without_allocating(None, true);
 }
 
+/// T-030 D4: exporting and importing settings (file I/O, TOML, Scala, edits) runs on the main
+/// thread while chords ring; the audio thread swaps the results in without allocating.
+#[test]
+fn exporting_and_importing_settings_while_chords_ring_does_not_allocate() {
+    settings_io_without_allocating(false);
+}
+
+#[test]
+fn exporting_and_importing_physical_settings_while_chords_ring_does_not_allocate() {
+    struct PhysicalGuard;
+    impl Drop for PhysicalGuard {
+        fn drop(&mut self) {
+            instruments_piano::testing::use_physical_model(false);
+        }
+    }
+    let _guard = PhysicalGuard;
+    instruments_piano::testing::use_physical_model(true);
+    settings_io_without_allocating(true);
+}
+
+fn settings_io_without_allocating(physical: bool) {
+    use instruments_params::{
+        NoteRecord, ParamTable, PresetMetadata, Snapshot, StringRecord, TuningFiles,
+    };
+    use instruments_piano::testing;
+
+    struct TempDir(std::path::PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = TempDir(std::env::temp_dir().join(format!(
+        "instruments-t030-no-alloc-{}-{physical}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    )));
+    let _ = std::fs::remove_dir_all(&dir.0);
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let exported = dir.0.join("exported.inpiano");
+    let imported = dir.0.join("imported.inpiano");
+    let metadata = PresetMetadata {
+        name: "No alloc".into(),
+        creator: "Spec".into(),
+        description: String::new(),
+    };
+    // A preset that changes parameters, Scala tuning, note edits and (physical) string edits.
+    let text = Snapshot {
+        params: vec![(1, -3.0), (3, 415.0), (5, 2.0), (11, 2.0)],
+        tuning: Some(TuningFiles {
+            scl_name: "12tet.scl".into(),
+            scl: "! 12tet.scl\n12-TET\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n".into(),
+            kbm_name: String::new(),
+            kbm: String::new(),
+        }),
+        notes: vec![NoteRecord {
+            midi: 64,
+            field: 2,
+            value: -4.0,
+        }],
+        strings: if physical {
+            vec![StringRecord {
+                midi: 60,
+                string: 0,
+                field: 1,
+                value: 8.0,
+            }]
+        } else {
+            Vec::new()
+        },
+        ..Snapshot::default()
+    }
+    .to_preset(
+        &metadata,
+        ParamTable::new(&[]),
+        testing::NOTE_FIELDS,
+        testing::STRING_FIELDS,
+    )
+    .unwrap();
+    std::fs::write(&imported, text).unwrap();
+
+    let (_entry, mut plugin) = load();
+    testing::edit_note_of_last_instance(60, instruments_dsp::piano::NoteField::Tune, 12.0);
+    if physical {
+        testing::edit_string_of_last_instance(
+            60,
+            1,
+            instruments_dsp::piano::StringField::Detune,
+            5.0,
+        );
+    }
+    let config = PluginAudioConfiguration {
+        sample_rate: 48_000.0,
+        min_frames_count: 1,
+        max_frames_count: BLOCK as u32,
+    };
+    let processor = plugin.activate(|_, _| HostAudio, config).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+
+    let mut chord = EventBuffer::with_capacity(8);
+    chord.push(&MidiEvent::new(0, 0, [0xB0, 64, 127]));
+    for (i, key) in [36u16, 48, 60, 64, 67, 72].into_iter().enumerate() {
+        chord.push(&NoteOnEvent::new(
+            1 + i as u32 * 30,
+            Pckn::new(0u16, 0u16, key, Match::All),
+            0.7,
+        ));
+    }
+    let empty = EventBuffer::new();
+    let mut out = [vec![0f32; BLOCK], vec![0f32; BLOCK]];
+    let mut output_events = EventBuffer::with_capacity(16);
+    let mut out_ports = AudioPorts::with_capacity(2, 1);
+    let inputs = InputAudioBuffers::empty();
+    for b in 0..24 {
+        // Off the audio thread, between blocks.
+        match b {
+            2 => testing::export_last_instance(&exported, &metadata).unwrap(),
+            4 | 10 => {
+                let path = if b == 4 { &imported } else { &exported };
+                if b == 10 {
+                    // re-export the imported settings and import them again
+                    testing::export_last_instance(&exported, &metadata).unwrap();
+                }
+                testing::queue_import_last_instance(path).unwrap();
+                plugin.call_on_main_thread_callback();
+                let report = testing::take_last_import_report()
+                    .expect("a report after on_main_thread")
+                    .unwrap();
+                assert_eq!(report.dropped_note_edits, 0);
+                assert_eq!(report.dropped_string_edits, 0);
+                // let the worker build the new set; the next blocks swap it in
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {}
+        }
+        let mut outputs = out_ports.with_output_buffers([AudioPortBuffer {
+            channels: AudioPortBufferType::f32_output_only(
+                out.iter_mut().map(|b| b.as_mut_slice()),
+            ),
+            latency: 0,
+        }]);
+        let input = if b == 0 { &chord } else { &empty }.as_input();
+        let mut output = output_events.as_output();
+        assert_no_alloc(|| {
+            processor
+                .process(&inputs, &mut outputs, &input, &mut output, None, None)
+                .unwrap();
+        });
+    }
+    for channel in &out {
+        assert!(channel.iter().any(|s| *s != 0.0), "the chord still sounds");
+    }
+    plugin.deactivate(processor.stop_processing());
+
+    // The import reached the instance: the last export carries the imported settings.
+    let (snapshot, _) = testing::read_preset_file(&exported).unwrap();
+    assert!(
+        snapshot.params.contains(&(3, 415.0)),
+        "{:?}",
+        snapshot.params
+    );
+    assert!(snapshot.tuning.is_some());
+    assert_eq!(
+        snapshot.notes,
+        [NoteRecord {
+            midi: 64,
+            field: 2,
+            value: -4.0
+        }]
+    );
+}
+
 fn process_without_allocating(master: Option<&Master>, physical: bool) {
     let (_entry, mut plugin) = load();
     let config = PluginAudioConfiguration {

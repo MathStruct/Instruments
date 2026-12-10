@@ -6,6 +6,7 @@ mod keyboard;
 mod meter;
 mod outline;
 mod palette;
+mod presets;
 mod size;
 mod slider;
 mod system_theme;
@@ -36,7 +37,7 @@ use self::wordmark::Wordmark;
 
 use crate::params::{MTS, SharedParams, is_inactive};
 use crate::view::{EngineView, KeySnapshot};
-use crate::{PianoMainThread, request_parameter_flush};
+use crate::{ImportFeedback, PendingImport, PianoMainThread, request_parameter_flush};
 
 /// The note selected until the user picks one: C4 (T-046 D6).
 pub(crate) const DEFAULT_SELECTED_NOTE: u8 = 60;
@@ -145,10 +146,14 @@ impl<'host> PianoGui<'host> {
             system_theme: Arc::clone(&system_theme),
             tab: if start_on_edit { Tab::Edit } else { Tab::Play },
             details_open: false,
+            presets_open: crate::testing::editor_presets_open(),
             wordmark: None,
             model_name: shared.model.manifest().name.clone(),
             attribution: crate::model::attribution(shared.model),
             tunings: tunings::TuningsPanel::scan(crate::tuning::tunings_directory()),
+            presets_panel: presets::PresetsPanel::scan(shared.model, &shared.import_feedback),
+            pending_import: Arc::clone(&shared.pending_import),
+            import_feedback: Arc::clone(&shared.import_feedback),
             grip: Grip::new(Arc::clone(&shared.grip_request)),
             dock: keyboard::Dock::new(
                 keyboard::Player::new(Arc::clone(&shared.editor_notes), Arc::clone(&host.handle)),
@@ -267,10 +272,16 @@ struct EditorApp {
     system_theme: Arc<AtomicU8>,
     tab: Tab,
     details_open: bool,
+    /// The Presets overlay (T-030 D3), opened from the header beside *Details*.
+    presets_open: bool,
     model_name: String,
     wordmark: Option<Wordmark>,
     attribution: String,
     tunings: tunings::TuningsPanel,
+    /// The Presets overlay's state (T-030).
+    presets_panel: presets::PresetsPanel,
+    pending_import: Arc<Mutex<Option<PendingImport>>>,
+    import_feedback: Arc<Mutex<Option<ImportFeedback>>>,
     grip: Grip,
     /// Keyboard, note picker, Audition and the editor's notes (T-046).
     dock: keyboard::Dock,
@@ -451,6 +462,8 @@ impl EditorApp {
         egui::CentralPanel::default().frame(frame()).show(ui, |ui| {
             if self.details_open {
                 self.details(ui, palette);
+            } else if self.presets_open {
+                self.presets(ui, palette);
             } else {
                 match self.tab {
                     Tab::Play => self.play(ui, palette),
@@ -472,11 +485,13 @@ impl EditorApp {
             }
             let old_tab = self.tab;
             let details_were_open = self.details_open;
+            let presets_were_open = self.presets_open;
             for (tab, label) in [(Tab::Play, "Play"), (Tab::Edit, "Edit")] {
-                let selected = self.tab == tab && !self.details_open;
+                let selected = self.tab == tab && !self.details_open && !self.presets_open;
                 if pill(ui, label, selected, palette).clicked() {
                     self.tab = tab;
                     self.details_open = false;
+                    self.presets_open = false;
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -497,9 +512,21 @@ impl EditorApp {
                 }
                 if pill(ui, "Details", self.details_open, palette).clicked() {
                     self.details_open = !self.details_open;
+                    self.presets_open = false;
+                }
+                if pill(ui, "Presets", self.presets_open, palette).clicked() {
+                    self.presets_open = !self.presets_open;
+                    self.details_open = false;
                 }
             });
-            if old_tab != self.tab || details_were_open != self.details_open {
+            if presets_were_open && !self.presets_open {
+                // Closing the overlay voids its pending overwrite confirmation.
+                self.presets_panel.close();
+            }
+            if old_tab != self.tab
+                || details_were_open != self.details_open
+                || presets_were_open != self.presets_open
+            {
                 finish_gestures(&self.params, &self.host);
                 self.dock.player.release_all();
             }
@@ -681,6 +708,23 @@ impl EditorApp {
                 ui.add_space(6.0);
             }
         });
+    }
+
+    /// The Presets overlay (T-030 D3): factory and user presets, file import and export, with
+    /// the applied import's inline feedback. The bottom dock stays visible.
+    fn presets(&mut self, ui: &mut Ui, palette: Palette) {
+        let class = WidthClass::of(ui.ctx().content_rect().width());
+        self.presets_panel.show(
+            ui,
+            &presets::Frame {
+                params: &self.params,
+                host: &self.host,
+                pending: &self.pending_import,
+                feedback: &self.import_feedback,
+                palette,
+                class,
+            },
+        );
     }
 
     fn control(

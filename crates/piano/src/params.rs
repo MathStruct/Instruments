@@ -791,17 +791,9 @@ impl PluginMainThreadParams for PianoMainThread<'_> {
 
 impl PluginStateImpl for PianoMainThread<'_> {
     fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
-        let manifest = self.shared.model.manifest();
-        let model = ModelId {
-            name: manifest.name.clone(),
-            version: manifest.model_version.clone(),
-        };
-        let mut snapshot = self.shared.params.store.snapshot(Some(model));
+        let mut snapshot = crate::presets::export_snapshot(&self.shared.params, self.shared.model);
         snapshot.theme = self.shared.theme.load(Ordering::Relaxed).into();
         snapshot.editor_size = self.shared.editor_size.kept();
-        snapshot.tuning = self.shared.params.scala.files();
-        snapshot.strings = string_records(&self.shared.params.recompute.string_edits());
-        snapshot.notes = note_records(&self.shared.params.recompute.note_edits());
         let bytes = snapshot.to_state().ok_or(PluginError::Message(
             "Instruments Piano state exceeds the format limits",
         ))?;
@@ -821,6 +813,10 @@ impl PluginStateImpl for PianoMainThread<'_> {
             eprintln!("{}: state not loaded: {error}", crate::PLUGIN_NAME);
             PluginError::Message("Invalid Scala tuning in the Instruments Piano state")
         })?;
+        // This project load is newer than anything the editor queued earlier: the stale GUI
+        // import must not clobber it from `on_main_thread`.
+        self.shared.pending_import.lock().unwrap().take();
+        self.shared.import_feedback.lock().unwrap().take();
         self.shared
             .theme
             .store(snapshot.theme as u8, Ordering::Relaxed);
@@ -862,7 +858,10 @@ impl PianoMainThread<'_> {
 
     /// Apply either project state or a preset, with the same worker and host notifications.
     /// A Scala tuning that does not parse refuses the whole snapshot, before anything changes.
-    pub(crate) fn apply_snapshot(&self, snapshot: &Snapshot) -> Result<(), String> {
+    pub(crate) fn apply_snapshot(
+        &self,
+        snapshot: &Snapshot,
+    ) -> Result<crate::presets::ApplyReport, String> {
         if let Some(files) = &snapshot.tuning {
             tuning::parse(files)?;
         }
@@ -881,9 +880,17 @@ impl PianoMainThread<'_> {
         params.recompute.set_string_edits(&strings);
         self.warn_if_stretch_unavailable();
         let current = self.shared.model.manifest();
+        let mut model_mismatch = None;
         if let Some(saved) = &snapshot.model
             && (saved.name != current.name || saved.version != current.model_version)
         {
+            model_mismatch = Some((
+                saved.clone(),
+                ModelId {
+                    name: current.name.clone(),
+                    version: current.model_version.clone(),
+                },
+            ));
             // Debug formatting quotes and escapes the identities, including newlines and NULs.
             self.log_warning(format!(
                 "Instruments Piano settings use model {:?} {:?}. The loaded model is {:?} {:?}.",
@@ -915,7 +922,13 @@ impl PianoMainThread<'_> {
         if let Some(gui) = self.gui.borrow().as_ref() {
             gui.request_repaint();
         }
-        Ok(())
+        Ok(crate::presets::ApplyReport {
+            model_mismatch,
+            kept_note_edits: edits.iter().count(),
+            kept_string_edits: strings.iter().count(),
+            dropped_note_edits: dropped,
+            dropped_string_edits: dropped_strings,
+        })
     }
 }
 

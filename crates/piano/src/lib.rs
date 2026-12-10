@@ -17,21 +17,22 @@ mod view;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use clack_extensions::audio_ports::*;
 use clack_extensions::gui::PluginGui;
 use clack_extensions::note_ports::*;
 use clack_extensions::params::*;
 use clack_extensions::preset_discovery::prelude::{
-    PluginPresetLoad, PresetDiscoveryFactoryWrapper,
+    HostPresetLoad, Location, PluginPresetLoad, PresetDiscoveryFactoryWrapper,
 };
 use clack_extensions::state::{HostState, PluginState};
 use clack_plugin::entry::prelude::*;
 use clack_plugin::prelude::*;
 use instruments_model_format::piano::PianoModelV8;
-use instruments_params::Theme;
+use instruments_params::{Snapshot, Theme};
 
 pub use audio::{PianoAudioProcessor, shape_velocity};
 use gui::{EditorSize, PianoGui};
@@ -76,20 +77,25 @@ impl DefaultPluginFactory for PianoPlugin {
 
     fn new_shared(_host: HostSharedHandle<'_>) -> Result<Self::Shared<'_>, PluginError> {
         let model = testing::active_model()?;
-        let params = SharedParams::default();
+        let params = Arc::new(SharedParams::default());
         let editor_notes = Arc::new(EditorNotes::default());
         testing::created(&editor_notes);
         testing::created_requests(&params.recompute);
         // One MTS-ESP client per instance (T-049 D2); without libMTS it never has a master.
         params.recompute.set_external(testing::external_tuning());
+        let pending_import = Arc::new(Mutex::new(None));
+        let import_feedback = Arc::new(Mutex::new(None));
+        testing::created_shared(&params, model, &pending_import, &import_feedback);
         Ok(PianoShared {
-            params: Arc::new(params),
+            params,
             model,
             view: Arc::new(EngineView::new(model)),
             theme: Arc::new(AtomicU8::new(Theme::System as u8)),
             editor_size: Arc::default(),
             grip_request: Arc::default(),
             state_dirty: Arc::new(AtomicBool::new(false)),
+            pending_import,
+            import_feedback,
             editor_notes,
             selected_string: Arc::new(AtomicU8::new(0)),
             selected_note: Arc::new(AtomicU8::new(gui::DEFAULT_SELECTED_NOTE)),
@@ -111,6 +117,29 @@ impl DefaultPluginFactory for PianoPlugin {
     }
 }
 
+/// A settings import the editor queued for the main thread (T-030 D4): the validated snapshot,
+/// the label shown in the editor's feedback line and where it came from, for the host's
+/// `preset-load` notification. The latest import wins.
+pub(crate) struct PendingImport {
+    pub(crate) snapshot: Snapshot,
+    pub(crate) label: String,
+    pub(crate) origin: Option<PresetOrigin>,
+}
+
+/// Where the editor loaded a preset from (T-030): a factory preset's CLAP load key or a file.
+pub(crate) enum PresetOrigin {
+    Factory(&'static CStr),
+    File(PathBuf),
+}
+
+/// The outcome of the import the main thread applied last (T-030 D5), polled by the editor's
+/// Presets view by `seq`. T-030 D2 = (b): no OS picker, all feedback inline.
+pub(crate) struct ImportFeedback {
+    pub(crate) seq: u64,
+    pub(crate) label: String,
+    pub(crate) result: Result<presets::ApplyReport, String>,
+}
+
 /// Data shared by all threads of one plugin instance.
 pub struct PianoShared {
     params: Arc<SharedParams>,
@@ -121,6 +150,11 @@ pub struct PianoShared {
     /// A size the editor's corner grip asks for, handled on the main thread.
     grip_request: Arc<EditorSize>,
     state_dirty: Arc<AtomicBool>,
+    /// A validated snapshot waiting for `on_main_thread` (T-030 D4). The audio thread never
+    /// touches it; the GUI thread writes it, the main thread drains it.
+    pending_import: Arc<Mutex<Option<PendingImport>>>,
+    /// The report of the import applied last, for the editor's inline feedback (T-030 D5).
+    import_feedback: Arc<Mutex<Option<ImportFeedback>>>,
     /// The keys the editor holds, read by the audio thread (T-046).
     editor_notes: Arc<EditorNotes>,
     /// The note selected in the editor (MIDI), for this instance's lifetime (T-046 D6).
@@ -148,6 +182,44 @@ impl<'a> PluginMainThread<'a, PianoShared> for PianoMainThread<'a> {
     /// Deliver editor notifications and repaint after host automation.
     fn on_main_thread(&self) {
         self.handle_grip_request();
+        // T-030 D4: the one authoritative import path. Every editor and CLAP preset load runs
+        // `apply_snapshot` here, on the main thread, off the audio thread. The mutex guard is
+        // dropped before `apply_snapshot`, so host callbacks during it can queue imports.
+        let pending = self.shared.pending_import.lock().unwrap().take();
+        if let Some(pending) = pending {
+            let result = self.apply_snapshot(&pending.snapshot);
+            if result.is_ok() {
+                // Applied below, in this callback, through the shared `state_dirty` flag.
+                self.shared.state_dirty.store(true, Ordering::Release);
+                if let Some(host_preset_load) = self.host.get_extension::<HostPresetLoad>()
+                    && let Some(origin) = &pending.origin
+                {
+                    match origin {
+                        PresetOrigin::Factory(key) => {
+                            host_preset_load.loaded(&self.host, Location::Plugin, Some(key));
+                        }
+                        PresetOrigin::File(path) => {
+                            if let Some(path) = presets::cstring_path(path) {
+                                host_preset_load.loaded(
+                                    &self.host,
+                                    Location::File { path: &path },
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            let seq = IMPORT_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+            *self.shared.import_feedback.lock().unwrap() = Some(ImportFeedback {
+                seq,
+                label: pending.label,
+                result,
+            });
+            if let Some(gui) = self.gui.borrow().as_ref() {
+                gui.request_repaint();
+            }
+        }
         if self.shared.state_dirty.swap(false, Ordering::AcqRel)
             && let Some(state) = self.host.get_extension::<HostState>()
         {
@@ -162,6 +234,9 @@ impl<'a> PluginMainThread<'a, PianoShared> for PianoMainThread<'a> {
         }
     }
 }
+
+/// Sequence number of the next `ImportFeedback` (T-030 D5): the editor shows the newest.
+static IMPORT_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn request_parameter_flush(host: &HostSharedHandle<'_>) {
     if let Some(params) = host.get_extension::<HostParams>() {
@@ -235,14 +310,22 @@ clack_export_entry!(PianoEntry);
 #[doc(hidden)]
 pub mod testing {
     use std::cell::{Cell, RefCell};
-    use std::sync::Arc;
+    use std::ffi::CStr;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
 
     use instruments_dsp::piano::{ExternalTuning, NoteField, SettingsRequests};
+    use instruments_params::PresetMetadata;
     use instruments_tuning::MtsClient;
 
     use crate::notes::EditorNotes;
     /// The per-note fields' metadata (T-047), for preset round trips in tests.
     pub use crate::params::{NOTE_FIELDS, STRING_FIELDS};
+    /// T-030: the file I/O and path helpers of the settings export/import, for spec tests.
+    pub use crate::presets::{
+        ApplyReport, default_export_path, normalize_preset_path, preset_slug, read_preset_file,
+        resolve_user_path, write_preset_file,
+    };
 
     thread_local! {
         static USE_PHYSICAL:Cell<bool>=const {Cell::new(false)};
@@ -251,10 +334,107 @@ pub mod testing {
         static EDITOR: RefCell<Option<Arc<EditorNotes>>> = const { RefCell::new(None) };
         static EDITOR_START: Cell<(bool, u8)> = const { Cell::new((false, 0)) };
         static REQUESTS: RefCell<Option<Arc<SettingsRequests>>> = const { RefCell::new(None) };
+        static PARAMS: RefCell<Option<Arc<crate::params::SharedParams>>> = const { RefCell::new(None) };
+        static MODEL: RefCell<Option<&'static super::PianoModelV8>> = const { RefCell::new(None) };
+        static PENDING: RefCell<Option<Arc<Mutex<Option<super::PendingImport>>>>> = const { RefCell::new(None) };
+        static FEEDBACK: RefCell<Option<Arc<Mutex<Option<super::ImportFeedback>>>>> = const { RefCell::new(None) };
+        static PRESET_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+        static EDITOR_PRESETS: Cell<bool> = const { Cell::new(false) };
     }
 
     pub(crate) fn created_requests(requests: &Arc<SettingsRequests>) {
         REQUESTS.with_borrow_mut(|r| *r = Some(Arc::clone(requests)));
+    }
+
+    /// Remembers the instance this thread created last, for T-030's export and import hooks.
+    pub(crate) fn created_shared(
+        params: &Arc<crate::params::SharedParams>,
+        model: &'static super::PianoModelV8,
+        pending: &Arc<Mutex<Option<super::PendingImport>>>,
+        feedback: &Arc<Mutex<Option<super::ImportFeedback>>>,
+    ) {
+        PARAMS.with_borrow_mut(|p| *p = Some(Arc::clone(params)));
+        MODEL.with_borrow_mut(|m| *m = Some(model));
+        PENDING.with_borrow_mut(|p| *p = Some(Arc::clone(pending)));
+        FEEDBACK.with_borrow_mut(|f| *f = Some(Arc::clone(feedback)));
+    }
+
+    /// Exports the settings of the plugin instance this thread created last (T-030 D1): all
+    /// parameters, the model identity, the Scala tuning and the note and string edits.
+    pub fn export_last_instance(path: &Path, metadata: &PresetMetadata) -> Result<(), String> {
+        let params = PARAMS
+            .with_borrow(Clone::clone)
+            .expect("a plugin instance on this thread");
+        let model = MODEL
+            .with_borrow(Clone::clone)
+            .expect("a plugin instance on this thread");
+        let snapshot = crate::presets::export_snapshot(&params, model);
+        crate::presets::write_preset_file(path, &snapshot, metadata)
+    }
+
+    /// Validates `path` completely and queues it for `on_main_thread` (T-030 D4): the state
+    /// still changes only on the main thread. A refused file changes nothing.
+    pub fn queue_import_last_instance(path: &Path) -> Result<(), String> {
+        let (snapshot, metadata) = read_preset_file(path)?;
+        let pending = super::PendingImport {
+            snapshot,
+            label: metadata.name,
+            origin: Some(super::PresetOrigin::File(path.to_path_buf())),
+        };
+        let slot = PENDING
+            .with_borrow(Clone::clone)
+            .expect("a plugin instance on this thread");
+        *slot.lock().unwrap() = Some(pending);
+        Ok(())
+    }
+
+    /// Queues the factory preset `key` the way the editor's factory list does, so its
+    /// `preset-load` notification can be observed.
+    pub fn queue_factory_import_last_instance(key: &'static CStr) -> Result<(), String> {
+        let (snapshot, metadata) = crate::presets::read_factory_preset(key)?;
+        let pending = super::PendingImport {
+            snapshot,
+            label: metadata.name,
+            origin: Some(super::PresetOrigin::Factory(key)),
+        };
+        let slot = PENDING
+            .with_borrow(Clone::clone)
+            .expect("a plugin instance on this thread");
+        *slot.lock().unwrap() = Some(pending);
+        Ok(())
+    }
+
+    /// Whether the queued-import slot of the instance this thread created last can be locked
+    /// right now (it must never be held while a snapshot is being applied).
+    pub fn pending_import_unlocked() -> bool {
+        PENDING
+            .with_borrow(Clone::clone)
+            .is_none_or(|slot| slot.try_lock().is_ok())
+    }
+
+    /// Takes the report of the import applied last (T-030 D5), once.
+    pub fn take_last_import_report() -> Option<Result<ApplyReport, String>> {
+        let slot = FEEDBACK.with_borrow(Clone::clone)?;
+        slot.lock().unwrap().take().map(|feedback| feedback.result)
+    }
+
+    /// Points this thread's user presets directory at a test directory (T-030 D3), or back at
+    /// the user's own with `None`.
+    pub fn use_preset_dir(dir: Option<PathBuf>) {
+        PRESET_DIR.with_borrow_mut(|d| *d = dir);
+    }
+
+    pub(crate) fn preset_dir_override() -> Option<PathBuf> {
+        PRESET_DIR.with_borrow(Clone::clone)
+    }
+
+    /// Editors this thread opens afterwards show the Presets view (T-030 D3), for captures.
+    pub fn open_editor_presets(open: bool) {
+        EDITOR_PRESETS.set(open);
+    }
+
+    pub(crate) fn editor_presets_open() -> bool {
+        EDITOR_PRESETS.get()
     }
 
     /// Sets a per-note edit (T-047) of the plugin instance this thread created last, as the

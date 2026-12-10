@@ -30,7 +30,7 @@ The editor serves two jobs: **playing** the instrument while watching its respon
 
 | Region | Contents |
 | --- | --- |
-| Header | Wordmark in a corner, model (later: preset) name, **Play** and **Edit** tabs |
+| Header | Wordmark in a corner, model name, **Play** and **Edit** tabs, **Presets** and **Details** overlay pills, theme toggle |
 | Play | Tuning, sound, output level, input status |
 | Edit | Scope (Instrument → Note → String), parameter search, override marks, inspector |
 | Bottom dock | Pedal states above the A0–C8 keyboard, visible in both tabs |
@@ -69,7 +69,7 @@ The inspector follows **Instrument → Note → String** and names its target ex
 
 **Editing behaviour:** widget ids and drafts keyed by model identity, note, string and parameter id. Validation errors next to the field, the draft kept, the engine keeps the last valid value. Enter commits, Escape restores. Changes that are costly get an explicit **Apply** and show as pending until accepted (none is costly today: T-016's recompute takes milliseconds). One drag is one undo step where undo exists (in a plugin: the host's, through T-025's gestures).
 
-**Presets:** saving a user preset keeps the factory model's provenance. Per-note (later per-string) edits go into T-019's state and preset format or a versioned extension keyed to model identity and stable ids; on load, incompatible targets are reported and compatible edits kept.
+**Presets:** saving a user preset keeps the factory model's provenance. Per-note and per-string edits and embedded Scala tunings go into T-019's state and `.inpiano` preset format; on load, incompatible targets are reported and compatible edits kept. [[t-030-settings-export-import|T-030]] adds the header **Presets** overlay view for browsing factory and user `.inpiano` presets, exporting the full current setup with overwrite protection and atomic writes, and importing validated `.inpiano` files off the audio thread with inline feedback and compatibility warnings.
 
 ## egui and audio
 
@@ -87,6 +87,7 @@ The inspector follows **Instrument → Note → String** and names its target ex
 | T-046 | **Keys from the editor:** a GUI note queue with ownership, Audition, note picker, select-without-sound in Edit | T-044, T-043 |
 | T-047 | **Inspector, Instrument and Note scopes:** a written override design (metadata with scope, per-key recompute, state keyed to model identity), note list, rows, reset and Apply semantics. String scope after T-010 | T-044, T-019 |
 | T-068 | **Inspector, String scope (`Instrument → Note → String`):** six per-string fields across the four physical groups (`StringEdits`, `PhysicalCoeffSet`), state `STRG` v1 & preset `[strings]`, variable 1–3 string selector, label search across all scopes, and physical-model test/smoke hooks | T-067, T-047 |
+| T-030 | **Settings export/import from the GUI:** header **Presets** overlay (Factory & User lists with lazy scan and *Rescan*, arbitrary-path Import & Export with aligned metadata fields, atomic writes, named overwrite confirmation, main-thread `apply_snapshot` hop, `HostPresetLoad::loaded` & `HostState::mark_dirty`, pinned Latin-1 feedback banner) | T-019, T-020 |
 
 ## Verification (for each task, as far as it reaches)
 

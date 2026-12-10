@@ -15,6 +15,8 @@
 //! `GUI_SMOKE_ZOOM=0|1|2` zooms its keyboard (all keys, four octaves, two).
 //! `GUI_SMOKE_PEDALS=half` plays the chord with the sustain half down and the sostenuto and soft
 //! pedals down (T-010).
+//! `GUI_SMOKE_VIEW=presets` opens the editor on the Presets overlay (T-030) with two sample
+//! user presets in a temporary preset directory.
 
 #![cfg(target_os = "linux")]
 
@@ -28,7 +30,7 @@ use clack_host::events::event_types::{MidiEvent, NoteOffEvent, NoteOnEvent};
 use clack_host::prelude::*;
 use clack_host::process::StartedPluginAudioProcessor;
 use common::{Host, HostAudio, load};
-use instruments_params::{Snapshot, Theme};
+use instruments_params::{ParamTable, PresetMetadata, Snapshot, Theme};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
     ButtonPressEvent, ButtonReleaseEvent, ConnectionExt, CreateWindowAux, EventMask, ImageFormat,
@@ -96,6 +98,42 @@ fn editor_embeds_in_a_parent_window_and_draws() {
             .expect("GUI_SMOKE_ZOOM must be 0, 1 or 2")
     });
     instruments_piano::testing::open_editor_on(edit, zoom);
+    // T-030: the Presets overlay with two sample user presets in a temporary directory.
+    let _presets_view_guard = match std::env::var("GUI_SMOKE_VIEW").as_deref() {
+        Err(std::env::VarError::NotPresent) => None,
+        Ok("presets") => {
+            let dir = std::env::temp_dir()
+                .join(format!("instruments-gui-presets-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            for (name, a4) in [("Concert Grand", 440.0), ("Baroque Soft", 415.0)] {
+                let text = Snapshot {
+                    params: vec![(3, a4)],
+                    ..Snapshot::default()
+                }
+                .to_preset(
+                    &PresetMetadata {
+                        name: name.into(),
+                        creator: "GUI smoke test".into(),
+                        description: String::new(),
+                    },
+                    ParamTable::new(&[]),
+                    instruments_piano::testing::NOTE_FIELDS,
+                    instruments_piano::testing::STRING_FIELDS,
+                )
+                .unwrap();
+                std::fs::write(
+                    dir.join(format!("{}.inpiano", name.to_lowercase().replace(' ', "-"))),
+                    text,
+                )
+                .unwrap();
+            }
+            instruments_piano::testing::use_preset_dir(Some(dir.clone()));
+            instruments_piano::testing::open_editor_presets(true);
+            Some(PresetsViewGuard(dir))
+        }
+        _ => panic!("GUI_SMOKE_VIEW must be presets"),
+    };
     let physical_model = match std::env::var("GUI_SMOKE_MODEL").as_deref() {
         Err(_) | Ok("measured") => false,
         Ok("physical") => true,
@@ -381,6 +419,17 @@ fn editor_embeds_in_a_parent_window_and_draws() {
 }
 
 const BLOCK: usize = 480;
+
+/// Cleans the Presets smoke view's temporary preset directory and testing hooks (T-030).
+struct PresetsViewGuard(std::path::PathBuf);
+
+impl Drop for PresetsViewGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+        instruments_piano::testing::use_preset_dir(None);
+        instruments_piano::testing::open_editor_presets(false);
+    }
+}
 
 fn chord_config() -> PluginAudioConfiguration {
     PluginAudioConfiguration {

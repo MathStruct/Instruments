@@ -102,6 +102,8 @@ fn editor_accepts_typed_values_and_resets_the_clicked_parameter() {
     use instruments_params::GuiEvent;
 
     let model = crate::model::model().unwrap();
+    let pending_import = Arc::new(Mutex::new(None));
+    let import_feedback = Arc::new(Mutex::new(None));
     let mut editor = EditorApp {
         host: Arc::new(Mutex::new(None)),
         params: Arc::new(SharedParams::default()),
@@ -112,6 +114,10 @@ fn editor_accepts_typed_values_and_resets_the_clicked_parameter() {
         system_theme: Arc::new(AtomicU8::new(Theme::Light as u8)),
         tab: Tab::Play,
         details_open: false,
+        presets_open: crate::testing::editor_presets_open(),
+        presets_panel: presets::PresetsPanel::scan(model, &import_feedback),
+        pending_import,
+        import_feedback,
         model_name: model.manifest().name.clone(),
         wordmark: None,
         attribution: crate::model::attribution(model),
@@ -377,6 +383,7 @@ fn edit_tab_shows_microtuning_and_a_master_greys_the_tuning_controls() {
 
     let model = crate::model::model().unwrap();
     let params = Arc::new(SharedParams::default());
+    let import_feedback = Arc::new(Mutex::new(None));
     let mut editor = EditorApp {
         host: Arc::new(Mutex::new(None)),
         params: Arc::clone(&params),
@@ -387,6 +394,10 @@ fn edit_tab_shows_microtuning_and_a_master_greys_the_tuning_controls() {
         system_theme: Arc::new(AtomicU8::new(Theme::Light as u8)),
         tab: Tab::Edit,
         details_open: false,
+        presets_open: crate::testing::editor_presets_open(),
+        presets_panel: presets::PresetsPanel::scan(model, &import_feedback),
+        pending_import: Arc::new(Mutex::new(None)),
+        import_feedback,
         model_name: model.manifest().name.clone(),
         wordmark: None,
         attribution: crate::model::attribution(model),
@@ -516,6 +527,7 @@ fn draw_at(
 
 fn test_editor(tab: Tab) -> EditorApp {
     let model = crate::testing::active_model().unwrap();
+    let import_feedback = Arc::new(Mutex::new(None));
     EditorApp {
         host: Arc::new(Mutex::new(None)),
         params: Arc::new(SharedParams::default()),
@@ -526,6 +538,10 @@ fn test_editor(tab: Tab) -> EditorApp {
         system_theme: Arc::new(AtomicU8::new(Theme::Light as u8)),
         tab,
         details_open: false,
+        presets_open: crate::testing::editor_presets_open(),
+        presets_panel: presets::PresetsPanel::scan(model, &import_feedback),
+        pending_import: Arc::new(Mutex::new(None)),
+        import_feedback,
         model_name: model.manifest().name.clone(),
         wordmark: None,
         attribution: crate::model::attribution(model),
@@ -603,7 +619,7 @@ fn the_header_fits_at_every_size_and_drops_the_model_name_when_narrow() {
     EditorApp::configure(&ctx);
     for size in [size::MIN, size::DEFAULT, [1100, 600], size::MAX] {
         let texts = draw_at(&mut editor, &ctx, size);
-        for label in ["Play", "Edit", "Details"] {
+        for label in ["Play", "Edit", "Details", "Presets"] {
             let rect = texts
                 .iter()
                 .find(|(text, _)| text == label)
@@ -1501,4 +1517,759 @@ fn string_slider_drag_edits_only_the_selected_string() {
     assert_eq!(strings.count_note(60), 1);
     assert_ne!(strings.value(60, 1, StringField::Detune), 0.0);
     assert!(h.editor.state_dirty.load(Ordering::Acquire));
+}
+
+// T-030: the Presets overlay.
+
+/// A unique, empty directory per test, pointed at as this thread's user presets directory and
+/// removed on drop (also on panic).
+struct PresetDir(std::path::PathBuf);
+
+impl PresetDir {
+    fn new(tag: &str) -> Self {
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "instruments-t030-editor-{tag}-{n}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        crate::testing::use_preset_dir(Some(path.clone()));
+        Self(path)
+    }
+
+    fn join(&self, name: &str) -> std::path::PathBuf {
+        self.0.join(name)
+    }
+}
+
+impl Drop for PresetDir {
+    fn drop(&mut self) {
+        crate::testing::use_preset_dir(None);
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Writes a small user preset with A4 = `a4`.
+fn write_user_preset(dir: &PresetDir, file_name: &str, name: &str, a4: f32) -> std::path::PathBuf {
+    let snapshot = instruments_params::Snapshot {
+        params: vec![(3, a4)],
+        ..Default::default()
+    };
+    let metadata = instruments_params::PresetMetadata {
+        name: name.into(),
+        creator: "Editor test".into(),
+        description: String::new(),
+    };
+    let text = snapshot
+        .to_preset(
+            &metadata,
+            instruments_params::ParamTable::new(&[]),
+            crate::testing::NOTE_FIELDS,
+            crate::testing::STRING_FIELDS,
+        )
+        .unwrap();
+    let path = dir.join(file_name);
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// An editor on the Presets overlay, opened through the header pill, in a tall window so the
+/// whole panel stays in view.
+fn presets_view(width: f32) -> KeyboardHarness {
+    let mut h = KeyboardHarness::new(Tab::Play);
+    h.size = egui::vec2(width, 1400.0);
+    h.frame(vec![]);
+    h.frame(vec![]);
+    click_label(&mut h, "Presets");
+    h
+}
+
+/// The texts of one frame of `h`'s editor with their clip-intersected rects.
+fn drawn_clipped(h: &mut KeyboardHarness) -> Vec<(String, egui::Rect)> {
+    let editor = &mut h.editor;
+    h.time += 0.01;
+    let time = h.time;
+    let mut output = h.ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, h.size)),
+            time: Some(time),
+            ..Default::default()
+        },
+        |ui| editor.draw(ui),
+    );
+    output.textures_delta.clear();
+    output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some((
+                text.galley.text().to_owned(),
+                text.visual_bounding_rect().intersect(clipped.clip_rect),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// D3: the header's *Presets* pill opens the overlay at every size without anything leaving
+/// the window (the dock stays visible); *Play*, *Edit* and *Details* close it, and a second
+/// click on the pill does too.
+#[test]
+fn the_presets_pill_opens_and_closes_the_view_at_every_size() {
+    let _dir = PresetDir::new("pill");
+    for (width, height) in [(480.0, 360.0), (720.0, 400.0), (1100.0, 600.0)] {
+        let mut h = KeyboardHarness::new(Tab::Play);
+        h.size = egui::vec2(width, height);
+        h.frame(vec![]);
+        h.frame(vec![]);
+        assert!(!h.editor.presets_open);
+        click_label(&mut h, "Presets");
+        assert!(h.editor.presets_open && !h.editor.details_open);
+        let texts = drawn_clipped(&mut h);
+        assert!(
+            texts.iter().any(|(text, _)| text == "FACTORY PRESETS"),
+            "{width} x {height}: {texts:?}"
+        );
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+        for (text, rect) in &texts {
+            assert!(
+                !rect.is_positive() || window.contains_rect(*rect),
+                "{text:?} at {rect:?} leaves the {width} x {height} window"
+            );
+        }
+        assert!(
+            texts.iter().any(|(text, _)| text == "Sustain"),
+            "the dock stays visible"
+        );
+
+        click_label(&mut h, "Edit");
+        assert!(!h.editor.presets_open && h.editor.tab == Tab::Edit);
+        click_label(&mut h, "Presets");
+        assert!(h.editor.presets_open);
+        click_label(&mut h, "Play");
+        assert!(!h.editor.presets_open && h.editor.tab == Tab::Play);
+        click_label(&mut h, "Presets");
+        assert!(h.editor.presets_open);
+        click_label(&mut h, "Details");
+        assert!(!h.editor.presets_open && h.editor.details_open);
+        click_label(&mut h, "Presets");
+        assert!(h.editor.presets_open && !h.editor.details_open);
+        click_label(&mut h, "Presets");
+        assert!(!h.editor.presets_open);
+    }
+}
+
+/// D4, D5: a factory preset click queues the import for the main thread and finishes active
+/// gestures; the state changes only in `on_main_thread`.
+#[test]
+fn a_factory_preset_click_queues_the_import_and_finishes_gestures() {
+    let _dir = PresetDir::new("factory");
+    let mut h = presets_view(720.0);
+    let a4 = crate::params::PARAMETERS.index(3).unwrap();
+    assert!(h.editor.params.store.cells()[a4].set_gesture(true));
+    let before = h.editor.params.store.cells()[a4].value();
+    click_label(&mut h, "Baroque pitch");
+    assert!(
+        !h.editor.params.store.cells()[a4].set_gesture(false),
+        "the click finishes active gestures"
+    );
+    let pending = h.editor.pending_import.lock().unwrap();
+    let pending = pending.as_ref().expect("the import is queued");
+    assert_eq!(pending.label, "Baroque pitch");
+    assert!(
+        pending.snapshot.params.contains(&(3, 415.0)),
+        "{:?}",
+        pending.snapshot.params
+    );
+    assert_eq!(
+        h.editor.params.store.cells()[a4].value(),
+        before,
+        "applied only on the main thread"
+    );
+}
+
+/// D3, D5: the user list scans the directory, a click loads through the queue (with or
+/// without the `.inpiano` extension typed), and *Rescan* picks up new files; an empty
+/// directory shows its path.
+#[test]
+fn user_presets_scan_load_and_rescan() {
+    let dir = PresetDir::new("user");
+    write_user_preset(&dir, "studio.inpiano", "Studio Bright", 442.0);
+    write_user_preset(&dir, "warm.inpiano", "Warm Intimate", 415.0);
+    let mut h = presets_view(720.0);
+    let shown = drawn(&mut h);
+    assert!(shown.iter().any(|t| t == "Studio Bright"), "{shown:?}");
+    assert!(shown.iter().any(|t| t == "Warm Intimate"), "{shown:?}");
+
+    click_label(&mut h, "Studio Bright");
+    let queued = {
+        let pending = h.editor.pending_import.lock().unwrap();
+        let pending = pending.as_ref().expect("the click queues the load");
+        (
+            pending.label.clone(),
+            pending.snapshot.params.contains(&(3, 442.0)),
+        )
+    };
+    assert_eq!(queued.0, "Studio Bright");
+    assert!(queued.1, "{:?}", queued.0);
+
+    // a path without the extension still loads
+    let night = write_user_preset(&dir, "night.inpiano", "Night Piano", 432.0);
+    h.editor.presets_panel.import_path = night.with_extension("").display().to_string();
+    click_label(&mut h, "Import");
+    let queued = {
+        let pending = h.editor.pending_import.lock().unwrap();
+        let pending = pending.as_ref().expect("the extensionless path loads");
+        pending.label.clone()
+    };
+    assert_eq!(queued, "Night Piano");
+
+    // Rescan picks up a file written after the scan
+    write_user_preset(&dir, "late.inpiano", "Late Keeper", 428.0);
+    assert!(
+        !drawn(&mut h).iter().any(|t| t == "Late Keeper"),
+        "not listed before the rescan"
+    );
+    click_label(&mut h, "Rescan");
+    assert!(drawn(&mut h).iter().any(|t| t == "Late Keeper"));
+
+    // an empty directory names itself
+    let empty = PresetDir::new("empty-note");
+    let mut h = presets_view(480.0);
+    let shown = drawn(&mut h);
+    let expected_dir = empty.0.display().to_string();
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("No .inpiano presets in ") && t.contains(&expected_dir)),
+        "{shown:?}"
+    );
+    let _ = empty;
+}
+
+/// D1, D6: Export writes a valid preset to the auto-derived path and refreshes the user list;
+/// exporting over an existing file asks first - Cancel keeps the original bytes, Overwrite
+/// replaces them.
+#[test]
+fn export_writes_a_valid_preset_and_confirms_before_overwriting() {
+    let dir = PresetDir::new("export");
+    let mut h = presets_view(720.0);
+    let a4 = crate::params::PARAMETERS.index(3).unwrap();
+    h.editor.params.store.cells()[a4].set_from_gui(435.0);
+    click_label(&mut h, "Export");
+    let target = dir.join("my-piano.inpiano");
+    let (snapshot, metadata) = crate::presets::read_preset_file(&target).unwrap();
+    assert_eq!(metadata.name, "My Piano");
+    assert!(
+        snapshot.params.contains(&(3, 435.0)),
+        "{:?}",
+        snapshot.params
+    );
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|t| t.starts_with("Saved to ")),
+        "{shown:?}"
+    );
+    assert!(
+        shown.iter().any(|t| t == "My Piano"),
+        "the user list refreshed: {shown:?}"
+    );
+    let first = std::fs::read(&target).unwrap();
+
+    // exporting over the existing file asks first, naming the target
+    h.editor.params.store.cells()[a4].set_from_gui(442.0);
+    click_label(&mut h, "Export");
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|t| t == "File my-piano.inpiano exists. Overwrite?"),
+        "asks before overwriting, naming the target"
+    );
+    click_label(&mut h, "Cancel");
+    assert_eq!(std::fs::read(&target).unwrap(), first, "Cancel keeps it");
+    assert!(
+        !drawn(&mut h)
+            .iter()
+            .any(|t| t == "File my-piano.inpiano exists. Overwrite?")
+    );
+
+    click_label(&mut h, "Export");
+    click_label(&mut h, "Overwrite");
+    let shown = drawn(&mut h);
+    assert!(
+        !shown
+            .iter()
+            .any(|t| t == "File my-piano.inpiano exists. Overwrite?"),
+        "{shown:?}"
+    );
+    let (snapshot, _) = crate::presets::read_preset_file(&target).unwrap();
+    assert!(
+        snapshot.params.contains(&(3, 442.0)),
+        "Overwrite replaces it: {:?}",
+        snapshot.params
+    );
+}
+
+/// D5: importing an invalid file shows an inline error, queues nothing and changes nothing.
+#[test]
+fn an_invalid_import_shows_an_inline_error_and_queues_nothing() {
+    let dir = PresetDir::new("invalid");
+    let path = dir.join("broken.inpiano");
+    std::fs::write(
+        &path,
+        "format = \"other\"\nformat_version = 1\n[preset]\nname = \"x\"\ncreator = \"y\"\ndescription = \"z\"\n",
+    )
+    .unwrap();
+    let mut h = presets_view(720.0);
+    let a4 = crate::params::PARAMETERS.index(3).unwrap();
+    let before = h.editor.params.store.cells()[a4].value();
+    h.editor.presets_panel.import_path = path.display().to_string();
+    click_label(&mut h, "Import");
+    let shown = drawn(&mut h);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t == "Unsupported Instruments Piano preset format or version"),
+        "{shown:?}"
+    );
+    assert!(
+        h.editor.pending_import.lock().unwrap().is_none(),
+        "an invalid file queues nothing"
+    );
+    assert_eq!(h.editor.params.store.cells()[a4].value(), before);
+}
+
+/// D5: the applied import's report shows as a confirmation with its compatibility warnings,
+/// and an error shows as the error.
+#[test]
+fn applied_import_feedback_renders_confirmation_and_warnings() {
+    use instruments_params::ModelId;
+
+    let _dir = PresetDir::new("feedback");
+    let mut h = presets_view(720.0);
+    *h.editor.import_feedback.lock().unwrap() = Some(crate::ImportFeedback {
+        seq: 1,
+        label: "Other Piano".into(),
+        result: Ok(crate::presets::ApplyReport {
+            model_mismatch: Some((
+                ModelId {
+                    name: "other-piano".into(),
+                    version: "older".into(),
+                },
+                ModelId {
+                    name: "this-piano".into(),
+                    version: "newer".into(),
+                },
+            )),
+            kept_note_edits: 1,
+            kept_string_edits: 0,
+            dropped_note_edits: 2,
+            dropped_string_edits: 3,
+        }),
+    });
+    let shown = drawn(&mut h);
+    for line in [
+        "Loaded Other Piano.",
+        "Saved for other-piano (older), loaded on this-piano (newer).",
+        "Dropped incompatible note edits: 2.",
+        "Dropped incompatible string edits: 3.",
+    ] {
+        assert!(shown.iter().any(|t| t == line), "{line} in {shown:?}");
+    }
+
+    *h.editor.import_feedback.lock().unwrap() = Some(crate::ImportFeedback {
+        seq: 2,
+        label: "Broken".into(),
+        result: Err("Invalid Scala tuning".into()),
+    });
+    assert!(drawn(&mut h).iter().any(|t| t == "Invalid Scala tuning"));
+}
+
+/// Spec 003: every warning of an import report and every text the Presets view draws stays
+/// within Latin-1, which the editor's fonts cover.
+#[test]
+fn preset_reports_and_panel_text_stay_within_latin1() {
+    use instruments_params::ModelId;
+
+    let report = crate::presets::ApplyReport {
+        model_mismatch: Some((
+            ModelId {
+                name: "Klävier — groß".into(),
+                version: "vö".into(),
+            },
+            ModelId {
+                name: "x".into(),
+                version: "y".into(),
+            },
+        )),
+        dropped_note_edits: 1,
+        ..Default::default()
+    };
+    let warnings = report.warnings();
+    assert!(!warnings.is_empty());
+    for warning in &warnings {
+        assert!(warning.chars().all(|c| u32::from(c) <= 0xFF), "{warning:?}");
+    }
+
+    let dir = PresetDir::new("latin1");
+    write_user_preset(&dir, "cafe.inpiano", "Café Grand", 432.0);
+    let mut h = presets_view(480.0);
+    for text in drawn(&mut h) {
+        assert!(
+            text.chars().all(|c| u32::from(c) <= 0xFF),
+            "{text:?} leaves Latin-1"
+        );
+    }
+}
+
+/// T-030 review: the control characters of `latin1` become single spaces, characters outside
+/// Latin-1 become `?`, and a user preset's button label stays printable whatever its name.
+#[test]
+fn user_preset_names_are_drawn_within_printable_latin1() {
+    let dir = PresetDir::new("latin1-label");
+    write_user_preset(&dir, "unicode.inpiano", "日本語\nKlavier — neu", 432.0);
+    let mut h = presets_view(720.0);
+    let shown = drawn(&mut h);
+    let label = shown
+        .iter()
+        .find(|t| t.contains("Klavier"))
+        .expect("the preset is listed");
+    assert_eq!(label, "??? Klavier ? neu");
+    assert!(
+        label
+            .chars()
+            .all(|c| !c.is_control() && u32::from(c) <= 0xFF),
+        "{label:?}"
+    );
+
+    // Duplicate names must not collide in egui's ids: each row is its own button, and a click
+    // loads the file it names (the second one here).
+    write_user_preset(&dir, "one.inpiano", "Same Name", 432.0);
+    write_user_preset(&dir, "two.inpiano", "Same Name", 415.0);
+    let mut h = presets_view(720.0);
+    let shown = drawn_clipped(&mut h);
+    let mut rows = shown
+        .iter()
+        .filter(|(text, _)| text == "Same Name")
+        .map(|(_, rect)| *rect);
+    let first = rows.next().expect("the first duplicate is listed");
+    let second = rows.next().expect("the second duplicate is listed");
+    assert!(first.top() < second.top(), "{first:?} then {second:?}");
+    click(&mut h, second.center());
+    let queued = {
+        let pending = h.editor.pending_import.lock().unwrap();
+        let pending = pending.as_ref().expect("the second file queues the load");
+        pending.snapshot.params.contains(&(3, 415.0))
+    };
+    assert!(queued, "the click loaded two.inpiano, not one.inpiano");
+}
+
+/// T-030 review: an overwrite confirmation names its target and is void the moment the target
+/// changes (name or file edited), on any import, on rescan and when the view closes.
+#[test]
+fn an_overwrite_prompt_is_only_ever_about_its_own_target() {
+    let dir = PresetDir::new("stale-overwrite");
+    let a = dir.join("a.inpiano");
+    std::fs::write(&a, "the original a").unwrap();
+    let mut h = presets_view(720.0);
+
+    // export to a.inpiano: the prompt appears and names the file
+    type_into(&mut h, "My Piano", "a", egui::Key::Enter);
+    click_label(&mut h, "Export");
+    let prompt = |h: &mut KeyboardHarness| {
+        drawn(h)
+            .iter()
+            .any(|t| t == "File a.inpiano exists. Overwrite?")
+    };
+    assert!(prompt(&mut h), "the prompt names its target");
+
+    // renaming to b changes the target: the prompt clears, b exports without asking, and
+    // a.inpiano keeps its bytes
+    type_into(&mut h, "a", "b", egui::Key::Enter);
+    assert!(
+        !drawn(&mut h)
+            .iter()
+            .any(|t| t.contains("exists. Overwrite?")),
+        "the prompt is void for another target"
+    );
+    click_label(&mut h, "Export");
+    assert!(dir.join("b.inpiano").is_file(), "b.inpiano was written");
+    assert_eq!(
+        std::fs::read(&a).unwrap(),
+        b"the original a",
+        "a.inpiano is untouched"
+    );
+
+    // editing the File field voids the prompt too
+    click_label(&mut h, "Export");
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|t| t == "File b.inpiano exists. Overwrite?"),
+        "b.inpiano asks first"
+    );
+    h.editor.presets_panel.export_path = dir.join("c.inpiano").display().to_string();
+    h.editor.presets_panel.export_path_edited = true;
+    assert!(
+        !drawn(&mut h)
+            .iter()
+            .any(|t| t.contains("exists. Overwrite?")),
+        "the prompt followed the new file path"
+    );
+    click_label(&mut h, "Export");
+    assert!(dir.join("c.inpiano").is_file(), "c.inpiano was written");
+
+    // closing the overlay voids the prompt
+    click_label(&mut h, "Export");
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|t| t == "File c.inpiano exists. Overwrite?")
+    );
+    click_label(&mut h, "Edit");
+    click_label(&mut h, "Presets");
+    assert!(
+        !drawn(&mut h)
+            .iter()
+            .any(|t| t.contains("exists. Overwrite?")),
+        "the prompt did not survive closing the view"
+    );
+}
+
+/// T-030 review: relative import and export paths resolve inside the user presets directory,
+/// never in the host process's working directory.
+#[test]
+fn relative_paths_resolve_inside_the_presets_directory() {
+    let dir = PresetDir::new("relative");
+    write_user_preset(&dir, "studio.inpiano", "Studio Bright", 442.0);
+    let mut h = presets_view(720.0);
+
+    // a relative import path loads from the presets directory
+    h.editor.presets_panel.import_path = "studio.inpiano".into();
+    click_label(&mut h, "Import");
+    let queued = {
+        let pending = h.editor.pending_import.lock().unwrap();
+        pending
+            .as_ref()
+            .expect("the relative path loaded")
+            .label
+            .clone()
+    };
+    assert_eq!(queued, "Studio Bright");
+
+    // a relative export path writes into the presets directory, not the working directory
+    h.editor.presets_panel.export_path = "relative.inpiano".into();
+    h.editor.presets_panel.export_path_edited = true;
+    click_label(&mut h, "Export");
+    assert!(dir.join("relative.inpiano").is_file());
+    assert!(
+        !std::path::Path::new("relative.inpiano").exists(),
+        "nothing was written to the working directory"
+    );
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|t| t.starts_with("Saved to ")),
+        "{shown:?}"
+    );
+}
+
+/// T-030 review: the feedback line sits above the scroll area, so an error stays visible even
+/// when the lists are scrolled down at 480 x 360.
+#[test]
+fn the_notice_line_stays_visible_when_the_presets_view_is_scrolled() {
+    let _dir = PresetDir::new("pinned-notice");
+    let mut h = presets_view(480.0);
+    h.size = egui::vec2(480.0, 360.0);
+    for _ in 0..3 {
+        h.frame(vec![]);
+    }
+    assert!(
+        drawn_clipped(&mut h)
+            .iter()
+            .any(|(text, rect)| text == "FACTORY PRESETS" && rect.is_positive()),
+        "the factory section starts in view"
+    );
+
+    // Scroll the presets list down at 480 x 360 to reach Import, then trigger an inline error.
+    h.move_to(egui::pos2(200.0, 140.0));
+    for _ in 0..6 {
+        h.frame(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -80.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    h.editor.presets_panel.import_path = "/no/such/preset.inpiano".into();
+    click_label(&mut h, "Import");
+    let texts = drawn_clipped(&mut h);
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
+    let notice = texts
+        .iter()
+        .find(|(text, _)| text.contains("No such file"))
+        .expect("the error notice is drawn");
+    assert!(
+        notice.1.is_positive() && window.contains_rect(notice.1),
+        "the notice is pinned inside the window: {notice:?}"
+    );
+    assert!(
+        !texts
+            .iter()
+            .any(|(text, rect)| text == "FACTORY PRESETS" && rect.is_positive()),
+        "the lists really scrolled out of view"
+    );
+}
+
+/// T-030 review: a reopened editor does not replay the import banner it already showed; a new
+/// report still shows.
+#[test]
+fn reopening_the_presets_view_does_not_replay_an_old_banner() {
+    let _dir = PresetDir::new("stale-banner");
+    let model = crate::testing::active_model().unwrap();
+    let feedback = Arc::new(Mutex::new(None));
+    *feedback.lock().unwrap() = Some(crate::ImportFeedback {
+        seq: 7,
+        label: "Old Piano".into(),
+        result: Ok(crate::presets::ApplyReport::default()),
+    });
+    let mut editor = test_editor(Tab::Play);
+    editor.presets_open = true;
+    editor.import_feedback = Arc::clone(&feedback);
+    editor.presets_panel = presets::PresetsPanel::scan(model, &feedback);
+    let ctx = egui::Context::default();
+    EditorApp::configure(&ctx);
+    let shown = draw_at(&mut editor, &ctx, [720, 400])
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect::<Vec<_>>();
+    assert!(
+        !shown.iter().any(|t| t == "Loaded Old Piano."),
+        "the old banner is not replayed: {shown:?}"
+    );
+
+    // a new report still shows
+    *feedback.lock().unwrap() = Some(crate::ImportFeedback {
+        seq: 8,
+        label: "New Piano".into(),
+        result: Ok(crate::presets::ApplyReport::default()),
+    });
+    assert!(
+        draw_at(&mut editor, &ctx, [720, 400])
+            .iter()
+            .any(|(text, _)| text == "Loaded New Piano.")
+    );
+}
+
+/// T-030 review: an empty *Name* refuses to export, and a user preset without a name is listed
+/// by its file name.
+#[test]
+fn an_empty_name_refuses_to_export_and_the_list_falls_back_to_the_file_name() {
+    let dir = PresetDir::new("empty-name");
+    write_user_preset(&dir, "nameless.inpiano", "", 432.0);
+    let mut h = presets_view(720.0);
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|t| t == "nameless.inpiano"),
+        "the file name is the label: {shown:?}"
+    );
+
+    // an empty name refuses to export, writing nothing
+    let field = button_rect(&mut h, "My Piano").center();
+    click(&mut h, field);
+    h.frame(vec![key_event(egui::Key::A, egui::Modifiers::COMMAND)]);
+    h.frame(vec![key_event(egui::Key::Backspace, egui::Modifiers::NONE)]);
+    h.frame(vec![]);
+    click_label(&mut h, "Export");
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|t| t == "Enter a preset name."),
+        "{shown:?}"
+    );
+    assert!(
+        std::fs::read_dir(&dir.0).unwrap().count() == 1,
+        "nothing was written"
+    );
+}
+
+/// T-030 review: a corrupt `.inpiano` file is counted and skipped, and a directory that cannot
+/// be read reports why.
+#[test]
+fn invalid_user_presets_are_counted_and_scan_errors_are_shown() {
+    let dir = PresetDir::new("invalid-scan");
+    write_user_preset(&dir, "good.inpiano", "Good Piano", 432.0);
+    std::fs::write(dir.join("bad.inpiano"), "this is not a preset").unwrap();
+    let mut h = presets_view(480.0);
+    let shown = drawn(&mut h);
+    assert!(
+        shown.iter().any(|t| t == "1 invalid .inpiano file skipped"),
+        "{shown:?}"
+    );
+    assert!(shown.iter().any(|t| t == "Good Piano"), "{shown:?}");
+    drop(h);
+
+    // a directory that is not a directory reports why it could not be listed
+    let blocked = PresetDir::new("blocked");
+    let file = blocked.join("block");
+    std::fs::write(&file, "x").unwrap();
+    crate::testing::use_preset_dir(Some(file.clone()));
+    let mut h = presets_view(480.0);
+    let shown = drawn(&mut h);
+    assert!(
+        shown
+            .iter()
+            .any(|t| t.starts_with("Could not list the presets: ")),
+        "{shown:?}"
+    );
+}
+
+/// T-030 review: a huge single-line malformed TOML error shows as one concise line.
+#[test]
+fn a_long_import_error_shows_one_concise_line() {
+    let dir = PresetDir::new("long-error");
+    let path = dir.join("long.inpiano");
+    std::fs::write(&path, format!("name = \"{}", "a".repeat(600))).unwrap();
+    // the report really is longer than one line can show
+    let full = crate::presets::read_preset_file(&path).unwrap_err();
+    assert!(full.chars().count() > 163, "the raw error: {full:?}");
+
+    let mut h = presets_view(720.0);
+    h.editor.presets_panel.import_path = path.display().to_string();
+    click_label(&mut h, "Import");
+    let shown = drawn(&mut h);
+    let error = shown
+        .iter()
+        .find(|t| t.contains("TOML parse error"))
+        .expect("the error shows");
+    assert!(
+        error.chars().count() <= 163,
+        "{} chars: {error:?}",
+        error.chars().count()
+    );
+    assert!(
+        error.chars().all(|c| !c.is_control()),
+        "one line, no control characters: {error:?}"
+    );
+}
+
+/// T-030 review: the user presets directory is scanned on the first `show`, not when the editor
+/// opens - `scan` runs on the host main thread and must not read directories there.
+#[test]
+fn the_user_directory_is_scanned_lazily_on_the_first_show() {
+    let dir = PresetDir::new("lazy-scan");
+    write_user_preset(&dir, "first.inpiano", "First Take", 432.0);
+    let mut h = KeyboardHarness::new(Tab::Play);
+    // the editor exists; only now the directory changes
+    std::fs::remove_file(dir.join("first.inpiano")).unwrap();
+    write_user_preset(&dir, "second.inpiano", "Second Take", 415.0);
+    click_label(&mut h, "Presets");
+    let shown = drawn(&mut h);
+    assert!(shown.iter().any(|t| t == "Second Take"), "{shown:?}");
+    assert!(
+        !shown.iter().any(|t| t == "First Take"),
+        "the scan happened after the editor was built: {shown:?}"
+    );
 }

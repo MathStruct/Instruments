@@ -14,6 +14,7 @@ use clack_extensions::params::{
 use clack_extensions::preset_discovery::{
     HostPresetLoad, HostPresetLoadImpl, preset_data::Location,
 };
+use clack_extensions::state::{HostState, HostStateImpl};
 use clack_host::factory::plugin::PluginFactory;
 use clack_host::prelude::*;
 use instruments_dsp::piano::ExternalTuning;
@@ -28,8 +29,15 @@ pub struct HostShared {
 #[derive(Default)]
 pub struct HostMainThread {
     pub loaded_keys: RefCell<Vec<Option<CString>>>,
+    /// The location of every `preset-load` notification: the path of a file, `None` for a
+    /// factory preset.
+    pub loaded_files: RefCell<Vec<Option<String>>>,
     pub load_errors: Cell<usize>,
     pub value_rescans: Cell<usize>,
+    pub state_dirty_marks: Cell<usize>,
+    /// Whether the plugin's queued-import slot was lockable at the last value rescan (which
+    /// happens while a snapshot is being applied): `None` before the first rescan.
+    pub pending_unlocked: Cell<Option<bool>>,
 }
 
 impl HostLogImpl for HostShared {
@@ -39,8 +47,12 @@ impl HostLogImpl for HostShared {
 }
 
 impl HostPresetLoadImpl for HostMainThread {
-    fn loaded(&self, _location: Location, key: Option<&CStr>) {
+    fn loaded(&self, location: Location, key: Option<&CStr>) {
         self.loaded_keys.borrow_mut().push(key.map(CStr::to_owned));
+        self.loaded_files.borrow_mut().push(match location {
+            Location::Plugin => None,
+            Location::File { path } => Some(path.to_string_lossy().into_owned()),
+        });
     }
 
     fn on_error(
@@ -55,6 +67,12 @@ impl HostPresetLoadImpl for HostMainThread {
 }
 pub struct HostAudio;
 
+impl HostStateImpl for HostMainThread {
+    fn mark_dirty(&self) {
+        self.state_dirty_marks.set(self.state_dirty_marks.get() + 1);
+    }
+}
+
 impl HostParamsImplShared for HostShared {
     fn request_flush(&self) {}
 }
@@ -63,6 +81,8 @@ impl HostParamsImplMainThread for HostMainThread {
     fn rescan(&self, flags: ParamRescanFlags) {
         if flags.contains(ParamRescanFlags::VALUES) {
             self.value_rescans.set(self.value_rescans.get() + 1);
+            self.pending_unlocked
+                .set(Some(instruments_piano::testing::pending_import_unlocked()));
         }
     }
 
@@ -85,7 +105,8 @@ impl HostHandlers for Host {
         builder
             .register::<HostLog>()
             .register::<HostPresetLoad>()
-            .register::<HostParams>();
+            .register::<HostParams>()
+            .register::<HostState>();
     }
 }
 
