@@ -49,6 +49,6 @@ Validation tools: `clap-validator` (CLAP), Steinberg's `validator` (VST3), `plug
 
 ## Piano parameter state
 
-The piano writes sectioned state v4 with `PARM` records for stable `u32` parameter ids and plain `f32` values, plus `MODL` for the model identity. Unknown ids are skipped and missing ids reset to table defaults. Earlier v1–v3 state still loads. Presets and state use the same snapshot application path. [[t-019-state-and-presets|T-019]]
+The plugin writes the state in an envelope that names the instrument: `INST`, version byte 1, id length, id (`piano`), then the instrument's own state; another instrument's state is refused, and the piano also accepts its older bare state ([[t-071-one-plugin-for-all-instruments|T-071]] D3). The piano's own state is the sectioned state v4 with `PARM` records for stable `u32` parameter ids and plain `f32` values, plus `MODL` for the model identity. Unknown ids are skipped and missing ids reset to table defaults. Earlier v1–v3 state still loads. Presets and state use the same snapshot application path. [[t-019-state-and-presets|T-019]]
 
 The parameter table supplies CLAP metadata and editor controls. Stepped parameters expose labels to the host and use combo boxes in the editor. Host, editor and snapshot writes round to an integer index in range, which state and presets store as an `f32`. [[t-025-crates-params|T-025]], [[t-018-velocity-and-tuning|T-018]]

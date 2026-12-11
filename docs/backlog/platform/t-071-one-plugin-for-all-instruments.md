@@ -3,7 +3,7 @@ title: "T-071 — One plugin for all instruments: split the piano plugin into sh
 ---
 # T-071 — One plugin for all instruments: split the piano plugin into shared crates and an instrument-free front end
 
-**Status:** open (D1–D5 proposed, waiting for the maintainer) · **Area:** rust, julia, docs · **Depends on:** T-009 (done), T-025 (done), T-026 (done); before T-023
+**Status:** done (2026-12-11) · **Area:** rust, julia, docs · **Depends on:** T-009 (done), T-025 (done), T-026 (done); before T-023
 
 **Read for that:** [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]], [[overview|Overview]] (*Repository layout*), [[plugin-formats|Plugin formats]], [[releases|Releases]], [[standalone-and-remote-control|Standalone and remote]], [[t-009-piano-clap-plugin|T-009]], [[t-019-state-and-presets|T-019]], [[t-030-settings-export-import|T-030]], [[piano-notes|Piano notes]].
 
@@ -20,7 +20,7 @@ title: "T-071 — One plugin for all instruments: split the piano plugin into sh
 4. **Julia** (D5): which modules are instrument-free, and when they become their own package.
 5. Same sound and behaviour: golden vectors, nextest, clap-validator and the GUI smoke test pass unchanged apart from names.
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (accepted by the maintainer, 2026-12-11)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |
@@ -36,3 +36,15 @@ title: "T-071 — One plugin for all instruments: split the piano plugin into sh
 - `cargo xtask bundle --release` builds the one bundle; clap-validator passes; the GUI smoke test passes.
 - Golden vectors and renders are bit-identical to before the split.
 - Overview, Releases, Plugin formats, Standalone and remote and the Piano notes describe the new layout.
+
+## Result (2026-12-11)
+
+Built by Codex in three steps (crates, interface, editor), each read by Claude; the Julia sorting and the flake package by Claude.
+
+- **Crates** as D1 (a), plus `crates/instrument` (the interface: traits `Instrument` and `Engine`, state envelope, preset files) and `crates/gui`. `crates/piano-core` is gone (it is `crates/piano`). The piano's editor panels are behind the cargo feature `editor`, so the standalone app still builds without egui and CLAP.
+- **D2 (c):** the bundle has one CLAP plugin per instrument. ADR-0009 (1)'s choice *inside* the plugin is therefore the host's plugin list for now. A test-only second instrument (sine voices) runs through the same code.
+- **D3:** state = `INST`, version 1, id length, id, then the instrument's state; the piano's older bare state still loads. Presets already named the instrument in their format string (`instruments-piano-preset`), so that stays.
+- **D4:** plugin id `org.mathstruct.instruments.piano`: **projects saved with the old id do not find the plugin**. Bundle `Instruments.clap`; delete an old `Instruments Piano.clap` from `~/.clap`. Standalone binary `instruments-standalone`. Flake package `.#instruments` (Linux).
+- **D5:** `InstrumentsTraining.Piano.*` (`training/src/piano/`); the shared modules stay at the top level.
+
+**Checked:** all 8 demo pieces bit-identical to before (SHA-256); 702 Rust tests, 14368 Julia tests; clap-validator 38 passed, 0 failed; GUI smoke test, with the editor's picture unchanged except the level meters, which differ between runs anyway. **Not checked:** a real DAW, macOS, Windows.

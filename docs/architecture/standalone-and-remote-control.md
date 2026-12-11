@@ -25,10 +25,10 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 | Crate | What |
 | --- | --- |
 | `crates/params` | The parameter description shared by every front end: id (stable forever), name, range, unit, default, group, smoothing/recompute class, text formatting. Also the state format. No UI, no CLAP. |
-| `crates/dsp` | Unchanged: the engine, driven by events ([[adr-0002-dsp-core-independent-of-the-plugin-framework\|ADR-0002]]). |
-| `crates/piano-core` | The piano's parameter table, built-in model, presets and tuning slot, shared by the plugin and the standalone app; no CLAP, no egui. |
-| `crates/piano` | The CLAP plugin; its params extension and egui editor read `crates/params` and `crates/piano-core`. |
-| `crates/standalone` | Binary, meant for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]), so far the piano only: audio via `cpal`, MIDI via `midir`, the engine on the audio callback. Headless; settings in a file (T-026). Later (T-027) a small web server (e.g. axum) serving the UI and a WebSocket. |
+| `crates/dsp` | Shared DSP, driven by events ([[adr-0002-dsp-core-independent-of-the-plugin-framework\|ADR-0002]]). |
+| `crates/instrument`, `crates/piano` | The instrument interface, and the piano behind it: engine, parameters, model, presets; no CLAP, and egui only with the feature `editor`. |
+| `crates/plugin` | The CLAP plugin, generic over the instrument. |
+| `crates/standalone` | Binary, meant for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]), so far the piano only (`--instrument piano`): audio via `cpal`, MIDI via `midir`, the engine on the audio callback. Headless; settings in a file (T-026). Later (T-027) a small web server (e.g. axum) serving the UI and a WebSocket. |
 | `web/` (or `crates/remote-ui`) | Dioxus web app, built to WebAssembly and embedded in the standalone binary. |
 
 ## Control protocol (sketch)

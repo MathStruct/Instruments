@@ -20,9 +20,9 @@ Runs in `nix develop .#pure` ([[toolchain|Toolchain]]) with a binary cache (Cach
 
 ## Plugin tests
 
-- **In-process host** (`crates/piano/tests/host.rs`, with clack-host): descriptor and ports, a note sounds, the gain parameter follows host automation (-40 dB), released notes decay, state saves and loads and rejects unknown versions. Part of `cargo nextest run`.
-- **GUI smoke test on X11** (`crates/piano/tests/gui_x11.rs`, ignored by default): opens the editor as a host would (`create` embedded X11 → `set_parent` with an X11 window we own → `show`), checks it became a child window and drew (pixel read-back; `GUI_SMOKE_PPM=<file>` saves the image), that a pointer press on a drawn key plays the plugin (T-046), and that `destroy` removes it. Run with `nix develop .#gui-test -c scripts/gui-smoke-test.sh`. It does not replace trying the plugin in a real DAW.
-- **clap-validator** on the release bundle: `cargo xtask bundle piano --release && clap-validator validate "target/bundled/Instruments Piano.clap"`.
+- **In-process host** (`crates/plugin/tests/host.rs`, with clack-host): descriptor and ports, a note sounds, the gain parameter follows host automation (-40 dB), released notes decay, state saves and loads and rejects unknown versions. Part of `cargo nextest run`.
+- **GUI smoke test on X11** (`crates/plugin/tests/gui_x11.rs`, ignored by default): opens the editor as a host would (`create` embedded X11 → `set_parent` with an X11 window we own → `show`), checks it became a child window and drew (pixel read-back; `GUI_SMOKE_PPM=<file>` saves the image), that a pointer press on a drawn key plays the plugin (T-046), and that `destroy` removes it. Run with `nix develop .#gui-test -c scripts/gui-smoke-test.sh`. It does not replace trying the plugin in a real DAW.
+- **clap-validator** on the release bundle: `cargo xtask bundle --release && clap-validator validate target/bundled/Instruments.clap`.
 
 ## Unit and property tests in Rust
 

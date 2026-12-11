@@ -14,7 +14,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 ## [[backlog-platform|Platform (shared by all instruments)]]
 
 - **T-017** Zero-latency partitioned convolution (T-058 chose a modal board, so no task needs it yet; wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
-- **T-071** One plugin and one app for all instruments (ADR-0009): split `crates/piano` into an instrument-free plugin crate and a piano crate, shared crates, one bundle — after T-009, T-025; before T-023, T-026
 - **T-021** CI: remaining gates (`clap-validator`, `cargo deny`, benchmarks, Nix) — after T-003, T-004 (*in progress*)
 - **T-023** Packaging and releases — after T-009
 - **T-027** Web remote for the standalone app — after T-026
@@ -54,5 +53,5 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: take the T-022 baseline blinded listening test (`python3 scripts/listening-test.py data/t022/baseline-2026-12-10`, 16 ABX + 12 MUSHRA items; [[t-022-evaluation-protocol|T-022]], [[t022-baseline|T-022 baseline]]), then import the saved JSON with `julia --project=training training/scripts/t022_eval.jl report data/t022/baseline-2026-12-10 <results.json> --out docs/evaluation/t022-baseline-listening.md`.
 - Maintainer: take the T-061 3-way blinded listening test (`python3 scripts/listening-test.py data/t022/t061-2026-12-10`, 16 ABX vs `physical-t061` + 12 MUSHRA items comparing `measured-modal`, `physical-t058`, and `physical-t061`; [[t-061-fit-and-validate|T-061]], [[t061-validation|T-061 validation]]), import results with `julia --project=training training/scripts/t022_eval.jl report data/t022/t061-2026-12-10 <results.json> --out docs/evaluation/t061-listening.md`, and decide whether to switch the shipped CLAP plugin default from `measured-modal` to `physical`.
 - Maintainer: test the editor's **Presets** overlay in a DAW ([[t-030-settings-export-import|T-030]]): export a setup with note edits and Scala tuning, confirm overwrite protection, import back, and verify the host's preset browser and dirty indicator update cleanly.
-- Maintainer: play `piano-standalone` with a real MIDI keyboard ([[t-026-standalone-app|T-026]], *Using it*): pedals, unplugging and replugging the keyboard, and whether 128 frames feels immediate.
+- Maintainer: play `instruments-standalone` with a real MIDI keyboard ([[t-026-standalone-app|T-026]], *Using it*): pedals, unplugging and replugging the keyboard, and whether 128 frames feels immediate.
 - Maintainer: test **Quality** levels and offline Ultra bounce in a DAW ([[t-029-quality-levels-and-cost-settings|T-029]]): switch Ultra/High/Medium/Low/Custom while holding the sustain pedal, verify Custom activates the individual cost controls in the Edit tab's *Quality* group, and bounce a project set to Low to confirm the offline render upgrades transparently to Ultra.

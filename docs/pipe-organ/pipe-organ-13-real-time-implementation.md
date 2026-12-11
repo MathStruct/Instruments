@@ -66,7 +66,7 @@ Pipes are independent within a block except for the **wind** (all pipes of a div
 
 So the organ parallelises **by key** (or by division) as the piano does by key ([[t-024-multithreading-across-keys|T-024]]): CLAP's thread-pool extension in the plugin, own real-time threads in the standalone app.
 
-## Structure in `crates/dsp` (sketch)
+## Structure in its own crate (sketch, as `crates/piano`)
 
 ```text
 organ/

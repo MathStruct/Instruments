@@ -4,7 +4,7 @@ title: "Piano 13 — Real-time implementation: from equations to a CLAP plugin"
 # Piano 13 — Real-time implementation: from equations to a CLAP plugin
 
 > [!tip] Builds on
-> all pages before. Cost and quality levels: [[piano-14-computational-cost|Piano 14]]. Code lives in `crates/dsp` ([[adr-0002-dsp-core-independent-of-the-plugin-framework|ADR-0002]]), the plugin on clack ([[adr-0001-clap-first-with-clack|ADR-0001]]), the GUI on egui ([[adr-0006-gui-with-egui|ADR-0006]]). Parameters come from the [[piano-model-file|piano model file]]; how it is tested: [[testing-and-evaluation|Testing and evaluation]].
+> all pages before. Cost and quality levels: [[piano-14-computational-cost|Piano 14]]. Code lives in `crates/piano` on `crates/dsp` ([[adr-0002-dsp-core-independent-of-the-plugin-framework|ADR-0002]]), the plugin on clack ([[adr-0001-clap-first-with-clack|ADR-0001]]), the GUI on egui ([[adr-0006-gui-with-egui|ADR-0006]]). Parameters come from the [[piano-model-file|piano model file]]; how it is tested: [[testing-and-evaluation|Testing and evaluation]].
 
 ## Three numerical methods for the strings
 
@@ -58,7 +58,7 @@ $$
 
 which is as accurate as `f64` (errors below 0.01 %) and costs the same with FMA ($r + c_r r - c_i\,i$ is two FMAs). $c_n$ is computed without cancellation as $e^{x}-1$ with `exp_m1`.
 
-**Rule:** complex one-pole in `f32`, **delta form**; a unit test checks a 27.5 Hz partial with a 20 s T60 for frequency (≤ 0.1 cent) and decay (≤ 1 %) after 20 s at 44.1, 48 and 96 kHz (`crates/dsp/src/piano/resonator.rs`, from the spike). No `f64` octave is needed; it would cost 2× there.
+**Rule:** complex one-pole in `f32`, **delta form**; a unit test checks a 27.5 Hz partial with a 20 s T60 for frequency (≤ 0.1 cent) and decay (≤ 1 %) after 20 s at 44.1, 48 and 96 kHz (`crates/piano/src/dsp/resonator.rs`, from the spike). No `f64` octave is needed; it would cost 2× there.
 
 **Sample-rate independence:** $p_n$ and $g_n$ are computed from the physical $f_n$, $\sigma_n$ at `activate` for the host's sample rate — the same principle as the continuous-time SSMs in the [[model-pipeline|Model pipeline]].
 
@@ -95,7 +95,7 @@ Some controls are cheap to apply per sample; others change thousands of coeffici
 
 Recomputing the full set (88 keys × ≤ 3 strings × 2 polarisations × up to a few hundred partials) is milliseconds of work, fast enough for interactive tuning without blocking the audio thread.
 
-**Built ([[t-016-parameter-changes-and-coefficient-swap|T-016]], [[t-029-quality-levels-and-cost-settings|T-029]]):** the recompute path runs in `crates/dsp` for tuning, voicing, edits, and quality levels: a worker thread per engine polls requests every 5 ms (and wakes immediately via a main-thread `Condvar` on CLAP offline mode changes) and builds `CoeffSet` / `PhysicalCoeffSet`; two wait-free `rtrb` rings carry new sets to the audio thread and retired sets back. In-place parameter changes swap between blocks without clicking; layout or internal-rate changes (T-016 D6, T-029) swap immediately when silent or offline, and otherwise fade out over 20 ms while preserving pedals/held keys and replaying strikes arriving during the fade, with smooth ramp-back if reverted mid-fade.
+**Built ([[t-016-parameter-changes-and-coefficient-swap|T-016]], [[t-029-quality-levels-and-cost-settings|T-029]]):** the recompute path runs in `crates/piano` for tuning, voicing, edits, and quality levels: a worker thread per engine polls requests every 5 ms (and wakes immediately via a main-thread `Condvar` on CLAP offline mode changes) and builds `CoeffSet` / `PhysicalCoeffSet`; two wait-free `rtrb` rings carry new sets to the audio thread and retired sets back. In-place parameter changes swap between blocks without clicking; layout or internal-rate changes (T-016 D6, T-029) swap immediately when silent or offline, and otherwise fade out over 20 ms while preserving pedals/held keys and replaying strikes arriving during the fade, with smooth ramp-back if reverted mid-fade.
 
 **Pedals ([[t-010-pedals|T-010]])** take the *smoothed* row: no recompute. Each chunk of at most 512 samples a key runs on its free or damped coefficients, or on a blend $(1-w)\,c_\text{free} + w\,c_\text{damped}$ written for that chunk (one multiply-add per mode), with $w$ from the key, the sustain travel and the sostenuto. The soft pedal reads a per-key strike-level table in the `CoeffSet` at the strike.
 
@@ -116,13 +116,13 @@ The physical model design uses the following mapping and default tuning.
 
 The engine runs on one thread by default; [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] measured Ultra's dense pedalled passage at 6–8 % of one desktop core. On the Raspberry Pi 3 it does not fit one core (Ultra's peak 1.4 cores, T-011 §4), so [[t-024-multithreading-across-keys|T-024]] splits the keys (`parallel.rs`): in the plugin through **CLAP's thread-pool extension** (the host runs our jobs on its audio worker threads), in the standalone app on `RealTimePool`'s own workers (`PianoEngine::set_threads`). In the measured core each key's independent modes and the compact sympathetic bridge are separate tasks per chunk, summed in fixed order, so the output does not depend on scheduling. The physical core's bridge couples all keys every sample; it needs a barrier per sample, which CLAP forbids, so it uses only `RealTimePool`.
 
-## Structure in `crates/dsp`
+## Structure in `crates/piano`
 
-`PianoEngine` (`engine.rs`, a `Processor`) dispatches internally between the measured-modal core (built by [[t-008-rust-engine-stage-1|T-008]] through [[t-057-mechanical-noises|T-057]]) and the physical core (`physical/`, built by [[t-067-rust-physical-engine|T-067]]), both loaded from `PianoModelV7` (`instruments-model-format`) and sharing `tuning.rs`, `edits.rs`, `attack.rs`, `noises.rs`, `exchange.rs` (generic `Worker<T>`), and `ftz.rs` (`DenormalGuard`).
+`PianoEngine` (`engine.rs`, a `Processor`) dispatches internally between the measured-modal core (built by [[t-008-rust-engine-stage-1|T-008]] through [[t-057-mechanical-noises|T-057]]) and the physical core (`physical/`, built by [[t-067-rust-physical-engine|T-067]]), both loaded from `PianoModelV8` (`model_file.rs`) and sharing `tuning.rs`, `edits.rs`, `attack.rs`, `noises.rs`, `exchange.rs` (generic `Worker<T>`), and `ftz.rs` (`DenormalGuard`).
 
 ```text
-piano/
-  model.rs          measured-modal layout (SoA per key) from PianoModelV7
+crates/piano/src/dsp/      (resonator.rs, resample.rs, parallel.rs, ftz.rs are in crates/dsp/src/)
+  model.rs          measured-modal layout (SoA per key) from PianoModelV8
   coeffs.rs         measured CoeffSet: per-sample-rate coefficients; built off the audio thread
   key.rs            measured KeyState: damper, contact, activity
   resonator.rs      complex one-pole banks (pulp SIMD), precision tests
@@ -138,7 +138,7 @@ piano/
   exchange.rs       generic wait-free rtrb coefficient swap + background Worker<T> (T-016, T-029)
   engine.rs         PianoEngine facade: measured core + internal dispatch to physical/
   physical/         coupled physical piano engine (T-058, T-067):
-    model.rs          PhysicalModelData from PianoModelV7 (15,930 string + 334 board modes)
+    model.rs          PhysicalModelData from PianoModelV8 (15,930 string + 334 board modes)
     hammer.rs         velocity-to-speed law, real una corda weights, f64 Hunt–Crossley Newton solver
     coeffs.rs         PhysicalCoeffSet: exact f32 contractive trapezoidal coeffs + tuning/edits
     tasks.rs          per-sample string tasks on dedicated workers (T-024)
@@ -153,5 +153,5 @@ Real-time rules from [[plugin-formats|Plugin formats]] apply to both cores: ever
 ## Stages
 
 1. **Stage 1 — "it sounds like a piano":** (done: *measured modal* reference [[t-007-modal-reference-piano|T-007]] … [[t-065-attack-rises-with-the-contact|T-065]], still shipped in the CLAP plugin) 88 key states with fitted components, Hann-contact excitation, dampers, stereo complex gains, stretched tuning, parametric attack, mechanical noises.
-2. **Stage 2 — "it plays like a piano":** (done in `crates/dsp` for `physical`, [[t-058-physical-strings|T-058]] & [[t-067-rust-physical-engine|T-067]]) coupled nonlinear Hunt–Crossley hammer, passive resistive + modal bridge with two-way string coupling and full sympathetic resonance, continuous sustain/half-pedal and sostenuto, real una corda (string weights + felt softness), refitted D5 residual knock and T-057 mechanical noises. Phantom partials (T-060) and differentiable refinement before switching the shipped plugin (T-061) remain.
+2. **Stage 2 — "it plays like a piano":** (done in `crates/piano` for `physical`, [[t-058-physical-strings|T-058]] & [[t-067-rust-physical-engine|T-067]]) coupled nonlinear Hunt–Crossley hammer, passive resistive + modal bridge with two-way string coupling and full sympathetic resonance, continuous sustain/half-pedal and sostenuto, real una corda (string weights + felt softness), refitted D5 residual knock and T-057 mechanical noises. Phantom partials (T-060) and differentiable refinement before switching the shipped plugin (T-061) remain.
 3. **Stage 3 — refinements:** phantom partials (T-060), differentiable refinement (T-061), inspector *String* scope (T-068), frequency-dependent half-pedalling, duplex, multithreading if needed on Pi.

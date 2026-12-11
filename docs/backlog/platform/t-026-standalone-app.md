@@ -30,6 +30,8 @@ title: "T-026 — Standalone app: the piano from a MIDI keyboard to the audio ou
 
 ## Using it
 
+(The binary is `instruments-standalone` since [[t-071-one-plugin-for-all-instruments|T-071]]; `--instrument` or the key `instrument` chooses the instrument, default and only one so far `piano`.)
+
 ```sh
 cargo run --release -p instruments-standalone -- --list        # audio outputs, MIDI inputs
 cargo run --release -p instruments-standalone -- --stats 5     # play; callback times every 5 s

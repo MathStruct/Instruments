@@ -61,7 +61,7 @@ The whole instrument is expected to fit on one core even on the Raspberry Pi ([[
 
 ## Structure in the code
 
-Under the shared layout of [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]] (the split is [[t-071-one-plugin-for-all-instruments|T-071]]), a sketch, to be fixed by the spec:
+Under the shared layout of [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]] (built in [[t-071-one-plugin-for-all-instruments|T-071]]: the instrument is a crate of its own, shared parts go to `crates/dsp`), a sketch, to be fixed by the spec:
 
 ```text
 crates/dsp/src/
