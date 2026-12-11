@@ -9,7 +9,7 @@ On GitHub Actions ([[t-021-ci|T-021]]). **Every push to `main` and every pull re
 
 | Gate | What |
 | --- | --- |
-| Rust | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (faster there than nextest), which includes each model's golden vectors ([[piano-model-file\|Piano model file]]) |
+| Rust | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo nextest run`, which includes each model's golden vectors ([[piano-model-file\|Piano model file]]) |
 | Julia | `Pkg.test()` in `training/` |
 | Licences | `cargo deny check bans licenses sources` (`deny.toml`) |
 | Plugin | in `nix develop .#gui-test`: release bundle, `clap-validator`, GUI smoke test |
