@@ -113,6 +113,7 @@ fn editor_embeds_in_a_parent_window_and_draws() {
                     ..Snapshot::default()
                 }
                 .to_preset(
+                    instruments_piano::PRESET_FORMAT,
                     EDIT_LIMITS,
                     &PresetMetadata {
                         name: name.into(),

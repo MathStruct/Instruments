@@ -5,22 +5,20 @@ pub mod priority;
 pub mod settings;
 pub mod stats;
 use instruments_dsp::{Event, Processor, db_to_gain};
-use instruments_piano::PianoEngine;
-use instruments_piano::model_file::PianoModelV8;
-use instruments_piano::params::{GAIN, SharedParams};
-use instruments_tuning::MtsClient;
+mod instruments;
+pub use instruments::InstrumentChoice;
+use instruments_instrument::{Engine, Instrument};
 pub use midi::{Input, MAX_PORTS, Ports};
-use std::sync::Arc;
 
-pub struct Player {
-    engine: PianoEngine,
-    params: SharedParams,
+pub struct Player<I: Instrument> {
+    engine: I::Engine,
+    instrument: I,
     midi: midi::Midi,
     left: Vec<f32>,
     right: Vec<f32>,
     pub rt_priority: i32,
 }
-impl Player {
+impl<I: Instrument> Player<I> {
     pub fn use_normal_priority(&mut self) -> std::io::Result<()> {
         let threads = self.engine.threads();
         self.engine.set_threads(1)?;
@@ -29,19 +27,15 @@ impl Player {
         Ok(())
     }
     pub fn new(
-        model: &PianoModelV8,
-        params: SharedParams,
+        instrument: I,
         rate: u32,
         scratch: usize,
         threads: usize,
         priority: i32,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
-        let mut engine = PianoEngine::new(model)?;
-        if params.recompute.external().is_none() {
-            params.recompute.set_external(Arc::new(MtsClient::new()));
-        }
-        params.sync_recompute();
-        engine.activate(f64::from(rate), params.recompute.clone())?;
+        let mut engine = instrument.engine()?;
+        instrument.sync_params();
+        engine.activate(&instrument, f64::from(rate), scratch)?;
         let policy = (cfg!(target_os = "linux") && priority > 0)
             .then(|| priority::Policy::raise(priority))
             .flatten();
@@ -52,17 +46,15 @@ impl Player {
         }
         workers?;
         engine.event(Event::Gain(db_to_gain(
-            params.store.cells()[GAIN].applied_value(),
+            instrument.store().cells()[I::GAIN].applied_value(),
         )));
         engine.reset();
-        params.apply_pedal_settings(&mut engine);
-        params.apply_sympathetic(&mut engine);
-        params.apply_noises(&mut engine);
+        engine.apply_params(&instrument);
         let (midi, ports) = midi::Midi::new();
         Ok((
             Self {
                 engine,
-                params,
+                instrument,
                 midi,
                 left: vec![0.; scratch.max(1)],
                 right: vec![0.; scratch.max(1)],
@@ -80,7 +72,7 @@ impl Player {
         channels: usize,
         convert: impl Fn(f32) -> T,
     ) {
-        self.midi.drain(&self.params, &mut self.engine);
+        self.midi.drain(&self.instrument, &mut self.engine);
         self.engine.begin_block();
         if channels > 0 {
             let frames = out.chunks_exact_mut(channels);

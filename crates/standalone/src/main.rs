@@ -1,14 +1,13 @@
 #![deny(unsafe_code)]
 mod inputs;
 mod output;
-use instruments_piano::model_file::PianoModelV8;
-use instruments_piano::{
-    model,
-    params::{QUALITY_LEVEL, SharedParams},
-    presets::{apply_snapshot, factory_key, read_factory_preset, read_preset_file},
+use instruments_instrument::{
+    Instrument,
+    presets::{factory_key, read_factory_preset, read_preset_file},
 };
+use instruments_piano::Piano;
 use instruments_standalone::{
-    Player, priority,
+    InstrumentChoice, Player, priority,
     settings::{Action, Cli, Settings, default_path},
     stats::Stats,
 };
@@ -21,7 +20,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str =
-    "Usage: piano-standalone [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
+    "Usage: instruments-standalone [--instrument piano] [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--preset KEY|FILE] [--model DIR]
        [--quality ultra|high|medium|low] [--stats SECONDS] [--list] [--help] [--version]";
 fn main() -> ExitCode {
@@ -34,14 +33,14 @@ fn main() -> ExitCode {
     };
     match cli.action {
         Action::Help => println!("{HELP}"),
-        Action::Version => println!("piano-standalone {}", env!("CARGO_PKG_VERSION")),
+        Action::Version => println!("instruments-standalone {}", env!("CARGO_PKG_VERSION")),
         Action::List => {
             output::list();
             inputs::list();
         }
         Action::Play => {
             if let Err(e) = run(&cli) {
-                eprintln!("piano-standalone: {e}");
+                eprintln!("instruments-standalone: {e}");
                 return ExitCode::FAILURE;
             }
         }
@@ -51,16 +50,21 @@ fn main() -> ExitCode {
 
 fn run(cli: &Cli) -> Result<()> {
     let settings = cli.load(default_path().as_deref(), &env::current_dir()?)?;
+    match InstrumentChoice::from_id(&settings.instrument)? {
+        InstrumentChoice::Piano => play::<Piano>(&settings, cli.stats),
+    }
+}
+
+fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) -> Result<()> {
     priority::install_signals()?;
-    let custom;
-    let model = if let Some(path) = &settings.model {
-        custom = PianoModelV8::load(path)?;
-        &custom
-    } else {
-        model::model()?
+    let instrument = match &settings.model {
+        Some(path) => I::with_model_directory(path)?,
+        None => I::new()?,
     };
-    eprintln!("{}", model::attribution(model));
-    let params = parameters(&settings, model)?;
+    if let Some(attribution) = instrument.attribution() {
+        eprintln!("{attribution}");
+    }
+    parameters(settings, &instrument)?;
     let audio = output::Output::select(&settings.audio)?;
     let rt_priority = if audio.allows_realtime() {
         settings.audio.rt_priority
@@ -68,8 +72,7 @@ fn run(cli: &Cli) -> Result<()> {
         0
     };
     let (player, mut ports) = Player::new(
-        model,
-        params,
+        instrument,
         audio.config.sample_rate,
         settings.audio.buffer as usize,
         settings.audio.threads,
@@ -84,7 +87,7 @@ fn run(cli: &Cli) -> Result<()> {
     );
     let stats = Arc::new(Stats::default());
     let mut connections = inputs::Connections::default();
-    let mut running = audio.start(player, stats.clone(), cli.stats.is_some())?;
+    let mut running = audio.start(player, stats.clone(), stats_interval.is_some())?;
     let mut scanned = None;
     let mut printed = Instant::now();
     let result = loop {
@@ -102,7 +105,7 @@ fn run(cli: &Cli) -> Result<()> {
             eprintln!("Audio callback refused SCHED_FIFO; using normal scheduling");
             let mut player = running.stop()?;
             player.use_normal_priority()?;
-            running = audio.start(player, stats.clone(), cli.stats.is_some())?;
+            running = audio.start(player, stats.clone(), stats_interval.is_some())?;
         } else if notices & output::REALTIME_DENIED != 0 {
             eprintln!("Audio backend reported realtime scheduling denied");
         }
@@ -110,38 +113,38 @@ fn run(cli: &Cli) -> Result<()> {
             connections.scan(&mut ports, settings.midi.input.as_deref());
             scanned = Some(Instant::now());
         }
-        if cli.stats.is_some_and(|d| printed.elapsed() >= d) {
+        if stats_interval.is_some_and(|d| printed.elapsed() >= d) {
             eprintln!("{stats}");
             printed = Instant::now();
         }
         std::thread::sleep(
-            cli.stats
+            stats_interval
                 .unwrap_or(Duration::from_millis(50))
                 .clamp(Duration::from_millis(1), Duration::from_millis(50)),
         );
     };
     drop(running);
-    if cli.stats.is_some() {
+    if stats_interval.is_some() {
         eprintln!("{stats}");
     }
     result
 }
-fn parameters(settings: &Settings, model: &PianoModelV8) -> Result<SharedParams> {
-    let params = SharedParams::default();
+fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> {
     if let Some(preset) = &settings.preset {
-        let (snapshot, _) = if let Some(key) = factory_key(preset) {
-            read_factory_preset(key)?
+        let (snapshot, _) = if let Some(key) = factory_key(&I::INFO, preset) {
+            read_factory_preset::<I>(key)?
         } else {
-            read_preset_file(preset.as_ref()).map_err(|e| format!("{preset}: {e}"))?
+            read_preset_file::<I>(preset.as_ref()).map_err(|e| format!("{preset}: {e}"))?
         };
-        for warning in apply_snapshot(&params, model, &snapshot)?.1 {
+        for warning in instrument.apply(&snapshot)?.1 {
             eprintln!("{warning}");
         }
     }
     if let Some(quality) = settings.quality {
-        params.store.cells()[QUALITY_LEVEL].set_from_host(quality as u8 as f32);
+        let index = I::QUALITY.ok_or_else(|| format!("{} has no quality setting", I::INFO.name))?;
+        instrument.store().cells()[index].set_from_host(quality as u8 as f32);
     }
-    Ok(params)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -155,8 +158,10 @@ mod tests {
             quality: Some(Quality::Low),
             ..Default::default()
         };
-        let params = parameters(&settings, model::model().unwrap()).unwrap();
-        params.sync_recompute();
+        let piano = Piano::new().unwrap();
+        parameters(&settings, &piano).unwrap();
+        piano.sync_params();
+        let params = piano.params();
         assert_eq!(
             params.recompute.settings().quality.level,
             instruments_piano::dsp::QualityLevel::Low

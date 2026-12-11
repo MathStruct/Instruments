@@ -424,7 +424,14 @@ fn presets_carry_string_edits_by_name_and_number() {
         ..snapshot()
     };
     let text = snap
-        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(
+            PIANO_PRESET_FORMAT,
+            EDIT_LIMITS,
+            &metadata(),
+            TABLE,
+            NOTE_FIELDS,
+            STRING_FIELDS,
+        )
         .unwrap();
     // one-based string keys, sections sorted by (midi, string)
     let c4_first = text.find("[strings.C4.\"1\"]").expect("C4's first string");
@@ -435,8 +442,14 @@ fn presets_carry_string_edits_by_name_and_number() {
     assert!(c4_first < c4_third && c4_third < cs4_second, "{text}");
     assert!(text.contains("detune = 50.0"), "{text}");
     assert!(text.contains("polarisation_coupling = 1.5"), "{text}");
-    let (loaded, _) =
-        Snapshot::from_preset(EDIT_LIMITS, &text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        &text,
+        NOTE_FIELDS,
+        STRING_FIELDS,
+    )
+    .unwrap();
     assert_eq!(
         loaded.strings,
         [
@@ -476,8 +489,14 @@ sustain = 1.5
 [strings."61"."1"]
 "1" = 3.0
 "#;
-    let (loaded, _) =
-        Snapshot::from_preset(EDIT_LIMITS, by_number, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        by_number,
+        NOTE_FIELDS,
+        STRING_FIELDS,
+    )
+    .unwrap();
     assert_eq!(
         loaded.strings,
         [
@@ -528,7 +547,14 @@ release = 1.0
 [strings.H9."1"]
 detune = 1.0
 "#;
-    let (loaded, _) = Snapshot::from_preset(EDIT_LIMITS, text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        text,
+        NOTE_FIELDS,
+        STRING_FIELDS,
+    )
+    .unwrap();
     // NaN never equals itself, so it is compared through a sentinel
     let value = |v: f32| if v.is_nan() { -1.0 } else { v };
     let got: Vec<(u8, u8, u16, f32)> = loaded
@@ -585,12 +611,25 @@ fn to_preset_filters_records_that_name_no_key_or_no_string() {
         ..snapshot()
     };
     let text = snap
-        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(
+            PIANO_PRESET_FORMAT,
+            EDIT_LIMITS,
+            &metadata(),
+            TABLE,
+            NOTE_FIELDS,
+            STRING_FIELDS,
+        )
         .unwrap();
     assert_eq!(text.matches("[strings").count(), 1, "{text}");
     assert!(text.contains("[strings.C4.\"1\"]"), "{text}");
-    let (loaded, _) =
-        Snapshot::from_preset(EDIT_LIMITS, &text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        &text,
+        NOTE_FIELDS,
+        STRING_FIELDS,
+    )
+    .unwrap();
     assert_eq!(
         loaded.strings,
         [StringRecord {
@@ -603,11 +642,24 @@ fn to_preset_filters_records_that_name_no_key_or_no_string() {
 
     // a preset without [strings] carries none
     let plain = snapshot()
-        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(
+            PIANO_PRESET_FORMAT,
+            EDIT_LIMITS,
+            &metadata(),
+            TABLE,
+            NOTE_FIELDS,
+            STRING_FIELDS,
+        )
         .unwrap();
     assert!(!plain.contains("[strings"), "{plain}");
-    let (loaded, _) =
-        Snapshot::from_preset(EDIT_LIMITS, &plain, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        &plain,
+        NOTE_FIELDS,
+        STRING_FIELDS,
+    )
+    .unwrap();
     assert!(loaded.strings.is_empty());
 }
 
@@ -628,12 +680,30 @@ fn presets_carry_notes_and_strings_together() {
         ..snapshot()
     };
     let text = snap
-        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(
+            PIANO_PRESET_FORMAT,
+            EDIT_LIMITS,
+            &metadata(),
+            TABLE,
+            NOTE_FIELDS,
+            STRING_FIELDS,
+        )
         .unwrap();
     assert!(text.contains("[notes.C4]"), "{text}");
     assert!(text.contains("[strings.C4.\"2\"]"), "{text}");
-    let (loaded, _) =
-        Snapshot::from_preset(EDIT_LIMITS, &text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        &text,
+        NOTE_FIELDS,
+        STRING_FIELDS,
+    )
+    .unwrap();
     assert_eq!(loaded.notes, snap.notes);
     assert_eq!(loaded.strings, snap.strings);
 }
+
+const PIANO_PRESET_FORMAT: instruments_params::PresetFormat = instruments_params::PresetFormat {
+    id: "piano",
+    name: "Piano",
+};

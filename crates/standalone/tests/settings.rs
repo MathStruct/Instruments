@@ -192,3 +192,23 @@ fn command_line_actions_and_invalid_options() {
         assert!(Cli::parse(args.into_iter().map(str::to_owned)).is_err());
     }
 }
+
+#[test]
+fn instrument_can_be_selected_in_settings_or_on_the_command_line() {
+    let config = Config::new("instrument");
+    assert_eq!(config.load(&cli(&[])).unwrap().instrument, "piano");
+    config.write("instrument = 'piano'");
+    assert_eq!(config.load(&cli(&[])).unwrap().instrument, "piano");
+    config.write("instrument = 'organ'");
+    let error = config.load(&cli(&[])).unwrap_err();
+    assert!(error.contains("organ") && error.contains("piano"));
+    let error = Cli::parse(["--instrument=organ".into()]).unwrap_err();
+    assert!(error.contains("organ") && error.contains("piano"));
+    assert_eq!(
+        config
+            .load(&cli(&["--instrument", "piano"]))
+            .unwrap()
+            .instrument,
+        "piano"
+    );
+}

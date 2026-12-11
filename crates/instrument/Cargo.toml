@@ -1,0 +1,11 @@
+[package]
+name = "instruments-instrument"
+description = "Framework-free instrument interface, state envelopes and preset files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+instruments-dsp.workspace = true
+instruments-params.workspace = true

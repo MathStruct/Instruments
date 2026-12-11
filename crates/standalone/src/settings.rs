@@ -1,4 +1,6 @@
-use instruments_piano::presets::factory_key;
+use instruments_instrument::{InstrumentInfo, presets::factory_key};
+
+use crate::InstrumentChoice;
 use serde::Deserialize;
 use std::{
     env, fs,
@@ -6,15 +8,29 @@ use std::{
     time::Duration,
 };
 
-#[derive(Default, Debug, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    pub instrument: String,
     pub preset: Option<String>,
     pub model: Option<PathBuf>,
     pub quality: Option<Quality>,
     pub audio: Audio,
     pub midi: Midi,
 }
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            instrument: InstrumentChoice::DEFAULT.info().id.into(),
+            preset: None,
+            model: None,
+            quality: None,
+            audio: Audio::default(),
+            midi: Midi::default(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Quality {
@@ -61,7 +77,7 @@ impl Settings {
             ),
             ((16..=8192).contains(&a.buffer), "audio.buffer", "16..=8192"),
             (
-                (1..=instruments_piano::dsp::MAX_THREADS).contains(&a.threads),
+                (1..=instruments_dsp::parallel::MAX_THREADS).contains(&a.threads),
                 "audio.threads",
                 "1..=8",
             ),
@@ -97,8 +113,8 @@ fn resolve(base: &Path, path: &Path) -> Result<PathBuf, String> {
     }
     Ok(base.join(path))
 }
-fn preset(base: &Path, p: String) -> Result<String, String> {
-    if factory_key(&p).is_some() {
+fn preset(info: &InstrumentInfo, base: &Path, p: String) -> Result<String, String> {
+    if factory_key(info, &p).is_some() {
         return Ok(p);
     }
     resolve(base, p.as_ref())?
@@ -137,8 +153,9 @@ impl Cli {
                         _ => Action::Version,
                     };
                 }
-                "--config" | "--stats" | "--device" | "--rate" | "--buffer" | "--threads"
-                | "--rt-priority" | "--model" | "--preset" | "--quality" | "--midi" => {
+                "--instrument" | "--config" | "--stats" | "--device" | "--rate" | "--buffer"
+                | "--threads" | "--rt-priority" | "--model" | "--preset" | "--quality"
+                | "--midi" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -167,13 +184,27 @@ impl Cli {
         Ok(cli)
     }
 
+    fn instrument(&self, s: &mut Settings) -> Result<InstrumentInfo, String> {
+        if let Some((_, id)) = self
+            .overrides
+            .iter()
+            .rev()
+            .find(|(opt, _)| opt == "--instrument")
+        {
+            s.instrument.clone_from(id);
+        }
+        Ok(InstrumentChoice::from_id(&s.instrument)?.info())
+    }
+
     fn apply(&self, s: &mut Settings, cwd: &Path) -> Result<(), String> {
+        let info = self.instrument(s)?;
         for (opt, v) in &self.overrides {
             let number = || format!("invalid {opt}: {v}");
             match opt.as_str() {
                 "--device" => s.audio.device = Some(v.clone()),
                 "--midi" => s.midi.input = Some(v.clone()),
-                "--preset" => s.preset = Some(preset(cwd, v.clone())?),
+                "--instrument" => {}
+                "--preset" => s.preset = Some(preset(&info, cwd, v.clone())?),
                 "--model" => s.model = Some(resolve(cwd, v.as_ref())?),
                 "--quality" => {
                     s.quality = Some(match v.as_str() {
@@ -202,7 +233,12 @@ impl Cli {
                 Ok(text) => {
                     s = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
                     let base = path.parent().unwrap_or(cwd);
-                    s.preset = s.preset.take().map(|p| preset(base, p)).transpose()?;
+                    let info = self.instrument(&mut s)?;
+                    s.preset = s
+                        .preset
+                        .take()
+                        .map(|p| preset(&info, base, p))
+                        .transpose()?;
                     s.model = s.model.take().map(|p| resolve(base, &p)).transpose()?;
                 }
                 Err(e) if self.config.is_none() && e.kind() == std::io::ErrorKind::NotFound => {}

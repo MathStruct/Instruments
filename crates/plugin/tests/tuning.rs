@@ -255,7 +255,7 @@ fn scala_tunings_round_trip_through_state_and_presets_and_bad_ones_are_refused()
     let saved = || {
         let mut bytes = Vec::new();
         state_ext.save(&handle, &mut bytes).unwrap();
-        Snapshot::from_state(EDIT_LIMITS, &bytes, &[]).unwrap()
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&bytes), &[]).unwrap()
     };
     assert_eq!(saved().tuning, None);
 
@@ -318,6 +318,7 @@ fn scala_tunings_round_trip_through_state_and_presets_and_bad_ones_are_refused()
             strings: Vec::new(),
         }
         .to_preset(
+            instruments_piano::PRESET_FORMAT,
             EDIT_LIMITS,
             &metadata,
             instruments_params::ParamTable::new(&[]),

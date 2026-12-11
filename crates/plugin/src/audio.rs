@@ -5,29 +5,24 @@ use clack_extensions::thread_pool::HostThreadPool;
 use clack_plugin::events::Match;
 use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::prelude::*;
+use instruments_dsp::parallel::ExternalPoolHandle;
 use instruments_dsp::{Event, Processor, db_to_gain};
-use instruments_piano::PianoEngine;
-use instruments_piano::dsp::ExternalPoolHandle;
+use instruments_instrument::{Engine, travel};
 
-use crate::params::GuiChanges;
-pub use instruments_piano::shape_velocity;
-use instruments_piano::travel;
-
+use crate::gui::Editor;
 use crate::notes::{EditorChange, EditorCursor, End, NoteTable};
-use crate::params::{
-    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, PARAM_COUNT, PEDAL_NOISE, RELEASE_NOISE,
-    SOFT_DEPTH, SYMPATHETIC, VELOCITY_CURVE, param_index,
-};
-use crate::{PianoMainThread, PianoShared};
+use crate::params::emit_gui_changes;
+use crate::{InstrumentMainThread, InstrumentShared, plugin_name};
 
 /// The audio processor of one plugin instance. Lives on the audio thread between `activate` and
-/// `deactivate`; everything it needs (the piano engine with its coefficients for the host's
+/// `deactivate`; everything it needs (the instrument engine with its coefficients for the host's
 /// rate) is allocated in `activate`, on the main thread.
-pub struct PianoAudioProcessor<'a> {
+pub(crate) struct InstrumentAudioProcessor<'a, I: Editor> {
     host: HostAudioProcessorHandle<'a>,
-    shared: &'a PianoShared,
+    shared: &'a InstrumentShared<I>,
     pool: Option<(HostThreadPool, &'a ExternalPoolHandle)>,
-    engine: PianoEngine,
+    engine: I::Engine,
+    epochs: Box<[u32]>,
     /// The gain the processor currently uses, in dB (to detect changes from other threads).
     gain_db: f32,
     /// Who holds which key: host addresses and the editor (T-043, T-046).
@@ -36,34 +31,36 @@ pub struct PianoAudioProcessor<'a> {
     editor: EditorCursor,
 }
 
-impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAudioProcessor<'a> {
+impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMainThread<'a, I>>
+    for InstrumentAudioProcessor<'a, I>
+{
     fn activate(
         host: HostAudioProcessorHandle<'a>,
-        main_thread: &PianoMainThread,
-        shared: &'a PianoShared,
+        main_thread: &InstrumentMainThread<I>,
+        shared: &'a InstrumentShared<I>,
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
-        let mut engine = PianoEngine::new(shared.model).map_err(|e| {
-            eprintln!("{}: cannot play the piano model: {e}", crate::PLUGIN_NAME);
-            PluginError::Message("Cannot play the piano model")
+        let instrument = &shared.instrument;
+        let mut engine = instrument.engine().map_err(|e| {
+            eprintln!("{}: cannot create the engine: {e}", plugin_name::<I>());
+            PluginError::Message("Cannot create the instrument engine")
         })?;
-        shared.params.sync_recompute();
-        main_thread.warn_if_stretch_unavailable();
+        instrument.sync_params();
+        main_thread.warn_if_needed();
         engine
-            .activate(config.sample_rate, shared.params.recompute.clone())
+            .activate(
+                instrument,
+                config.sample_rate,
+                config.max_frames_count as usize,
+            )
             .map_err(|e| {
-                eprintln!(
-                    "{}: cannot start the coefficient worker: {e}",
-                    crate::PLUGIN_NAME
-                );
-                PluginError::Message("Cannot start the piano coefficient worker")
+                eprintln!("{}: cannot activate the engine: {e}", plugin_name::<I>());
+                PluginError::Message("Cannot activate the instrument engine")
             })?;
-        let gain_db = shared.params.store.cells()[GAIN].value();
+        let gain_db = instrument.store().cells()[I::GAIN].value();
         engine.event(Event::Gain(db_to_gain(gain_db)));
         engine.reset(); // start at the target gain, no fade-in
-        engine.set_sympathetic_amount(
-            shared.params.store.cells()[SYMPATHETIC].applied_value() / 100.0,
-        );
+        engine.initialize_params(instrument);
         let pool = host.get_extension::<HostThreadPool>().map(|extension| {
             let n = crate::testing::max_tasks();
             let handle = shared.pools[n - 1].get_or_init(|| ExternalPoolHandle::new(n));
@@ -72,17 +69,16 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
                 .store(n as u8, std::sync::atomic::Ordering::Release);
             (extension, handle.as_ref())
         });
-        let mut processor = Self {
+        Ok(Self {
             pool,
             host,
             shared,
             engine,
+            epochs: vec![0; instrument.store().cells().len()].into_boxed_slice(),
             gain_db,
             notes: Box::default(),
             editor: shared.editor_notes.cursor(),
-        };
-        shared.params.apply_noises(&mut processor.engine);
-        Ok(processor)
+        })
     }
 
     fn process(
@@ -106,10 +102,8 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         let mut right = if stereo { rest.channel_mut(0) } else { None };
 
         self.engine.begin_block();
-        let epochs = self.sync_params(events.output);
-        self.shared.params.apply_pedal_settings(&mut self.engine);
-        self.shared.params.apply_sympathetic(&mut self.engine);
-        self.shared.params.apply_noises(&mut self.engine);
+        self.sync_params(events.output);
+        self.engine.apply_params(&self.shared.instrument);
 
         // The editor's notes start the block (T-046 D1).
         let shared = self.shared;
@@ -123,7 +117,7 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         let mut rendered = 0;
         for batch in events.input.batch() {
             for event in batch.events() {
-                self.handle_event(event, &epochs, &mut changes);
+                self.handle_event(event, &mut changes);
             }
             // CLAP requires ordered timestamps. Apply a late event at the current
             // cursor when a host violates that contract, without repeating any samples.
@@ -147,13 +141,14 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         // One load observation per host block, however many segments it was split into.
         self.engine.end_block();
 
-        self.shared.view.publish_keys(&self.engine);
+        I::publish_keys(&self.shared.view, &self.engine);
         self.shared.view.publish_peaks(left, right.as_deref());
 
         if changes.gain {
-            self.shared.params.store.cells()[GAIN].publish_from_audio(self.gain_db, epochs[GAIN]);
+            self.shared.instrument.store().cells()[I::GAIN]
+                .publish_from_audio(self.gain_db, self.epochs[I::GAIN]);
         }
-        if changes.gain || changes.recompute || self.shared.params.store.needs_gui_flush() {
+        if changes.gain || changes.recompute || self.shared.instrument.store().needs_gui_flush() {
             self.host.request_callback(); // Main thread repaints or schedules another flush.
         }
 
@@ -164,7 +159,7 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         })
     }
 
-    fn deactivate(self, _main_thread: &PianoMainThread<'a>) {
+    fn deactivate(self, _main_thread: &InstrumentMainThread<'a, I>) {
         // Dropping the engine here joins its coefficient worker on the main thread.
         self.shared
             .active_pool
@@ -175,17 +170,17 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
     fn stop_processing(&mut self) {
         self.engine.event(Event::AllNotesOff);
         self.notes.clear();
-        self.shared.view.publish_keys(&self.engine);
+        I::publish_keys(&self.shared.view, &self.engine);
     }
 
     fn reset(&mut self) {
         self.engine.reset();
         self.notes.clear();
-        self.shared.view.publish_keys(&self.engine);
+        I::publish_keys(&self.shared.view, &self.engine);
     }
 }
 
-impl PianoAudioProcessor<'_> {
+impl<I: Editor> InstrumentAudioProcessor<'_, I> {
     fn render_segment(&mut self, left: &mut [f32], right: &mut [f32]) {
         if let Some((pool, handle)) = self.pool {
             self.engine
@@ -197,39 +192,39 @@ impl PianoAudioProcessor<'_> {
         }
     }
     fn apply_gain(&mut self, db: f32) {
-        self.gain_db = self.shared.params.store.cells()[GAIN].desc().clamp(db);
+        self.gain_db = self.shared.instrument.store().cells()[I::GAIN]
+            .desc()
+            .clamp(db);
         self.engine.event(Event::Gain(db_to_gain(self.gain_db)));
     }
 
     /// Takes each host flag and snapshots its epoch before applying input automation.
-    fn sync_params(&mut self, output: &mut OutputEvents) -> [u32; PARAM_COUNT] {
-        let params = &self.shared.params;
-        let epochs = std::array::from_fn(|index| {
-            let cell = &params.store.cells()[index];
+    fn sync_params(&mut self, output: &mut OutputEvents) {
+        let instrument = &self.shared.instrument;
+        for (index, cell) in instrument.store().cells().iter().enumerate() {
             let (changed, since) = cell.take_host_change();
-            if changed && index == GAIN {
+            if changed && index == I::GAIN {
                 self.apply_gain(cell.applied_value());
             }
-            since
-        });
-        params.sync_recompute();
-        params.emit_gui_changes(output, |db| self.apply_gain(db));
-        epochs
+            self.epochs[index] = since;
+        }
+        instrument.sync_params();
+        emit_gui_changes(instrument, output, |db| self.apply_gain(db));
     }
 
     fn strike(&mut self, key: u8, velocity: f32, address: Pckn) {
-        if self.shared.params.is_filtered(key) || !self.notes.strike_host(key, address) {
+        if !self.shared.instrument.accepts_key(key) || !self.notes.strike_host(key, address) {
             return;
         }
         self.strike_engine(key, velocity);
     }
 
     fn strike_engine(&mut self, key: u8, velocity: f32) {
-        let cells = self.shared.params.store.cells();
-        let curve = cells[VELOCITY_CURVE].applied_value();
-        let hardest = cells[HARDEST_TOUCH].applied_value();
-        let velocity =
-            shape_velocity(velocity.max(f32::MIN_POSITIVE), curve, hardest).max(f32::MIN_POSITIVE); // a shaped positive strike can underflow
+        let velocity = self
+            .shared
+            .instrument
+            .shape_velocity(velocity.max(f32::MIN_POSITIVE))
+            .max(f32::MIN_POSITIVE); // a shaped positive strike can underflow
         self.engine.event(Event::NoteOn { key, velocity });
     }
 
@@ -238,7 +233,7 @@ impl PianoAudioProcessor<'_> {
     fn apply_editor(&mut self, change: EditorChange) {
         let EditorChange { key, strike, held } = change;
         if let Some(velocity) = strike
-            && !self.shared.params.is_filtered(key)
+            && self.shared.instrument.accepts_key(key)
         {
             self.notes.strike_editor(key);
             self.strike_engine(key, f32::from(velocity) / 127.0);
@@ -256,12 +251,7 @@ impl PianoAudioProcessor<'_> {
         });
     }
 
-    fn handle_event(
-        &mut self,
-        event: &UnknownEvent,
-        epochs: &[u32; PARAM_COUNT],
-        changes: &mut ParamChanges,
-    ) {
+    fn handle_event(&mut self, event: &UnknownEvent, changes: &mut ParamChanges) {
         match event.as_core_event() {
             Some(CoreEventSpace::NoteOn(e)) => {
                 if let Match::Specific(key @ 0..=127) = e.key() {
@@ -302,25 +292,18 @@ impl PianoAudioProcessor<'_> {
                 }
             }
             Some(CoreEventSpace::ParamValue(e)) => {
-                if let Some(index) = e.param_id().and_then(param_index) {
+                if let Some(index) = e.param_id().and_then(|id| I::PARAMETERS.index(id.get())) {
                     let value = e.value() as f32;
-                    if index == GAIN {
+                    if index == I::GAIN {
                         self.apply_gain(value);
                         changes.gain = true;
                     } else {
-                        let params = &self.shared.params;
-                        params.store.cells()[index].publish_from_audio(value, epochs[index]);
-                        params.update_recompute(index);
+                        let instrument = &self.shared.instrument;
+                        instrument.store().cells()[index]
+                            .publish_from_audio(value, self.epochs[index]);
+                        instrument.param_changed(index);
                         changes.recompute = true;
-                        if matches!(index, HALF_PEDAL_START | HALF_PEDAL_END | SOFT_DEPTH) {
-                            self.shared.params.apply_pedal_settings(&mut self.engine);
-                        }
-                        if index == SYMPATHETIC {
-                            self.shared.params.apply_sympathetic(&mut self.engine);
-                        }
-                        if matches!(index, RELEASE_NOISE | PEDAL_NOISE) {
-                            self.shared.params.apply_noises(&mut self.engine);
-                        }
+                        self.engine.param_changed(instrument, index);
                     }
                 }
             }
@@ -335,18 +318,19 @@ struct ParamChanges {
     recompute: bool,
 }
 
-impl PluginAudioProcessorParams for PianoAudioProcessor<'_> {
+impl<I: Editor> PluginAudioProcessorParams for InstrumentAudioProcessor<'_, I> {
     /// Parameter changes while active but not processing.
     fn flush(&mut self, input: &InputEvents, output: &mut OutputEvents) {
-        let epochs = self.sync_params(output);
+        self.sync_params(output);
         let mut changes = ParamChanges::default();
         for event in input {
-            self.handle_event(event, &epochs, &mut changes);
+            self.handle_event(event, &mut changes);
         }
         if changes.gain {
-            self.shared.params.store.cells()[GAIN].publish_from_audio(self.gain_db, epochs[GAIN]);
+            self.shared.instrument.store().cells()[I::GAIN]
+                .publish_from_audio(self.gain_db, self.epochs[I::GAIN]);
         }
-        if changes.gain || changes.recompute || self.shared.params.store.needs_gui_flush() {
+        if changes.gain || changes.recompute || self.shared.instrument.store().needs_gui_flush() {
             self.host.request_callback();
         }
     }

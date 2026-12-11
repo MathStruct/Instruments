@@ -545,11 +545,17 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
 
     let mut initial = Vec::new();
     state.save(&handle, &mut initial).unwrap();
-    assert_eq!(&initial[..3], &[4, 3, 0], "state version and section count");
-    let model = instruments_params::Snapshot::from_state(EDIT_LIMITS, &initial, &[])
-        .unwrap()
-        .model
-        .unwrap();
+    assert_eq!(&initial[..11], b"INST\x01\x05piano");
+    assert_eq!(
+        &common::piano_payload(&initial)[..3],
+        &[4, 3, 0],
+        "state version and section count"
+    );
+    let model =
+        instruments_params::Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&initial), &[])
+            .unwrap()
+            .model
+            .unwrap();
     let manifest = instruments_plugin::model::model().unwrap().manifest();
     assert_eq!(model.name, manifest.name);
     assert_eq!(model.version, manifest.model_version);
@@ -585,7 +591,18 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
 
-    let mut legacy_v4 = instruments_params::Snapshot::from_state(EDIT_LIMITS, &saved, &[]).unwrap();
+    let mut foreign = b"INST\x01\x05organ".to_vec();
+    foreign.extend_from_slice(&initial[11..]);
+    for mut invalid in [foreign.as_slice(), &initial[..10]] {
+        assert!(state.load(&handle, &mut invalid).is_err());
+        assert_eq!(params.get_value(&handle, ClapId::new(1)), Some(-7.0));
+    }
+    state.load(&handle, &mut &initial[11..]).unwrap();
+    assert_eq!(params.get_value(&handle, ClapId::new(1)), Some(0.0));
+
+    let mut legacy_v4 =
+        instruments_params::Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&saved), &[])
+            .unwrap();
     legacy_v4.params.retain(|&(id, _)| {
         !matches!(
             id,
@@ -1043,17 +1060,19 @@ fn new_parameters_round_trip_through_state_and_preset() {
     let mut saved = Vec::new();
     state.save(&handle, &mut saved).unwrap();
     let (mut round_trip, metadata) = Snapshot::from_preset(
+        instruments_piano::PRESET_FORMAT,
         EDIT_LIMITS,
         include_str!("../../piano/presets/default.inpiano"),
         instruments_plugin::testing::NOTE_FIELDS,
         instruments_plugin::testing::STRING_FIELDS,
     )
     .unwrap();
-    round_trip.params = Snapshot::from_state(EDIT_LIMITS, &saved, &[])
+    round_trip.params = Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&saved), &[])
         .unwrap()
         .params;
     let preset = round_trip
         .to_preset(
+            instruments_piano::PRESET_FORMAT,
             EDIT_LIMITS,
             &metadata,
             instruments_params::ParamTable::new(&[]),
@@ -1100,7 +1119,7 @@ fn project_theme_loads_saves_and_survives_preset_loads() {
     let saved_theme = || {
         let mut bytes = Vec::new();
         state.save(&handle, &mut bytes).unwrap();
-        Snapshot::from_state(EDIT_LIMITS, &bytes, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&bytes), &[])
             .unwrap()
             .theme
     };
@@ -1145,7 +1164,7 @@ fn editor_size_is_resizable_kept_in_the_project_and_not_in_presets() {
     let saved_size = || {
         let mut bytes = Vec::new();
         state.save(&handle, &mut bytes).unwrap();
-        Snapshot::from_state(EDIT_LIMITS, &bytes, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&bytes), &[])
             .unwrap()
             .editor_size
     };
@@ -1235,6 +1254,7 @@ fn maestro_velocity_preset_loads_from_file() {
         .join("../../presets/maestro/maestro-velocity.inpiano");
     let text = std::fs::read_to_string(&path).unwrap();
     let (snapshot, _) = Snapshot::from_preset(
+        instruments_piano::PRESET_FORMAT,
         EDIT_LIMITS,
         &text,
         instruments_plugin::testing::NOTE_FIELDS,
@@ -1242,6 +1262,7 @@ fn maestro_velocity_preset_loads_from_file() {
     )
     .unwrap();
     let (default, _) = Snapshot::from_preset(
+        instruments_piano::PRESET_FORMAT,
         EDIT_LIMITS,
         include_str!("../../piano/presets/default.inpiano"),
         instruments_plugin::testing::NOTE_FIELDS,
@@ -1438,7 +1459,9 @@ fn noise_parameters_round_trip_and_older_states_default_to_100_percent() {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
 
-    let mut v4 = instruments_params::Snapshot::from_state(EDIT_LIMITS, &saved, &[]).unwrap();
+    let mut v4 =
+        instruments_params::Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&saved), &[])
+            .unwrap();
     v4.params
         .retain(|&(id, _)| id != PARAM_RELEASE_NOISE && id != PARAM_PEDAL_NOISE);
     state

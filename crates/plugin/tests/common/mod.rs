@@ -170,3 +170,12 @@ impl ExternalTuning for Master {
         Some("Stand-in".into())
     }
 }
+
+/// Extract the payload of state saved by the shipped plugin.
+pub fn piano_payload(bytes: &[u8]) -> &[u8] {
+    use instruments_instrument::state::{self, State};
+    let State::Wrapped("piano", payload) = state::unwrap(bytes).unwrap() else {
+        panic!("expected a piano state envelope");
+    };
+    payload
+}

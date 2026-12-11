@@ -2,75 +2,69 @@
 
 use clack_extensions::preset_discovery::prelude::*;
 use clack_plugin::prelude::*;
+use instruments_instrument::{
+    Instrument,
+    presets::{factory_text, parse, read_text, user_preset_directory},
+};
 use instruments_params::{PresetMetadata, Snapshot};
-use instruments_piano::params::EDIT_LIMITS;
-pub use instruments_piano::presets::*;
 use std::ffi::{CStr, CString};
 use std::io;
 use std::path::Path;
 
-use crate::{PLUGIN_ID, PianoMainThread};
-pub(crate) struct PianoPresetFactory(ProviderDescriptor);
+use crate::{InstrumentMainThread, gui::Editor, plugin_id, plugin_name};
 
-impl PianoPresetFactory {
-    pub(crate) fn new() -> Self {
-        Self(
-            ProviderDescriptor::new(
-                "org.mathstruct.instruments.piano.presets",
-                "Instruments Piano Presets",
+pub(crate) struct PresetRegistration {
+    pub(crate) descriptor: ProviderDescriptor,
+    pub(crate) create: for<'a> fn(IndexerInfo<'a>, &'a ProviderDescriptor) -> ProviderInstance<'a>,
+}
+
+impl PresetRegistration {
+    pub(crate) fn of<I: Instrument>() -> Self {
+        Self {
+            descriptor: ProviderDescriptor::new(
+                &format!("{}.presets", plugin_id::<I>()),
+                &format!("{} Presets", plugin_name::<I>()),
             )
             .with_vendor("Instruments"),
-        )
+            create: |host, descriptor| {
+                ProviderInstance::new(host, descriptor, PresetProvider::<I>::new)
+            },
+        }
     }
 }
 
-impl PresetDiscoveryFactoryImpl for PianoPresetFactory {
-    fn provider_count(&self) -> u32 {
-        1
-    }
+struct PresetProvider<I>(std::marker::PhantomData<I>);
 
-    fn provider_descriptor(&self, index: u32) -> Option<&ProviderDescriptor> {
-        (index == 0).then_some(&self.0)
-    }
-
-    fn create_provider<'a>(
-        &'a self,
-        host_info: IndexerInfo<'a>,
-        provider_id: &CStr,
-    ) -> Option<ProviderInstance<'a>> {
-        (Some(provider_id) == self.0.id())
-            .then(|| ProviderInstance::new(host_info, &self.0, PianoPresetProvider::new))
-    }
-}
-
-struct PianoPresetProvider;
-
-impl PianoPresetProvider {
+impl<I: Instrument> PresetProvider<I> {
     fn new(mut indexer: Indexer) -> Result<Self, PluginError> {
+        let name = plugin_name::<I>();
+        let extension = CString::new(I::INFO.preset_extension)?;
         indexer.declare_filetype(FileType {
-            name: c"Instruments Piano Preset",
+            name: &CString::new(format!("{name} Preset"))?,
             description: None,
-            file_extension: Some(c"inpiano"),
+            file_extension: Some(&extension),
         })?;
         indexer.declare_location(LocationInfo {
-            name: c"Instruments Piano Factory Presets",
+            name: &CString::new(format!("{name} Factory Presets"))?,
             flags: Flags::IS_FACTORY_CONTENT,
             location: Location::Plugin,
         })?;
         // Hosts crawl declared directories. A user may never have created this one.
-        if let Some(directory) = user_preset_directory().filter(|directory| directory.is_dir()) {
+        if let Some(directory) =
+            user_preset_directory(&I::INFO).filter(|directory| directory.is_dir())
+        {
             let path = CString::new(directory.as_os_str().as_encoded_bytes())?;
             indexer.declare_location(LocationInfo {
-                name: c"Instruments Piano User Presets",
+                name: &CString::new(format!("{name} User Presets"))?,
                 flags: Flags::IS_USER_CONTENT,
                 location: Location::File { path: &path },
             })?;
         }
-        Ok(Self)
+        Ok(Self(std::marker::PhantomData))
     }
 }
 
-impl ProviderImpl<'_> for PianoPresetProvider {
+impl<I: Instrument> ProviderImpl<'_> for PresetProvider<I> {
     fn get_metadata(
         &mut self,
         location: Location,
@@ -78,31 +72,26 @@ impl ProviderImpl<'_> for PianoPresetProvider {
     ) -> Result<(), PluginError> {
         match location {
             Location::Plugin => {
-                for &(key, text) in FACTORY_PRESETS {
-                    let (_, metadata) = Snapshot::from_preset(
-                        EDIT_LIMITS,
-                        text,
-                        crate::params::NOTE_FIELDS,
-                        crate::params::STRING_FIELDS,
-                    )?;
-                    report_metadata(receiver, metadata, Some(key))?;
+                for &(key, text) in I::INFO.factory_presets {
+                    let (_, metadata) = parse::<I>(text)?;
+                    report_metadata::<I>(receiver, metadata, Some(key))?;
                 }
             }
             Location::File { .. } => {
-                let (_, metadata) = read_preset(location, None)?;
-                report_metadata(receiver, metadata, None)?;
+                let (_, metadata) = read_preset::<I>(location, None)?;
+                report_metadata::<I>(receiver, metadata, None)?;
             }
         }
         Ok(())
     }
 }
 
-fn report_metadata(
+fn report_metadata<I: Instrument>(
     receiver: &mut MetadataReceiver,
     metadata: PresetMetadata,
     load_key: Option<&CStr>,
 ) -> Result<(), PluginError> {
-    let id = CString::new(PLUGIN_ID).unwrap();
+    let id = CString::new(plugin_id::<I>()).unwrap();
     let name = CString::new(metadata.name)?;
     let creator = CString::new(metadata.creator)?;
     let description = CString::new(metadata.description)?;
@@ -114,15 +103,17 @@ fn report_metadata(
     Ok(())
 }
 
-fn read_preset(
+fn read_preset<I: Instrument>(
     location: Location,
     load_key: Option<&CStr>,
 ) -> io::Result<(Snapshot, PresetMetadata)> {
     let file_text;
     let text = match location {
-        Location::Plugin => load_key.and_then(factory_text).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "Unknown factory preset key")
-        })?,
+        Location::Plugin => load_key
+            .and_then(|key| factory_text(&I::INFO, key))
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "Unknown factory preset key")
+            })?,
         Location::File { path } => {
             if load_key.is_some() {
                 return Err(io::Error::new(
@@ -144,13 +135,7 @@ fn read_preset(
             &file_text
         }
     };
-    Snapshot::from_preset(
-        EDIT_LIMITS,
-        text,
-        crate::params::NOTE_FIELDS,
-        crate::params::STRING_FIELDS,
-    )
-    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    parse::<I>(text).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 /// The bytes of `path` as a `CString`, for `Location::File` (paths with inner NULs cannot be).
@@ -165,14 +150,14 @@ pub(crate) fn cstring_path(path: &Path) -> Option<CString> {
     CString::new(bytes).ok()
 }
 
-impl PluginPresetLoadImpl for PianoMainThread<'_> {
+impl<I: Editor> PluginPresetLoadImpl for InstrumentMainThread<'_, I> {
     fn load_from_location(
         &self,
         location: Location,
         load_key: Option<&CStr>,
     ) -> Result<(), PluginError> {
         let host_preset_load = self.host.get_extension::<HostPresetLoad>();
-        match read_preset(location, load_key) {
+        match read_preset::<I>(location, load_key) {
             Ok((snapshot, _)) => {
                 if let Err(error) = self.apply_snapshot(&snapshot) {
                     let error = io::Error::new(io::ErrorKind::InvalidData, error);

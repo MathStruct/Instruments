@@ -578,6 +578,7 @@ fn preset_round_trips_metadata_identity_and_parameter_comments() {
     };
     let text = expected
         .to_preset(
+            PIANO_PRESET_FORMAT,
             EDIT_LIMITS,
             &meta,
             TABLE,
@@ -589,6 +590,7 @@ fn preset_round_trips_metadata_identity_and_parameter_comments() {
     assert!(text.contains("\"3\" = 415.0 # A4"), "{text}");
     assert_eq!(
         Snapshot::from_preset(
+            PIANO_PRESET_FORMAT,
             EDIT_LIMITS,
             &text,
             ParamTable::new(&[]),
@@ -601,6 +603,7 @@ fn preset_round_trips_metadata_identity_and_parameter_comments() {
     assert_eq!(
         expected
             .to_preset(
+                PIANO_PRESET_FORMAT,
                 EDIT_LIMITS,
                 &meta,
                 TABLE,
@@ -618,6 +621,7 @@ fn preset_load_tolerates_unknown_ids_and_keys_and_defaults_non_finite_values() {
         "{PRESET_HEADER}\n[params]\n\"1\" = nan\n\"2\" = +inf\n\"3\" = -inf\n\"999\" = 4\nfuture = true"
     );
     let (preset, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
         EDIT_LIMITS,
         &text,
         ParamTable::new(&[]),
@@ -640,6 +644,7 @@ fn preset_rejects_wrong_format_newer_version_and_excess_bytes() {
     let good = format!("{PRESET_HEADER}\n[params]\n\"1\" = -6.0");
     assert!(
         Snapshot::from_preset(
+            PIANO_PRESET_FORMAT,
             EDIT_LIMITS,
             &good,
             ParamTable::new(&[]),
@@ -654,6 +659,7 @@ fn preset_rejects_wrong_format_newer_version_and_excess_bytes() {
     ] {
         assert!(
             Snapshot::from_preset(
+                PIANO_PRESET_FORMAT,
                 EDIT_LIMITS,
                 &invalid,
                 ParamTable::new(&[]),
@@ -672,6 +678,7 @@ fn preset_tolerates_non_numeric_values() {
             "{PRESET_HEADER}\n[params]\n\"999\" = {value}\n\"1\" = -6.0\n\"3\" = {value}\n"
         );
         let (snapshot, _) = Snapshot::from_preset(
+            PIANO_PRESET_FORMAT,
             EDIT_LIMITS,
             &text,
             ParamTable::new(&[]),
@@ -733,6 +740,7 @@ description = "Stepped input test."
 "8" = 1.6
 "#;
     let (snapshot, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
         EDIT_LIMITS,
         preset,
         ParamTable::new(&[]),
@@ -877,6 +885,7 @@ fn presets_carry_the_scala_tuning() {
     };
     let text = expected
         .to_preset(
+            PIANO_PRESET_FORMAT,
             EDIT_LIMITS,
             &metadata,
             TABLE,
@@ -886,6 +895,7 @@ fn presets_carry_the_scala_tuning() {
         .unwrap();
     assert!(text.contains("[tuning]"), "{text}");
     let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
         EDIT_LIMITS,
         &text,
         ParamTable::new(&[]),
@@ -900,6 +910,7 @@ fn presets_carry_the_scala_tuning() {
     );
     assert!(matches!(
         Snapshot::from_preset(
+            PIANO_PRESET_FORMAT,
             EDIT_LIMITS,
             &oversized,
             ParamTable::new(&[]),
@@ -1042,7 +1053,14 @@ fn presets_carry_note_edits_by_name_and_number() {
         description: "".into(),
     };
     let text = noted()
-        .to_preset(EDIT_LIMITS, &metadata, TABLE, FIELDS, ParamTable::new(&[]))
+        .to_preset(
+            PIANO_PRESET_FORMAT,
+            EDIT_LIMITS,
+            &metadata,
+            TABLE,
+            FIELDS,
+            ParamTable::new(&[]),
+        )
         .unwrap();
     assert!(
         text.contains("[notes.C4]\ntune = 3.5 # Tune (cents)\nhammer_contact = 1.25"),
@@ -1050,8 +1068,14 @@ fn presets_carry_note_edits_by_name_and_number() {
     );
     assert!(text.contains("[notes.\"C#4\"]"), "{text}");
     assert!(text.contains("[notes.C8]\n\"9\" = 0.5"), "{text}");
-    let (loaded, _) =
-        Snapshot::from_preset(EDIT_LIMITS, &text, FIELDS, ParamTable::new(&[])).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        &text,
+        FIELDS,
+        ParamTable::new(&[]),
+    )
+    .unwrap();
     assert_eq!(loaded.notes, noted().notes);
 
     let by_number = r#"
@@ -1072,8 +1096,14 @@ loudness = 1.0
 tune = "x"
 [notes.B0]
 "#;
-    let (loaded, _) =
-        Snapshot::from_preset(EDIT_LIMITS, by_number, FIELDS, ParamTable::new(&[])).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
+        EDIT_LIMITS,
+        by_number,
+        FIELDS,
+        ParamTable::new(&[]),
+    )
+    .unwrap();
     let got: Vec<_> = loaded
         .notes
         .iter()
@@ -1100,9 +1130,17 @@ tune = "x"
     );
     // a preset without [notes] has none
     let (plain, _) = Snapshot::from_preset(
+        PIANO_PRESET_FORMAT,
         EDIT_LIMITS,
         &snapshot()
-            .to_preset(EDIT_LIMITS, &metadata, TABLE, FIELDS, ParamTable::new(&[]))
+            .to_preset(
+                PIANO_PRESET_FORMAT,
+                EDIT_LIMITS,
+                &metadata,
+                TABLE,
+                FIELDS,
+                ParamTable::new(&[]),
+            )
             .unwrap(),
         FIELDS,
         ParamTable::new(&[]),
@@ -1155,3 +1193,47 @@ fn integer_scale_parse_rounds_like_clamp() {
     // Continuous controls keep their fraction.
     assert_eq!(GAIN.parse("-3.5 dB"), Some(-3.5));
 }
+
+#[test]
+fn preset_format_belongs_to_the_instrument() {
+    let empty = ParamTable::new(&[]);
+    let format = PresetFormat {
+        id: "organ",
+        name: "Organ",
+    };
+    let text = Snapshot::default()
+        .to_preset(
+            format,
+            EDIT_LIMITS,
+            &PresetMetadata {
+                name: "Example".into(),
+                creator: String::new(),
+                description: String::new(),
+            },
+            empty,
+            empty,
+            empty,
+        )
+        .unwrap();
+    assert!(text.contains("format = \"instruments-organ-preset\""));
+    assert!(Snapshot::from_preset(format, EDIT_LIMITS, &text, empty, empty).is_ok());
+    let error = Snapshot::from_preset(
+        PresetFormat {
+            id: "piano",
+            name: "Piano",
+        },
+        EDIT_LIMITS,
+        &text,
+        empty,
+        empty,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("instruments-piano-preset"));
+    assert!(error.contains("instruments-organ-preset"));
+}
+
+const PIANO_PRESET_FORMAT: PresetFormat = PresetFormat {
+    id: "piano",
+    name: "Piano",
+};

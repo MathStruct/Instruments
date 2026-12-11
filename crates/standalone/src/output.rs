@@ -3,6 +3,7 @@ use cpal::{
     SupportedBufferSize, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait},
 };
+use instruments_instrument::Instrument;
 use instruments_standalone::{Player, priority::Policy, settings::Audio, stats::Stats};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{
@@ -165,29 +166,34 @@ impl Output {
             .id()
             .is_ok_and(|id| id.to_string() == "alsa:null")
     }
-    pub fn start(&self, player: Player, stats: Arc<Stats>, measure: bool) -> Result<Running> {
+    pub fn start<I: Instrument>(
+        &self,
+        player: Player<I>,
+        stats: Arc<Stats>,
+        measure: bool,
+    ) -> Result<Running<I>> {
         match self.format {
-            SampleFormat::F32 => self.build::<f32>(player, stats, measure),
-            SampleFormat::F64 => self.build::<f64>(player, stats, measure),
-            SampleFormat::I8 => self.build::<i8>(player, stats, measure),
-            SampleFormat::I16 => self.build::<i16>(player, stats, measure),
-            SampleFormat::I24 => self.build::<cpal::I24>(player, stats, measure),
-            SampleFormat::I32 => self.build::<i32>(player, stats, measure),
-            SampleFormat::I64 => self.build::<i64>(player, stats, measure),
-            SampleFormat::U8 => self.build::<u8>(player, stats, measure),
-            SampleFormat::U16 => self.build::<u16>(player, stats, measure),
-            SampleFormat::U24 => self.build::<cpal::U24>(player, stats, measure),
-            SampleFormat::U32 => self.build::<u32>(player, stats, measure),
-            SampleFormat::U64 => self.build::<u64>(player, stats, measure),
+            SampleFormat::F32 => self.build::<I, f32>(player, stats, measure),
+            SampleFormat::F64 => self.build::<I, f64>(player, stats, measure),
+            SampleFormat::I8 => self.build::<I, i8>(player, stats, measure),
+            SampleFormat::I16 => self.build::<I, i16>(player, stats, measure),
+            SampleFormat::I24 => self.build::<I, cpal::I24>(player, stats, measure),
+            SampleFormat::I32 => self.build::<I, i32>(player, stats, measure),
+            SampleFormat::I64 => self.build::<I, i64>(player, stats, measure),
+            SampleFormat::U8 => self.build::<I, u8>(player, stats, measure),
+            SampleFormat::U16 => self.build::<I, u16>(player, stats, measure),
+            SampleFormat::U24 => self.build::<I, cpal::U24>(player, stats, measure),
+            SampleFormat::U32 => self.build::<I, u32>(player, stats, measure),
+            SampleFormat::U64 => self.build::<I, u64>(player, stats, measure),
             format => Err(format!("unsupported sample format {format}").into()),
         }
     }
-    fn build<T: SizedSample + FromSample<f32> + FromSample<i64>>(
+    fn build<I: Instrument, T: SizedSample + FromSample<f32> + FromSample<i64>>(
         &self,
-        player: Player,
+        player: Player<I>,
         stats: Arc<Stats>,
         measure: bool,
-    ) -> Result<Running> {
+    ) -> Result<Running<I>> {
         use cpal::traits::StreamTrait;
         let (returned, players) = RingBuffer::new(1);
         let mut owner = CallbackPlayer {
@@ -257,29 +263,29 @@ pub const RETRY_NORMAL: u8 = 4;
 
 // CPAL can destroy its callback on the audio thread. Return the player (including its
 // coefficient worker) to main even on a backend error or before the first callback.
-struct CallbackPlayer {
-    player: Option<Player>,
-    returned: Producer<Player>,
+struct CallbackPlayer<I: Instrument> {
+    player: Option<Player<I>>,
+    returned: Producer<Player<I>>,
 }
-impl CallbackPlayer {
-    fn get(&mut self) -> &mut Player {
+impl<I: Instrument> CallbackPlayer<I> {
+    fn get(&mut self) -> &mut Player<I> {
         self.player.as_mut().unwrap()
     }
 }
-impl Drop for CallbackPlayer {
+impl<I: Instrument> Drop for CallbackPlayer<I> {
     fn drop(&mut self) {
         let _ = self.returned.push(self.player.take().unwrap());
     }
 }
-pub struct Running {
+pub struct Running<I: Instrument> {
     // Drop the stream (and join its thread) before the return ring.
     stream: Stream,
-    players: Consumer<Player>,
+    players: Consumer<Player<I>>,
     pub notices: Arc<AtomicU8>,
     pub failure: Consumer<ErrorKind>,
 }
-impl Running {
-    pub fn stop(mut self) -> Result<Player> {
+impl<I: Instrument> Running<I> {
+    pub fn stop(mut self) -> Result<Player<I>> {
         drop(self.stream);
         self.players
             .pop()

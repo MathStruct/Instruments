@@ -1264,6 +1264,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-instrument"
+version = "0.1.0"
+dependencies = [
+ "instruments-dsp",
+ "instruments-params",
+]
+
+[[package]]
 name = "instruments-model-format"
 version = "0.1.0"
 dependencies = [
@@ -1286,6 +1294,7 @@ version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
  "instruments-dsp",
+ "instruments-instrument",
  "instruments-model-format",
  "instruments-params",
  "instruments-tuning",
@@ -1309,6 +1318,7 @@ dependencies = [
  "egui",
  "egui-baseview",
  "instruments-dsp",
+ "instruments-instrument",
  "instruments-params",
  "instruments-piano",
  "instruments-tuning",
@@ -1323,9 +1333,9 @@ dependencies = [
  "assert_no_alloc",
  "cpal",
  "instruments-dsp",
+ "instruments-instrument",
  "instruments-params",
  "instruments-piano",
- "instruments-tuning",
  "libc",
  "midir",
  "rtrb",

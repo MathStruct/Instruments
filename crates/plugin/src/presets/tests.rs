@@ -1,5 +1,9 @@
 use super::*;
-use crate::params::{PARAMETERS, SharedParams};
+use instruments_piano::{
+    Piano,
+    params::{PARAMETERS, SharedParams},
+    presets::FACTORY_PRESETS,
+};
 
 #[test]
 fn every_factory_preset_parses_and_loads() {
@@ -15,7 +19,7 @@ fn every_factory_preset_parses_and_loads() {
         for cell in params.store.cells() {
             cell.set_from_gui(cell.desc().min);
         }
-        let (snapshot, metadata) = read_preset(Location::Plugin, Some(key)).unwrap();
+        let (snapshot, metadata) = read_preset::<Piano>(Location::Plugin, Some(key)).unwrap();
         assert_eq!(metadata.name, name);
         let model = snapshot.model.as_ref().unwrap();
         assert_eq!(model.name, plugin_model.name);

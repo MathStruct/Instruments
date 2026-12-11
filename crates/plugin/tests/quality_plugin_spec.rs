@@ -456,7 +456,9 @@ fn quality_parameters_round_trip_through_state() {
     }
 
     // a state saved before T-029 (no ids 20..=30) loads with every Quality default, Ultra first
-    let mut legacy = instruments_params::Snapshot::from_state(EDIT_LIMITS, &saved, &[]).unwrap();
+    let mut legacy =
+        instruments_params::Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&saved), &[])
+            .unwrap();
     legacy.params.retain(|&(id, _)| !QUALITY_IDS.contains(&id));
     let handle = fresh.plugin_handle();
     fresh_state

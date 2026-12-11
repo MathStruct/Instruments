@@ -1,6 +1,6 @@
 use super::*;
-use crate::params::SharedParams;
 use instruments_piano::params::EDIT_LIMITS;
+use instruments_piano::params::SharedParams;
 
 #[test]
 fn layout_has_one_control_per_parameter_in_spec_order() {
@@ -47,7 +47,7 @@ fn layout_has_one_control_per_parameter_in_spec_order() {
 fn layout_orders_all_six_groups_even_if_table_order_is_reversed() {
     use instruments_params::{ParamDesc, ParamStore, ParamTable};
 
-    const BASE: ParamDesc = crate::params::PARAMETERS.entries()[0];
+    const BASE: ParamDesc = instruments_piano::params::PARAMETERS.entries()[0];
     const TABLE: ParamTable = ParamTable::new(&[
         BASE,
         ParamDesc {
@@ -192,7 +192,7 @@ fn editor_accepts_typed_values_and_resets_the_clicked_parameter() {
             .all(|rect| screen.contains_rect(*rect))
     );
 
-    let a4_index = crate::params::PARAMETERS.index(3).unwrap();
+    let a4_index = instruments_piano::params::PARAMETERS.index(3).unwrap();
     let a4 = params.store.cell(a4_index).unwrap();
     let tuning_field = fields[0].center();
     frame(
@@ -549,7 +549,7 @@ fn test_editor(tab: Tab) -> EditorApp {
         tunings: tunings::TuningsPanel::scan(None),
         grip: Grip::new(Arc::default()),
         dock: test_dock(),
-        string_counts: crate::params::string_counts(model),
+        string_counts: instruments_piano::params::string_counts(model),
         selected_string: Default::default(),
         inspector: inspector::Inspector::default(),
     }
@@ -1227,7 +1227,7 @@ fn typed_note_values_commit_restore_and_report_invalid_text() {
 
     // a factor shows its effective value with the instrument's (the last "1.00 ×" field is
     // Hammer contact's)
-    h.editor.params.store.cells()[crate::params::CONTACT].set_from_gui(1.5);
+    h.editor.params.store.cells()[instruments_piano::params::CONTACT].set_from_gui(1.5);
     type_into(&mut h, "1.00 ×", "0.8", egui::Key::Enter);
     assert_eq!(edits(&h).get(60, NoteField::Contact), Some(0.8));
     let shown = drawn(&mut h);
@@ -1414,7 +1414,7 @@ fn string_drafts_compose_with_note_and_instrument_and_reset_independently() {
     parents.set(60, NoteField::Tune, 2.0);
     parents.set(60, NoteField::Release, 1.5);
     h.editor.params.recompute.set_note_edits(&parents);
-    h.editor.params.store.cells()[crate::params::RELEASE].set_from_gui(2.0);
+    h.editor.params.store.cells()[instruments_piano::params::RELEASE].set_from_gui(2.0);
     let shown = drawn(&mut h);
     assert!(
         shown
@@ -1566,6 +1566,7 @@ fn write_user_preset(dir: &PresetDir, file_name: &str, name: &str, a4: f32) -> s
     };
     let text = snapshot
         .to_preset(
+            instruments_piano::PRESET_FORMAT,
             EDIT_LIMITS,
             &metadata,
             instruments_params::ParamTable::new(&[]),
@@ -1670,7 +1671,7 @@ fn the_presets_pill_opens_and_closes_the_view_at_every_size() {
 fn a_factory_preset_click_queues_the_import_and_finishes_gestures() {
     let _dir = PresetDir::new("factory");
     let mut h = presets_view(720.0);
-    let a4 = crate::params::PARAMETERS.index(3).unwrap();
+    let a4 = instruments_piano::params::PARAMETERS.index(3).unwrap();
     assert!(h.editor.params.store.cells()[a4].set_gesture(true));
     let before = h.editor.params.store.cells()[a4].value();
     click_label(&mut h, "Baroque pitch");
@@ -1759,11 +1760,11 @@ fn user_presets_scan_load_and_rescan() {
 fn export_writes_a_valid_preset_and_confirms_before_overwriting() {
     let dir = PresetDir::new("export");
     let mut h = presets_view(720.0);
-    let a4 = crate::params::PARAMETERS.index(3).unwrap();
+    let a4 = instruments_piano::params::PARAMETERS.index(3).unwrap();
     h.editor.params.store.cells()[a4].set_from_gui(435.0);
     click_label(&mut h, "Export");
     let target = dir.join("my-piano.inpiano");
-    let (snapshot, metadata) = crate::presets::read_preset_file(&target).unwrap();
+    let (snapshot, metadata) = instruments_piano::presets::read_preset_file(&target).unwrap();
     assert_eq!(metadata.name, "My Piano");
     assert!(
         snapshot.params.contains(&(3, 435.0)),
@@ -1807,7 +1808,7 @@ fn export_writes_a_valid_preset_and_confirms_before_overwriting() {
             .any(|t| t == "File my-piano.inpiano exists. Overwrite?"),
         "{shown:?}"
     );
-    let (snapshot, _) = crate::presets::read_preset_file(&target).unwrap();
+    let (snapshot, _) = instruments_piano::presets::read_preset_file(&target).unwrap();
     assert!(
         snapshot.params.contains(&(3, 442.0)),
         "Overwrite replaces it: {:?}",
@@ -1826,7 +1827,7 @@ fn an_invalid_import_shows_an_inline_error_and_queues_nothing() {
     )
     .unwrap();
     let mut h = presets_view(720.0);
-    let a4 = crate::params::PARAMETERS.index(3).unwrap();
+    let a4 = instruments_piano::params::PARAMETERS.index(3).unwrap();
     let before = h.editor.params.store.cells()[a4].value();
     h.editor.presets_panel.import_path = path.display().to_string();
     click_label(&mut h, "Import");
@@ -1855,7 +1856,7 @@ fn applied_import_feedback_renders_confirmation_and_warnings() {
     *h.editor.import_feedback.lock().unwrap() = Some(crate::ImportFeedback {
         seq: 1,
         label: "Other Piano".into(),
-        result: Ok(crate::presets::ApplyReport {
+        result: Ok(instruments_piano::presets::ApplyReport {
             model_mismatch: Some((
                 ModelId {
                     name: "other-piano".into(),
@@ -1896,7 +1897,7 @@ fn applied_import_feedback_renders_confirmation_and_warnings() {
 fn preset_reports_and_panel_text_stay_within_latin1() {
     use instruments_params::ModelId;
 
-    let report = crate::presets::ApplyReport {
+    let report = instruments_piano::presets::ApplyReport {
         model_mismatch: Some((
             ModelId {
                 name: "Klävier — groß".into(),
@@ -2136,7 +2137,7 @@ fn reopening_the_presets_view_does_not_replay_an_old_banner() {
     *feedback.lock().unwrap() = Some(crate::ImportFeedback {
         seq: 7,
         label: "Old Piano".into(),
-        result: Ok(crate::presets::ApplyReport::default()),
+        result: Ok(instruments_piano::presets::ApplyReport::default()),
     });
     let mut editor = test_editor(Tab::Play);
     editor.presets_open = true;
@@ -2157,7 +2158,7 @@ fn reopening_the_presets_view_does_not_replay_an_old_banner() {
     *feedback.lock().unwrap() = Some(crate::ImportFeedback {
         seq: 8,
         label: "New Piano".into(),
-        result: Ok(crate::presets::ApplyReport::default()),
+        result: Ok(instruments_piano::presets::ApplyReport::default()),
     });
     assert!(
         draw_at(&mut editor, &ctx, [720, 400])
@@ -2235,7 +2236,7 @@ fn a_long_import_error_shows_one_concise_line() {
     let path = dir.join("long.inpiano");
     std::fs::write(&path, format!("name = \"{}", "a".repeat(600))).unwrap();
     // the report really is longer than one line can show
-    let full = crate::presets::read_preset_file(&path).unwrap_err();
+    let full = instruments_piano::presets::read_preset_file(&path).unwrap_err();
     assert!(full.chars().count() > 163, "the raw error: {full:?}");
 
     let mut h = presets_view(720.0);

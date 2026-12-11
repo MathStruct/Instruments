@@ -1,6 +1,6 @@
 use assert_no_alloc::assert_no_alloc;
 use instruments_dsp::{Event, Processor};
-use instruments_piano::PianoEngine;
+use instruments_piano::{Piano, PianoEngine};
 use instruments_piano::{
     model::model,
     params::{HARDEST_TOUCH, MTS, SharedParams, VELOCITY_CURVE},
@@ -10,10 +10,9 @@ use instruments_standalone::{Player, Ports};
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
-fn setup(threads: usize) -> (Player, Ports) {
+fn setup(threads: usize) -> (Player<Piano>, Ports) {
     Player::new(
-        model().unwrap(),
-        SharedParams::default(),
+        Piano::from_model(model().unwrap(), SharedParams::default()),
         48000,
         32,
         threads,
@@ -62,8 +61,14 @@ fn output_matches_engine() {
         }
         params
     };
-    let (mut player, mut ports) =
-        Player::new(model().unwrap(), configured(), 48000, 32, 1, 0).unwrap();
+    let (mut player, mut ports) = Player::new(
+        Piano::from_model(model().unwrap(), configured()),
+        48000,
+        32,
+        1,
+        0,
+    )
+    .unwrap();
     let mut port = ports.add().unwrap();
     let params = configured();
     params.sync_recompute();

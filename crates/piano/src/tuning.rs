@@ -120,7 +120,7 @@ impl ScalaSlot {
 /// The user tunings directory shared by all instruments (T-049 D6).
 pub fn tunings_directory() -> Option<PathBuf> {
     Some(
-        crate::presets::data_directory()?
+        instruments_instrument::presets::data_directory()?
             .join("Instruments")
             .join("Tunings"),
     )

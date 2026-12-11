@@ -4,6 +4,7 @@
 mod inspector;
 mod keyboard;
 mod meter;
+pub mod model;
 mod outline;
 mod palette;
 mod presets;
@@ -11,6 +12,7 @@ mod size;
 mod slider;
 mod system_theme;
 mod tunings;
+pub(crate) mod view;
 mod wordmark;
 
 use std::marker::PhantomData;
@@ -35,9 +37,15 @@ pub(crate) use self::size::EditorSize;
 use self::size::WidthClass;
 use self::wordmark::Wordmark;
 
-use crate::params::{MTS, SharedParams, is_inactive};
 use crate::view::{EngineView, KeySnapshot};
-use crate::{ImportFeedback, PendingImport, PianoMainThread, request_parameter_flush};
+use crate::{
+    ImportFeedback, InstrumentMainThread, InstrumentShared, PendingImport, request_parameter_flush,
+};
+use instruments_instrument::Instrument;
+use instruments_piano::{
+    Piano,
+    params::{MTS, SharedParams, is_inactive},
+};
 
 /// The note selected until the user picks one: C4 (T-046 D6).
 pub(crate) const DEFAULT_SELECTED_NOTE: u8 = 60;
@@ -107,7 +115,7 @@ fn window_size([width, height]: [u32; 2]) -> egui_baseview::baseview::dpi::Size 
 }
 
 /// An open editor window.
-pub struct PianoGui<'host> {
+struct PianoGui<'host> {
     window: egui_baseview::baseview::Window,
     repaint: RepaintNotifier,
     params: Arc<SharedParams>,
@@ -119,11 +127,13 @@ pub struct PianoGui<'host> {
 impl<'host> PianoGui<'host> {
     fn open(
         parent: Window<'_, '_>,
-        shared: &crate::PianoShared,
+        shared: &InstrumentShared<Piano>,
         host_size: [u32; 2],
         scale: f64,
         host: HostSharedHandle<'host>,
     ) -> Result<Self, PluginError> {
+        let piano = &shared.instrument;
+        let model = piano.model();
         let repaint = RepaintNotifier::new();
         let settings = EguiWindowSettings::new()
             .with_title(crate::PLUGIN_NAME)
@@ -138,7 +148,7 @@ impl<'host> PianoGui<'host> {
         let system_theme = Arc::new(AtomicU8::new(Theme::Light as u8));
         let mut app = EditorApp {
             host: Arc::clone(&host.handle),
-            params: Arc::clone(&shared.params),
+            params: Arc::clone(piano.params()),
             view: Arc::clone(&shared.view),
             meters: Default::default(),
             theme: Arc::clone(&shared.theme),
@@ -148,10 +158,10 @@ impl<'host> PianoGui<'host> {
             details_open: false,
             presets_open: crate::testing::editor_presets_open(),
             wordmark: None,
-            model_name: shared.model.manifest().name.clone(),
-            attribution: crate::model::attribution(shared.model),
-            tunings: tunings::TuningsPanel::scan(crate::tuning::tunings_directory()),
-            presets_panel: presets::PresetsPanel::scan(shared.model, &shared.import_feedback),
+            model_name: model.manifest().name.clone(),
+            attribution: crate::model::attribution(model),
+            tunings: tunings::TuningsPanel::scan(instruments_piano::tuning::tunings_directory()),
+            presets_panel: presets::PresetsPanel::scan(model, &shared.import_feedback),
             pending_import: Arc::clone(&shared.pending_import),
             import_feedback: Arc::clone(&shared.import_feedback),
             grip: Grip::new(Arc::clone(&shared.grip_request)),
@@ -159,7 +169,7 @@ impl<'host> PianoGui<'host> {
                 keyboard::Player::new(Arc::clone(&shared.editor_notes), Arc::clone(&host.handle)),
                 Arc::clone(&shared.selected_note),
             ),
-            string_counts: crate::params::string_counts(shared.model),
+            string_counts: instruments_piano::params::string_counts(model),
             selected_string: Arc::clone(&shared.selected_string),
             inspector: inspector::Inspector::default(),
         };
@@ -188,14 +198,44 @@ impl<'host> PianoGui<'host> {
             theme_detection,
             repaint,
             host,
-            params: Arc::clone(&shared.params),
+            params: Arc::clone(piano.params()),
             editor_notes: Arc::clone(&shared.editor_notes),
         })
     }
+}
 
-    /// Asks the window to redraw (e.g. after automation changed a parameter).
-    pub fn request_repaint(&self) {
+pub(crate) trait EditorWindow {
+    fn request_repaint(&self);
+    fn show(&self) -> Result<(), PluginError>;
+    fn hide(&self) -> Result<(), PluginError>;
+    fn resize(&self, host_size: [u32; 2]) -> Result<(), PluginError>;
+}
+
+impl EditorWindow for PianoGui<'_> {
+    fn request_repaint(&self) {
         self.repaint.request_repaint();
+    }
+
+    fn show(&self) -> Result<(), PluginError> {
+        self.window
+            .show()
+            .map_err(|_| PluginError::Message("Could not show the editor window"))
+    }
+
+    fn hide(&self) -> Result<(), PluginError> {
+        self.window
+            .hide()
+            .map_err(|_| PluginError::Message("Could not hide the editor window"))
+    }
+
+    fn resize(&self, host_size: [u32; 2]) -> Result<(), PluginError> {
+        self.window.resize(window_size(host_size)).map_err(|error| {
+            eprintln!(
+                "{}: could not resize the editor: {error}",
+                crate::PLUGIN_NAME
+            );
+            PluginError::Message("Could not resize the editor window")
+        })
     }
 }
 
@@ -946,7 +986,7 @@ fn arc_points(
 #[cfg(test)]
 mod tests;
 
-impl PluginGuiImpl for PianoMainThread<'_> {
+impl<I: Editor> PluginGuiImpl for InstrumentMainThread<'_, I> {
     fn is_api_supported(&self, configuration: GuiConfiguration) -> bool {
         GuiApiType::default_for_current_platform() == Some(configuration.api_type)
             && !configuration.is_floating
@@ -1012,7 +1052,7 @@ impl PluginGuiImpl for PianoMainThread<'_> {
 
     fn set_parent(&self, window: Window) -> Result<(), PluginError> {
         let host_size = self.editor_host_size();
-        let gui = PianoGui::open(
+        let gui = I::open_editor(
             window,
             self.shared,
             host_size,
@@ -1033,9 +1073,7 @@ impl PluginGuiImpl for PianoMainThread<'_> {
         let gui = gui
             .as_ref()
             .ok_or(PluginError::Message("Editor has no parent"))?;
-        gui.window
-            .show()
-            .map_err(|_| PluginError::Message("Could not show the editor window"))?;
+        gui.show()?;
         gui.request_repaint();
         Ok(())
     }
@@ -1049,13 +1087,11 @@ impl PluginGuiImpl for PianoMainThread<'_> {
         let gui = gui
             .as_ref()
             .ok_or(PluginError::Message("Editor has no parent"))?;
-        gui.window
-            .hide()
-            .map_err(|_| PluginError::Message("Could not hide the editor window"))
+        gui.hide()
     }
 }
 
-impl PianoMainThread<'_> {
+impl<I: Editor> InstrumentMainThread<'_, I> {
     fn editor_host_size(&self) -> [u32; 2] {
         self.gui_host_size
             .get()
@@ -1067,14 +1103,8 @@ impl PianoMainThread<'_> {
     fn resize_editor(&self, host_size: [u32; 2]) -> Result<(), PluginError> {
         let scale = self.gui_scale.get();
         let host_size = size::adjust(host_size, scale);
-        if let Some(gui) = self.gui.borrow().as_ref()
-            && let Err(error) = gui.window.resize(window_size(host_size))
-        {
-            eprintln!(
-                "{}: could not resize the editor: {error}",
-                crate::PLUGIN_NAME
-            );
-            return Err(PluginError::Message("Could not resize the editor window"));
+        if let Some(gui) = self.gui.borrow().as_ref() {
+            gui.resize(host_size)?;
         }
         let logical = size::from_host(host_size, scale);
         let changed = self.shared.editor_size.get() != size::clamp(logical);
@@ -1106,5 +1136,78 @@ impl PianoMainThread<'_> {
         {
             let _ = self.resize_editor([width, height]);
         }
+    }
+}
+
+pub(crate) mod testing;
+
+/// Hooks for the embedded editor and its audio-to-editor telemetry.
+pub(crate) trait Editor: Instrument {
+    const HAS_EDITOR: bool = false;
+
+    fn new_for_plugin() -> Result<Self, PluginError> {
+        Self::new()
+            .map_err(std::io::Error::other)
+            .map_err(Into::into)
+    }
+
+    fn connected(_shared: &InstrumentShared<Self>) {}
+
+    fn initial_view(&self) -> crate::view::EngineView {
+        crate::view::EngineView::default()
+    }
+
+    fn publish_keys(_view: &crate::view::EngineView, _engine: &Self::Engine) {}
+
+    fn open_editor<'host>(
+        _parent: Window<'_, '_>,
+        _shared: &InstrumentShared<Self>,
+        _host_size: [u32; 2],
+        _scale: f64,
+        _host: HostSharedHandle<'host>,
+    ) -> Result<Box<dyn EditorWindow + 'host>, PluginError> {
+        Err(PluginError::Message("Instrument has no editor"))
+    }
+}
+
+impl Editor for Piano {
+    const HAS_EDITOR: bool = true;
+
+    fn new_for_plugin() -> Result<Self, PluginError> {
+        let model = testing::active_model()?;
+        Ok(Self::with_external(
+            model,
+            SharedParams::default(),
+            testing::external_tuning,
+        ))
+    }
+
+    fn connected(shared: &InstrumentShared<Self>) {
+        testing::created_requests(&shared.instrument.params().recompute);
+        testing::created_shared(
+            &shared.instrument,
+            &shared.pending_import,
+            &shared.import_feedback,
+        );
+    }
+
+    fn initial_view(&self) -> crate::view::EngineView {
+        crate::view::EngineView::new(self.model())
+    }
+
+    fn publish_keys(view: &crate::view::EngineView, engine: &Self::Engine) {
+        view.publish_keys(engine);
+    }
+
+    fn open_editor<'host>(
+        parent: Window<'_, '_>,
+        shared: &InstrumentShared<Self>,
+        host_size: [u32; 2],
+        scale: f64,
+        host: HostSharedHandle<'host>,
+    ) -> Result<Box<dyn EditorWindow + 'host>, PluginError> {
+        Ok(Box::new(PianoGui::open(
+            parent, shared, host_size, scale, host,
+        )?))
     }
 }

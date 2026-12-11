@@ -2,7 +2,7 @@ use instruments_standalone::{Input, Ports};
 use midir::{MidiInput, MidiInputConnection};
 use std::collections::{HashMap, HashSet};
 
-const CLIENT: &str = "piano-standalone";
+const CLIENT: &str = "instruments-standalone";
 pub fn list() {
     match MidiInput::new(CLIENT) {
         Ok(input) => {
@@ -126,7 +126,7 @@ mod tests {
     use super::*;
     #[test]
     fn port_filters() {
-        for name in ["Midi Through:0", "piano-standalone:input"] {
+        for name in ["Midi Through:0", "instruments-standalone:input"] {
             assert!(!matches_port(name, None));
             assert!(matches_port(name, Some(&name.to_uppercase())));
         }

@@ -1,9 +1,5 @@
-use instruments_dsp::Event;
-use instruments_piano::PianoEngine;
-use instruments_piano::{
-    params::{HARDEST_TOUCH, SharedParams, VELOCITY_CURVE},
-    shape_velocity, travel,
-};
+use instruments_dsp::{Event, Processor};
+use instruments_instrument::{Engine, Instrument, travel};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::{
     Arc,
@@ -101,7 +97,7 @@ impl Midi {
             },
         )
     }
-    pub fn drain(&mut self, params: &SharedParams, engine: &mut PianoEngine) {
+    pub fn drain<I: Instrument>(&mut self, instrument: &I, engine: &mut I::Engine) {
         while let Ok(port) = self.pending.pop() {
             let i = port.slot;
             self.ports[i] = Some(port);
@@ -122,7 +118,7 @@ impl Midi {
             for _ in 0..port.messages.slots() {
                 let Ok(msg) = port.messages.pop() else { break };
                 if !overflow {
-                    self.event(slot, msg, params, engine);
+                    self.event(slot, msg, instrument, engine);
                 }
             }
             if overflow {
@@ -131,7 +127,7 @@ impl Midi {
             self.ports[slot] = Some(port);
         }
     }
-    fn release_port(&mut self, slot: usize, engine: &mut PianoEngine) {
+    fn release_port(&mut self, slot: usize, engine: &mut impl Engine) {
         for (key, holders) in self.held.iter_mut().enumerate() {
             if std::mem::take(&mut holders[slot]) != 0 && holders.iter().all(|&h| h == 0) {
                 engine.event(Event::NoteOff { key: key as u8 });
@@ -143,7 +139,7 @@ impl Midi {
             }
         }
     }
-    fn pedal(&mut self, slot: usize, i: usize, value: u8, engine: &mut PianoEngine) {
+    fn pedal(&mut self, slot: usize, i: usize, value: u8, engine: &mut impl Engine) {
         self.pedals[i][slot] = value;
         let value = self.pedals[i].into_iter().max().unwrap_or(0);
         engine.event(match i {
@@ -152,28 +148,24 @@ impl Midi {
             _ => Event::Soft(travel(value)),
         });
     }
-    fn event(
+    fn event<I: Instrument>(
         &mut self,
         slot: usize,
         [status, key, value]: Message,
-        params: &SharedParams,
-        engine: &mut PianoEngine,
+        instrument: &I,
+        engine: &mut I::Engine,
     ) {
         let holders = &mut self.held[key as usize];
         let channel = 1u16 << (status & 15);
         match status & 0xf0 {
             0x90 if value > 0 => {
-                if params.is_filtered(key) {
+                if !instrument.accepts_key(key) {
                     return;
                 }
                 holders[slot] |= channel;
-                let cells = params.store.cells();
-                let velocity = shape_velocity(
-                    travel(value),
-                    cells[VELOCITY_CURVE].applied_value(),
-                    cells[HARDEST_TOUCH].applied_value(),
-                )
-                .max(f32::MIN_POSITIVE);
+                let velocity = instrument
+                    .shape_velocity(travel(value))
+                    .max(f32::MIN_POSITIVE);
                 engine.event(Event::NoteOn { key, velocity });
             }
             0x80 | 0x90 if holders[slot] & channel != 0 => {
@@ -228,12 +220,19 @@ mod tests {
 mod playing_tests {
     use super::*;
     use crate::Player;
-    use instruments_piano::model::model;
+    use instruments_piano::{Piano, model::model, params::SharedParams};
 
-    fn setup() -> (Player, Ports) {
-        Player::new(model().unwrap(), SharedParams::default(), 48000, 64, 1, 0).unwrap()
+    fn setup() -> (Player<Piano>, Ports) {
+        Player::new(
+            Piano::from_model(model().unwrap(), SharedParams::default()),
+            48000,
+            64,
+            1,
+            0,
+        )
+        .unwrap()
     }
-    fn held(player: &Player, key: u8) -> bool {
+    fn held(player: &Player<Piano>, key: u8) -> bool {
         player
             .engine
             .key_states()
@@ -341,8 +340,9 @@ mod tuning_tests {
     use instruments_params::TuningFiles;
     use instruments_piano::dsp::{ExternalTuning, Settings};
     use instruments_piano::{
+        Piano,
         model::model,
-        params::{MTS, TUNING},
+        params::{MTS, SharedParams, TUNING},
     };
 
     #[derive(Debug)]
@@ -383,7 +383,7 @@ mod tuning_tests {
             params.store.cells()[MTS].set_from_host(u8::from(follow) as f32);
             params.recompute.set_external(Arc::new(Master));
             let (mut player, mut ports) =
-                Player::new(model().unwrap(), params, 48000, 32, 1, 0).unwrap();
+                Player::new(Piano::from_model(model().unwrap(), params), 48000, 32, 1, 0).unwrap();
             let mut input = ports.add().unwrap();
             for key in [60, 61] {
                 input.send(&[0x90, key, 100]);

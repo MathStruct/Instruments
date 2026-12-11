@@ -1,10 +1,10 @@
-//! Piano parameter descriptions and their CLAP and coefficient-worker adapters.
+//! CLAP adapters for parameter changes and project state.
 
 use std::ffi::{CStr, CString};
 use std::io::{Read, Write as _};
 use std::sync::atomic::Ordering;
 
-use crate::PianoMainThread;
+use crate::{InstrumentMainThread, gui::Editor, plugin_name};
 use clack_extensions::log::{HostLog, LogSeverity};
 use clack_extensions::params::*;
 use clack_extensions::state::PluginStateImpl;
@@ -14,52 +14,49 @@ use clack_plugin::events::event_types::{
 use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::prelude::*;
 use clack_plugin::stream::{InputStream, OutputStream};
+use instruments_instrument::{
+    Instrument,
+    presets::ApplyReport,
+    state::{self, State},
+};
 use instruments_params::{Class, GuiEvent, ParamStore, Scale, Snapshot};
-#[cfg(test)]
-use instruments_piano::dsp::Settings;
-pub use instruments_piano::params::*;
-pub fn param_index(id: ClapId) -> Option<usize> {
-    instruments_piano::params::param_index(id.get())
+pub(crate) fn emit_gui_changes<I: Instrument>(
+    instrument: &I,
+    output: &mut OutputEvents,
+    mut apply_gain: impl FnMut(f32),
+) {
+    instrument.store().emit_gui_changes(
+        |index, event| {
+            let id = ClapId::new(I::PARAMETERS.entries()[index].id);
+            match event {
+                GuiEvent::Begin => output.try_push(ParamGestureBeginEvent::new(0, id)),
+                GuiEvent::Value(value) => output.try_push(ParamValueEvent::new(
+                    0,
+                    id,
+                    Pckn::match_all(),
+                    f64::from(value),
+                )),
+                GuiEvent::End => output.try_push(ParamGestureEndEvent::new(0, id)),
+            }
+            .is_ok()
+        },
+        |index, value| {
+            if index == I::GAIN {
+                apply_gain(value);
+            } else {
+                instrument.param_changed(index);
+            }
+        },
+    );
 }
 
-pub(crate) trait GuiChanges {
-    fn emit_gui_changes(&self, output: &mut OutputEvents, apply_gain: impl FnMut(f32));
-}
-impl GuiChanges for SharedParams {
-    fn emit_gui_changes(&self, output: &mut OutputEvents, mut apply_gain: impl FnMut(f32)) {
-        self.store.emit_gui_changes(
-            |index, event| {
-                let id = ClapId::new(PARAMETERS.entries()[index].id);
-                match event {
-                    GuiEvent::Begin => output.try_push(ParamGestureBeginEvent::new(0, id)),
-                    GuiEvent::Value(value) => output.try_push(ParamValueEvent::new(
-                        0,
-                        id,
-                        Pckn::match_all(),
-                        f64::from(value),
-                    )),
-                    GuiEvent::End => output.try_push(ParamGestureEndEvent::new(0, id)),
-                }
-                .is_ok()
-            },
-            |index, value| {
-                if index == GAIN {
-                    apply_gain(value);
-                } else {
-                    self.update_recompute(index);
-                }
-            },
-        );
-    }
-}
-
-impl PluginMainThreadParams for PianoMainThread<'_> {
+impl<I: Editor> PluginMainThreadParams for InstrumentMainThread<'_, I> {
     fn count(&self) -> u32 {
-        PARAM_COUNT as u32
+        I::PARAMETERS.entries().len() as u32
     }
 
     fn get_info(&self, param_index: u32, info: &mut ParamInfoWriter) {
-        if let Some(param) = PARAMETERS.entries().get(param_index as usize) {
+        if let Some(param) = I::PARAMETERS.entries().get(param_index as usize) {
             let mut flags = ParamInfoFlags::empty();
             if param.automatable {
                 flags |= ParamInfoFlags::IS_AUTOMATABLE;
@@ -84,8 +81,10 @@ impl PluginMainThreadParams for PianoMainThread<'_> {
     }
 
     fn get_value(&self, param_id: ClapId) -> Option<f64> {
-        let index = param_index(param_id)?;
-        Some(f64::from(self.shared.params.store.cells()[index].value()))
+        let index = I::PARAMETERS.index(param_id.get())?;
+        Some(f64::from(
+            self.shared.instrument.store().cells()[index].value(),
+        ))
     }
 
     fn value_to_text(
@@ -94,59 +93,73 @@ impl PluginMainThreadParams for PianoMainThread<'_> {
         value: f64,
         writer: &mut ParamDisplayWriter,
     ) -> std::fmt::Result {
-        let index = param_index(param_id).ok_or(std::fmt::Error)?;
-        PARAMETERS.entries()[index].format(value, writer)
+        let index = I::PARAMETERS.index(param_id.get()).ok_or(std::fmt::Error)?;
+        I::PARAMETERS.entries()[index].format(value, writer)
     }
 
     fn text_to_value(&self, param_id: ClapId, text: &CStr) -> Option<f64> {
-        PARAMETERS.entries()[param_index(param_id)?].parse(text.to_str().ok()?)
+        I::PARAMETERS.entries()[I::PARAMETERS.index(param_id.get())?].parse(text.to_str().ok()?)
     }
 
     /// Parameter changes while the audio processor is not active.
     fn flush(&self, input: &InputEvents, output: &mut OutputEvents) {
-        let params = &self.shared.params;
-        params.emit_gui_changes(output, |_| {});
+        let instrument = &self.shared.instrument;
+        emit_gui_changes(instrument, output, |_| {});
         for event in input {
             if let Some(CoreEventSpace::ParamValue(event)) = event.as_core_event()
-                && let Some(index) = event.param_id().and_then(param_index)
+                && let Some(index) = event
+                    .param_id()
+                    .and_then(|id| I::PARAMETERS.index(id.get()))
             {
-                params.store.cells()[index].set_from_host(event.value() as f32);
-                if PARAMETERS.entries()[index].class == Class::Recompute {
-                    params.update_recompute(index);
+                instrument.store().cells()[index].set_from_host(event.value() as f32);
+                if I::PARAMETERS.entries()[index].class == Class::Recompute {
+                    instrument.param_changed(index);
                 }
             }
         }
-        self.warn_if_stretch_unavailable();
-        if params.store.needs_gui_flush() {
+        self.warn_if_needed();
+        if instrument.store().needs_gui_flush() {
             self.host.request_callback();
         }
     }
 }
 
-impl PluginStateImpl for PianoMainThread<'_> {
+impl<I: Editor> PluginStateImpl for InstrumentMainThread<'_, I> {
     fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
-        let mut snapshot = crate::presets::export_snapshot(&self.shared.params, self.shared.model);
+        let mut snapshot = self.shared.instrument.snapshot();
         snapshot.theme = self.shared.theme.load(Ordering::Relaxed).into();
         snapshot.editor_size = self.shared.editor_size.kept();
-        let bytes = snapshot.to_state(EDIT_LIMITS).ok_or(PluginError::Message(
-            "Instruments Piano state exceeds the format limits",
-        ))?;
-        output.write_all(&bytes)?;
+        let bytes = snapshot.to_state(I::EDIT_LIMITS).ok_or_else(|| {
+            std::io::Error::other(format!(
+                "{} state exceeds the format limits",
+                plugin_name::<I>()
+            ))
+        })?;
+        output.write_all(&state::wrap(I::INFO.id, &bytes)?)?;
         Ok(())
     }
 
     fn load(&self, input: &mut InputStream) -> Result<(), PluginError> {
         let mut bytes = Vec::new();
+        const MAX_BYTES: usize = ParamStore::MAX_STATE_BYTES + state::MAX_HEADER_BYTES;
         input
-            .take((ParamStore::MAX_STATE_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)?;
-        let snapshot = Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY_STATE).ok_or(
-            PluginError::Message("Unknown or corrupt Instruments Piano state"),
-        )?;
-        self.apply_snapshot(&snapshot).map_err(|error| {
-            eprintln!("{}: state not loaded: {error}", crate::PLUGIN_NAME);
-            PluginError::Message("Invalid Scala tuning in the Instruments Piano state")
-        })?;
+            .take((MAX_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(state_error::<I>)?;
+        if bytes.len() > MAX_BYTES {
+            return Err(state_error::<I>("state exceeds the format limits"));
+        }
+        let payload = match state::unwrap(&bytes).map_err(state_error::<I>)? {
+            State::Wrapped(id, payload) if id == I::INFO.id => payload,
+            State::Wrapped(id, _) => {
+                return Err(state_error::<I>(format!("state belongs to {id:?}")));
+            }
+            State::Bare(payload) if I::BARE_STATE => payload,
+            State::Bare(_) => return Err(state_error::<I>("missing instrument state envelope")),
+        };
+        let snapshot = Snapshot::from_state(I::EDIT_LIMITS, payload, I::LEGACY_STATE)
+            .ok_or_else(|| state_error::<I>("unknown or corrupt state payload"))?;
+        self.apply_snapshot(&snapshot).map_err(state_error::<I>)?;
         // This project load is newer than anything the editor queued earlier: the stale GUI
         // import must not clobber it from `on_main_thread`.
         self.shared.pending_import.lock().unwrap().take();
@@ -162,10 +175,16 @@ impl PluginStateImpl for PianoMainThread<'_> {
     }
 }
 
-impl PianoMainThread<'_> {
+impl<I: Editor> InstrumentMainThread<'_, I> {
     /// One warning line in the host's log, or on stderr without one.
     fn log_warning(&self, message: String) {
-        if message == STRETCH_WARNING && self.warned_missing_b.replace(true) {
+        if self
+            .shared
+            .instrument
+            .notice()
+            .is_some_and(|notice| notice == message)
+            && self.warned_notice.replace(true)
+        {
             return;
         }
         let message = CString::new(message.replace('\0', " ")).unwrap();
@@ -176,20 +195,16 @@ impl PianoMainThread<'_> {
         }
     }
 
-    pub(crate) fn warn_if_stretch_unavailable(&self) {
-        if self.shared.params.stretch_unavailable(self.shared.model) {
-            self.log_warning(STRETCH_WARNING.into());
+    pub(crate) fn warn_if_needed(&self) {
+        if let Some(notice) = self.shared.instrument.notice() {
+            self.log_warning(notice.into());
         }
     }
 
     /// Apply either project state or a preset, with the same worker and host notifications.
     /// A Scala tuning that does not parse refuses the whole snapshot, before anything changes.
-    pub(crate) fn apply_snapshot(
-        &self,
-        snapshot: &Snapshot,
-    ) -> Result<crate::presets::ApplyReport, String> {
-        let (report, warnings) =
-            crate::presets::apply_snapshot(&self.shared.params, self.shared.model, snapshot)?;
+    pub(crate) fn apply_snapshot(&self, snapshot: &Snapshot) -> Result<ApplyReport, String> {
+        let (report, warnings) = self.shared.instrument.apply(snapshot)?;
         for warning in warnings {
             self.log_warning(warning);
         }
@@ -201,6 +216,11 @@ impl PianoMainThread<'_> {
         }
         Ok(report)
     }
+}
+fn state_error<I: Instrument>(error: impl std::fmt::Display) -> PluginError {
+    let message = format!("{}: state not loaded: {error}", plugin_name::<I>());
+    eprintln!("{message}");
+    std::io::Error::new(std::io::ErrorKind::InvalidData, message).into()
 }
 #[cfg(test)]
 mod tests {
@@ -232,18 +252,24 @@ mod tests {
     }
     use super::*;
     use clack_plugin::events::io::{EventBuffer, OutputEventBuffer, TryPushError};
+    use instruments_piano::{Piano, dsp::Settings, params::*};
 
     #[test]
     fn sustain_and_a4_gui_edits_send_clap_gestures_and_reach_the_worker() {
-        let params = SharedParams::default();
+        let piano = Piano::new().unwrap();
+        let params = piano.params();
         for (index, id, value) in [(SUSTAIN, SUSTAIN_ID, 2.0), (A4, A4_ID, 450.0)] {
             let cell = &params.store.cells()[index];
             assert!(cell.set_gesture(true));
             cell.set_from_gui(value);
             let mut events = EventBuffer::new();
-            params.emit_gui_changes(&mut events.as_output(), |_| panic!("unexpected Gain"));
+            emit_gui_changes(&piano, &mut events.as_output(), |_| {
+                panic!("unexpected Gain")
+            });
             assert!(cell.set_gesture(false));
-            params.emit_gui_changes(&mut events.as_output(), |_| panic!("unexpected Gain"));
+            emit_gui_changes(&piano, &mut events.as_output(), |_| {
+                panic!("unexpected Gain")
+            });
             let id = ClapId::new(id);
             let mut events = events.iter();
             assert_eq!(
@@ -301,10 +327,11 @@ mod tests {
             }
         }
 
-        let params = SharedParams::default();
+        let piano = Piano::new().unwrap();
+        let params = piano.params();
         params.store.cells()[A4].set_from_gui(450.0);
-        let mut output = LoadDuringPush(&params);
-        params.emit_gui_changes(&mut OutputEvents::from_buffer(&mut output), |_| {});
+        let mut output = LoadDuringPush(params);
+        emit_gui_changes(&piano, &mut OutputEvents::from_buffer(&mut output), |_| {});
         assert_eq!(params.store.cells()[A4].applied_value(), 435.0);
         assert_eq!(params.recompute.settings().a4_hz, 435.0);
     }

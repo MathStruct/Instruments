@@ -11,8 +11,8 @@ use instruments_piano::dsp::Settings;
 
 use super::palette::Palette;
 use super::request_flush;
-use crate::params::{SharedParams, TUNING};
-use crate::tuning::{self, ScalaView};
+use instruments_piano::params::{SharedParams, TUNING};
+use instruments_piano::tuning::{self, ScalaView};
 
 const NONE: &str = "None";
 const DEFAULT_MAPPING: &str = "Default";

@@ -9,10 +9,12 @@ pub mod tuning;
 
 pub use dsp::PianoEngine;
 
-/// A pedal controller's value as travel 0…1.
-pub fn travel(value: u8) -> f32 {
-    f32::from(value.min(127)) / 127.0
-}
+mod instrument;
+pub use instrument::Piano;
+pub use instruments_instrument::travel;
+
+pub const PRESET_FORMAT: instruments_params::PresetFormat =
+    <Piano as instruments_instrument::Instrument>::INFO.preset_format();
 
 /// The *Velocity curve* `c` (%) and *Hardest touch* `H` (MIDI) applied to a note-on velocity
 /// `x` in 0..1: `min(1, x · 127 / H)^γ` with `γ = 4^(−c/100)` (T-018 D2, T-050 D2). At the

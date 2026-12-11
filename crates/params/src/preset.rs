@@ -9,8 +9,19 @@ use crate::{
     note_name, parse_note,
 };
 
-const FORMAT: &str = "instruments-piano-preset";
 const VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug)]
+pub struct PresetFormat {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+impl PresetFormat {
+    fn tag(self) -> String {
+        format!("instruments-{}-preset", self.id)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PresetMetadata {
@@ -21,10 +32,15 @@ pub struct PresetMetadata {
 
 #[derive(Debug)]
 pub enum PresetError {
-    TooLarge,
+    TooLarge(&'static str),
     /// A Scala file or name in `[tuning]` exceeds [`TuningFiles`]'s limits.
     TuningTooLarge,
-    UnsupportedFormat,
+    UnsupportedFormat(&'static str),
+    WrongFormat {
+        name: &'static str,
+        expected: String,
+        actual: String,
+    },
     Decode(toml::de::Error),
     Encode(toml::ser::Error),
 }
@@ -32,13 +48,21 @@ pub enum PresetError {
 impl fmt::Display for PresetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TooLarge => f.write_str("Instruments Piano preset exceeds 64 KiB"),
+            Self::TooLarge(name) => write!(f, "Instruments {name} preset exceeds 64 KiB"),
             Self::TuningTooLarge => {
                 f.write_str("Scala file in the preset exceeds 16 KiB or its name 255 bytes")
             }
-            Self::UnsupportedFormat => {
-                f.write_str("Unsupported Instruments Piano preset format or version")
+            Self::UnsupportedFormat(name) => {
+                write!(f, "Unsupported Instruments {name} preset format or version")
             }
+            Self::WrongFormat {
+                name,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "Unsupported Instruments {name} preset format {actual:?}; expected {expected:?}"
+            ),
             Self::Decode(error) => error.fmt(f),
             Self::Encode(error) => error.fmt(f),
         }
@@ -107,17 +131,32 @@ impl Snapshot {
     /// come back as [`NoteRecord::UNKNOWN_NOTE`] and [`NoteRecord::UNKNOWN_FIELD`] records, so
     /// that the plugin can report them.
     pub fn from_preset(
+        format: PresetFormat,
         limits: EditLimits,
         text: &str,
         fields: ParamTable,
         string_fields: ParamTable,
     ) -> Result<(Self, PresetMetadata), PresetError> {
         if text.len() > Self::MAX_PRESET_BYTES {
-            return Err(PresetError::TooLarge);
+            return Err(PresetError::TooLarge(format.name));
         }
         let file: PresetFile = toml::from_str(text).map_err(PresetError::Decode)?;
-        if file.format != FORMAT || file.format_version != VERSION {
-            return Err(PresetError::UnsupportedFormat);
+        let expected = format.tag();
+        if file.format != expected
+            && file
+                .format
+                .strip_prefix("instruments-")
+                .and_then(|tag| tag.strip_suffix("-preset"))
+                .is_some_and(|id| !id.is_empty())
+        {
+            return Err(PresetError::WrongFormat {
+                name: format.name,
+                expected,
+                actual: file.format,
+            });
+        }
+        if file.format != expected || file.format_version != VERSION {
+            return Err(PresetError::UnsupportedFormat(format.name));
         }
         if file.tuning.as_ref().is_some_and(|t| !t.is_within_limits()) {
             return Err(PresetError::TuningTooLarge);
@@ -150,7 +189,7 @@ impl Snapshot {
             }
         }
         if notes.len() > usize::from(limits.note_records) {
-            return Err(PresetError::TooLarge);
+            return Err(PresetError::TooLarge(format.name));
         }
         let mut strings = Vec::new();
         for (key, value) in &file.strings {
@@ -188,7 +227,7 @@ impl Snapshot {
             }
         }
         if strings.len() > usize::from(limits.string_records) {
-            return Err(PresetError::TooLarge);
+            return Err(PresetError::TooLarge(format.name));
         }
         strings.sort_by_key(|r| (r.midi, r.string, r.field));
         notes.sort_by_key(|note| (note.midi, note.field));
@@ -209,6 +248,7 @@ impl Snapshot {
     /// per-note edits under `[notes.<name>]` with the field keys of `fields`.
     pub fn to_preset(
         &self,
+        format: PresetFormat,
         limits: EditLimits,
         metadata: &PresetMetadata,
         table: ParamTable,
@@ -216,7 +256,7 @@ impl Snapshot {
         string_fields: ParamTable,
     ) -> Result<String, PresetError> {
         let header = PresetFile {
-            format: FORMAT.into(),
+            format: format.tag(),
             format_version: VERSION,
             preset: metadata.clone(),
             model: self.model.clone(),
@@ -276,7 +316,7 @@ impl Snapshot {
             write_field(&mut text, string_fields, note.field, note.value);
         }
         if text.len() > Self::MAX_PRESET_BYTES {
-            return Err(PresetError::TooLarge);
+            return Err(PresetError::TooLarge(format.name));
         }
         Ok(text)
     }

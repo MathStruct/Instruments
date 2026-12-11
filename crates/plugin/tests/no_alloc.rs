@@ -120,7 +120,7 @@ fn settings_io_without_allocating(physical: bool) {
         ..Snapshot::default()
     }
     .to_preset(
-        EDIT_LIMITS,
+        instruments_piano::PRESET_FORMAT, EDIT_LIMITS,
         &metadata,
         ParamTable::new(&[]),
         testing::NOTE_FIELDS,

@@ -176,6 +176,7 @@ fn string(midi: u8, string: u8, field: u16, value: f32) -> StringRecord {
 fn preset_text(snapshot: &Snapshot, meta: &PresetMetadata) -> String {
     snapshot
         .to_preset(
+            instruments_piano::PRESET_FORMAT,
             EDIT_LIMITS,
             meta,
             ParamTable::new(&[]),
@@ -205,7 +206,8 @@ fn load_state(plugin: &mut PluginInstance<Host>, bytes: &[u8]) {
 
 /// The saved state without the project-only `EDIT` section (theme, editor size; D1).
 fn comparable(bytes: &[u8]) -> Snapshot {
-    let mut snapshot = Snapshot::from_state(EDIT_LIMITS, bytes, &[]).unwrap();
+    let mut snapshot =
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(bytes), &[]).unwrap();
     snapshot.theme = Theme::System;
     snapshot.editor_size = None;
     snapshot
@@ -525,6 +527,7 @@ fn write_preset_file_creates_parents_and_leaves_only_the_file() {
     );
     assert!(text.contains("format_version = 1"), "{text}");
     let (read, read_meta) = Snapshot::from_preset(
+        instruments_piano::PRESET_FORMAT,
         EDIT_LIMITS,
         &text,
         testing::NOTE_FIELDS,

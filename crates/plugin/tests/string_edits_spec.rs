@@ -68,7 +68,7 @@ fn load_strings_and_warnings(saved: &[u8]) -> (Vec<StringRecord>, Vec<(LogSeveri
     state.load(&handle, &mut saved.to_vec().as_slice()).unwrap();
     let mut after = Vec::new();
     state.save(&handle, &mut after).unwrap();
-    let strings = Snapshot::from_state(EDIT_LIMITS, &after, &[])
+    let strings = Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after), &[])
         .unwrap()
         .strings;
     let warnings = string_edit_warnings(&plugin);
@@ -193,7 +193,7 @@ fn measured_modal_drops_all_string_records_and_warns() {
     let mut after = Vec::new();
     state.save(&handle, &mut after).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &after, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after), &[])
             .unwrap()
             .strings,
         []
@@ -217,6 +217,7 @@ fn measured_modal_drops_string_records_from_a_preset() {
     };
     let text = with
         .to_preset(
+            instruments_piano::PRESET_FORMAT,
             EDIT_LIMITS,
             &PresetMetadata {
                 name: "Voiced".into(),
@@ -228,8 +229,14 @@ fn measured_modal_drops_string_records_from_a_preset() {
             string_fields,
         )
         .unwrap();
-    let (preset, _) =
-        Snapshot::from_preset(EDIT_LIMITS, &text, note_fields, string_fields).unwrap();
+    let (preset, _) = Snapshot::from_preset(
+        instruments_piano::PRESET_FORMAT,
+        EDIT_LIMITS,
+        &text,
+        note_fields,
+        string_fields,
+    )
+    .unwrap();
     let saved = preset.to_state(EDIT_LIMITS).unwrap();
 
     let (_entry, mut plugin) = load();
@@ -239,7 +246,7 @@ fn measured_modal_drops_string_records_from_a_preset() {
     let mut after = Vec::new();
     state.save(&handle, &mut after).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &after, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after), &[])
             .unwrap()
             .strings,
         []
@@ -291,7 +298,7 @@ fn physical_clamps_and_drops_and_warns_once() {
     let mut after = Vec::new();
     state.save(&handle, &mut after).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &after, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after), &[])
             .unwrap()
             .strings,
         [rec(60, 0, DETUNE, 100.0)]
@@ -350,7 +357,7 @@ fn loading_without_string_records_clears_them() {
     let mut after_with = Vec::new();
     state.save(&handle, &mut after_with).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &after_with, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after_with), &[])
             .unwrap()
             .strings,
         [rec(60, 1, DETUNE, 5.0), rec(60, 2, SUSTAIN, 2.0)]
@@ -359,7 +366,7 @@ fn loading_without_string_records_clears_them() {
     let mut after_without = Vec::new();
     state.save(&handle, &mut after_without).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &after_without, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after_without), &[])
             .unwrap()
             .strings,
         []
@@ -381,7 +388,7 @@ fn a_string_edit_of_the_last_instance_is_kept_and_changes_only_its_note() {
         let mut bytes = Vec::new();
         state.save(&handle, &mut bytes).unwrap();
         assert_eq!(
-            Snapshot::from_state(EDIT_LIMITS, &bytes, &[])
+            Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&bytes), &[])
                 .unwrap()
                 .strings,
             [rec(60, 1, DETUNE, 30.0)]
@@ -409,6 +416,7 @@ fn physical_file_preset_and_state_restore_the_same_strings() {
     };
     let text = snapshot
         .to_preset(
+            instruments_piano::PRESET_FORMAT,
             EDIT_LIMITS,
             &PresetMetadata {
                 name: "Strings".into(),
@@ -436,7 +444,7 @@ fn physical_file_preset_and_state_restore_the_same_strings() {
     let mut preset_bytes = Vec::new();
     state.save(&handle, &mut preset_bytes).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &preset_bytes, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&preset_bytes), &[])
             .unwrap()
             .strings,
         snapshot.strings

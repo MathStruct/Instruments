@@ -154,7 +154,7 @@ fn a_project_keeps_its_note_edits_and_a_load_replaces_them() {
     state.load(&handle, &mut saved.as_slice()).unwrap();
     let mut after = Vec::new();
     state.save(&handle, &mut after).unwrap();
-    let snapshot = Snapshot::from_state(EDIT_LIMITS, &after, &[]).unwrap();
+    let snapshot = Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after), &[]).unwrap();
     assert_eq!(snapshot.notes, [note(21, 4, 2.0), note(60, LEVEL, 6.0)]);
     // loading a state without edits removes them (D6)
     state.load(&handle, &mut before.as_slice()).unwrap();
@@ -183,7 +183,7 @@ fn values_are_clamped_and_records_that_name_nothing_are_dropped_and_reported() {
     let mut after = Vec::new();
     state.save(&handle, &mut after).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &after, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after), &[])
             .unwrap()
             .notes,
         [note(60, TUNE, 100.0)]
@@ -211,7 +211,7 @@ fn another_model_keeps_the_edits_and_reports_them() {
     let mut after = Vec::new();
     state.save(&handle, &mut after).unwrap();
     assert_eq!(
-        Snapshot::from_state(EDIT_LIMITS, &after, &[])
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&after), &[])
             .unwrap()
             .notes,
         [note(60, LEVEL, -3.0)]
@@ -238,6 +238,7 @@ fn presets_carry_note_edits_like_state() {
     };
     let text = with
         .to_preset(
+            instruments_piano::PRESET_FORMAT,
             EDIT_LIMITS,
             &PresetMetadata {
                 name: "Voiced".into(),
@@ -251,6 +252,7 @@ fn presets_carry_note_edits_like_state() {
         .unwrap();
     assert!(text.contains("[notes.C4]\nlevel = 6.0"), "{text}");
     let (read, _) = Snapshot::from_preset(
+        instruments_piano::PRESET_FORMAT,
         EDIT_LIMITS,
         &text,
         fields,

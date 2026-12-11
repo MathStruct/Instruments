@@ -15,7 +15,7 @@ use instruments_piano::dsp::{NoteEdits, NoteField, StringEdits, StringField};
 use super::palette::Palette;
 use super::size::WidthClass;
 use super::{EditorApp, control_sections, eyebrow, pill, slider};
-use crate::params::{
+use instruments_piano::params::{
     NOTE_HELP, STRING_HELP, SharedParams, instrument_index, note_desc, string_desc,
 };
 

@@ -2,7 +2,7 @@
 //! by editable file paths - no OS picker, everything inline and testable headlessly.
 //!
 //! All file I/O, parsing and validation happens here, on the GUI thread (D4): a loaded preset
-//! is queued as a `PendingImport` for `PianoMainThread::on_main_thread`, never applied directly,
+//! is queued as a `PendingImport` for `InstrumentMainThread::on_main_thread`, never applied directly,
 //! and the applied report comes back through `import_feedback` (D5). All text stays within
 //! Latin-1, which the editor's fonts cover.
 
@@ -14,11 +14,12 @@ use clack_plugin::prelude::HostSharedHandle;
 use egui::{RichText, Ui};
 use instruments_params::{PresetMetadata, Snapshot};
 use instruments_piano::model_file::PianoModelV8;
+use instruments_piano::presets;
 
 use super::palette::Palette;
 use super::size::WidthClass;
-use crate::params::{NOTE_FIELDS, STRING_FIELDS, SharedParams};
 use crate::{ImportFeedback, PendingImport, PresetOrigin};
+use instruments_piano::params::{NOTE_FIELDS, STRING_FIELDS, SharedParams};
 
 /// The width of a file path or metadata text field: fits a 480-point window and a column of
 /// the 720-point two-column layout.
@@ -43,14 +44,14 @@ pub(super) struct Frame<'a> {
 /// The Presets view's state, kept between frames.
 pub(super) struct PresetsPanel {
     /// The model whose identity exports record and whose string layout imports respect.
-    model: &'static PianoModelV8,
+    model: instruments_params::ModelId,
     /// The user presets directory (the thread-local test override, else the user's own).
     directory: Option<PathBuf>,
     /// The four built-in presets, parsed once (read-only).
-    factory: Vec<crate::presets::FactoryPreset>,
+    factory: Vec<presets::FactoryPreset>,
     /// The `.inpiano` files in `directory`, scanned on the first `show` (T-030 review: `scan`
     /// runs on the host main thread when the editor opens and must not read directories there).
-    user: crate::presets::UserPresetScan,
+    user: presets::UserPresetScan,
     scanned: bool,
     /// The import path field.
     pub(super) import_path: String,
@@ -74,17 +75,17 @@ impl PresetsPanel {
     /// Prepares the panel: factory presets and the feedback already reported (so a reopened
     /// editor does not replay an old banner). The user directory is scanned lazily, on the
     /// first `show` (never the audio or blocked main thread).
-    pub(super) fn scan(
-        model: &'static PianoModelV8,
-        feedback: &Mutex<Option<ImportFeedback>>,
-    ) -> Self {
+    pub(super) fn scan(model: &PianoModelV8, feedback: &Mutex<Option<ImportFeedback>>) -> Self {
         let directory =
-            crate::testing::preset_dir_override().or_else(crate::presets::user_preset_directory);
+            crate::testing::preset_dir_override().or_else(presets::user_preset_directory);
         Self {
-            model,
+            model: instruments_params::ModelId {
+                name: model.manifest().name.clone(),
+                version: model.manifest().model_version.clone(),
+            },
             directory,
-            factory: crate::presets::factory_presets(),
-            user: crate::presets::UserPresetScan::default(),
+            factory: presets::factory_presets(),
+            user: presets::UserPresetScan::default(),
             scanned: false,
             import_path: String::new(),
             export_name: "My Piano".into(),
@@ -181,7 +182,13 @@ impl PresetsPanel {
             }
         }
         if let Some((key, text)) = clicked {
-            match Snapshot::from_preset(EDIT_LIMITS, text, NOTE_FIELDS, STRING_FIELDS) {
+            match Snapshot::from_preset(
+                instruments_piano::PRESET_FORMAT,
+                EDIT_LIMITS,
+                text,
+                NOTE_FIELDS,
+                STRING_FIELDS,
+            ) {
                 Ok((snapshot, metadata)) => self.queue(
                     frame,
                     snapshot,
@@ -259,7 +266,7 @@ impl PresetsPanel {
             });
         }
         if let Some(path) = clicked {
-            match crate::presets::read_preset_file(&path) {
+            match presets::read_preset_file(&path) {
                 Ok((snapshot, metadata)) => self.queue(
                     frame,
                     snapshot,
@@ -342,20 +349,19 @@ impl PresetsPanel {
             self.show_error("Enter the path of a .inpiano file.");
             return;
         }
-        let path =
-            match crate::presets::resolve_user_path(&self.import_path, self.directory.as_deref()) {
-                Ok(path) => path,
-                Err(error) => {
-                    self.show_error(&error);
-                    return;
-                }
-            };
-        let found = crate::presets::read_preset_file(&path)
+        let path = match presets::resolve_user_path(&self.import_path, self.directory.as_deref()) {
+            Ok(path) => path,
+            Err(error) => {
+                self.show_error(&error);
+                return;
+            }
+        };
+        let found = presets::read_preset_file(&path)
             .map(|parsed| (parsed, path.clone()))
             .or_else(|error| {
                 if path.extension().is_none() && !path.exists() {
-                    let with_ext = crate::presets::normalize_preset_path(&path);
-                    crate::presets::read_preset_file(&with_ext).map(|parsed| (parsed, with_ext))
+                    let with_ext = presets::normalize_preset_path(&path);
+                    presets::read_preset_file(&with_ext).map(|parsed| (parsed, with_ext))
                 } else {
                     Err(error)
                 }
@@ -382,7 +388,7 @@ impl PresetsPanel {
     ) {
         self.overwrite = None;
         if let Some(files) = &snapshot.tuning
-            && let Err(error) = crate::tuning::parse(files)
+            && let Err(error) = instruments_piano::tuning::parse(files)
         {
             self.show_error(&error);
             return;
@@ -409,8 +415,8 @@ impl PresetsPanel {
         } else {
             self.export_path.clone()
         };
-        let path = crate::presets::resolve_user_path(&raw, self.directory.as_deref())?;
-        Ok(crate::presets::normalize_preset_path(&path))
+        let path = presets::resolve_user_path(&raw, self.directory.as_deref())?;
+        Ok(presets::normalize_preset_path(&path))
     }
 
     /// The normalized export target, asking before an existing file is overwritten (D6).
@@ -438,13 +444,13 @@ impl PresetsPanel {
 
     /// Encodes the current settings and writes them atomically (D1, D6).
     fn write(&mut self, frame: &Frame<'_>, target: &Path) {
-        let snapshot = crate::presets::export_snapshot(frame.params, self.model);
+        let snapshot = presets::export_snapshot_with_id(frame.params, self.model.clone());
         let metadata = PresetMetadata {
             name: self.export_name.trim().to_owned(),
             creator: self.export_creator.trim().to_owned(),
             description: self.export_description.trim().to_owned(),
         };
-        match crate::presets::write_preset_file(target, &snapshot, &metadata) {
+        match presets::write_preset_file(target, &snapshot, &metadata) {
             Ok(()) => {
                 self.notice = Some(latin1(&format!("Saved to {}", target.display())));
                 self.notice_warnings.clear();
@@ -457,7 +463,7 @@ impl PresetsPanel {
     /// The default export target of the current name: `<directory>/<slug>.inpiano`.
     fn auto_path(&self) -> String {
         let directory = self.directory.as_deref().unwrap_or(Path::new(""));
-        crate::presets::default_export_path(directory, &self.export_name)
+        presets::default_export_path(directory, &self.export_name)
             .display()
             .to_string()
     }
@@ -468,7 +474,7 @@ impl PresetsPanel {
         self.user = self
             .directory
             .as_deref()
-            .map(crate::presets::list_user_presets)
+            .map(presets::list_user_presets)
             .unwrap_or_default();
     }
 
@@ -498,7 +504,7 @@ impl PresetsPanel {
 
 /// Everything the editor draws stays within Latin-1, which its fonts cover (Spec 003).
 fn latin1(text: &str) -> String {
-    crate::presets::latin1(text)
+    presets::latin1(text)
 }
 
 /// `text` cut to at most `max` characters, with `...` in place of the cut tail.

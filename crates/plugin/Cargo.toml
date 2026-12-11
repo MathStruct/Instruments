@@ -1,6 +1,6 @@
 [package]
 name = "instruments-plugin"
-description = "Instruments Piano: CLAP plugin playing the modal piano engine"
+description = "Instruments CLAP plugin"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+instruments-instrument.workspace = true
 instruments-piano.workspace = true
 instruments-dsp = { workspace = true }
 instruments-params = { workspace = true }
