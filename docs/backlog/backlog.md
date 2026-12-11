@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-070**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-071**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -13,7 +13,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-platform|Platform (shared by all instruments)]]
 
-- **T-017** Zero-latency partitioned convolution (for T-058's soundboard stage; the measured model does not need it, T-012) — after T-003
+- **T-017** Zero-latency partitioned convolution (T-058 chose a modal board, so no task needs it yet; wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
 - **T-021** CI: remaining gates (`clap-validator`, `cargo deny`, benchmarks, Nix) — after T-003, T-004 (*in progress*)
 - **T-023** Packaging and releases — after T-009
 - **T-026** Standalone app (`cpal`, `midir`) — after T-025, T-008
@@ -23,7 +23,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-No open task. Finished: [[done|Done]].
+- **T-070** Spike: the turned-down model alternatives as selectable variants (engine and renders), scored with T-022/T-066; first the ablations and the convolution soundboard — after T-067, T-061; the convolution after T-017
 
 ## [[backlog-electric-piano|Electric piano]]
 

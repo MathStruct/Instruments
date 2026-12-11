@@ -18,6 +18,8 @@ title: "Status — handover: what was last done and what comes next"
 
 **T-026** (standalone app, `cpal`/`midir`; unlocks T-028's Pi audio and T-055 part B). Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`.
 
+Also open: **[[t-070-model-variants-and-selector|T-070]]** (spike, written 2026-12-11 at the maintainer's request): the turned-down model alternatives as selectable variants, scored; **D1–D6 wait for the maintainer** before any code. T-017's backlog row now says T-058 no longer needs it.
+
 - **Read for that (T-026):** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]], [[t-024-multithreading-across-keys|T-024]] (*Result*: worker priority), [[t-028-raspberry-pi-3|T-028]].
 
 ## Hints for the next session
