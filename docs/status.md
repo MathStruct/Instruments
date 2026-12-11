@@ -8,11 +8,11 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-063-parametric-attack|T-063]] done** (model `salamander-c5` 2026-12-07-r2, **format v5**): the knock and ring after the strike as noise in 28 third-octave bands, a power envelope per sampled key, layer and mic over 0.5 s (10 ms steps), fitted from T-012's residual; engine `dsp::piano::attack::AttackBank` (shared filterbank, one voice per key, allocation-free). Treble 0–0.3 s error 9.3 → 4.2 dB (6.1 between sampled keys, recorded sample 5.2); elsewhere ±0.1 dB. Test side effects (on the page): tuning tolerance 2 cents, restrike/click tests on a model without attack, worker-latency test best of 3. The attack's cost on the Pi is not measured yet. Still open from T-062: the soft pedal's strike level (depth 9 gives 8.3 dB on C4).
+**[[t-064-pipe-organ-series|T-064]] done** (docs only, at the maintainer's request): the pipe organ's explanatory series, [[pipe-organ-00-overview|Pipe organ 00]]–14 in `docs/pipe-organ/`, mirroring the piano series (air column, waveguide, losses, flue jet, speech and voicing, reeds, ranks and scaling, wind system, coupled pipes, action and swell, placement and room, fitting, real time, cost). Planning material: the questions for the organ spec are on page 00; no organ dataset is chosen or licence-checked; page 14's costs are estimates. T-033 itself still waits for the piano. Before that: the piano's last task was [[t-063-parametric-attack|T-063]] (parametric attack, format v5); the soft pedal's strike level from T-062 is still open (depth 9 gives 8.3 dB on C4).
 
 ## Next task
 
-No task is asked for. Unblocked: T-056, T-057 (mechanical noises; the attack's noise bank could carry them), T-058 (physical strings, format v6, the modal board from T-012), T-051, T-030. Worth doing soon: measure the attack bank on the Pi (T-028's `pi_passage`).
+No task is asked for. Unblocked: T-056, T-057 (mechanical noises; the attack's noise bank could carry them), T-058 (physical strings, format v6, the modal board from T-012), T-051, T-030. Worth doing soon: measure the attack bank on the Pi (T-028's `pi_passage`). The organ series (T-064) needs no follow-up until T-033 starts.
 
 - **Read for that:** the chosen task's page, [[piano-notes|Piano notes]] for piano tasks. `data/t012/` and `data/t063/` are not in git: refitting the attack needs the T-012 residual run (~4 h) and `t012_analyse.jl` first; the fitted table is committed in `training/results/salamander/t063_attack/`.
 

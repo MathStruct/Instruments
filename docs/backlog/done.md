@@ -54,3 +54,9 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | [[t-012-spike-soundboard-radiation-responses\|T-012]] | Spike (P-005): soundboard radiation responses from Salamander's two mics (residual method) vs a designed modal response: the board is in the per-mic gains already; follow-ups T-062 (fast component, P-007) and T-063 (parametric attack); T-058 gets the modal design | julia, piano | T-006 | done |
 | [[t-062-fast-fourth-component\|T-062]] | A fast fourth component for partials 1–2 (P-007): per-sample fits with the model's rates and beat held, the fast rate smoothed over the keys, kept per key where the tables render better (A2–A3 for partial 1, D#1–F#4 for partial 2); C3's first half second 9.5 → 1.6 dB; model 2026-12-07, S = 4 | julia, piano | T-012 | done |
 | [[t-063-parametric-attack\|T-063]] | Parametric attack (P-005): the knock and ring as noise in 28 third-octave bands, power envelopes per sampled key, layer and mic over 0.5 s from the residual; treble 0–0.3 s error 9.3 → 4.2 dB (recorded sample 5.2); format v5, model 2026-12-07-r2, engine `AttackBank` | julia, rust, piano | T-012, T-062 | done |
+
+## Pipe organ
+
+| Task | What | Area | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| [[t-064-pipe-organ-series\|T-064]] | The pipe organ's explanatory series, pages 00–14 in `docs/pipe-organ/` (air column to quality levels), written ahead of T-033; planning material, questions for the organ spec on page 00 | docs, organ | — | done |
