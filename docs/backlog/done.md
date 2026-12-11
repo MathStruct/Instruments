@@ -18,6 +18,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | [[t-026-standalone-app\|T-026]] | Standalone app `piano-standalone` (`crates/standalone`): `cpal` audio, `midir` MIDI, settings file, callback statistics; `crates/piano-core` shared with the plugin | rust | T-025, T-008 | done |
 | [[t-071-one-plugin-for-all-instruments\|T-071]] | One plugin and one standalone app for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]): `crates/plugin`, `crates/instrument`, `crates/gui`, the piano in `crates/piano`; state envelope; `Instruments.clap`; Julia modules sorted | rust, julia, docs | T-009, T-025, T-026 | done |
 | [[t-023-packaging-and-releases\|T-023]] | Packaging and releases: `cargo xtask package`, a release workflow for Linux (x86_64, aarch64), Windows and macOS (universal) that validates each archive and makes a draft release, `NOTICE` and third-party licences | ci, rust | T-009, T-071 | done |
+| [[t-077-microphone-model\|T-077]] | Differentiable microphone model: geometry, fractional delay, first-order directivity, reflections, bounded capsule colour; Julia (Enzyme) with a synthetic calibration and Rust `instruments_dsp::mic` with golden parity; not wired into the piano | julia, rust, dsp | T-074 | done |
 | [[t-021-ci\|T-021]] | CI runs every gate: `cargo deny`, `clap-validator` and the GUI smoke test on every push; advisories, the Nix build and reported benchmarks weekly | ci | T-003, T-004 | done |
 
 ## Piano

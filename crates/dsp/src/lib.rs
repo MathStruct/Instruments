@@ -14,6 +14,7 @@
 pub mod contact;
 #[allow(unsafe_code)] // FTZ/DAZ control registers, local to this module
 mod ftz;
+pub mod mic;
 pub mod parallel;
 pub mod resample;
 pub mod resonator;

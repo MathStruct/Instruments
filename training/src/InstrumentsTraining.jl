@@ -162,6 +162,8 @@ include("NoteAnalysis.jl")
 include("Datasets.jl")
 include("PerformanceError.jl")
 include("EvalProtocol.jl")
+include("MicModel.jl")
+export MicModel
 
 # One submodule per instrument.
 include("piano/Piano.jl")

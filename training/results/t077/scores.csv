@@ -1,0 +1,9 @@
+metric,error,limit,pass
+level_left_db,6.18976824788557e-6,0.5,true
+level_right_db,1.7494524144705995e-6,0.5,true
+interchannel_level_db,4.44031583341497e-6,0.3,true
+arrival_left_samples,6.032567916225509e-5,0.05,true
+arrival_right_samples,1.2822502358328262e-5,0.05,true
+spectrum_left_db_rms,7.024800810246578e-5,1.0,true
+spectrum_right_db_rms,3.2880969693968694e-5,1.0,true
+position_metres,6.714326637269673e-8,0.01,true

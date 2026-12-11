@@ -14,7 +14,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
 - [[t-076-room-response|T-076]] Differentiable stereo room reverb
-- [[t-077-microphone-model|T-077]] Differentiable microphone position and response
 - **T-017** Zero-latency partitioned convolution (needed for T-076 real-time room convolution and wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)

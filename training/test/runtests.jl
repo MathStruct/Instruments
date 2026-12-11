@@ -116,4 +116,5 @@ end
     include("phantom_spec.jl")
     include("evalprotocol_spec.jl")
     include("physicalfit_spec.jl")
+    include("micmodel.jl")
 end
