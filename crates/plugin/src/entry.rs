@@ -96,4 +96,4 @@ impl PresetDiscoveryFactoryImpl for Presets {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -1,0 +1,332 @@
+//! Piano Play and Edit panels, keyboard dock, and audio-to-editor telemetry.
+
+mod inspector;
+mod keyboard;
+mod tunings;
+mod view;
+
+use std::sync::{Arc, atomic::AtomicU8};
+
+use egui::{RichText, Ui};
+use instruments_gui::{
+    EditorHost, Frame, InstrumentEditor, control_section, control_sections, eyebrow, meter::Meter,
+    palette::Palette, size::WidthClass,
+};
+use instruments_instrument::editor_notes::EditorNotes;
+use instruments_params::ParamCell;
+
+use crate::{
+    Piano, PianoEngine,
+    model_file::PianoModelV8,
+    params::{MTS, SharedParams, is_inactive},
+};
+use view::{EngineView, KeySnapshot};
+
+/// The note selected until the user picks one: C4 (T-046 D6).
+const DEFAULT_SELECTED_NOTE: u8 = 60;
+
+const GROUPS: [&str; 6] = [
+    "Tuning",
+    "Hammer",
+    "Strings",
+    "Soundboard & mics",
+    "Resonance & noises",
+    "Output",
+];
+
+/// Groups on the Edit tab; Play shows them too when the window is wide (T-045 D5). The pedal
+/// settings (T-010) are set up once, not played, and the default Play view has no room left.
+const EDIT_GROUPS: [&str; 3] = ["Microtuning", "Resonance & noises", "Quality"];
+
+/// The Play tab's controls: [`GROUPS`] without the ones on the Edit tab.
+fn play_sections(
+    cells: &[ParamCell],
+) -> impl Iterator<Item = (&'static str, impl Iterator<Item = &ParamCell>)> {
+    control_sections(cells, &GROUPS).filter(|(group, _)| !EDIT_GROUPS.contains(group))
+}
+
+/// Piano telemetry and selections kept for the life of a plugin instance.
+pub struct EditorState {
+    view: EngineView,
+    selected_note: Arc<AtomicU8>,
+    selected_string: AtomicU8,
+}
+
+impl EditorState {
+    pub fn new(model: &PianoModelV8) -> Self {
+        Self {
+            view: EngineView::new(model),
+            selected_note: Arc::new(AtomicU8::new(DEFAULT_SELECTED_NOTE)),
+            selected_string: AtomicU8::new(0),
+        }
+    }
+
+    /// Publishes the latest key and pedal states on the audio thread.
+    pub fn publish(&self, engine: &PianoEngine) {
+        self.view.publish_keys(engine);
+    }
+}
+
+pub struct PianoEditor {
+    params: Arc<SharedParams>,
+    state: Arc<EditorState>,
+    keys: KeySnapshot,
+    title: String,
+    attribution: String,
+    tunings: tunings::TuningsPanel,
+    /// Keyboard, note picker, Audition and the editor's notes (T-046).
+    dock: keyboard::Dock,
+    /// The Edit tab's inspector (T-047).
+    string_counts: Option<[u8; crate::model_file::KEYS]>,
+    inspector: inspector::Inspector,
+}
+
+impl PianoEditor {
+    pub fn new(
+        piano: &Piano,
+        state: Arc<EditorState>,
+        notes: Arc<EditorNotes>,
+        host: Arc<dyn EditorHost>,
+        zoom: u8,
+        scope: u8,
+    ) -> Self {
+        Self::with_params(
+            piano.model(),
+            Arc::clone(piano.params()),
+            state,
+            notes,
+            host,
+            zoom,
+            scope,
+        )
+    }
+
+    fn with_params(
+        model: &PianoModelV8,
+        params: Arc<SharedParams>,
+        state: Arc<EditorState>,
+        notes: Arc<EditorNotes>,
+        host: Arc<dyn EditorHost>,
+        zoom: u8,
+        scope: u8,
+    ) -> Self {
+        let mut dock = keyboard::Dock::new(
+            keyboard::Player::new(notes, host),
+            Arc::clone(&state.selected_note),
+        );
+        dock.set_zoom(keyboard::Zoom::ALL[usize::from(zoom).min(2)]);
+        Self {
+            params,
+            keys: state.view.keys(),
+            state,
+            title: format!("Piano · {}", model.manifest().name),
+            attribution: crate::model::attribution(model),
+            tunings: tunings::TuningsPanel::scan(crate::tuning::tunings_directory()),
+            dock,
+            string_counts: crate::params::string_counts(model),
+            inspector: inspector::Inspector::new(scope),
+        }
+    }
+}
+
+impl InstrumentEditor for PianoEditor {
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn details(&self) -> &str {
+        &self.attribution
+    }
+
+    fn update(&mut self) -> bool {
+        self.keys = self.state.view.keys();
+        self.keys.is_active()
+    }
+
+    fn dock_height(&self) -> f32 {
+        keyboard::DOCK_HEIGHT
+    }
+
+    fn dock(&mut self, ui: &mut Ui, frame: Frame<'_>) {
+        self.dock.show(
+            ui,
+            &self.keys,
+            frame.palette,
+            frame.tab,
+            frame.class == WidthClass::Narrow,
+        );
+    }
+
+    fn release_notes(&mut self) {
+        self.dock.player.release_all();
+    }
+
+    fn play(&mut self, ui: &mut Ui, frame: Frame<'_>) {
+        let Frame {
+            class,
+            palette,
+            host,
+            cells,
+            meters,
+            ..
+        } = frame;
+        egui::ScrollArea::vertical().id_salt("play").show(ui, |ui| {
+            let mut sections = play_sections(cells).peekable();
+            let params = &self.params;
+            let tunings = &mut self.tunings;
+            let mts_following = cells[MTS].value() >= 0.5
+                && params.recompute.external().is_some_and(|s| s.has_master());
+            let has_mapping = params.scala.has_mapping();
+            let enabled = |param: &ParamCell| {
+                let index = cells
+                    .iter()
+                    .position(|cell| std::ptr::eq(cell, param))
+                    .expect("a cell of this store");
+                !is_inactive(index, cells, mts_following, has_mapping)
+            };
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 24.0;
+                let meters_beside = class == WidthClass::Wide;
+                let controls_width = ui.available_width()
+                    - if meters_beside {
+                        METER_COLUMN + 24.0
+                    } else {
+                        0.0
+                    };
+                if class == WidthClass::Narrow {
+                    ui.vertical(|ui| {
+                        ui.set_width(controls_width);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for (group, controls) in sections {
+                            control_section(ui, group, controls, host, palette, &enabled);
+                        }
+                    });
+                } else {
+                    let column_width = (controls_width - 24.0) / 2.0;
+                    ui.vertical(|ui| {
+                        ui.set_width(column_width);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        if sections
+                            .peek()
+                            .is_some_and(|(group, _)| *group == GROUPS[0])
+                            && let Some((group, controls)) = sections.next()
+                        {
+                            control_section(ui, group, controls, host, palette, &enabled);
+                        }
+                        if class == WidthClass::Wide {
+                            for (group, controls) in control_sections(cells, &EDIT_GROUPS) {
+                                control_section(ui, group, controls, host, palette, &|_| true);
+                                // the Scala choosers belong to Microtuning
+                                if group == EDIT_GROUPS[0] {
+                                    tunings.show(ui, params, host, palette);
+                                }
+                            }
+                        }
+                    });
+                    ui.vertical(|ui| {
+                        ui.set_width(column_width);
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        for (group, controls) in sections {
+                            control_section(ui, group, controls, host, palette, &enabled);
+                        }
+                    });
+                }
+                if meters_beside {
+                    ui.vertical(|ui| {
+                        ui.set_width(METER_COLUMN);
+                        ui.add_space(2.0);
+                        meter_caption(ui, palette);
+                        for (meter, channel) in meters.iter_mut().zip(["L", "R"]) {
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(METER_COLUMN, 28.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| meter.show(ui, channel, palette),
+                            );
+                        }
+                    });
+                }
+            });
+            if class != WidthClass::Wide {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    meter_caption(ui, palette);
+                    if class == WidthClass::Standard {
+                        ui.add_space(8.0);
+                        show_meter_pair(ui, meters, palette);
+                    }
+                });
+                if class == WidthClass::Narrow {
+                    ui.horizontal(|ui| show_meter_pair(ui, meters, palette));
+                }
+            }
+        });
+    }
+
+    /// The Edit tab: the inspector (T-047), then microtuning (T-049), which a wide window also
+    /// shows on Play.
+    fn edit(&mut self, ui: &mut Ui, frame: Frame<'_>) {
+        let Frame {
+            class,
+            palette,
+            host,
+            cells,
+            ..
+        } = frame;
+        // The note list scrolls on its own: about as tall as the rows beside it, less in a low
+        // window.
+        let list_height = (ui.available_height() - 64.0).clamp(120.0, 300.0);
+        egui::ScrollArea::vertical().id_salt("edit").show(ui, |ui| {
+            let frame = inspector::Frame {
+                string_counts: self.string_counts.as_ref(),
+                selected_string: &self.state.selected_string,
+                params: &self.params,
+                host,
+                palette,
+                class,
+                list_height,
+            };
+            if let Some(note) = self.inspector.show(ui, &frame, self.dock.selected()) {
+                self.dock.choose(note);
+            }
+            ui.separator();
+            for (group, controls) in control_sections(cells, &EDIT_GROUPS) {
+                control_section(ui, group, controls, host, palette, &|_| true);
+                // the Scala choosers belong to Microtuning
+                if group == EDIT_GROUPS[0] {
+                    self.tunings.show(ui, &self.params, host, palette);
+                }
+            }
+        });
+    }
+}
+
+/// Width of the meter column in the wide layout.
+const METER_COLUMN: f32 = 240.0;
+
+/// The meters' caption: what they measure and their unit.
+fn meter_caption(ui: &mut Ui, palette: Palette) {
+    ui.horizontal(|ui| {
+        ui.label(eyebrow("Output after Gain", palette));
+        ui.label(
+            RichText::new("dBFS")
+                .monospace()
+                .size(10.5)
+                .color(palette.secondary),
+        );
+    });
+}
+
+/// The two meters side by side in the rest of the row.
+fn show_meter_pair(ui: &mut Ui, meters: &mut [Meter; 2], palette: Palette) {
+    let meter_width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+    for (meter, channel) in meters.iter_mut().zip(["L", "R"]) {
+        ui.allocate_ui_with_layout(
+            egui::vec2(meter_width, 28.0),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| meter.show(ui, channel, palette),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,18 +1,18 @@
 //! The dock (Spec 003): pedal slots above the A0–C8 keyboard. Since T-046 the keyboard plays
 //! in Play and selects in Edit, with a note picker, Audition and three zoom steps.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use clack_plugin::prelude::HostSharedHandle;
+use crate::model_file::KEYS;
 use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
-use instruments_piano::model_file::KEYS;
 
-use crate::notes::EditorNotes;
-use crate::view::KeySnapshot;
+use super::view::KeySnapshot;
+use instruments_instrument::editor_notes::EditorNotes;
 
-use super::{Palette, Tab, pill};
+use super::Palette;
+use instruments_gui::{EditorHost, Tab, pill};
 
 const KEY_HEIGHT: f32 = 66.0;
 /// The dock's height with its margins: pedals, keys, labels, the row of note controls.
@@ -265,7 +265,7 @@ pub(super) fn velocity(depth: f32) -> u8 {
 pub(super) use instruments_params::note_name;
 
 pub(super) fn parse_note(text: &str) -> Option<u8> {
-    instruments_params::parse_note(text, instruments_piano::params::EDIT_LIMITS.notes())
+    instruments_params::parse_note(text, crate::params::EDIT_LIMITS.notes())
 }
 
 /// Who in the editor holds a key: the pointer on the keyboard, the Audition button, or the
@@ -281,16 +281,13 @@ pub(super) enum Source {
 /// [`EditorNotes`]; each change asks the host to process (a sleeping plugin wakes up).
 pub(super) struct Player {
     notes: Arc<EditorNotes>,
-    host: Arc<Mutex<Option<HostSharedHandle<'static>>>>,
+    host: Arc<dyn EditorHost>,
     held: [Option<u8>; 3],
     picker_until: Option<Instant>,
 }
 
 impl Player {
-    pub(super) fn new(
-        notes: Arc<EditorNotes>,
-        host: Arc<Mutex<Option<HostSharedHandle<'static>>>>,
-    ) -> Self {
+    pub(super) fn new(notes: Arc<EditorNotes>, host: Arc<dyn EditorHost>) -> Self {
         Self {
             notes,
             host,
@@ -352,9 +349,7 @@ impl Player {
     }
 
     fn wake(&self) {
-        if let Some(host) = self.host.lock().unwrap().as_ref() {
-            host.request_process();
-        }
+        self.host.request_process();
     }
 }
 
@@ -557,7 +552,7 @@ fn small_pill(ui: &mut Ui, label: &str, selected: bool, palette: Palette) -> egu
         egui::Button::new(RichText::new(label).size(12.0).color(text))
             .fill(fill)
             .stroke(Stroke::new(1.0, stroke))
-            .corner_radius(super::PILL)
+            .corner_radius(instruments_gui::palette::PILL)
             .min_size(vec2(36.0, 20.0)),
     )
     .on_hover_text("Keyboard zoom")

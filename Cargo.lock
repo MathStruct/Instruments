@@ -1264,6 +1264,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-gui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "instruments-params",
+]
+
+[[package]]
 name = "instruments-instrument"
 version = "0.1.0"
 dependencies = [
@@ -1293,7 +1301,9 @@ name = "instruments-piano"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "egui",
  "instruments-dsp",
+ "instruments-gui",
  "instruments-instrument",
  "instruments-model-format",
  "instruments-params",
@@ -1318,6 +1328,7 @@ dependencies = [
  "egui",
  "egui-baseview",
  "instruments-dsp",
+ "instruments-gui",
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",

@@ -103,7 +103,7 @@ impl<I: Editor> PluginMainThreadParams for InstrumentMainThread<'_, I> {
 
     /// Parameter changes while the audio processor is not active.
     fn flush(&self, input: &InputEvents, output: &mut OutputEvents) {
-        let instrument = &self.shared.instrument;
+        let instrument = self.shared.instrument.as_ref();
         emit_gui_changes(instrument, output, |_| {});
         for event in input {
             if let Some(CoreEventSpace::ParamValue(event)) = event.as_core_event()

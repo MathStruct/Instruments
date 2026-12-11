@@ -11,7 +11,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 instruments-instrument.workspace = true
-instruments-piano.workspace = true
+instruments-gui.workspace = true
+instruments-piano = { workspace = true, features = ["editor"] }
 instruments-dsp = { workspace = true }
 instruments-params = { workspace = true }
 instruments-tuning = { workspace = true }

@@ -30,12 +30,12 @@ use instruments_instrument::{Instrument, presets::ApplyReport};
 use instruments_params::{Snapshot, Theme};
 
 use audio::InstrumentAudioProcessor;
-pub use gui::model;
-use gui::{Editor, view};
-use gui::{EditorSize, EditorWindow};
+use gui::Editor;
+use gui::{EditorSize, PluginWindow};
+pub use instruments::model;
 pub use instruments::{InstrumentsEntry, PLUGIN_ID, PLUGIN_NAME, PianoEntry};
-use notes::EditorNotes;
-use view::EngineView;
+use instruments_gui::meter::OutputPeaks;
+use instruments_instrument::editor_notes::EditorNotes;
 
 fn plugin_id<I: Instrument>() -> String {
     format!("org.mathstruct.instruments.{}", I::INFO.id)
@@ -99,23 +99,8 @@ impl<I: Editor> DefaultPluginFactory for InstrumentPlugin<I> {
 
     fn new_shared(_host: HostSharedHandle<'_>) -> Result<Self::Shared<'_>, PluginError> {
         let instrument = I::new_for_plugin()?;
-        let editor_notes = Arc::new(EditorNotes::default());
-        testing::created(&editor_notes);
-        let shared = InstrumentShared {
-            pools: Default::default(),
-            active_pool: 0.into(),
-            view: Arc::new(instrument.initial_view()),
-            instrument,
-            theme: Arc::new(AtomicU8::new(Theme::System as u8)),
-            editor_size: Arc::default(),
-            grip_request: Arc::default(),
-            state_dirty: Arc::new(AtomicBool::new(false)),
-            pending_import: Arc::default(),
-            import_feedback: Arc::default(),
-            editor_notes,
-            selected_string: Arc::new(AtomicU8::new(0)),
-            selected_note: Arc::new(AtomicU8::new(gui::DEFAULT_SELECTED_NOTE)),
-        };
+        let shared = InstrumentShared::new(instrument);
+        testing::created(&shared.editor_notes);
         I::connected(&shared);
         Ok(shared)
     }
@@ -159,11 +144,12 @@ pub(crate) struct ImportFeedback {
 }
 
 /// Data shared by all threads of one plugin instance.
-pub(crate) struct InstrumentShared<I> {
+pub(crate) struct InstrumentShared<I: Editor> {
     pools: [std::sync::OnceLock<Arc<ExternalPoolHandle>>; MAX_THREADS],
     active_pool: AtomicU8,
-    instrument: I,
-    view: Arc<EngineView>,
+    instrument: Arc<I>,
+    editor_state: Arc<I::EditorState>,
+    peaks: Arc<OutputPeaks>,
     theme: Arc<AtomicU8>,
     /// The editor's logical size, kept in the project (T-045).
     editor_size: Arc<EditorSize>,
@@ -177,12 +163,29 @@ pub(crate) struct InstrumentShared<I> {
     import_feedback: Arc<Mutex<Option<ImportFeedback>>>,
     /// The keys the editor holds, read by the audio thread (T-046).
     editor_notes: Arc<EditorNotes>,
-    /// The note selected in the editor (MIDI), for this instance's lifetime (T-046 D6).
-    selected_string: Arc<AtomicU8>,
-    selected_note: Arc<AtomicU8>,
 }
 
-impl<I: Instrument> PluginThreadPoolImpl for InstrumentShared<I> {
+impl<I: Editor> InstrumentShared<I> {
+    fn new(instrument: I) -> Self {
+        let editor_notes = Arc::new(EditorNotes::default());
+        Self {
+            pools: Default::default(),
+            active_pool: 0.into(),
+            editor_state: Arc::new(instrument.editor_state()),
+            peaks: Arc::default(),
+            instrument: Arc::new(instrument),
+            theme: Arc::new(AtomicU8::new(Theme::System as u8)),
+            editor_size: Arc::default(),
+            grip_request: Arc::default(),
+            state_dirty: Arc::new(AtomicBool::new(false)),
+            pending_import: Arc::default(),
+            import_feedback: Arc::default(),
+            editor_notes,
+        }
+    }
+}
+
+impl<I: Editor> PluginThreadPoolImpl for InstrumentShared<I> {
     fn exec(&self, task_index: u32) {
         let n = self.active_pool.load(Ordering::Acquire) as usize;
         if n > 0
@@ -192,13 +195,13 @@ impl<I: Instrument> PluginThreadPoolImpl for InstrumentShared<I> {
         }
     }
 }
-impl<I: Instrument> PluginShared<'_> for InstrumentShared<I> {}
+impl<I: Editor> PluginShared<'_> for InstrumentShared<I> {}
 
 /// The main-thread side of one plugin instance.
-pub(crate) struct InstrumentMainThread<'a, I> {
+pub(crate) struct InstrumentMainThread<'a, I: Editor> {
     host: HostMainThreadHandle<'a>,
     shared: &'a InstrumentShared<I>,
-    gui: RefCell<Option<Box<dyn EditorWindow + 'a>>>,
+    gui: RefCell<Option<PluginWindow<'a, I>>>,
     /// Scale factor the host gave through `gui.set_scale` (1.0 until then).
     gui_scale: Cell<f64>,
     /// Exact size in host units for the current resize negotiation or open editor.
@@ -314,7 +317,7 @@ impl<I: Editor> PluginNotePortsImpl for InstrumentMainThread<'_, I> {
 #[doc(hidden)]
 pub mod testing {
     pub use crate::gui::testing::*;
-    use crate::notes::EditorNotes;
+    use instruments_instrument::editor_notes::EditorNotes;
     use std::cell::{Cell, RefCell};
     use std::sync::Arc;
 

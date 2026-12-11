@@ -7,7 +7,7 @@ use std::ops::RangeInclusive;
 
 use egui::{Key, Rect, Response, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use super::SLIDER_WIDTH;
+use super::controls::SLIDER_WIDTH;
 use super::palette::Palette;
 
 const HEIGHT: f32 = 20.0;
@@ -15,7 +15,7 @@ const RAIL: f32 = 3.0;
 const KNOB: f32 = 6.5;
 
 /// Position along the rail (0..=1) of `value`; logarithmic when `log` (requires min > 0).
-pub(super) fn position(value: f32, range: &RangeInclusive<f32>, log: bool) -> f32 {
+pub fn position(value: f32, range: &RangeInclusive<f32>, log: bool) -> f32 {
     let (min, max) = (*range.start(), *range.end());
     let t = if log {
         (value / min).ln() / (max / min).ln()
@@ -26,7 +26,7 @@ pub(super) fn position(value: f32, range: &RangeInclusive<f32>, log: bool) -> f3
 }
 
 /// The value at position `t` (0..=1) along the rail.
-pub(super) fn value_at(t: f32, range: &RangeInclusive<f32>, log: bool) -> f32 {
+pub fn value_at(t: f32, range: &RangeInclusive<f32>, log: bool) -> f32 {
     let (min, max) = (*range.start(), *range.end());
     let t = t.clamp(0.0, 1.0);
     let value = if log {
@@ -37,7 +37,7 @@ pub(super) fn value_at(t: f32, range: &RangeInclusive<f32>, log: bool) -> f32 {
     value.clamp(min, max)
 }
 
-pub(super) fn show(
+pub fn show(
     ui: &mut Ui,
     value: &mut f32,
     range: RangeInclusive<f32>,

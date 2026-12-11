@@ -5,6 +5,7 @@ use std::{ffi::CStr, io, path::Path, time::Duration};
 use instruments_dsp::{Processor, parallel::ExternalPoolHandle};
 use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snapshot};
 
+pub mod editor_notes;
 pub mod presets;
 pub mod state;
 

@@ -10,9 +10,10 @@ use instruments_dsp::{Event, Processor, db_to_gain};
 use instruments_instrument::{Engine, travel};
 
 use crate::gui::Editor;
-use crate::notes::{EditorChange, EditorCursor, End, NoteTable};
+use crate::notes::{End, NoteTable};
 use crate::params::emit_gui_changes;
 use crate::{InstrumentMainThread, InstrumentShared, plugin_name};
+use instruments_instrument::editor_notes::{EditorChange, EditorCursor};
 
 /// The audio processor of one plugin instance. Lives on the audio thread between `activate` and
 /// `deactivate`; everything it needs (the instrument engine with its coefficients for the host's
@@ -40,7 +41,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         shared: &'a InstrumentShared<I>,
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
-        let instrument = &shared.instrument;
+        let instrument = shared.instrument.as_ref();
         let mut engine = instrument.engine().map_err(|e| {
             eprintln!("{}: cannot create the engine: {e}", plugin_name::<I>());
             PluginError::Message("Cannot create the instrument engine")
@@ -141,8 +142,8 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         // One load observation per host block, however many segments it was split into.
         self.engine.end_block();
 
-        I::publish_keys(&self.shared.view, &self.engine);
-        self.shared.view.publish_peaks(left, right.as_deref());
+        I::publish_editor_state(&self.shared.editor_state, &self.engine);
+        self.shared.peaks.publish_peaks(left, right.as_deref());
 
         if changes.gain {
             self.shared.instrument.store().cells()[I::GAIN]
@@ -170,13 +171,13 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
     fn stop_processing(&mut self) {
         self.engine.event(Event::AllNotesOff);
         self.notes.clear();
-        I::publish_keys(&self.shared.view, &self.engine);
+        I::publish_editor_state(&self.shared.editor_state, &self.engine);
     }
 
     fn reset(&mut self) {
         self.engine.reset();
         self.notes.clear();
-        I::publish_keys(&self.shared.view, &self.engine);
+        I::publish_editor_state(&self.shared.editor_state, &self.engine);
     }
 }
 
@@ -200,7 +201,7 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
 
     /// Takes each host flag and snapshots its epoch before applying input automation.
     fn sync_params(&mut self, output: &mut OutputEvents) {
-        let instrument = &self.shared.instrument;
+        let instrument = self.shared.instrument.as_ref();
         for (index, cell) in instrument.store().cells().iter().enumerate() {
             let (changed, since) = cell.take_host_change();
             if changed && index == I::GAIN {
@@ -298,7 +299,7 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                         self.apply_gain(value);
                         changes.gain = true;
                     } else {
-                        let instrument = &self.shared.instrument;
+                        let instrument = self.shared.instrument.as_ref();
                         instrument.store().cells()[index]
                             .publish_from_audio(value, self.epochs[index]);
                         instrument.param_changed(index);

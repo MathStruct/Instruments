@@ -4,20 +4,18 @@
 //! restore on Escape.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
-use clack_plugin::prelude::HostSharedHandle;
+use crate::dsp::{NoteEdits, NoteField, StringEdits, StringField};
 use egui::{RichText, Ui, vec2};
 use instruments_params::{ParamCell, ParamDesc, note_name};
-use instruments_piano::dsp::{NoteEdits, NoteField, StringEdits, StringField};
 
-use super::palette::Palette;
-use super::size::WidthClass;
-use super::{EditorApp, control_sections, eyebrow, pill, slider};
-use instruments_piano::params::{
+use crate::params::{
     NOTE_HELP, STRING_HELP, SharedParams, instrument_index, note_desc, string_desc,
 };
+use instruments_gui::palette::Palette;
+use instruments_gui::size::WidthClass;
+use instruments_gui::{EditorHost, control_section, control_sections, eyebrow, pill, slider};
 
 /// The parameter groups of the Instrument scope (D3).
 pub(super) const INSTRUMENT_GROUPS: [&str; 2] = ["Strings", "Voicing"];
@@ -60,19 +58,18 @@ pub(super) struct Inspector {
 pub(super) struct Frame<'a> {
     pub params: &'a SharedParams,
     pub selected_string: &'a AtomicU8,
-    pub string_counts: Option<&'a [u8; instruments_piano::model_file::KEYS]>,
-    pub host: &'a Mutex<Option<HostSharedHandle<'static>>>,
-    pub state_dirty: &'a AtomicBool,
+    pub string_counts: Option<&'a [u8; crate::model_file::KEYS]>,
+    pub host: &'a dyn EditorHost,
     pub palette: Palette,
     pub class: WidthClass,
     /// Height for the note list, so that it scrolls on its own.
     pub list_height: f32,
 }
 
-impl Default for Inspector {
-    fn default() -> Self {
+impl Inspector {
+    pub(super) fn new(scope: u8) -> Self {
         Self {
-            scope: match crate::testing::editor_scope() {
+            scope: match scope {
                 0 => Scope::Instrument,
                 2 => Scope::String,
                 _ => Scope::Note,
@@ -185,7 +182,7 @@ impl Inspector {
                 continue;
             }
             shown = true;
-            EditorApp::control_section(ui, group, controls, frame.host, frame.palette, &|_| true);
+            control_section(ui, group, controls, frame.host, frame.palette, &|_| true);
         }
         if !shown {
             ui.label(
@@ -259,8 +256,7 @@ impl Inspector {
             return None;
         };
         let note = note.clamp(LOWEST, HIGHEST);
-        let n =
-            counts[usize::from(note - LOWEST)].clamp(1, instruments_piano::dsp::MAX_STRINGS as u8);
+        let n = counts[usize::from(note - LOWEST)].clamp(1, crate::dsp::MAX_STRINGS as u8);
         let mut string = frame.selected_string.load(Ordering::Relaxed).min(n - 1);
         let mut edits = frame.params.recompute.string_edits();
         let before = edits.clone();
@@ -296,7 +292,8 @@ impl Inspector {
                     if ui
                         .add_enabled(
                             edits.count(note, string) > 0,
-                            egui::Button::new("Reset string").corner_radius(super::PILL),
+                            egui::Button::new("Reset string")
+                                .corner_radius(instruments_gui::palette::PILL),
                         )
                         .on_hover_text("Remove every edit of this string")
                         .clicked()
@@ -311,7 +308,7 @@ impl Inspector {
                             .add_enabled(
                                 edits.count_note(note) > 0,
                                 egui::Button::new("Reset note's strings")
-                                    .corner_radius(super::PILL),
+                                    .corner_radius(instruments_gui::palette::PILL),
                             )
                             .on_hover_text("Remove the string edits of every string on this note")
                             .clicked()
@@ -332,7 +329,8 @@ impl Inspector {
                     } else if ui
                         .add_enabled(
                             !edits.is_empty(),
-                            egui::Button::new("Reset all strings").corner_radius(super::PILL),
+                            egui::Button::new("Reset all strings")
+                                .corner_radius(instruments_gui::palette::PILL),
                         )
                         .on_hover_text("Remove the string edits of every note (asks first)")
                         .clicked()
@@ -473,7 +471,7 @@ impl Inspector {
                     egui::Button::new(RichText::new(text).monospace().size(12.0).color(colour))
                         .fill(fill)
                         .stroke(egui::Stroke::NONE)
-                        .corner_radius(super::PILL);
+                        .corner_radius(instruments_gui::palette::PILL);
                 if ui
                     .add_sized(vec2(LIST_WIDTH - 12.0, ROW_HEIGHT), button)
                     .clicked()
@@ -504,7 +502,7 @@ impl Inspector {
             if ui
                 .add_enabled(
                     count > 0,
-                    egui::Button::new("Reset note").corner_radius(super::PILL),
+                    egui::Button::new("Reset note").corner_radius(instruments_gui::palette::PILL),
                 )
                 .on_hover_text("Remove every edit of this note")
                 .clicked()
@@ -525,7 +523,8 @@ impl Inspector {
             } else if ui
                 .add_enabled(
                     !edits.is_empty(),
-                    egui::Button::new("Reset all notes").corner_radius(super::PILL),
+                    egui::Button::new("Reset all notes")
+                        .corner_radius(instruments_gui::palette::PILL),
                 )
                 .on_hover_text("Remove the edits of every note (asks first)")
                 .clicked()
@@ -717,7 +716,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
         }
         if overridden
             && ui
-                .add(egui::Button::new("Reset").corner_radius(super::PILL))
+                .add(egui::Button::new("Reset").corner_radius(instruments_gui::palette::PILL))
                 .on_hover_text("Remove this edit; inherit again")
                 .clicked()
         {
@@ -751,10 +750,7 @@ fn source_line(ui: &mut Ui, palette: Palette, scope: &str, source: String) {
 
 impl Frame<'_> {
     fn changed(&self) {
-        self.state_dirty.store(true, Ordering::Release);
-        if let Some(host) = self.host.lock().unwrap().as_ref() {
-            host.request_callback();
-        }
+        self.host.mark_dirty();
     }
 }
 

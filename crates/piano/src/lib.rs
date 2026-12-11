@@ -82,3 +82,6 @@ mod tests {
         assert!(close(shape_velocity(52.0 / 127.0, 0.0, 104.0), 0.5));
     }
 }
+
+#[cfg(feature = "editor")]
+pub mod editor;

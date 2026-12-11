@@ -6,20 +6,15 @@
 //! and the applied report comes back through `import_feedback` (D5). All text stays within
 //! Latin-1, which the editor's fonts cover.
 
-use instruments_piano::params::EDIT_LIMITS;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use clack_plugin::prelude::HostSharedHandle;
 use egui::{RichText, Ui};
 use instruments_params::{PresetMetadata, Snapshot};
-use instruments_piano::model_file::PianoModelV8;
-use instruments_piano::presets;
 
-use super::palette::Palette;
-use super::size::WidthClass;
 use crate::{ImportFeedback, PendingImport, PresetOrigin};
-use instruments_piano::params::{NOTE_FIELDS, STRING_FIELDS, SharedParams};
+use instruments_gui::{EditorHost, eyebrow, finish_gestures, palette::Palette, size::WidthClass};
+use instruments_instrument::{Instrument, presets};
 
 /// The width of a file path or metadata text field: fits a 480-point window and a column of
 /// the 720-point two-column layout.
@@ -32,9 +27,9 @@ const LABEL_MAX_CHARS: usize = 64;
 const ERROR_MAX_CHARS: usize = 160;
 
 /// The context the Presets view needs for one frame.
-pub(super) struct Frame<'a> {
-    pub params: &'a SharedParams,
-    pub host: &'a Mutex<Option<HostSharedHandle<'static>>>,
+pub(super) struct Frame<'a, I> {
+    pub instrument: &'a I,
+    pub host: &'a dyn EditorHost,
     pub pending: &'a Mutex<Option<PendingImport>>,
     pub feedback: &'a Mutex<Option<ImportFeedback>>,
     pub palette: Palette,
@@ -42,14 +37,13 @@ pub(super) struct Frame<'a> {
 }
 
 /// The Presets view's state, kept between frames.
-pub(super) struct PresetsPanel {
-    /// The model whose identity exports record and whose string layout imports respect.
-    model: instruments_params::ModelId,
+pub(super) struct PresetsPanel<I> {
+    instrument: std::marker::PhantomData<I>,
     /// The user presets directory (the thread-local test override, else the user's own).
     directory: Option<PathBuf>,
-    /// The four built-in presets, parsed once (read-only).
+    /// The built-in presets, parsed once (read-only).
     factory: Vec<presets::FactoryPreset>,
-    /// The `.inpiano` files in `directory`, scanned on the first `show` (T-030 review: `scan`
+    /// The preset files in `directory`, scanned on the first `show` (T-030 review: `scan`
     /// runs on the host main thread when the editor opens and must not read directories there).
     user: presets::UserPresetScan,
     scanned: bool,
@@ -71,24 +65,21 @@ pub(super) struct PresetsPanel {
     feedback_seq: Option<u64>,
 }
 
-impl PresetsPanel {
+impl<I: Instrument> PresetsPanel<I> {
     /// Prepares the panel: factory presets and the feedback already reported (so a reopened
     /// editor does not replay an old banner). The user directory is scanned lazily, on the
     /// first `show` (never the audio or blocked main thread).
-    pub(super) fn scan(model: &PianoModelV8, feedback: &Mutex<Option<ImportFeedback>>) -> Self {
-        let directory =
-            crate::testing::preset_dir_override().or_else(presets::user_preset_directory);
+    pub(super) fn scan(feedback: &Mutex<Option<ImportFeedback>>) -> Self {
+        let directory = crate::testing::preset_dir_override()
+            .or_else(|| presets::user_preset_directory(&I::INFO));
         Self {
-            model: instruments_params::ModelId {
-                name: model.manifest().name.clone(),
-                version: model.manifest().model_version.clone(),
-            },
+            instrument: std::marker::PhantomData,
             directory,
-            factory: presets::factory_presets(),
+            factory: presets::factory_presets::<I>(),
             user: presets::UserPresetScan::default(),
             scanned: false,
             import_path: String::new(),
-            export_name: "My Piano".into(),
+            export_name: format!("My {}", I::INFO.name),
             export_creator: String::new(),
             export_description: String::new(),
             export_path: String::new(),
@@ -100,7 +91,7 @@ impl PresetsPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, frame: &Frame<'_>) {
+    pub(super) fn show(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
         self.poll_feedback(frame.feedback);
         if !self.scanned {
             self.rescan();
@@ -164,8 +155,8 @@ impl PresetsPanel {
     }
 
     /// The built-in presets, read-only; a click queues the load.
-    fn factory_section(&mut self, ui: &mut Ui, frame: &Frame<'_>) {
-        ui.label(super::eyebrow("Factory presets", frame.palette));
+    fn factory_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
+        ui.label(eyebrow("Factory presets", frame.palette));
         let mut clicked = None;
         for preset in &self.factory {
             let hover = if preset.creator.is_empty() {
@@ -182,13 +173,7 @@ impl PresetsPanel {
             }
         }
         if let Some((key, text)) = clicked {
-            match Snapshot::from_preset(
-                instruments_piano::PRESET_FORMAT,
-                EDIT_LIMITS,
-                text,
-                NOTE_FIELDS,
-                STRING_FIELDS,
-            ) {
+            match presets::parse::<I>(text) {
                 Ok((snapshot, metadata)) => self.queue(
                     frame,
                     snapshot,
@@ -200,11 +185,11 @@ impl PresetsPanel {
         }
     }
 
-    /// The `.inpiano` files in the user presets directory, with a *Rescan* button, a note
+    /// The preset files in the user presets directory, with a *Rescan* button, a note
     /// that names the directory when it holds none, and what could not be read or parsed.
-    fn user_section(&mut self, ui: &mut Ui, frame: &Frame<'_>) {
+    fn user_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
         ui.horizontal(|ui| {
-            ui.label(super::eyebrow("User presets", frame.palette));
+            ui.label(eyebrow("User presets", frame.palette));
             if ui.button("Rescan").clicked() {
                 self.rescan();
             }
@@ -224,8 +209,9 @@ impl PresetsPanel {
             };
             ui.label(
                 RichText::new(latin1(&format!(
-                    "{} invalid .inpiano {files} skipped",
-                    self.user.skipped
+                    "{} invalid .{} {files} skipped",
+                    self.user.skipped,
+                    I::INFO.preset_extension
                 )))
                 .size(12.0)
                 .color(frame.palette.secondary),
@@ -235,7 +221,8 @@ impl PresetsPanel {
             ui.label(
                 RichText::new(match &self.directory {
                     Some(directory) => latin1(&format!(
-                        "No .inpiano presets in {} yet",
+                        "No .{} presets in {} yet",
+                        I::INFO.preset_extension,
                         directory.display()
                     )),
                     None => "No user data directory for presets".to_owned(),
@@ -266,7 +253,7 @@ impl PresetsPanel {
             });
         }
         if let Some(path) = clicked {
-            match presets::read_preset_file(&path) {
+            match presets::read_preset_file::<I>(&path) {
                 Ok((snapshot, metadata)) => self.queue(
                     frame,
                     snapshot,
@@ -278,13 +265,13 @@ impl PresetsPanel {
         }
     }
 
-    /// Import from an arbitrary `.inpiano` path.
-    fn import_section(&mut self, ui: &mut Ui, frame: &Frame<'_>) {
-        ui.label(super::eyebrow("Import from file", frame.palette));
+    /// Import from an arbitrary preset path.
+    fn import_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
+        ui.label(eyebrow("Import from file", frame.palette));
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.import_path)
-                    .hint_text("Path to a .inpiano file")
+                    .hint_text(format!("Path to a .{} file", I::INFO.preset_extension))
                     .desired_width(FIELD_WIDTH),
             );
             if ui.button("Import").clicked() {
@@ -294,8 +281,8 @@ impl PresetsPanel {
     }
 
     /// Metadata, export path and the *Export* button, with the overwrite confirmation.
-    fn export_section(&mut self, ui: &mut Ui, frame: &Frame<'_>) {
-        ui.label(super::eyebrow("Export to file", frame.palette));
+    fn export_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
+        ui.label(eyebrow("Export to file", frame.palette));
         field_row(ui, "Name", &mut self.export_name);
         field_row(ui, "Creator", &mut self.export_creator);
         field_row(ui, "Description", &mut self.export_description);
@@ -342,11 +329,14 @@ impl PresetsPanel {
     }
 
     /// Reads and validates the import path, then queues the snapshot. A missing path without
-    /// an extension is retried with the `.inpiano` suffix.
-    fn import_from_file(&mut self, frame: &Frame<'_>) {
+    /// an extension is retried with the instrument’s preset suffix.
+    fn import_from_file(&mut self, frame: &Frame<'_, I>) {
         self.overwrite = None;
         if self.import_path.trim().is_empty() {
-            self.show_error("Enter the path of a .inpiano file.");
+            self.show_error(&format!(
+                "Enter the path of a .{} file.",
+                I::INFO.preset_extension
+            ));
             return;
         }
         let path = match presets::resolve_user_path(&self.import_path, self.directory.as_deref()) {
@@ -356,12 +346,12 @@ impl PresetsPanel {
                 return;
             }
         };
-        let found = presets::read_preset_file(&path)
+        let found = presets::read_preset_file::<I>(&path)
             .map(|parsed| (parsed, path.clone()))
             .or_else(|error| {
                 if path.extension().is_none() && !path.exists() {
-                    let with_ext = presets::normalize_preset_path(&path);
-                    presets::read_preset_file(&with_ext).map(|parsed| (parsed, with_ext))
+                    let with_ext = presets::normalize_preset_path(&I::INFO, &path);
+                    presets::read_preset_file::<I>(&with_ext).map(|parsed| (parsed, with_ext))
                 } else {
                     Err(error)
                 }
@@ -381,34 +371,30 @@ impl PresetsPanel {
     /// for the main thread (D4): the latest import wins, the state changes in `on_main_thread`.
     fn queue(
         &mut self,
-        frame: &Frame<'_>,
+        frame: &Frame<'_, I>,
         snapshot: Snapshot,
         label: String,
         origin: Option<PresetOrigin>,
     ) {
         self.overwrite = None;
-        if let Some(files) = &snapshot.tuning
-            && let Err(error) = instruments_piano::tuning::parse(files)
-        {
+        if let Err(error) = I::validate_preset(&snapshot) {
             self.show_error(&error);
             return;
         }
-        super::finish_gestures(frame.params, frame.host);
+        finish_gestures(frame.instrument.store().cells(), frame.host);
         *frame.pending.lock().unwrap() = Some(PendingImport {
             snapshot,
             label: label.clone(),
             origin,
         });
-        if let Some(host) = frame.host.lock().unwrap().as_ref() {
-            host.request_callback();
-        }
+        frame.host.request_callback();
         self.notice = Some(latin1(&format!("Loading {label}...")));
         self.notice_warnings.clear();
     }
 
     /// The resolved export target of the current fields: the *File* path (or the one derived
     /// from the name), with `~` expanded, relative paths inside the user presets directory,
-    /// and the `.inpiano` extension added when missing.
+    /// and the instrument’s preset extension added when missing.
     fn export_target(&self) -> Result<PathBuf, String> {
         let raw = if self.export_path.trim().is_empty() {
             self.auto_path()
@@ -416,11 +402,11 @@ impl PresetsPanel {
             self.export_path.clone()
         };
         let path = presets::resolve_user_path(&raw, self.directory.as_deref())?;
-        Ok(presets::normalize_preset_path(&path))
+        Ok(presets::normalize_preset_path(&I::INFO, &path))
     }
 
     /// The normalized export target, asking before an existing file is overwritten (D6).
-    fn start_export(&mut self, frame: &Frame<'_>) {
+    fn start_export(&mut self, frame: &Frame<'_, I>) {
         if self.export_name.trim().is_empty() {
             self.show_error("Enter a preset name.");
             return;
@@ -443,14 +429,14 @@ impl PresetsPanel {
     }
 
     /// Encodes the current settings and writes them atomically (D1, D6).
-    fn write(&mut self, frame: &Frame<'_>, target: &Path) {
-        let snapshot = presets::export_snapshot_with_id(frame.params, self.model.clone());
+    fn write(&mut self, frame: &Frame<'_, I>, target: &Path) {
+        let snapshot = frame.instrument.snapshot();
         let metadata = PresetMetadata {
             name: self.export_name.trim().to_owned(),
             creator: self.export_creator.trim().to_owned(),
             description: self.export_description.trim().to_owned(),
         };
-        match presets::write_preset_file(target, &snapshot, &metadata) {
+        match presets::write_preset_file::<I>(target, &snapshot, &metadata) {
             Ok(()) => {
                 self.notice = Some(latin1(&format!("Saved to {}", target.display())));
                 self.notice_warnings.clear();
@@ -460,10 +446,10 @@ impl PresetsPanel {
         }
     }
 
-    /// The default export target of the current name: `<directory>/<slug>.inpiano`.
+    /// The default export path for the current name, using the instrument’s preset extension.
     fn auto_path(&self) -> String {
         let directory = self.directory.as_deref().unwrap_or(Path::new(""));
-        presets::default_export_path(directory, &self.export_name)
+        presets::default_export_path(&I::INFO, directory, &self.export_name)
             .display()
             .to_string()
     }
@@ -474,7 +460,7 @@ impl PresetsPanel {
         self.user = self
             .directory
             .as_deref()
-            .map(presets::list_user_presets)
+            .map(presets::list_user_presets::<I>)
             .unwrap_or_default();
     }
 

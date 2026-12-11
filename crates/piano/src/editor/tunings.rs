@@ -1,18 +1,15 @@
 //! The Scala file choosers and the MTS-ESP status line under the Tuning controls (T-049 D4, D6).
 
 use std::path::PathBuf;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-use clack_plugin::prelude::HostSharedHandle;
+use crate::dsp::Settings;
 use egui::{RichText, Ui};
 use instruments_params::TuningFiles;
-use instruments_piano::dsp::Settings;
 
-use super::palette::Palette;
-use super::request_flush;
-use instruments_piano::params::{SharedParams, TUNING};
-use instruments_piano::tuning::{self, ScalaView};
+use crate::params::{SharedParams, TUNING};
+use crate::tuning::{self, ScalaView};
+use instruments_gui::EditorHost;
+use instruments_gui::palette::Palette;
 
 const NONE: &str = "None";
 const DEFAULT_MAPPING: &str = "Default";
@@ -42,8 +39,7 @@ impl TuningsPanel {
         &mut self,
         ui: &mut Ui,
         params: &SharedParams,
-        host: &Mutex<Option<HostSharedHandle<'static>>>,
-        state_dirty: &AtomicBool,
+        host: &dyn EditorHost,
         palette: Palette,
     ) {
         let view = params.scala.view();
@@ -128,12 +124,9 @@ impl TuningsPanel {
                     if loading {
                         // Choosing a scale plays it.
                         params.store.cells()[TUNING].set_from_gui(Settings::TUNING_SCALA as f32);
-                        request_flush(host);
+                        host.request_flush();
                     }
-                    state_dirty.store(true, Ordering::Release);
-                    if let Some(host) = host.lock().unwrap().as_ref() {
-                        host.request_callback();
-                    }
+                    host.mark_dirty();
                 }
                 Err(error) => self.error = Some(error),
             }

@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, vec2};
@@ -9,7 +10,7 @@ const MAX_DB: f32 = 6.0;
 const HOLD: Duration = Duration::from_millis(1500);
 const FALL_DB_PER_SEC: f32 = 20.0;
 
-pub(super) struct Meter {
+pub struct Meter {
     level_db: f32,
     held_db: f32,
     hold_until: Option<Instant>,
@@ -30,7 +31,7 @@ impl Default for Meter {
 }
 
 impl Meter {
-    pub(super) fn update(&mut self, peak: f32, now: Instant) {
+    pub fn update(&mut self, peak: f32, now: Instant) {
         self.level_db = (20.0 * peak.log10()).clamp(MIN_DB, MAX_DB);
         self.clipped |= peak > 1.0;
         if let (Some(last), Some(hold_until)) = (self.last_frame, self.hold_until) {
@@ -48,11 +49,11 @@ impl Meter {
         self.clipped = false;
     }
 
-    pub(super) fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.level_db > MIN_DB || self.held_db > MIN_DB
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, channel: &str, palette: Palette) {
+    pub fn show(&mut self, ui: &mut Ui, channel: &str, palette: Palette) {
         ui.horizontal(|ui| {
             let clip_width = 42.0;
             let width = ui.available_width() - clip_width - ui.spacing().item_spacing.x;
@@ -118,6 +119,30 @@ impl Meter {
                 self.reset_clip();
             }
         });
+    }
+}
+
+/// Block peaks accumulated until the editor reads them.
+#[derive(Default)]
+pub struct OutputPeaks {
+    peaks: [AtomicU32; 2],
+}
+
+impl OutputPeaks {
+    pub fn publish_peaks(&self, left: &[f32], right: Option<&[f32]>) {
+        for (peak, samples) in self.peaks.iter().zip([left, right.unwrap_or_default()]) {
+            // max ignores NaN and abs makes the bit ordering agree with float ordering.
+            let block_peak = samples
+                .iter()
+                .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+            peak.fetch_max(block_peak.to_bits(), Relaxed);
+        }
+    }
+
+    pub fn take_peaks(&self) -> [f32; 2] {
+        self.peaks
+            .each_ref()
+            .map(|peak| f32::from_bits(peak.swap(0, Relaxed)))
     }
 }
 

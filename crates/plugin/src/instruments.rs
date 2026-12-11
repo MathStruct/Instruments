@@ -1,9 +1,28 @@
 //! Instruments shipped in the CLAP bundle.
 
-use std::ffi::CStr;
+use std::{ffi::CStr, sync::Arc};
 
-use clack_plugin::entry::prelude::*;
-use instruments_piano::Piano;
+use clack_plugin::{entry::prelude::*, prelude::PluginError};
+use instruments_gui::{EditorHost, InstrumentEditor};
+use instruments_piano::{
+    Piano,
+    editor::{EditorState, PianoEditor},
+    params::SharedParams,
+};
+
+use crate::{
+    InstrumentShared,
+    gui::{Editor, testing},
+};
+
+pub mod model {
+    use clack_plugin::prelude::PluginError;
+    pub use instruments_piano::model::attribution;
+    use instruments_piano::model_file::PianoModelV8;
+    pub fn model() -> Result<&'static PianoModelV8, PluginError> {
+        instruments_piano::model::model().map_err(PluginError::Message)
+    }
+}
 
 use crate::entry::{Factories, Registration};
 
@@ -28,3 +47,50 @@ impl Entry for InstrumentsEntry {
 }
 
 clack_plugin::clack_export_entry!(InstrumentsEntry);
+
+impl Editor for Piano {
+    const HAS_EDITOR: bool = true;
+
+    type EditorState = EditorState;
+
+    fn new_for_plugin() -> Result<Self, PluginError> {
+        let model = testing::active_model()?;
+        Ok(Self::with_external(
+            model,
+            SharedParams::default(),
+            testing::external_tuning,
+        ))
+    }
+
+    fn connected(shared: &InstrumentShared<Self>) {
+        testing::created_requests(&shared.instrument.params().recompute);
+        testing::created_shared(
+            &shared.instrument,
+            &shared.pending_import,
+            &shared.import_feedback,
+        );
+    }
+
+    fn editor_state(&self) -> EditorState {
+        EditorState::new(self.model())
+    }
+
+    fn publish_editor_state(state: &EditorState, engine: &Self::Engine) {
+        state.publish(engine);
+    }
+
+    fn create_editor(
+        shared: &InstrumentShared<Self>,
+        host: Arc<dyn EditorHost>,
+    ) -> Box<dyn InstrumentEditor> {
+        let (_, zoom) = testing::editor_start();
+        Box::new(PianoEditor::new(
+            &shared.instrument,
+            Arc::clone(&shared.editor_state),
+            Arc::clone(&shared.editor_notes),
+            host,
+            zoom,
+            testing::editor_scope(),
+        ))
+    }
+}

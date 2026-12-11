@@ -4,7 +4,7 @@
 use egui::{Color32, CornerRadius, Stroke, Visuals};
 
 #[derive(Clone, Copy)]
-pub(super) struct Palette {
+pub struct Palette {
     /// The page (`--bg`).
     pub surface: Color32,
     /// Raised controls: fields, buttons, white keys (`--bg-raised`).
@@ -24,7 +24,7 @@ pub(super) struct Palette {
 }
 
 /// Pills, as the website's buttons.
-pub(super) const PILL: CornerRadius = CornerRadius::same(12);
+pub const PILL: CornerRadius = CornerRadius::same(12);
 
 impl Palette {
     pub const LIGHT: Self = Self {
@@ -116,5 +116,45 @@ impl Palette {
         }
         visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
         visuals
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_text_meets_wcag_contrast_on_editor_surfaces() {
+        fn luminance(color: egui::Color32) -> f64 {
+            let linear = |channel| {
+                let channel = f64::from(channel) / 255.0;
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+        }
+        for palette in [Palette::LIGHT, Palette::DARK] {
+            let visuals = palette.visuals();
+            for surface in [
+                visuals.panel_fill,
+                visuals.window_fill,
+                visuals.extreme_bg_color,
+                visuals.faint_bg_color,
+                visuals.widgets.inactive.bg_fill,
+                visuals.widgets.hovered.bg_fill,
+                visuals.widgets.active.bg_fill,
+                visuals.widgets.open.bg_fill,
+                visuals.selection.bg_fill,
+            ] {
+                for color in [palette.ink, palette.secondary] {
+                    let (a, b) = (luminance(color), luminance(surface));
+                    let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(ratio >= 4.5, "{color:?} on {surface:?}: {ratio}");
+                }
+            }
+        }
     }
 }

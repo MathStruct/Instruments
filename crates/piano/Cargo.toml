@@ -6,7 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+editor = ["dep:egui", "dep:instruments-gui"]
+
 [dependencies]
+egui = { workspace = true, optional = true }
+instruments-gui = { workspace = true, optional = true }
 instruments-instrument.workspace = true
 instruments-dsp = { workspace = true }
 instruments-model-format = { workspace = true }

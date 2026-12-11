@@ -4,15 +4,15 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Logical size the editor opens at when the project keeps none.
-pub(super) const DEFAULT: [u32; 2] = [720, 400];
+pub const DEFAULT: [u32; 2] = [720, 400];
 /// Smallest logical size: one column of controls still fits (T-045 D3).
-pub(super) const MIN: [u32; 2] = [480, 360];
+pub const MIN: [u32; 2] = [480, 360];
 /// Largest logical size.
-pub(super) const MAX: [u32; 2] = [2560, 1600];
+pub const MAX: [u32; 2] = [2560, 1600];
 
 /// How the Play view arranges its controls, by the window's logical width (T-045 D4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum WidthClass {
+pub enum WidthClass {
     /// Below 700 points: one column of controls, meters below.
     Narrow,
     /// 700 to 999 points: two columns of controls, meters below (the 720 × 400 layout).
@@ -22,7 +22,7 @@ pub(super) enum WidthClass {
 }
 
 impl WidthClass {
-    pub(super) fn of(width: f32) -> Self {
+    pub fn of(width: f32) -> Self {
         if width < 700.0 {
             Self::Narrow
         } else if width < 1000.0 {
@@ -35,7 +35,7 @@ impl WidthClass {
 
 /// Logical points per host unit: CLAP sizes are physical pixels on Windows/X11 and logical
 /// points on macOS.
-pub(super) fn host_units_per_point(scale: f64) -> f64 {
+pub fn host_units_per_point(scale: f64) -> f64 {
     if cfg!(target_os = "macos") || !scale.is_finite() || scale <= 0.0 {
         1.0
     } else {
@@ -44,25 +44,25 @@ pub(super) fn host_units_per_point(scale: f64) -> f64 {
 }
 
 /// A logical size within the limits.
-pub(super) fn clamp(size: [u32; 2]) -> [u32; 2] {
+pub fn clamp(size: [u32; 2]) -> [u32; 2] {
     [0, 1].map(|axis| size[axis].clamp(MIN[axis], MAX[axis]))
 }
 
 /// A logical size in the host's units.
-pub(super) fn to_host(logical: [u32; 2], scale: f64) -> [u32; 2] {
+pub fn to_host(logical: [u32; 2], scale: f64) -> [u32; 2] {
     let units = host_units_per_point(scale);
     logical.map(|points| (f64::from(points) * units).round() as u32)
 }
 
 /// A size in the host's units as logical points.
-pub(super) fn from_host(host: [u32; 2], scale: f64) -> [u32; 2] {
+pub fn from_host(host: [u32; 2], scale: f64) -> [u32; 2] {
     let units = host_units_per_point(scale);
     host.map(|pixels| (f64::from(pixels) / units).round() as u32)
 }
 
 /// The nearest size in the host's units that the editor accepts (CLAP `adjust_size`): within
 /// the limits, otherwise unchanged, so a host's exact physical size is kept.
-pub(super) fn adjust(host: [u32; 2], scale: f64) -> [u32; 2] {
+pub fn adjust(host: [u32; 2], scale: f64) -> [u32; 2] {
     let units = host_units_per_point(scale);
     [0, 1].map(|axis| {
         let low = (f64::from(MIN[axis]) * units).ceil() as u32;
@@ -78,12 +78,12 @@ pub struct EditorSize(AtomicU32);
 
 impl EditorSize {
     /// The current logical size.
-    pub(super) fn get(&self) -> [u32; 2] {
+    pub fn get(&self) -> [u32; 2] {
         self.kept().map_or(DEFAULT, |size| size.map(u32::from))
     }
 
     /// Keeps a logical size, clamped to the limits.
-    pub(super) fn set(&self, size: [u32; 2]) {
+    pub fn set(&self, size: [u32; 2]) {
         let [width, height] = clamp(size);
         self.0.store(width << 16 | height, Ordering::Relaxed);
     }
@@ -97,7 +97,7 @@ impl EditorSize {
     }
 
     /// Takes the kept size, leaving none (for a one-shot request).
-    pub(super) fn take(&self) -> Option<[u32; 2]> {
+    pub fn take(&self) -> Option<[u32; 2]> {
         match self.0.swap(0, Ordering::Relaxed) {
             0 => None,
             packed => Some([packed >> 16, packed & 0xFFFF]),
@@ -115,7 +115,7 @@ impl EditorSize {
 
 /// The logical size a drag of the corner grip asks for: the pointer plus the offset between
 /// the window's corner and the pointer when the drag began, within the limits.
-pub(super) fn grip_size(pointer: [f32; 2], offset: [f32; 2]) -> [u32; 2] {
+pub fn grip_size(pointer: [f32; 2], offset: [f32; 2]) -> [u32; 2] {
     clamp([0, 1].map(|axis| (pointer[axis] + offset[axis]).max(0.0).round() as u32))
 }
 

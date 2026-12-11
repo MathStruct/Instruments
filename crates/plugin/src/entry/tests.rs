@@ -20,7 +20,7 @@ use clack_host::events::Match;
 use clack_plugin::entry::prelude::{Entry, EntryFactories, EntryLoadError};
 use std::ffi::CStr;
 
-struct Sine(ParamStore);
+pub(crate) struct Sine(ParamStore);
 
 impl Instrument for Sine {
     const INFO: InstrumentInfo = InstrumentInfo {
@@ -103,9 +103,53 @@ impl Instrument for Sine {
     }
 }
 
-impl Editor for Sine {}
+impl Editor for Sine {
+    // The existing CLAP fixture still advertises an audio-only plugin.
+    const HAS_EDITOR: bool = false;
 
-struct SineEngine(SineVoices);
+    type EditorState = ();
+
+    fn editor_state(&self) {}
+
+    fn create_editor(
+        _shared: &crate::InstrumentShared<Self>,
+        _host: std::sync::Arc<dyn instruments_gui::EditorHost>,
+    ) -> Box<dyn instruments_gui::InstrumentEditor> {
+        Box::new(SineEditor)
+    }
+}
+
+struct SineEditor;
+
+impl instruments_gui::InstrumentEditor for SineEditor {
+    fn title(&self) -> &str {
+        "Sine"
+    }
+
+    fn details(&self) -> &str {
+        "Test sine instrument"
+    }
+
+    fn update(&mut self) -> bool {
+        false
+    }
+
+    fn dock_height(&self) -> f32 {
+        0.0
+    }
+
+    fn dock(&mut self, _ui: &mut egui::Ui, _frame: instruments_gui::Frame<'_>) {}
+
+    fn play(&mut self, ui: &mut egui::Ui, frame: instruments_gui::Frame<'_>) {
+        instruments_gui::control(ui, &frame.cells[0], frame.host, frame.palette);
+    }
+
+    fn edit(&mut self, _ui: &mut egui::Ui, _frame: instruments_gui::Frame<'_>) {}
+
+    fn release_notes(&mut self) {}
+}
+
+pub(crate) struct SineEngine(SineVoices);
 
 impl Processor for SineEngine {
     fn prepare(&mut self, rate: f64, block: usize) {

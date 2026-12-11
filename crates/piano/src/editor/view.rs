@@ -1,9 +1,9 @@
 //! Audio-to-editor telemetry. Separate atomics may show adjacent blocks on a single frame.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
 
-use instruments_piano::PianoEngine;
-use instruments_piano::model_file::{KEYS, PianoModelV8};
+use crate::PianoEngine;
+use crate::model_file::{KEYS, PianoModelV8};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct KeyBits([u64; 2]);
@@ -40,6 +40,12 @@ pub(crate) struct KeySnapshot {
     pub(crate) pedals: PedalView,
 }
 
+impl KeySnapshot {
+    pub(super) fn is_active(&self) -> bool {
+        !self.held.is_empty() || !self.sounding.is_empty()
+    }
+}
+
 /// The pedals for display (T-010 D6): sustain and soft travel in whole percent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PedalView {
@@ -61,7 +67,6 @@ pub(crate) struct EngineView {
     sustain: AtomicU8,
     sostenuto: AtomicBool,
     soft: AtomicU8,
-    peaks: [AtomicU32; 2],
 }
 
 impl EngineView {
@@ -104,22 +109,6 @@ impl EngineView {
                 soft: self.soft.load(Relaxed),
             },
         }
-    }
-
-    pub(crate) fn publish_peaks(&self, left: &[f32], right: Option<&[f32]>) {
-        for (peak, samples) in self.peaks.iter().zip([left, right.unwrap_or_default()]) {
-            // max ignores NaN and abs makes the bit ordering agree with float ordering.
-            let block_peak = samples
-                .iter()
-                .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
-            peak.fetch_max(block_peak.to_bits(), Relaxed);
-        }
-    }
-
-    pub(crate) fn take_peaks(&self) -> [f32; 2] {
-        self.peaks
-            .each_ref()
-            .map(|peak| f32::from_bits(peak.swap(0, Relaxed)))
     }
 }
 

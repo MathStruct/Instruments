@@ -51,3 +51,39 @@ fn meter_stays_active_for_a_held_peak_and_can_idle_while_clipped() {
     assert!(!meter.is_active());
     assert!(meter.clipped);
 }
+
+#[test]
+fn block_peaks_are_independent_and_accumulate_until_read() {
+    let view = OutputPeaks::default();
+    view.publish_peaks(&[-0.75, 0.25], Some(&[0.125]));
+    view.publish_peaks(&[0.5], Some(&[-1.5]));
+    assert_eq!(view.take_peaks(), [0.75, 1.5]);
+    assert_eq!(view.take_peaks(), [0.0, 0.0]);
+    view.publish_peaks(&[-0.25], None);
+    assert_eq!(view.take_peaks(), [0.25, 0.0]);
+}
+
+#[test]
+fn peak_is_taken_by_this_frame_or_the_next_when_publication_races() {
+    use std::sync::Barrier;
+
+    let view = OutputPeaks::default();
+    let barrier = Barrier::new(2);
+    let received = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..128 {
+                barrier.wait();
+                view.publish_peaks(&[-1.5], Some(&[0.75]));
+                barrier.wait();
+            }
+        });
+        std::array::from_fn::<_, 128, _>(|_| {
+            barrier.wait();
+            let first = view.take_peaks();
+            barrier.wait();
+            let second = view.take_peaks();
+            [first[0] + second[0], first[1] + second[1]]
+        })
+    });
+    assert_eq!(received, [[1.5, 0.75]; 128]);
+}

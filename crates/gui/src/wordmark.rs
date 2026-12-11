@@ -25,7 +25,7 @@ const WIDTH: f32 = 420.3;
 /// The letters' box height; `height` in [`show`] is the height of this box in points.
 const BOX: f32 = 98.2;
 
-pub(super) fn outline() -> Outline {
+pub(crate) fn outline() -> Outline {
     Outline::parse(&[
         (LETTERS_M_TO_H, [0.0, 0.0]),
         (CLEF, [0.0, 0.0]),
@@ -35,7 +35,7 @@ pub(super) fn outline() -> Outline {
 }
 
 /// The rasterized wordmark for one display scale.
-pub(super) struct Wordmark {
+pub struct Wordmark {
     texture: TextureHandle,
     pixels_per_point: f32,
     height: f32,
@@ -99,3 +99,15 @@ impl Wordmark {
         response
     }
 }
+
+/// Credits and licences for the fonts used for the wordmark outlines.
+pub const CREDITS: [(&str, &str); 2] = [
+    (
+        "Wordmark letters: outlines of Liberation Serif (© 2010 Google Corporation, © 2012 Red Hat, Inc.)",
+        include_str!("../assets/fonts/OFL-LiberationSerif.txt"),
+    ),
+    (
+        "Wordmark clef: outline from Noto Music (© 2022 The Noto Project Authors)",
+        include_str!("../assets/fonts/OFL-NotoMusic.txt"),
+    ),
+];

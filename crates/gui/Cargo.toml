@@ -1,0 +1,11 @@
+[package]
+name = "instruments-gui"
+description = "Shared egui widgets and instrument editor interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+egui.workspace = true
+instruments-params.workspace = true
