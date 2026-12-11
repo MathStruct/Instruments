@@ -8,17 +8,17 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-071-one-plugin-for-all-instruments|T-071]] done**: one plugin (`Instruments.clap`) and one app (`instruments-standalone`) for all instruments. The piano is `crates/piano`, behind the interface in `crates/instrument`; the sound is bit-identical.
+**[[t-023-packaging-and-releases|T-023]] done**: a tag `v<version>` builds checked archives for Linux (x86_64, aarch64), Windows and macOS and makes a draft release. All four build and validate on GitHub; no tag has been pushed yet.
 
-**Maintainer:** the plugin id changed: projects saved with the old *Instruments Piano* do not find it, and an old `Instruments Piano.clap` in `~/.clap` should be deleted. Nobody has tried the new bundle in a DAW yet. T-026's D1–D7 and T-024's D1–D7 were built without your confirmation; say if one is wrong.
+**Maintainer:** whether and when to tag `v0.1.0` is yours; *T-023* says how. Nobody has tried the plugin in a DAW yet, on any platform. The plugin id changed in T-071: projects saved with the old *Instruments Piano* do not find it, and an old `Instruments Piano.clap` in `~/.clap` should be deleted. T-023's D1–D7, T-026's D1–D7 and T-024's D1–D7 were built without your confirmation; say if one is wrong.
 
 ## Next task
 
-**T-023** (packaging and releases) is unblocked; it has no page yet, so write that first (the flake package `.#instruments` exists). Or, with the Pi at hand: **T-028** steps 3–4 (USB audio, latency, default quality), **T-055** part B (`instruments-standalone --stats`) and T-024's `pi_passage --sweep`. Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`.
+With the Pi at hand: **T-028** steps 3–4 (USB audio, latency, default quality), **T-055** part B (`instruments-standalone --stats`) and T-024's `pi_passage --sweep`. Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`. Without either: **T-021**, the rest of CI.
 
 Also open: **[[t-070-model-variants-and-selector|T-070]]** (model variants, spike): **D1–D6 wait for the maintainer**. The maintainer was asked whether the CP-70/80 may become a piano variant ([[t-073-electric-piano-series|T-073]]).
 
-- **Read for that (T-023):** [[releases|Releases]], [[t-071-one-plugin-for-all-instruments|T-071]] (*Result*).
+- **Read for that (T-028, T-055):** [[t-028-raspberry-pi-3|T-028]], [[t-055-profiling-on-the-raspberry-pi-3|T-055]].
 
 ## Hints for the next session
 

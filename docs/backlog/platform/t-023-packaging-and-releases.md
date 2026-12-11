@@ -3,7 +3,7 @@ title: "T-023 — A tag builds the plugin and the app for every platform as a dr
 ---
 # T-023 — A tag builds the plugin and the app for every platform as a draft release
 
-**Status:** in progress · **Area:** ci, rust · **Depends on:** T-009 (done), T-071 (done)
+**Status:** done (2026-12-11) · **Area:** ci, rust · **Depends on:** T-009 (done), T-071 (done)
 
 **Read for that:** [[releases|Releases]], [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]] (4, 6), [[t-071-one-plugin-for-all-instruments|T-071]] (*Result*).
 
@@ -21,3 +21,15 @@ title: "T-023 — A tag builds the plugin and the app for every platform as a dr
 - **Signing:** ad-hoc on macOS; Windows unsigned ([[releases|Releases]]).
 
 **Done when:** a push to `release-test` gives four checked archives with the contents of D2; a tag that does not match the version fails; the README says how to install from a release. Cutting the first release (the tag) is the maintainer's decision.
+
+## Result (2026-12-11)
+
+Built by Codex, read by Claude: `cargo xtask package` and `check-tag` (`crates/xtask/src/package.rs`), `.github/workflows/release.yml`, `release/`, `NOTICE`.
+
+**Checked** on GitHub ([run 48830623228](https://github.com/MathStruct/Instruments/actions/runs/48830623228), branch `release-test`): all four archives build; in each, the extracted plugin has 0 `clap-validator` failures and the app starts. The macOS binaries hold both architectures and their ad-hoc signatures verify.
+
+**Not checked:** the publish job (needs a tag), the Intel half of the macOS build (the runner is arm64), any real DAW, sound or editor on macOS and Windows. The test suite runs on Linux only.
+
+Getting a macOS runner can fail for lack of capacity ("job was not acquired"): `gh run rerun <id> --failed`.
+
+**To cut a release:** check that the workspace version in `Cargo.toml` is right, then `git tag v<version> && git push origin v<version>`; read the draft on GitHub and publish it.

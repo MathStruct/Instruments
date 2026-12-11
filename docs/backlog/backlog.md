@@ -15,7 +15,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - **T-017** Zero-latency partitioned convolution (T-058 chose a modal board, so no task needs it yet; wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
 - **T-021** CI: remaining gates (`clap-validator`, `cargo deny`, benchmarks, Nix) — after T-003, T-004 (*in progress*)
-- **T-023** Packaging and releases — after T-009
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)
 - **T-055** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)
