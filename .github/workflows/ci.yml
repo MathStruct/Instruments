@@ -1,8 +1,9 @@
-# The code gates (AGENTS.md), run on every push to main and every pull request:
-# rustfmt, clippy with -D warnings, the tests (plain `cargo test` instead of
-# `cargo nextest run`; nextest would need an extra install step for the same result),
-# and the Julia training tests. The plugin bundling + clap-validator and the GUI
-# smoke test stay local for now: they need the Nix shell for the audio/GUI libraries.
+# The gates of AGENTS.md, run on every push to main and every pull request:
+#   rust      rustfmt, clippy with -D warnings, the tests (with the models' golden vectors)
+#   julia     the training tests
+#   licences  cargo deny: licences, dependencies and their sources (deny.toml)
+#   plugin    in the Nix shell: the release bundle, clap-validator, the GUI smoke test
+# What is slow, or can fail without a change here, runs in weekly.yml.
 #
 # The Rust toolchain is not pinned here: rust-toolchain.toml is the single source.
 # dtolnay/rust-toolchain@stable only provides rustup (plus a stable toolchain that goes
@@ -39,17 +40,56 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - name: clippy
         run: cargo clippy --all-targets -- -D warnings
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
       - name: tests
-        run: cargo test
+        run: cargo nextest run
 
   julia:
     name: Julia gates
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write # julia-actions/cache deletes its old caches; they fill the quota otherwise
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # the tests must not find the token above
       - uses: julia-actions/setup-julia@v2
         with:
           version: "1.13"
       - uses: julia-actions/cache@v2
       - name: tests
         run: julia --project=training -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
+
+  licences:
+    name: Licences and dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check bans licenses sources
+
+  # The same shell and commands as the local gates, so this also checks the flake.
+  plugin:
+    name: Plugin gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v32
+      # The Nix store in GitHub's cache: otherwise clap-validator is compiled on every run.
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the shell
+        run: nix develop .#gui-test -c true
+      - name: Release bundle
+        run: nix develop .#gui-test -c cargo xtask bundle --release
+      - name: clap-validator
+        run: nix develop .#gui-test -c clap-validator validate target/bundled/Instruments.clap
+      - name: GUI smoke test
+        run: nix develop .#gui-test -c scripts/gui-smoke-test.sh
