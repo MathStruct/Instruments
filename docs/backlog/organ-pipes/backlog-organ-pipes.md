@@ -1,7 +1,8 @@
 ---
-title: "Pipe organ — open tasks"
+title: "Organ pipes (pipe organ) — open tasks"
+aliases: ["backlog/pipe-organ/backlog-pipe-organ"]
 ---
-# Pipe organ — open tasks
+# Organ pipes (pipe organ) — open tasks
 
 Starts only when the piano is completely finished ([[roadmap|Roadmap]]). Own spec, explanatory series, analysis and fitting, reference model, engine, plugin. The explanatory series is written ahead ([[t-069-pipe-organ-series|T-069]], done): [[pipe-organ-00-overview|Pipe organ 00]]–14; its page 00 lists the questions for the spec.
 

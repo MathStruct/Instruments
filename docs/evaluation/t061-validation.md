@@ -5,7 +5,7 @@ title: "T-061 validation — differentiable physical refinement vs T-058 baselin
 
 Frozen [[t-022-evaluation-protocol|T-022]] and [[t-066-performance-error-measure|T-066]] comparison of three format-v8 models rendered through the Rust `PianoEngine`:
 - `measured-modal`: `models/piano/salamander-c5/2026-12-09` (~122k per-partial/per-layer/per-mic parameters, shipped plugin default)
-- `physical` (T-058/T-060 baseline): `models/piano/salamander-c5-physical/2026-12-09`
+- `physical` (T-058/T-060 baseline): `models/piano/salamander-c5-physical/2026-12-09` at commit `96d99895769a1a0e5c3fe7370fec7ff50ad05ad5`
 - `physical` (T-061 refined): `models/piano/salamander-c5-physical/2026-12-10` (fitted strictly on 24 Salamander training keys × 6 layers `{v1, v2, v4, v8, v12, v16}`, holding out T-022's 5 frozen keys `F#1, D#3, C4, A4, F#5` and 4 interior layers `{v3, v6, v10, v14}`, CC BY 4.0 only per [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]])
 
 ## Salamander · CC BY 4.0
@@ -73,6 +73,8 @@ Validation only (zero parameters fitted on MAESTRO; ADR-0007). Source recordings
 - **Shipped plugin default (D6 a):** kept on `models/piano/salamander-c5/2026-12-09/` (`measured-modal`) pending maintainer review of the objective table and blinded listening below.
 
 ## Blinded listening pack
+
+For a separate diagnostic of C8, which the frozen objective slice excludes, see [[treble-review|Treble review]].
 
 Generated at gitignored `data/t022/t061-2026-12-10/` (16 ABX trials against `physical-t061` + 12 MUSHRA items comparing `measured-modal`, `physical-t058`, `physical-t061`, hidden reference, and harmonic low anchor; 120 loudness-matched PCM24 clips, 0 secret leaks, `answer_key.json` mode `0600`).
 

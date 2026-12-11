@@ -44,7 +44,7 @@ The Tutti is the organ's worst realistic case, comparable to the piano's Ultra p
 4. **Reduced rate for dark bass pipes.** A stopped 16′ or 32′ flute has almost nothing above 2–3 kHz; running it at ¼ rate with one interpolator to the output saves most of its cost. Not for bass reeds or principals.
 5. **Coupling only where it matters.** Near-field coupling for neighbours of close pitch, celestes and doubled ranks only ([[pipe-organ-09-coupled-pipes|page 09]]); off on Low. The wind's slow part per block.
 6. **Engine rate cap.** At 96 kHz host rate, run at 48 kHz and upsample once (as [[piano-14-computational-cost|Piano 14]], saving 6).
-7. **Room.** Dry is free; early reflections are cheap; a full room is a multi-second, multichannel convolution (with zero latency, [[backlog-platform|T-017]]), comparable to a plenum of physical pipes. If the spec includes a room, it needs its own setting.
+7. **Room.** Dry is free; early reflections are cheap; a full room is a multi-second, multichannel convolution (with zero latency, [[backlog-core-engine|T-017]]), comparable to a plenum of physical pipes. If the spec includes a room, it needs its own setting.
 8. **Adaptive quality (safety net).** Under load, new notes start with more ranks as measured pipes; sounding pipes are not touched. With hysteresis, as on the piano.
 
 **Not worth saving:** the per-pipe detuning, the pallet ramp and foot dynamics, the noise (cheap and audible when missing), the pipe positions (a few taps).

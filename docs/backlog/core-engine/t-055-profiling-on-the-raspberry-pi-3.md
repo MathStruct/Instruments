@@ -1,5 +1,6 @@
 ---
 title: "T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock"
+aliases: ["backlog/platform/t-055-profiling-on-the-raspberry-pi-3"]
 ---
 # T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock
 

@@ -1,5 +1,6 @@
 ---
 title: "T-071 — One plugin for all instruments: split the piano plugin into shared crates and an instrument-free front end"
+aliases: ["backlog/platform/t-071-one-plugin-for-all-instruments"]
 ---
 # T-071 — One plugin for all instruments: split the piano plugin into shared crates and an instrument-free front end
 

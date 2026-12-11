@@ -1,5 +1,6 @@
 ---
 title: "T-014 — Download scripts for the datasets, with checksums, into data/"
+aliases: ["backlog/platform/t-014-dataset-download-scripts"]
 ---
 # T-014 — Download scripts for the datasets, with checksums, into data/
 

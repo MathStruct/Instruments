@@ -1,5 +1,6 @@
 ---
 title: "T-026 — Standalone app: the piano from a MIDI keyboard to the audio output, without a DAW"
+aliases: ["backlog/platform/t-026-standalone-app"]
 ---
 # T-026 — Standalone app: the piano from a MIDI keyboard to the audio output, without a DAW
 

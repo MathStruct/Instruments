@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-074**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-078**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -11,15 +11,18 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 **When a task is done:** remove it from this page and from its category page, and add it to [[done|Done]].
 
-## [[backlog-platform|Platform (shared by all instruments)]]
+## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- **T-017** Zero-latency partitioned convolution (T-058 chose a modal board, so no task needs it yet; wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
+- [[t-076-room-response|T-076]] Differentiable stereo room reverb
+- [[t-077-microphone-model|T-077]] Differentiable microphone position and response
+- **T-017** Zero-latency partitioned convolution (needed for T-076 real-time room convolution and wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)
 - **T-055** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)
 
 ## [[backlog-piano|Piano]]
 
+- [[t-075-treble-diagnosis|T-075]] Diagnose and correct the upper register
 - **T-070** Spike: the turned-down model alternatives as selectable variants (engine and renders), scored with T-022/T-066; first the ablations and the convolution soundboard — after T-067, T-061; the convolution after T-017
 
 ## [[backlog-electric-piano|Electric piano]]
@@ -30,7 +33,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - **T-032** Hammond organ: spec, fitting, model, engine, plugin (series done: [[hammond-organ-00-overview|Hammond organ 00]]–14, T-072) — after all piano tasks
 
-## [[backlog-pipe-organ|Pipe organ]]
+## [[backlog-organ-pipes|Organ pipes (pipe organ)]]
 
 - **T-033** Pipe organ: spec, fitting, model, engine, plugin (series done: [[pipe-organ-00-overview|Pipe organ 00]]–14, T-069) — after all piano tasks
 

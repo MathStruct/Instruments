@@ -1,5 +1,6 @@
 ---
 title: "T-069 — Pipe organ series: the explanatory pages on the physical modelling of a pipe organ"
+aliases: ["backlog/pipe-organ/t-069-pipe-organ-series"]
 ---
 # T-069 — Pipe organ series: the explanatory pages on the physical modelling of a pipe organ
 
@@ -7,7 +8,7 @@ title: "T-069 — Pipe organ series: the explanatory pages on the physical model
 
 **Read for that:** [[piano-00-overview|Piano 00]] (the series to mirror), [[roadmap|Roadmap]] (T-033's steps), [[conventions|Conventions]].
 
-**What:** the *explanatory series* step of [[backlog-pipe-organ|T-033]], written ahead of the rest at the maintainer's request (2026-12-11): pages 00–14 in `docs/pipe-organ/`, in the piano series' structure — air column, waveguide, losses and radiation, flue jet, speech and voicing, reed pipe, ranks and scaling, wind system, coupled pipes, action and swell, placement and room, fitting, real-time implementation, cost and quality levels. Planning material only: no spec, no code, nothing decided.
+**What:** the *explanatory series* step of [[backlog-organ-pipes|T-033]], written ahead of the rest at the maintainer's request (2026-12-11): pages 00–14 in `docs/pipe-organ/`, in the piano series' structure — air column, waveguide, losses and radiation, flue jet, speech and voicing, reed pipe, ranks and scaling, wind system, coupled pipes, action and swell, placement and room, fitting, real-time implementation, cost and quality levels. Planning material only: no spec, no code, nothing decided.
 
 **Done when:** the pages exist, link to each other and to the piano pages they build on instead of repeating them, and name the choices the organ spec has to make.
 

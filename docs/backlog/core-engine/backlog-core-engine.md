@@ -1,7 +1,8 @@
 ---
-title: "Platform (shared by all instruments) — open tasks"
+title: "Core engine (shared by all instruments) — open tasks"
+aliases: ["backlog/platform/backlog-platform"]
 ---
-# Platform (shared by all instruments) — open tasks
+# Core engine (shared by all instruments) — open tasks
 
 Workspace, `crates/params`, model-file tooling, CI, packaging, standalone app. Used by every instrument.
 
@@ -11,7 +12,9 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| T-017 | Zero-latency non-uniform partitioned convolution (fallback: reported latency); not needed by the measured model (T-012) nor by T-058, which chose a modal soundboard (D1 a); wanted for [[t-070-model-variants-and-selector\|T-070]]'s convolution-soundboard variant, external measured responses, and the pipe organ's room (Pipe organ 14) | rust | T-003 | open |
+| T-017 | Zero-latency non-uniform partitioned convolution (fallback: reported latency); not needed by the measured model (T-012) nor by T-058, which chose a modal soundboard (D1 a); needed for [[t-076-room-response\|T-076]] real-time room convolution and wanted for [[t-070-model-variants-and-selector\|T-070]]'s convolution-soundboard variant, external measured responses, and the pipe organ's room (Pipe organ 14) | rust | T-003 | open |
 | T-027 | Spike, then build: Dioxus web remote over WebSocket served by the standalone app; pairing code; fallback plain HTML/JS | rust, web | T-026 | open |
 | T-028 | Raspberry Pi 3: cross-build (Nix), USB audio interface, latency measurements, quality levels, Wi-Fi hotspot mode, Bluetooth LE MIDI — [[t-028-raspberry-pi-3\|page]] | rust, ops | T-026, T-011 | in progress (steps 1–2) |
 | T-055 | Profiling on the Raspberry Pi 3: whole engine offline, an A53-tuned kernel, clock and throttling logged; after T-026 the real-time callback (worst case, xruns) — [[t-055-profiling-on-the-raspberry-pi-3\|page]] | rust, piano | T-028 (steps 1–2), T-008; part B: T-026 | in progress — part A done (engine RTF 0.887 / worst block 208 % on one core; K = 6/8 rejected; clock 1.2 GHz unthrottled) |
+| [[t-076-room-response\|T-076]] | Differentiable stereo room reverb | julia, rust, dsp | T-074 (T-017 for real-time convolution) | open |
+| [[t-077-microphone-model\|T-077]] | Differentiable microphone position and response | julia, rust, dsp | T-074 | open |

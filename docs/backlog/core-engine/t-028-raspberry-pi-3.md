@@ -1,5 +1,6 @@
 ---
 title: "T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency, quality levels, Wi-Fi hotspot, Bluetooth LE MIDI"
+aliases: ["backlog/platform/t-028-raspberry-pi-3"]
 ---
 # T-028 — Raspberry Pi 3: cross-build for aarch64, USB audio and latency, quality levels, Wi-Fi hotspot, Bluetooth LE MIDI
 

@@ -1,5 +1,6 @@
 ---
 title: "T-003 — Cargo workspace with the DSP crate and a first CLAP plugin on clack with an egui GUI"
+aliases: ["backlog/platform/t-003-cargo-workspace-and-first-clap-plugin"]
 ---
 # T-003 — Cargo workspace with the DSP crate and a first CLAP plugin on clack with an egui GUI
 

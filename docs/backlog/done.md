@@ -5,7 +5,7 @@ title: "Done — finished tasks"
 
 History only; nothing here needs reading to start a task. Open tasks: [[backlog|Backlog]].
 
-## Platform (shared by all instruments)
+## Core engine (shared by all instruments)
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
+| [[t-074-piano-review\|T-074]] | Treble measurements, fidelity and performance review, amendment plans | docs, piano | T-061 | done |
 | [[t-006-per-note-analysis-of-salamander\|T-006]] | Piano M1: per-note analysis of Salamander in Julia: onset, $f_0$, $B$, two-slope decays with beat rates per partial, both mics; smoothed over the keyboard ([[piano-12-fitting-to-recordings\|Piano 12]] step 1 items 1–3, step 2); results committed (CC BY 4.0) | julia, piano | T-004, T-014 | done |
 | [[t-007-modal-reference-piano\|T-007]] | Piano M2: modal reference piano in Julia (offline render), golden vectors | julia, piano | T-037, T-038 | done |
 | [[t-008-rust-engine-stage-1\|T-008]] | Piano M3: Rust engine stage 1 in `crates/dsp` for model format v1 (measured modal): 88 key states, delta-form complex one-poles (pulp SIMD), impulse excitation, complex mic gains, dampers and pedal, activity tracking; golden-vector tests. Hammer pulses, soundboard convolution and tuning controls come with format v2, T-017 and T-018 ([[piano-13-real-time-implementation\|Piano 13]]) | rust, piano | T-003, T-007, T-011, T-015 | done |
@@ -88,7 +89,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | --- | --- | --- | --- | --- |
 | [[t-072-hammond-organ-series\|T-072]] | The Hammond organ's explanatory series, pages 00–14 in `docs/hammond-organ/` (tonewheel generator to quality levels, Leslie included), written ahead of T-032; planning material, questions for the Hammond spec on page 00 | docs, organ | — | done |
 
-## Pipe organ
+## Organ pipes (pipe organ)
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |

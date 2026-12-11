@@ -1,5 +1,6 @@
 ---
 title: "T-004 — Julia project in training/ with the generic model-file export"
+aliases: ["backlog/platform/t-004-julia-project-and-model-file-export"]
 ---
 # T-004 — Julia project in training/ with the generic model-file export
 

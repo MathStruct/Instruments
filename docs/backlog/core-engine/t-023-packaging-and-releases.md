@@ -1,5 +1,6 @@
 ---
 title: "T-023 — A tag builds the plugin and the app for every platform as a draft release"
+aliases: ["backlog/platform/t-023-packaging-and-releases"]
 ---
 # T-023 — A tag builds the plugin and the app for every platform as a draft release
 

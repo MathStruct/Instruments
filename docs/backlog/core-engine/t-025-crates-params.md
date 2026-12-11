@@ -1,5 +1,6 @@
 ---
 title: "T-025 — crates/params: one parameter description and one thread-safe value store used by the plugin and its editor"
+aliases: ["backlog/platform/t-025-crates-params"]
 ---
 # T-025 — `crates/params`: one parameter description and one thread-safe value store used by the plugin and its editor
 
