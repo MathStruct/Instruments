@@ -77,8 +77,8 @@ jobs:
           cd "$check"/Instruments-*
           if [[ "$RUNNER_OS" == macOS ]]; then
             for binary in instruments-standalone Instruments.clap/Contents/MacOS/Instruments; do
-              lipo -archs "$binary"
-              lipo -verify_arch x86_64 arm64 "$binary"
+              lipo "$binary" -archs
+              lipo "$binary" -verify_arch x86_64 arm64
             done
             codesign --verify Instruments.clap
             codesign --verify instruments-standalone
