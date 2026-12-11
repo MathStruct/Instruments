@@ -13,7 +13,7 @@ pub mod model;
 mod notes;
 mod params;
 mod presets;
-mod tuning;
+use instruments_piano_core::tuning;
 mod view;
 
 use std::cell::{Cell, RefCell};

@@ -4,7 +4,7 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 # Standalone and remote control — the instrument without a DAW, adjusted from a phone
 
 > [!info] Status
-> Planned, [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (proposed). Comes after the piano sounds right (roadmap M3); the shared parameter crate comes earlier, before the editor grows.
+> [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (proposed). The headless app is built ([[t-026-standalone-app|T-026]]: how to run it is there); the web remote (T-027) and the Pi (T-028) are open.
 
 ## The picture
 
@@ -26,8 +26,9 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 | --- | --- |
 | `crates/params` | The parameter description shared by every front end: id (stable forever), name, range, unit, default, group, smoothing/recompute class, text formatting. Also the state format. No UI, no CLAP. |
 | `crates/dsp` | Unchanged: the engine, driven by events ([[adr-0002-dsp-core-independent-of-the-plugin-framework\|ADR-0002]]). |
-| `crates/piano` | The CLAP plugin; its params extension and egui editor read `crates/params`. |
-| `crates/standalone` | Binary for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]): audio via `cpal`, MIDI via `midir`, the engine on the audio callback, a small web server (e.g. axum) serving the UI and a WebSocket. Headless; settings in a file. |
+| `crates/piano-core` | The piano's parameter table, built-in model, presets and tuning slot, shared by the plugin and the standalone app; no CLAP, no egui. |
+| `crates/piano` | The CLAP plugin; its params extension and egui editor read `crates/params` and `crates/piano-core`. |
+| `crates/standalone` | Binary, meant for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]), so far the piano only: audio via `cpal`, MIDI via `midir`, the engine on the audio callback. Headless; settings in a file (T-026). Later (T-027) a small web server (e.g. axum) serving the UI and a WebSocket. |
 | `web/` (or `crates/remote-ui`) | Dioxus web app, built to WebAssembly and embedded in the standalone binary. |
 
 ## Control protocol (sketch)

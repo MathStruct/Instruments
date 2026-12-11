@@ -31,7 +31,9 @@ Julia  training/  ──export──▶  models/<instrument>/<version>/
 | `crates/gui/` (planned) | Shared egui widgets (knobs, meters, keyboard) behind an `Editor` trait ([[adr-0006-gui-with-egui\|ADR-0006]]) | Rust |
 | `crates/params/` (`instruments-params`, T-025) | Framework-free parameter descriptions, atomic value and gesture exchange, text conversion and state for the piano plugin and editor | Rust |
 | `crates/tuning/` (`instruments-tuning`, T-049) | Microtuning shared by all instruments: Scala `.scl`/`.kbm` parsing and mapping, and the MTS-ESP client (a Rust port of ODDSound's loader, libMTS loaded at run time; the workspace's only FFI) | Rust |
-| `crates/standalone`, `web/` (planned, M6) | Standalone instrument for PC/Raspberry Pi with a Dioxus web remote ([[standalone-and-remote-control\|Standalone and remote]]) | Rust |
+| `crates/piano-core/` (`instruments-piano-core`, T-026) | What the plugin and the standalone app share, without CLAP or egui: the piano's parameter table, the built-in model, presets, the Scala slot, velocity shaping | Rust |
+| `crates/standalone/` (`piano-standalone`, T-026) | The piano without a DAW: `cpal` audio, `midir` MIDI, headless, a settings file ([[t-026-standalone-app\|T-026]]) | Rust |
+| `web/` (planned, T-027) | Dioxus web remote for the standalone app ([[standalone-and-remote-control\|Standalone and remote]]) | Rust |
 | `crates/xtask/` | `cargo xtask bundle piano [--release]` → `target/bundled/Instruments Piano.clap` (later clap-wrapper's VST3/AU); `cargo xtask render-demos` → `target/demos/` | Rust |
 | `scripts/` | `nix-develop-git.sh` (dev shell in cloud sessions), `gui-smoke-test.sh` (X11 editor test on Xvfb), `publish-demos.sh` (demo renders to the `listening` branch) | shell |
 | `training/` (T-004) | Julia project (`Project.toml` + `Manifest.toml`): data loading, model, training, export | Julia |

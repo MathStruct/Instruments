@@ -42,7 +42,7 @@ Demo renders of the current piano (a few MIDI pieces, refreshed by every task th
 | `flake.nix`, `rust-toolchain.toml` | The toolchain ([docs](docs/architecture/toolchain.md)) |
 | `docs/` | Obsidian vault: spec, architecture, decisions, backlog |
 | `site/` | Builds the vault with Quartz |
-| `crates/dsp`, `crates/piano`, `crates/demos`, `crates/xtask` | DSP core, the piano CLAP plugin, demo renders, bundling |
+| `crates/dsp`, `crates/piano`, `crates/standalone`, `crates/demos`, `crates/xtask` | DSP core, the piano CLAP plugin, the piano without a DAW (`piano-standalone`), demo renders, bundling |
 | `demos/` | The demo set (MIDI, sources and licences) |
 | `training/`, `models/` | Planned: see [Overview](docs/architecture/overview.md) |
 

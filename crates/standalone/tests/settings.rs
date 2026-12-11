@@ -1,0 +1,194 @@
+use instruments_standalone::settings::{Action, Cli, Quality};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+struct Config(PathBuf);
+impl Config {
+    fn new(name: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("instruments-t026-{}-{name}", std::process::id()));
+        fs::create_dir_all(dir.join("config")).unwrap();
+        Self(dir)
+    }
+    fn write(&self, text: &str) {
+        fs::write(self.0.join("config/standalone.toml"), text).unwrap();
+    }
+    fn load(&self, cli: &Cli) -> Result<instruments_standalone::settings::Settings, String> {
+        cli.load(Some(Path::new("config/standalone.toml")), &self.0)
+    }
+}
+impl Drop for Config {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+fn cli(args: &[&str]) -> Cli {
+    Cli::parse(args.iter().map(|s| s.to_string())).unwrap()
+}
+
+#[test]
+fn empty_and_missing() {
+    let config = Config::new("empty");
+    assert!(
+        config
+            .load(&cli(&["--config", "missing"]))
+            .unwrap_err()
+            .contains("missing")
+    );
+    for present in [false, true] {
+        if present {
+            config.write("");
+        }
+        let s = config.load(&cli(&[])).unwrap();
+        assert_eq!(
+            (
+                s.audio.rate,
+                s.audio.buffer,
+                s.audio.threads,
+                s.audio.rt_priority
+            ),
+            (None, 128, 1, 70)
+        );
+        assert!(s.model.is_none() && s.preset.is_none() && s.quality.is_none());
+    }
+}
+
+#[test]
+fn file_and_command_line_paths_and_overrides() {
+    let config = Config::new("full");
+    config.write(
+        r#"preset="p.inpiano"
+model="models/p"
+quality="high"
+[audio]
+device="out"
+rate=44100
+buffer=256
+threads=3
+rt_priority=65
+[midi]
+input="keyboard"
+"#,
+    );
+    let s = config.load(&cli(&[])).unwrap();
+    assert_eq!(
+        s.preset.as_deref().map(Path::new),
+        Some(config.0.join("config/p.inpiano").as_path())
+    );
+    assert_eq!(s.model, Some(config.0.join("config/models/p")));
+    assert_eq!(s.quality, Some(Quality::High));
+    assert_eq!(s.audio.device.as_deref(), Some("out"));
+    assert_eq!(s.midi.input.as_deref(), Some("keyboard"));
+    assert_eq!(
+        (
+            s.audio.rate,
+            s.audio.buffer,
+            s.audio.threads,
+            s.audio.rt_priority
+        ),
+        (Some(44100), 256, 3, 65)
+    );
+    let s = config
+        .load(&cli(&[
+            "--rate=48000",
+            "--threads",
+            "2",
+            "--rt-priority=0",
+            "--device=USB",
+            "--buffer=64",
+            "--quality",
+            "medium",
+            "--midi=one",
+            "--model=y",
+            "--preset=x",
+        ]))
+        .unwrap();
+    assert_eq!(s.model, Some(config.0.join("y")));
+    assert_eq!(s.preset.unwrap(), config.0.join("x").to_str().unwrap());
+    assert_eq!(s.quality, Some(Quality::Medium));
+    assert_eq!(s.midi.input.as_deref(), Some("one"));
+    assert_eq!(s.audio.device.as_deref(), Some("USB"));
+    assert_eq!(
+        (
+            s.audio.rate,
+            s.audio.buffer,
+            s.audio.threads,
+            s.audio.rt_priority
+        ),
+        (Some(48000), 64, 2, 0)
+    );
+    config.write("preset='werckmeister-iii'");
+    assert_eq!(
+        config.load(&cli(&[])).unwrap().preset.as_deref(),
+        Some("werckmeister-iii")
+    );
+}
+#[test]
+fn invalid_keys_and_ranges() {
+    let config = Config::new("invalid");
+    for (text, key) in [
+        ("bad=1", "bad"),
+        ("[audio]\nbad=1", "bad"),
+        ("[midi]\nbad=1", "bad"),
+        ("quality='bad'", "quality"),
+    ] {
+        config.write(text);
+        assert!(config.load(&cli(&[])).unwrap_err().contains(key));
+    }
+    for (key, lo, hi) in [
+        ("rate", 8000, 192000),
+        ("buffer", 16, 8192),
+        ("threads", 1, 8),
+        ("rt_priority", 0, 99),
+    ] {
+        for value in [lo - 1, lo, hi, hi + 1] {
+            config.write(&format!("[audio]\n{key}={value}"));
+            let r = config.load(&cli(&[]));
+            if (lo..=hi).contains(&value) {
+                assert!(r.is_ok());
+            } else {
+                assert!(r.unwrap_err().contains(key));
+            }
+        }
+    }
+}
+#[test]
+fn command_line_replaces_an_invalid_value_in_the_file() {
+    let config = Config::new("override");
+    config.write("[audio]\nbuffer=15");
+    assert!(config.load(&cli(&[])).is_err());
+    assert_eq!(
+        config.load(&cli(&["--buffer=64"])).unwrap().audio.buffer,
+        64
+    );
+}
+#[test]
+fn command_line_actions_and_invalid_options() {
+    for (opt, action) in [
+        ("--list", Action::List),
+        ("--help", Action::Help),
+        ("--version", Action::Version),
+    ] {
+        assert_eq!(cli(&[opt]).action, action);
+    }
+    assert_eq!(
+        cli(&["--stats=0.25"]).stats,
+        Some(Duration::from_millis(250))
+    );
+    for args in [
+        vec!["--device", "--list"],
+        vec!["--model"],
+        vec!["--preset="],
+        vec!["--foo"],
+        vec!["--list=1"],
+        vec!["--threads=9"],
+        vec!["--stats=nan"],
+        vec!["--rate=text"],
+        vec!["--quality=super"],
+    ] {
+        assert!(Cli::parse(args.into_iter().map(str::to_owned)).is_err());
+    }
+}

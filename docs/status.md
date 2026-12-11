@@ -8,19 +8,17 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-073-electric-piano-series|T-073]] done** (docs only, maintainer's request, 2026-12-11): the electric piano's explanatory series, [[electric-piano-00-overview|Electric piano 00]]–14 in `docs/electric-piano/`. It covers the Rhodes and the Wurlitzer: clamped bars, tine and tonebar, hammers, nonlinear pickups per key, dampers, amplifiers, tremolo, fitting, real time, and cost. **Maintainer:** page 00 argues that the Yamaha CP-70/80 is physically a piano and proposes it as a **piano variant** (Spec 001's engine with a pickup output), not part of T-031. Say if you want it elsewhere. The figures marked *about* and the e-piano literature still have to be checked. There is no follow-up until T-031 starts.
+**[[t-026-standalone-app|T-026]] done**: `piano-standalone` plays the piano without a DAW (how to run it: the task page, *Using it*). The parameter table, presets and model moved into `crates/piano-core`, shared with the plugin. Also fixed on the way: T-024's workers would have held a core all the time under real-time priority.
 
-**Before that:** [[t-072-hammond-organ-series|T-072]] (Hammond organ series, docs only) and [[t-069-pipe-organ-series|T-069]] (pipe organ series) are done. [[t-024-multithreading-across-keys|T-024]] is done (multithreading across keys). **Maintainer:** its D1–D7 were built without your confirmation; say if one is wrong. **The Pi is not measured**: run `pi_passage --sweep` there (command on the task page).
+**Maintainer:** T-026 was started before [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]] asked for T-071 first, so T-071 now has the standalone app to move too. T-026's D1–D7 and T-024's D1–D7 were built without your confirmation; say if one is wrong. Nobody has heard the app or tried a real keyboard yet.
 
 ## Next task
 
-**T-026** (standalone app, `cpal`/`midir`; unlocks T-028's Pi audio and T-055 part B). Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`.
+**[[t-071-one-plugin-for-all-instruments|T-071]]** (one plugin and one app for all instruments, ADR-0009): **D1–D5 wait for the maintainer**. Otherwise, with the Pi at hand: **T-028** steps 3–4 (USB audio, latency, default quality), **T-055** part B (`piano-standalone --stats`) and T-024's `pi_passage --sweep`. Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`.
 
-Also open: **[[t-070-model-variants-and-selector|T-070]]** (spike, written 2026-12-11 at the maintainer's request): the turned-down model alternatives as selectable variants, scored; **D1–D6 wait for the maintainer** before any code. T-017's backlog row now says T-058 no longer needs it.
+Also open: **[[t-070-model-variants-and-selector|T-070]]** (model variants, spike): **D1–D6 wait for the maintainer**. The maintainer was asked whether the CP-70/80 may become a piano variant ([[t-073-electric-piano-series|T-073]]).
 
-**[[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]] accepted** (2026-12-11, maintainer): one plugin and one standalone app for all instruments, shared crates and Julia modules. The split is **[[t-071-one-plugin-for-all-instruments|T-071]]** (D1–D5 proposed), which should come **before T-026** so the standalone app is built on the new layout.
-
-- **Read for that (T-026):** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]], [[t-024-multithreading-across-keys|T-024]] (*Result*: worker priority), [[t-028-raspberry-pi-3|T-028]].
+- **Read for that (T-071):** its page names the pages; also [[t-026-standalone-app|T-026]] (D1).
 
 ## Hints for the next session
 

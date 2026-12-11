@@ -129,6 +129,12 @@ pub(super) fn wait_until(mut ready: impl FnMut() -> bool) {
     }
 }
 
+/// How long an idle worker spins before it parks: long enough for the gaps between one
+/// block's passes, much shorter than an audio period. Under `SCHED_FIFO` (T-026) a worker
+/// spinning through the gap between callbacks would hold its core against everything else,
+/// or be stopped by the kernel's real-time limit while the audio thread waits for it.
+const IDLE_SPIN: Duration = Duration::from_micros(200);
+
 const IDLE: u8 = 0;
 const PARKED: u8 = 1;
 const RUN: u8 = 2;
@@ -190,7 +196,7 @@ impl RealTimePool {
                             }
                             STOP => break,
                             PARKED => thread::park(),
-                            _ if last.elapsed() >= Duration::from_millis(2) => {
+                            _ if last.elapsed() >= IDLE_SPIN => {
                                 let _ = signal.compare_exchange(IDLE, PARKED, AcqRel, Relaxed);
                             }
                             _ => {

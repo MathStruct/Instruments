@@ -8,12 +8,14 @@ use clack_plugin::prelude::*;
 use instruments_dsp::piano::ExternalPoolHandle;
 use instruments_dsp::{Event, PianoEngine, Processor, db_to_gain};
 
-use instruments_dsp::piano::{PedalSettings, Settings};
+use crate::params::GuiChanges;
+pub use instruments_piano_core::shape_velocity;
+use instruments_piano_core::travel;
 
 use crate::notes::{EditorChange, EditorCursor, End, NoteTable};
 use crate::params::{
-    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, MTS, PARAM_COUNT, PEDAL_NOISE,
-    RELEASE_NOISE, SOFT_DEPTH, SYMPATHETIC, TUNING, VELOCITY_CURVE, param_index,
+    GAIN, HALF_PEDAL_END, HALF_PEDAL_START, HARDEST_TOUCH, PARAM_COUNT, PEDAL_NOISE, RELEASE_NOISE,
+    SOFT_DEPTH, SYMPATHETIC, VELOCITY_CURVE, param_index,
 };
 use crate::{PianoMainThread, PianoShared};
 
@@ -78,7 +80,7 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
             notes: Box::default(),
             editor: shared.editor_notes.cursor(),
         };
-        processor.apply_noises();
+        shared.params.apply_noises(&mut processor.engine);
         Ok(processor)
     }
 
@@ -104,9 +106,9 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
 
         self.engine.begin_block();
         let epochs = self.sync_params(events.output);
-        self.apply_pedal_settings();
-        self.apply_sympathetic();
-        self.apply_noises();
+        self.shared.params.apply_pedal_settings(&mut self.engine);
+        self.shared.params.apply_sympathetic(&mut self.engine);
+        self.shared.params.apply_noises(&mut self.engine);
 
         // The editor's notes start the block (T-046 D1).
         let shared = self.shared;
@@ -198,29 +200,6 @@ impl PianoAudioProcessor<'_> {
         self.engine.event(Event::Gain(db_to_gain(self.gain_db)));
     }
 
-    /// The half-pedal zone and the soft pedal's depth from their parameters (T-010 D1, D4).
-    fn apply_pedal_settings(&mut self) {
-        let cells = self.shared.params.store.cells();
-        self.engine.set_pedal_settings(PedalSettings {
-            half_start: cells[HALF_PEDAL_START].applied_value() / 100.0,
-            half_end: cells[HALF_PEDAL_END].applied_value() / 100.0,
-            soft_depth_db: cells[SOFT_DEPTH].applied_value(),
-        });
-    }
-
-    fn apply_sympathetic(&mut self) {
-        let value = self.shared.params.store.cells()[SYMPATHETIC].applied_value();
-        self.engine.set_sympathetic_amount(value / 100.0);
-    }
-
-    fn apply_noises(&mut self) {
-        let cells = self.shared.params.store.cells();
-        self.engine
-            .set_release_noise_amount(cells[RELEASE_NOISE].applied_value() / 100.0);
-        self.engine
-            .set_pedal_noise_amount(cells[PEDAL_NOISE].applied_value() / 100.0);
-    }
-
     /// Takes each host flag and snapshots its epoch before applying input automation.
     fn sync_params(&mut self, output: &mut OutputEvents) -> [u32; PARAM_COUNT] {
         let params = &self.shared.params;
@@ -237,23 +216,8 @@ impl PianoAudioProcessor<'_> {
         epochs
     }
 
-    /// Whether the active tuning leaves `key` unmapped (T-049 D4, D5): the MTS-ESP master's
-    /// note filter while it is followed, else the Scala mapping's `x` keys.
-    fn is_filtered(&self, key: u8) -> bool {
-        let params = &self.shared.params;
-        let cells = params.store.cells();
-        if cells[MTS].applied_value() >= 0.5
-            && let Some(source) = params.recompute.external()
-            && source.has_master()
-        {
-            return source.should_filter_note(key);
-        }
-        cells[TUNING].applied_value() as usize == Settings::TUNING_SCALA
-            && params.scala.is_unmapped(key)
-    }
-
     fn strike(&mut self, key: u8, velocity: f32, address: Pckn) {
-        if self.is_filtered(key) || !self.notes.strike_host(key, address) {
+        if self.shared.params.is_filtered(key) || !self.notes.strike_host(key, address) {
             return;
         }
         self.strike_engine(key, velocity);
@@ -273,7 +237,7 @@ impl PianoAudioProcessor<'_> {
     fn apply_editor(&mut self, change: EditorChange) {
         let EditorChange { key, strike, held } = change;
         if let Some(velocity) = strike
-            && !self.is_filtered(key)
+            && !self.shared.params.is_filtered(key)
         {
             self.notes.strike_editor(key);
             self.strike_engine(key, f32::from(velocity) / 127.0);
@@ -348,13 +312,13 @@ impl PianoAudioProcessor<'_> {
                         params.update_recompute(index);
                         changes.recompute = true;
                         if matches!(index, HALF_PEDAL_START | HALF_PEDAL_END | SOFT_DEPTH) {
-                            self.apply_pedal_settings();
+                            self.shared.params.apply_pedal_settings(&mut self.engine);
                         }
                         if index == SYMPATHETIC {
-                            self.apply_sympathetic();
+                            self.shared.params.apply_sympathetic(&mut self.engine);
                         }
                         if matches!(index, RELEASE_NOISE | PEDAL_NOISE) {
-                            self.apply_noises();
+                            self.shared.params.apply_noises(&mut self.engine);
                         }
                     }
                 }
@@ -362,27 +326,6 @@ impl PianoAudioProcessor<'_> {
             _ => {}
         }
     }
-}
-
-/// A pedal controller's value as travel 0…1.
-fn travel(value: u8) -> f32 {
-    f32::from(value.min(127)) / 127.0
-}
-
-/// The *Velocity curve* `c` (%) and *Hardest touch* `H` (MIDI) applied to a note-on velocity
-/// `x` in 0..1: `min(1, x · 127 / H)^γ` with `γ = 4^(−c/100)` (T-018 D2, T-050 D2). At the
-/// defaults (0 %, 127) the velocity passes unchanged, bit for bit.
-pub fn shape_velocity(velocity: f32, curve: f32, hardest: f32) -> f32 {
-    let velocity = if hardest < 127.0 {
-        (velocity * (127.0 / hardest)).min(1.0)
-    } else {
-        velocity
-    };
-    if curve == 0.0 {
-        return velocity;
-    }
-    let gamma = (-2.0 * (curve / 100.0)).exp2();
-    velocity.powf(gamma)
 }
 
 #[derive(Default)]
@@ -405,57 +348,5 @@ impl PluginAudioProcessorParams for PianoAudioProcessor<'_> {
         if changes.gain || changes.recompute || self.shared.params.store.needs_gui_flush() {
             self.host.request_callback();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::shape_velocity;
-
-    #[test]
-    fn velocity_curve_identity_monotonicity_and_endpoints() {
-        for step in 0..=127 {
-            let input = step as f32 / 127.0;
-            assert_eq!(shape_velocity(input, 0.0, 127.0).to_bits(), input.to_bits());
-        }
-        for curve in [-100.0, -50.0, 0.0, 50.0, 100.0] {
-            assert_eq!(shape_velocity(0.0, curve, 127.0), 0.0);
-            assert_eq!(shape_velocity(1.0, curve, 127.0), 1.0);
-            for step in 0..127 {
-                assert!(
-                    shape_velocity(step as f32 / 127.0, curve, 127.0)
-                        < shape_velocity((step + 1) as f32 / 127.0, curve, 127.0)
-                );
-            }
-        }
-        assert_eq!(shape_velocity(0.0625, 100.0, 127.0), 0.5);
-        assert_eq!(shape_velocity(0.5, -100.0, 127.0), 0.0625);
-    }
-
-    /// T-050 D2: `v = min(1, x · 127 / H)^γ`; the input velocity `H` (MIDI) reaches the loudest
-    /// strike, and everything above it is held there.
-    #[test]
-    fn hardest_touch_compresses_the_input_range() {
-        let close = |a: f32, b: f32| (a - b).abs() < 1e-6;
-        for hardest in [64.0, 90.0, 104.0, 126.0] {
-            for curve in [-100.0, -25.6, 0.0, 60.0] {
-                assert!(close(shape_velocity(hardest / 127.0, curve, hardest), 1.0));
-                assert_eq!(shape_velocity(1.0, curve, hardest), 1.0);
-                assert_eq!(shape_velocity(0.0, curve, hardest), 0.0);
-                let mut last = 0.0;
-                for step in 1..=127 {
-                    let v = shape_velocity(step as f32 / 127.0, curve, hardest);
-                    assert!(v >= last && v <= 1.0, "H {hardest} c {curve} step {step}");
-                    if f32::from(step as u8) < hardest {
-                        assert!(v > last);
-                    }
-                    last = v;
-                }
-            }
-        }
-        // γ = 4^(−c): c = −50 % is γ = 2; H = 104 maps input 52 to (52/104)² = 1/4
-        assert!(close(shape_velocity(52.0 / 127.0, -50.0, 104.0), 0.25));
-        // with c = 0 it is linear up to H
-        assert!(close(shape_velocity(52.0 / 127.0, 0.0, 104.0), 0.5));
     }
 }

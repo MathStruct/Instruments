@@ -15,6 +15,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | T-005 | Golden-vector test in Rust: covered by [[t-008-rust-engine-stage-1\|T-008]] (`crates/dsp/tests/piano.rs` plays the committed model's golden vectors at block sizes 1, 64, 513; Julia writes and checks them in `training/test/pianomodelfile.jl`). The optional `ccall` parity test was dropped: the shared vectors already tie Julia and Rust together (maintainer, 2026-12-06) | rust, julia | T-003, T-004 | done |
 | [[t-014-dataset-download-scripts\|T-014]] | Data: download scripts with checksums (Salamander, MAPS, a MAESTRO subset) into gitignored `data/` ([[adr-0007-licences-of-data-and-fitted-parameters\|ADR-0007]]) | julia | T-004 | done |
 | [[t-025-crates-params\|T-025]] | `crates/params`: one parameter description (ids, ranges, units, groups, recompute class, formatting, state format) used by the plugin, the editor and later the standalone app ([[adr-0008-standalone-instrument-with-web-remote\|ADR-0008]]) | rust | T-003 | done |
+| [[t-026-standalone-app\|T-026]] | Standalone app `piano-standalone` (`crates/standalone`): `cpal` audio, `midir` MIDI, settings file, callback statistics; `crates/piano-core` shared with the plugin | rust | T-025, T-008 | done |
 
 ## Piano
 

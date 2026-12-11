@@ -10,6 +10,7 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+instruments-piano-core.workspace = true
 instruments-dsp = { workspace = true }
 instruments-model-format = { workspace = true }
 instruments-params = { workspace = true }

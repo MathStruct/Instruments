@@ -10,6 +10,7 @@ license = "MIT"
 
 
 [workspace.dependencies]
+instruments-piano-core = { path = "crates/piano-core" }
 instruments-dsp = { path = "crates/dsp" }
 instruments-model-format = { path = "crates/model-format" }
 instruments-params = { path = "crates/params" }

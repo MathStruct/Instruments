@@ -1,0 +1,307 @@
+use cpal::{
+    BufferSize, Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+    SupportedBufferSize, SupportedStreamConfig,
+    traits::{DeviceTrait, HostTrait},
+};
+use instruments_standalone::{Player, priority::Policy, settings::Audio, stats::Stats};
+use rtrb::{Consumer, Producer, RingBuffer};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn name(device: &Device) -> String {
+    device
+        .description()
+        .map(|d| d.name().to_owned())
+        .unwrap_or_default()
+}
+pub fn list() {
+    match cpal::default_host().output_devices() {
+        Ok(mut devices) => {
+            if let Some(first) = devices.next() {
+                for d in std::iter::once(first).chain(devices) {
+                    println!(
+                        "Audio output: {} ({})",
+                        name(&d),
+                        d.id().map(|v| v.to_string()).unwrap_or_default()
+                    );
+                }
+            } else {
+                println!("Audio outputs: none");
+            }
+        }
+        Err(e) => println!("Audio outputs unavailable: {e}"),
+    }
+}
+const SOUND_SERVERS: [&str; 2] = ["alsa:pipewire", "alsa:pulse"];
+
+fn supports_buffer(config: &SupportedStreamConfig, frames: u32) -> bool {
+    matches!(*config.buffer_size(), SupportedBufferSize::Range {min,max} if (min..=max).contains(&frames))
+}
+
+fn pcm_sample<T: SizedSample + FromSample<f32> + FromSample<i64>>(x: f32) -> T {
+    // dasp's float-to-integer conversions require -1 <= x < 1 (especially I24).
+    if T::FORMAT.is_float() {
+        T::from_sample(x)
+    } else if x >= 1. {
+        T::from_sample(i64::MAX)
+    } else {
+        T::from_sample(x.max(-1.))
+    }
+}
+
+pub struct Output {
+    device: Device,
+    pub config: StreamConfig,
+    format: SampleFormat,
+}
+impl Output {
+    pub fn select(audio: &Audio) -> Result<Self> {
+        let host = cpal::default_host();
+        if let Some(text) = &audio.device {
+            let text = text.to_lowercase();
+            let device = host
+                .output_devices()?
+                .find(|d| {
+                    name(d).to_lowercase().contains(&text)
+                        || d.id()
+                            .is_ok_and(|id| id.to_string().to_lowercase().contains(&text))
+                })
+                .ok_or("no matching audio output device")?;
+            return Self::open(device, audio);
+        }
+        let default = host
+            .default_output_device()
+            .ok_or("no audio output device")
+            .map_err(Into::into)
+            .and_then(|device| Self::open(device, audio));
+        // Without an ALSA default that reaches it, a running sound server holds the card and
+        // ALSA's own default cannot be opened: go through the server.
+        default.or_else(|error| {
+            let Ok(devices) = host.output_devices() else {
+                return Err(error);
+            };
+            let devices: Vec<_> = devices.collect();
+            for id in SOUND_SERVERS {
+                let device = devices
+                    .iter()
+                    .find(|d| d.id().is_ok_and(|found| found.to_string() == id));
+                if let Some(output) = device.and_then(|d| Self::open(d.clone(), audio).ok()) {
+                    eprintln!("Default audio output: {error}; using {id} instead");
+                    return Ok(output);
+                }
+            }
+            Err(error)
+        })
+    }
+    fn open(device: Device, audio: &Audio) -> Result<Self> {
+        let ranges: Vec<_> = device
+            .supported_output_configs()?
+            .filter(|r| !r.sample_format().is_dsd())
+            .collect();
+        let choose = |rate| {
+            ranges
+                .iter()
+                .filter_map(|range| range.try_with_sample_rate(rate))
+                .max_by_key(|config| {
+                    let fixed = supports_buffer(config, audio.buffer);
+                    (
+                        config.sample_format() == SampleFormat::F32,
+                        fixed,
+                        config.channels() == 2,
+                        config.channels() == 1,
+                        config.sample_format() == SampleFormat::I16,
+                    )
+                })
+        };
+        let wanted = audio.rate.unwrap_or(48000);
+        let selected = match choose(wanted) {
+            Some(config) => config,
+            None if audio.rate.is_none() => {
+                let default = device.default_output_config()?;
+                choose(default.sample_rate())
+                    .or_else(|| (!default.sample_format().is_dsd()).then_some(default))
+                    .ok_or("device has no supported PCM output format")?
+            }
+            None => {
+                return Err(
+                    format!("device does not support audio.rate {wanted} for PCM output").into(),
+                );
+            }
+        };
+        let format = selected.sample_format();
+        let mut config = selected.config();
+        config.buffer_size = if supports_buffer(&selected, audio.buffer) {
+            BufferSize::Fixed(audio.buffer)
+        } else {
+            eprintln!(
+                "Fixed buffer of {} frames unavailable; using device default",
+                audio.buffer
+            );
+            BufferSize::Default
+        };
+        eprintln!(
+            "Audio: {} {} Hz {format} {} channels buffer {:?}",
+            name(&device),
+            config.sample_rate,
+            config.channels,
+            config.buffer_size
+        );
+        Ok(Self {
+            device,
+            config,
+            format,
+        })
+    }
+    /// ALSA's `null` is always ready: its thread never sleeps, so it must not be real-time.
+    pub fn allows_realtime(&self) -> bool {
+        !self
+            .device
+            .id()
+            .is_ok_and(|id| id.to_string() == "alsa:null")
+    }
+    pub fn start(&self, player: Player, stats: Arc<Stats>, measure: bool) -> Result<Running> {
+        match self.format {
+            SampleFormat::F32 => self.build::<f32>(player, stats, measure),
+            SampleFormat::F64 => self.build::<f64>(player, stats, measure),
+            SampleFormat::I8 => self.build::<i8>(player, stats, measure),
+            SampleFormat::I16 => self.build::<i16>(player, stats, measure),
+            SampleFormat::I24 => self.build::<cpal::I24>(player, stats, measure),
+            SampleFormat::I32 => self.build::<i32>(player, stats, measure),
+            SampleFormat::I64 => self.build::<i64>(player, stats, measure),
+            SampleFormat::U8 => self.build::<u8>(player, stats, measure),
+            SampleFormat::U16 => self.build::<u16>(player, stats, measure),
+            SampleFormat::U24 => self.build::<cpal::U24>(player, stats, measure),
+            SampleFormat::U32 => self.build::<u32>(player, stats, measure),
+            SampleFormat::U64 => self.build::<u64>(player, stats, measure),
+            format => Err(format!("unsupported sample format {format}").into()),
+        }
+    }
+    fn build<T: SizedSample + FromSample<f32> + FromSample<i64>>(
+        &self,
+        player: Player,
+        stats: Arc<Stats>,
+        measure: bool,
+    ) -> Result<Running> {
+        use cpal::traits::StreamTrait;
+        let (returned, players) = RingBuffer::new(1);
+        let mut owner = CallbackPlayer {
+            player: Some(player),
+            returned,
+        };
+        let rate = self.config.sample_rate;
+        let channels = self.config.channels as usize;
+        let notices = Arc::new(AtomicU8::new(0));
+        let rt = notices.clone();
+        let errors = notices.clone();
+        let xruns = stats.clone();
+        let (mut fatal, failure) = RingBuffer::new(1);
+        let mut first = true;
+        let mut denied = false;
+        let stream = self.device.build_output_stream(
+            self.config,
+            move |out: &mut [T], _| {
+                let start = measure.then(Instant::now);
+                let player = owner.get();
+                if first {
+                    first = false;
+                    if player.rt_priority > 0 && Policy::raise(player.rt_priority).is_none() {
+                        denied = true;
+                        rt.fetch_or(RETRY_NORMAL, Relaxed);
+                    }
+                }
+                if denied {
+                    out.fill(T::EQUILIBRIUM);
+                } else {
+                    player.render_into(out, channels, pcm_sample::<T>);
+                }
+                if let Some(start) = start {
+                    stats.record(start.elapsed(), out.len() / channels, rate);
+                }
+            },
+            move |e| match e.kind() {
+                ErrorKind::Xrun => {
+                    xruns.xruns.fetch_add(1, Relaxed);
+                }
+                ErrorKind::DeviceChanged => {
+                    errors.fetch_or(DEVICE_CHANGED, Relaxed);
+                }
+                ErrorKind::RealtimeDenied => {
+                    errors.fetch_or(REALTIME_DENIED, Relaxed);
+                }
+                kind => {
+                    let _ = fatal.push(kind);
+                }
+            },
+            // ALSA's poll may miss an unplugged device; cpal checks for one when it times out.
+            Some(Duration::from_secs(1)),
+        )?;
+        let running = Running {
+            stream,
+            players,
+            notices,
+            failure,
+        };
+        running.stream.play()?;
+        Ok(running)
+    }
+}
+pub const DEVICE_CHANGED: u8 = 1;
+pub const REALTIME_DENIED: u8 = 2;
+pub const RETRY_NORMAL: u8 = 4;
+
+// CPAL can destroy its callback on the audio thread. Return the player (including its
+// coefficient worker) to main even on a backend error or before the first callback.
+struct CallbackPlayer {
+    player: Option<Player>,
+    returned: Producer<Player>,
+}
+impl CallbackPlayer {
+    fn get(&mut self) -> &mut Player {
+        self.player.as_mut().unwrap()
+    }
+}
+impl Drop for CallbackPlayer {
+    fn drop(&mut self) {
+        let _ = self.returned.push(self.player.take().unwrap());
+    }
+}
+pub struct Running {
+    // Drop the stream (and join its thread) before the return ring.
+    stream: Stream,
+    players: Consumer<Player>,
+    pub notices: Arc<AtomicU8>,
+    pub failure: Consumer<ErrorKind>,
+}
+impl Running {
+    pub fn stop(mut self) -> Result<Player> {
+        drop(self.stream);
+        self.players
+            .pop()
+            .ok()
+            .ok_or_else(|| "audio backend did not return player".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pcm_clips_integer_endpoints_and_preserves_float_samples() {
+        for x in [1., 2.] {
+            assert_eq!(pcm_sample::<i16>(x), i16::MAX);
+            assert_eq!(pcm_sample::<i32>(x), i32::MAX);
+            assert_eq!(pcm_sample::<cpal::I24>(x).inner(), (1 << 23) - 1);
+            assert_eq!(pcm_sample::<u64>(x), u64::MAX);
+        }
+        assert_eq!(pcm_sample::<u16>(-2.), 0);
+        assert_eq!(pcm_sample::<i32>(-2.), i32::MIN);
+        assert_eq!(pcm_sample::<u16>(0.), 1 << 15);
+        assert_eq!(pcm_sample::<f32>(1.25), 1.25);
+    }
+}

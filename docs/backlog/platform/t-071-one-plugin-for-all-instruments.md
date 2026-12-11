@@ -3,11 +3,14 @@ title: "T-071 — One plugin for all instruments: split the piano plugin into sh
 ---
 # T-071 — One plugin for all instruments: split the piano plugin into shared crates and an instrument-free front end
 
-**Status:** open (D1–D5 proposed, waiting for the maintainer) · **Area:** rust, julia, docs · **Depends on:** T-009 (done), T-025 (done); before T-023 and T-026
+**Status:** open (D1–D5 proposed, waiting for the maintainer) · **Area:** rust, julia, docs · **Depends on:** T-009 (done), T-025 (done), T-026 (done); before T-023
 
 **Read for that:** [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]], [[overview|Overview]] (*Repository layout*), [[plugin-formats|Plugin formats]], [[releases|Releases]], [[standalone-and-remote-control|Standalone and remote]], [[t-009-piano-clap-plugin|T-009]], [[t-019-state-and-presets|T-019]], [[t-030-settings-export-import|T-030]], [[piano-notes|Piano notes]].
 
 **Why:** ADR-0009 makes the plugin and the standalone app one product for all instruments, built from shared crates and Julia modules. Today `crates/piano` is the piano's plugin: CLAP glue, editor, model and state in one crate, bundled as *Instruments Piano*, and `crates/dsp` holds the piano engine next to generic DSP. Doing the split now, while the piano is the only instrument and nothing is released, is cheapest; T-023 (releases) and T-026 (standalone) should be built on the new layout, not moved later.
+
+> [!info] T-026 came first
+> [[t-026-standalone-app|T-026]] was already under way when ADR-0009 was written and is done. It moved the piano's framework-free parts (parameters, presets, model, tuning slot) out of `crates/piano` into `crates/piano-core`, which is a first step of D1 (a). Left for this task besides the plugin: `crates/standalone` gets an instrument choice, and `piano-standalone` a name.
 
 ## What
 

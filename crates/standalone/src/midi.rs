@@ -1,0 +1,396 @@
+use instruments_dsp::{Event, PianoEngine};
+use instruments_piano_core::{
+    params::{HARDEST_TOUCH, SharedParams, VELOCITY_CURVE},
+    shape_velocity, travel,
+};
+use rtrb::{Consumer, Producer, RingBuffer};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+pub const MAX_PORTS: usize = 8;
+const CAPACITY: usize = 1024;
+type Message = [u8; 3];
+
+fn parse(bytes: &[u8]) -> Option<Message> {
+    let &[status, key @ 0..=127, value @ 0..=127] = bytes else {
+        return None;
+    };
+    match status & 0xf0 {
+        0x80 | 0x90 => Some([status, key, value]),
+        0xb0 if matches!(key, 64 | 66 | 67 | 120 | 121 | 123) => Some([status, key, value]),
+        _ => None,
+    }
+}
+
+pub struct Input {
+    messages: Producer<Message>,
+    overflow: Arc<AtomicBool>,
+}
+impl Input {
+    pub fn send(&mut self, bytes: &[u8]) {
+        if let Some(message) = parse(bytes)
+            && self.messages.push(message).is_err()
+        {
+            self.overflow.store(true, Ordering::Release);
+        }
+    }
+}
+struct Port {
+    slot: usize,
+    messages: Consumer<Message>,
+    overflow: Arc<AtomicBool>,
+}
+pub struct Ports {
+    occupied: [bool; MAX_PORTS],
+    pending: Producer<Port>,
+    retired: Consumer<Port>,
+}
+impl Ports {
+    pub fn collect_retired(&mut self) {
+        while let Ok(port) = self.retired.pop() {
+            self.occupied[port.slot] = false;
+        }
+    }
+    pub fn add(&mut self) -> Option<Input> {
+        self.collect_retired();
+        let slot = self.occupied.iter().position(|v| !v)?;
+        let (producer, messages) = RingBuffer::new(CAPACITY);
+        let overflow = Arc::new(AtomicBool::new(false));
+        self.pending
+            .push(Port {
+                slot,
+                messages,
+                overflow: overflow.clone(),
+            })
+            .ok()?;
+        self.occupied[slot] = true;
+        Some(Input {
+            messages: producer,
+            overflow,
+        })
+    }
+}
+pub(crate) struct Midi {
+    ports: [Option<Port>; MAX_PORTS],
+    pending: Consumer<Port>,
+    retired: Producer<Port>,
+    // A bit per channel, indexed by key and port.
+    held: [[u16; MAX_PORTS]; 128],
+    // The travel of each pedal, by port. The furthest down counts.
+    pedals: [[u8; MAX_PORTS]; 3],
+}
+impl Midi {
+    pub fn new() -> (Self, Ports) {
+        let (added, pending) = RingBuffer::new(MAX_PORTS);
+        let (retired, removed) = RingBuffer::new(MAX_PORTS);
+        (
+            Self {
+                ports: Default::default(),
+                pending,
+                retired,
+                held: [[0; MAX_PORTS]; 128],
+                pedals: [[0; MAX_PORTS]; 3],
+            },
+            Ports {
+                occupied: [false; MAX_PORTS],
+                pending: added,
+                retired: removed,
+            },
+        )
+    }
+    pub fn drain(&mut self, params: &SharedParams, engine: &mut PianoEngine) {
+        while let Ok(port) = self.pending.pop() {
+            let i = port.slot;
+            self.ports[i] = Some(port);
+        }
+        for slot in 0..MAX_PORTS {
+            let Some(mut port) = self.ports[slot].take() else {
+                continue;
+            };
+            if port.messages.is_abandoned() {
+                self.release_port(slot, engine);
+                // Each reserved slot has exactly one consumer in flight.
+                self.retired
+                    .push(port)
+                    .unwrap_or_else(|_| unreachable!("retirement ring full"));
+                continue;
+            }
+            let overflow = port.overflow.swap(false, Ordering::AcqRel);
+            for _ in 0..port.messages.slots() {
+                let Ok(msg) = port.messages.pop() else { break };
+                if !overflow {
+                    self.event(slot, msg, params, engine);
+                }
+            }
+            if overflow {
+                self.release_port(slot, engine);
+            }
+            self.ports[slot] = Some(port);
+        }
+    }
+    fn release_port(&mut self, slot: usize, engine: &mut PianoEngine) {
+        for (key, holders) in self.held.iter_mut().enumerate() {
+            if std::mem::take(&mut holders[slot]) != 0 && holders.iter().all(|&h| h == 0) {
+                engine.event(Event::NoteOff { key: key as u8 });
+            }
+        }
+        for i in 0..3 {
+            if self.pedals[i][slot] != 0 {
+                self.pedal(slot, i, 0, engine);
+            }
+        }
+    }
+    fn pedal(&mut self, slot: usize, i: usize, value: u8, engine: &mut PianoEngine) {
+        self.pedals[i][slot] = value;
+        let value = self.pedals[i].into_iter().max().unwrap_or(0);
+        engine.event(match i {
+            0 => Event::Sustain(travel(value)),
+            1 => Event::Sostenuto(value >= 64),
+            _ => Event::Soft(travel(value)),
+        });
+    }
+    fn event(
+        &mut self,
+        slot: usize,
+        [status, key, value]: Message,
+        params: &SharedParams,
+        engine: &mut PianoEngine,
+    ) {
+        let holders = &mut self.held[key as usize];
+        let channel = 1u16 << (status & 15);
+        match status & 0xf0 {
+            0x90 if value > 0 => {
+                if params.is_filtered(key) {
+                    return;
+                }
+                holders[slot] |= channel;
+                let cells = params.store.cells();
+                let velocity = shape_velocity(
+                    travel(value),
+                    cells[VELOCITY_CURVE].applied_value(),
+                    cells[HARDEST_TOUCH].applied_value(),
+                )
+                .max(f32::MIN_POSITIVE);
+                engine.event(Event::NoteOn { key, velocity });
+            }
+            0x80 | 0x90 if holders[slot] & channel != 0 => {
+                holders[slot] &= !channel;
+                if holders.iter().all(|&h| h == 0) {
+                    engine.event(Event::NoteOff { key });
+                }
+            }
+            0xb0 => match key {
+                64 => self.pedal(slot, 0, value, engine),
+                66 => self.pedal(slot, 1, value, engine),
+                67 => self.pedal(slot, 2, value, engine),
+                121 => {
+                    for i in 0..3 {
+                        self.pedals[i].fill(0);
+                        self.pedal(slot, i, 0, engine);
+                    }
+                }
+                120 | 123 => {
+                    engine.event(Event::AllNotesOff);
+                    self.held.fill([0; MAX_PORTS]);
+                    self.pedals.fill([0; MAX_PORTS]);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn malformed() {
+        for bytes in [
+            &[][..],
+            &[0x90, 60],
+            &[0x90, 128, 64],
+            &[0x90, 60, 128],
+            &[0xf0, 60, 64],
+            &[0x90, 60, 64, 0],
+            &[0xb0, 0, 12],
+        ] {
+            assert_eq!(parse(bytes), None);
+        }
+        assert_eq!(parse(&[0x91, 60, 0]), Some([0x91, 60, 0]));
+    }
+}
+
+#[cfg(test)]
+mod playing_tests {
+    use super::*;
+    use crate::Player;
+    use instruments_piano_core::model::model;
+
+    fn setup() -> (Player, Ports) {
+        Player::new(model().unwrap(), SharedParams::default(), 48000, 64, 1, 0).unwrap()
+    }
+    fn held(player: &Player, key: u8) -> bool {
+        player
+            .engine
+            .key_states()
+            .nth(usize::from(key - 21))
+            .unwrap()
+            .held
+    }
+    #[test]
+    fn holders_across_ports_and_channels() {
+        let (mut player, mut ports) = setup();
+        let mut a = ports.add().unwrap();
+        let mut b = ports.add().unwrap();
+        for status in [0x90, 0x90, 0x91] {
+            a.send(&[status, 60, 80]);
+        }
+        b.send(&[0x90, 60, 80]);
+        player.render(&mut [], 2);
+        assert!(held(&player, 60));
+        a.send(&[0x80, 60, 7]);
+        b.send(&[0x90, 60, 0]);
+        player.render(&mut [], 2);
+        assert!(held(&player, 60));
+        a.send(&[0x91, 60, 0]);
+        player.render(&mut [], 2);
+        assert!(!held(&player, 60));
+    }
+    #[test]
+    fn pedal_travel_and_controllers() {
+        let (mut player, mut ports) = setup();
+        let mut a = ports.add().unwrap();
+        let mut b = ports.add().unwrap();
+        for cc in [121, 120, 123] {
+            a.send(&[0x90, 60, 100]);
+            b.send(&[0x91, 64, 100]);
+            for (pedal, value) in [(64, 50), (66, 64), (67, 99)] {
+                a.send(&[0xb2, pedal, value]);
+            }
+            player.render(&mut [], 2);
+            let p = player.engine.pedals();
+            assert_eq!(p.sustain, 50. / 127.);
+            assert!(p.sostenuto);
+            assert_eq!(p.soft, 99. / 127.);
+            b.send(&[0xb1, cc, 0]);
+            player.render(&mut [], 2);
+            assert_eq!(player.engine.pedals(), Default::default());
+            assert_eq!(held(&player, 60), cc == 121);
+            assert_eq!(held(&player, 64), cc == 121);
+        }
+    }
+    /// Review finding 7: a pedal is up once no port holds it down.
+    #[test]
+    fn one_pedal_on_two_ports() {
+        let (mut player, mut ports) = setup();
+        let mut a = ports.add().unwrap();
+        let mut b = ports.add().unwrap();
+        a.send(&[0xb0, 64, 127]);
+        b.send(&[0xb0, 64, 60]);
+        player.render(&mut [], 2);
+        assert_eq!(player.engine.pedals().sustain, 1.);
+        b.send(&[0xb0, 64, 0]);
+        player.render(&mut [], 2);
+        assert_eq!(player.engine.pedals().sustain, 1.);
+        b.send(&[0xb0, 64, 60]);
+        drop(b);
+        player.render(&mut [], 2);
+        assert_eq!(player.engine.pedals().sustain, 1.);
+        a.send(&[0xb0, 64, 0]);
+        player.render(&mut [], 2);
+        assert_eq!(player.engine.pedals().sustain, 0.);
+    }
+    #[test]
+    fn overflow_and_removal_release_only_owned_keys_and_pedals() {
+        for overflow in [true, false] {
+            let (mut player, mut ports) = setup();
+            let mut a = ports.add().unwrap();
+            let mut b = ports.add().unwrap();
+            for key in [60, 62] {
+                a.send(&[0x90, key, 100]);
+            }
+            b.send(&[0x93, 62, 100]);
+            a.send(&[0xb0, 64, 127]);
+            b.send(&[0xb0, 67, 127]);
+            player.render(&mut [], 2);
+            if overflow {
+                for _ in 0..1025 {
+                    a.send(&[0x91, 70, 100]);
+                }
+            } else {
+                drop(a);
+            }
+            player.render(&mut [], 2);
+            assert!(!held(&player, 60));
+            assert!(held(&player, 62));
+            assert!(!held(&player, 70));
+            assert_eq!(player.engine.pedals().sustain, 0.);
+            assert_eq!(player.engine.pedals().soft, 1.);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tuning_tests {
+    use super::*;
+    use crate::Player;
+    use instruments_dsp::piano::{ExternalTuning, Settings};
+    use instruments_params::TuningFiles;
+    use instruments_piano_core::{
+        model::model,
+        params::{MTS, TUNING},
+    };
+
+    #[derive(Debug)]
+    struct Master;
+    impl ExternalTuning for Master {
+        fn note_frequencies(&self, out: &mut [f64; 128]) -> bool {
+            for (note, f) in out.iter_mut().enumerate() {
+                *f = 440. * 2f64.powf((note as f64 - 69.) / 12.);
+            }
+            true
+        }
+        fn has_master(&self) -> bool {
+            true
+        }
+        fn should_filter_note(&self, note: u8) -> bool {
+            note == 60
+        }
+        fn scale_name(&self) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn followed_master_overrides_scala_key_map() {
+        for follow in [false, true] {
+            let params = SharedParams::default();
+            let files = TuningFiles {
+                scl_name: "equal.scl".into(),
+                scl: "Equal\n12\n100.\n200.\n300.\n400.\n500.\n600.\n700.\n800.\n900.\n1000.\n1100.\n2/1\n".into(),
+                kbm_name: "white.kbm".into(),
+                kbm: "12\n0\n127\n60\n69\n440\n7\n0\nx\n1\nx\n2\n3\nx\n4\nx\n5\nx\n6\n".into(),
+            };
+            params
+                .scala
+                .install(&params.recompute, Some(files))
+                .unwrap();
+            params.store.cells()[TUNING].set_from_host(Settings::TUNING_SCALA as f32);
+            params.store.cells()[MTS].set_from_host(u8::from(follow) as f32);
+            params.recompute.set_external(Arc::new(Master));
+            let (mut player, mut ports) =
+                Player::new(model().unwrap(), params, 48000, 32, 1, 0).unwrap();
+            let mut input = ports.add().unwrap();
+            for key in [60, 61] {
+                input.send(&[0x90, key, 100]);
+            }
+            player.render(&mut [], 2);
+            let mut states = player.engine.key_states().skip(60 - 21);
+            assert_eq!(states.next().unwrap().held, !follow);
+            assert_eq!(states.next().unwrap().held, follow);
+        }
+    }
+}
