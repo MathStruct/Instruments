@@ -530,13 +530,13 @@ const RETIRED_CAPACITY: usize = 4;
 /// [`PhysicalCoeffSet`](super::physical::PhysicalCoeffSet)).
 #[derive(Debug)]
 pub(super) struct AudioExchange<T> {
-    incoming: Consumer<Box<T>>,
-    pending: Option<Box<T>>,
-    retired: Producer<Box<T>>,
+    incoming: Consumer<Arc<T>>,
+    pending: Option<Arc<T>>,
+    retired: Producer<Arc<T>>,
 }
 
 impl<T> AudioExchange<T> {
-    pub fn new() -> (Self, Producer<Box<T>>, Consumer<Box<T>>) {
+    pub fn new() -> (Self, Producer<Arc<T>>, Consumer<Arc<T>>) {
         let (incoming, receive) = RingBuffer::new(INCOMING_CAPACITY);
         let (retired, receive_retired) = RingBuffer::new(RETIRED_CAPACITY);
         (
@@ -575,11 +575,14 @@ impl<T> AudioExchange<T> {
         self.pending.as_deref()
     }
 
-    pub fn swap(&mut self, current: &mut Box<T>, transfer: impl FnOnce(&mut T, &mut T)) -> bool {
+    pub fn swap(&mut self, current: &mut Arc<T>, transfer: impl FnOnce(&mut T, &mut T)) -> bool {
         let Some(mut next) = self.pending.take() else {
             return false;
         };
-        transfer(current, &mut next);
+        transfer(
+            Arc::get_mut(current).expect("all render tasks finished"),
+            Arc::get_mut(&mut next).expect("unpublished set"),
+        );
         let old = std::mem::replace(current, next);
         self.retired.push(old).expect("retire slot reserved");
         true
@@ -599,7 +602,7 @@ pub(super) struct Worker<T> {
 /// the current set, any waiting set, and retired sets, including a set sent just before shutdown.
 struct Shutdown<T> {
     exchange: AudioExchange<T>,
-    current: Box<T>,
+    current: Arc<T>,
 }
 
 /// What the worker hands the coefficient builder.
@@ -616,7 +619,7 @@ pub(super) struct BuildRequest<'a> {
     pub stats: &'a Arc<WorkerStats>,
 }
 
-impl<T: Send + 'static> Worker<T> {
+impl<T: Send + Sync + 'static> Worker<T> {
     /// Starts the background thread that polls `requests` every 5 ms and builds the latest
     /// settings' coefficient set with `build`. The engine keeps the returned exchange.
     #[allow(clippy::too_many_arguments)]
@@ -628,7 +631,7 @@ impl<T: Send + 'static> Worker<T> {
         mut applied_edits: NoteEdits,
         mut applied_string_edits: StringEdits,
         watch_strings: bool,
-        build: impl Fn(&BuildRequest<'_>) -> Box<T> + Send + 'static,
+        build: impl Fn(&BuildRequest<'_>) -> Arc<T> + Send + 'static,
     ) -> io::Result<(Self, AudioExchange<T>)> {
         let (exchange, mut incoming, mut retired) = AudioExchange::new();
         let (shutdown, quit) = mpsc::channel::<Shutdown<T>>();
@@ -640,7 +643,7 @@ impl<T: Send + 'static> Worker<T> {
         *requests.worker_progress.lock().unwrap() = Some(seen);
         // A finished build the incoming ring had no room for (the audio thread is not taking
         // sets, e.g. the host paused callbacks); a newer build replaces it here, on the worker.
-        let mut unsent: Option<Box<T>> = None;
+        let mut unsent: Option<Arc<T>> = None;
         let thread = thread::Builder::new()
             .name("piano-coefficients".into())
             .spawn(move || {
@@ -736,7 +739,7 @@ impl<T: Send + 'static> Worker<T> {
         ))
     }
 
-    pub fn stop(self, exchange: AudioExchange<T>, current: Box<T>) {
+    pub fn stop(self, exchange: AudioExchange<T>, current: Arc<T>) {
         let _ = self.shutdown.send(Shutdown { exchange, current });
         self.mailbox.wake.notify_all();
         let _ = self.thread.join();
@@ -747,7 +750,7 @@ impl<T: Send + 'static> Worker<T> {
 
 /// Hands the worker's newest build to the audio thread if the ring has room; otherwise keeps it
 /// for the next poll. Never blocks.
-fn send<T>(incoming: &mut Producer<Box<T>>, unsent: &mut Option<Box<T>>) {
+fn send<T>(incoming: &mut Producer<Arc<T>>, unsent: &mut Option<Arc<T>>) {
     if let Some(next) = unsent.take()
         && let Err(PushError::Full(next)) = incoming.push(next)
     {

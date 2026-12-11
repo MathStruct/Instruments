@@ -1,5 +1,5 @@
 use super::*;
-use instruments_dsp::{Event, Processor};
+use instruments_dsp::Event;
 use instruments_model_format::piano::KEYS;
 
 #[test]

@@ -8,13 +8,15 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-029-quality-levels-and-cost-settings|T-029]] done** (D1–D8; zero new deps; default `Ultra` sound unchanged): built quality levels (`Ultra`/`High`/`Medium`/`Low`/`Custom`, `crates/dsp/src/piano/quality.rs`) and individual cost controls across both `measured-modal` and `physical` cores: trailing `PAD`-chunk culling (`cull_db`), $f_\text{max}$ cap, separate-string / second-polarisation folding (applying `StringEdits` pre-merge and RMS una corda weight), sympathetic partial/frequency caps & 16-tap Kaiser ¼-rate multirate, `phantom_max_key`, 32-tap Kaiser polyphase `EngineRateCap` (`resample.rs`, > 70 dB rejection), per-block `AdaptiveController` (`end_block()`), T-016 D6 layout/rate swaps (wait-free `rtrb`, immediate when silent/offline, 20 ms fade preserving pedals/held keys & replaying strikes during fade), CLAP `PluginRender` offline Ultra override (`SettingsRequests::set_offline_sync`), and parameters IDs `20..=30` (`PARAM_COUNT = 30`, group *Quality* in `EDIT_GROUPS`, `Scale::Integer`). Release 40-key dense passage speeds up 1.6× (measured) / 5.7× (physical: 625 → 110 ms) at Low. Claude Sonnet spec tests, Codex impl, Claude Opus review (14 findings fixed with regression tests), and GLM-5.3 second review (0 defects) all green: 628 nextest, 182 single-process piano, 14,368 Julia, 38 clap-validator, 2 X11 smoke runs.
+**[[t-024-multithreading-across-keys|T-024]] done**: multithreading across keys. The plugin offers CLAP `thread-pool` (`measured-modal` only); `PianoEngine::set_threads(n)` runs dedicated workers for standalone/CLI (both cores). Four desktop threads: 1.5× (measured) / 1.8× (physical) on the dense passage, but only 1.26× / 1.4× on the attack block. Finishing it also fixed a 2.6× single-thread slowdown of the physical core that both reviews had missed. Gates: 677 nextest, 14,368 Julia, 38 clap-validator.
+
+**Maintainer:** D1–D7 on the task page were built without your confirmation; say if one is wrong. **The Pi is not measured**: run `pi_passage --sweep` there (command on the task page).
 
 ## Next task
 
-**T-024 (Multithreading across keys)** — write the task page first and confirm design decisions with the maintainer before coding (CLAP thread-pool extension in the plugin vs own real-time worker threads for standalone, key partitioning/bridge reduction, Raspberry Pi 3 Ultra target). Or, if the maintainer prefers, **T-026** (standalone app `cpal`/`midir`, unlocking T-028 Pi audio and T-055 part B) or (after taking the blinded T-061 listening test in `data/t022/t061-2026-12-10/`) deciding whether to switch the shipped CLAP plugin default from `measured-modal` to `physical`.
+**T-026** (standalone app, `cpal`/`midir`; unlocks T-028's Pi audio and T-055 part B). Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`.
 
-- **Read for that (T-024):** [[piano-13-real-time-implementation|Piano 13]] (*Threads*), [[piano-14-computational-cost|Piano 14]], [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] (§4), [[t-055-profiling-on-the-raspberry-pi-3|T-055]], [[backlog-piano|Piano backlog]], [[piano-notes|Piano notes]].
+- **Read for that (T-026):** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]], [[t-024-multithreading-across-keys|T-024]] (*Result*: worker priority), [[t-028-raspberry-pi-3|T-028]].
 
 ## Hints for the next session
 

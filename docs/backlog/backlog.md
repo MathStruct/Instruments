@@ -23,7 +23,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-- **T-024** Multithreading (needed on the Raspberry Pi 3 for Ultra) — after T-011, T-008
+No open task. Finished: [[done|Done]].
 
 ## [[backlog-electric-piano|Electric piano]]
 

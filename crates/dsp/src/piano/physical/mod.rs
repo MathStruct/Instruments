@@ -22,6 +22,7 @@ mod engine;
 mod hammer;
 mod kernel;
 mod model;
+mod tasks;
 
 pub use coeffs::PhysicalCoeffSet;
 pub use engine::PhysicalEngine;

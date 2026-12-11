@@ -21,12 +21,14 @@ use super::super::coeffs::Settings;
 use super::super::edits::{NoteEdits, StringEdits};
 use super::super::engine::{PedalSettings, PianoKeyState, rescale_samples};
 use super::super::exchange::{AudioExchange, Worker};
+use super::super::parallel::{DEFAULT_MIN_WORK_PER_TASK, Executor, RealTimePool, chunk_min_work};
 use super::super::resonator::MAX_BLOCK;
 use super::super::tuning::KeyTargets;
 use super::coeffs::{MAX_PHANTOM_MODES, PhysicalCoeffSet, coeff_trapezoid_f32};
 use super::hammer;
 use super::kernel::{self, ActiveRun, RunDecay};
 use super::model::PhysicalModelData;
+use super::tasks::StringTasks;
 
 /// A key's state falls silent when this bound on its modes' `|u| + |p|` is underrun and the
 /// bridge has nothing left to feed it (checked about every [`CHECK_INTERVAL`] samples).
@@ -76,8 +78,9 @@ struct PhysicalKeyState {
 /// The physical piano engine, the core [`PianoEngine`](super::engine::PianoEngine) dispatches to.
 #[derive(Debug)]
 pub struct PhysicalEngine {
+    tasks: StringTasks,
     pub(crate) model: Arc<PhysicalModelData>,
-    pub(crate) coeff: Box<PhysicalCoeffSet>,
+    pub(crate) coeff: Arc<PhysicalCoeffSet>,
     pub(in crate::piano) exchange: Option<AudioExchange<PhysicalCoeffSet>>,
     pub(in crate::piano) worker: Option<Worker<PhysicalCoeffSet>>,
     pub(crate) cull_db: f32,
@@ -146,8 +149,9 @@ pub struct PhysicalEngine {
 impl Clone for PhysicalEngine {
     fn clone(&self) -> Self {
         Self {
+            tasks: StringTasks::new(&self.model),
             model: Arc::clone(&self.model),
-            coeff: self.coeff.clone(),
+            coeff: Arc::new((*self.coeff).clone()),
             exchange: None,
             worker: None,
             cull_db: self.cull_db,
@@ -196,8 +200,9 @@ impl PhysicalEngine {
     /// An engine for a model in the engine's layout, unprepared until [`Self::prepare`].
     pub(crate) fn new(model: Arc<PhysicalModelData>) -> Self {
         Self {
+            tasks: StringTasks::new(&model),
             model,
-            coeff: Box::default(),
+            coeff: Arc::default(),
             exchange: None,
             worker: None,
             cull_db: -100.,
@@ -251,8 +256,14 @@ impl PhysicalEngine {
         edits: Option<&NoteEdits>,
         string_edits: Option<&StringEdits>,
     ) {
-        *self.coeff =
-            PhysicalCoeffSet::build(&self.model, rate, settings, targets, edits, string_edits);
+        self.coeff = Arc::new(PhysicalCoeffSet::build(
+            &self.model,
+            rate,
+            settings,
+            targets,
+            edits,
+            string_edits,
+        ));
         self.h = 1. / self.coeff.engine_rate;
         let total = self
             .model
@@ -286,7 +297,10 @@ impl PhysicalEngine {
             * super::super::resonator::PAD;
         self.ff_u = zeros32(ff);
         self.ff_p = zeros32(ff);
-        self.noise_bank = self.coeff.replacement_noise.take();
+        self.noise_bank = Arc::get_mut(&mut self.coeff)
+            .unwrap()
+            .replacement_noise
+            .take();
         self.silence();
     }
 
@@ -695,7 +709,8 @@ impl PhysicalEngine {
     }
 
     /// Renders one chunk of at most [`MAX_BLOCK`] samples. Never allocates.
-    pub(crate) fn render_chunk(
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::piano) fn render_chunk(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
@@ -703,6 +718,8 @@ impl PhysicalEngine {
         pedal_settings: &PedalSettings,
         sympathetic: bool,
         phantom_amount: f64,
+        executor: &mut Executor,
+        min_work: usize,
     ) {
         let n = left.len();
         debug_assert_eq!(n, right.len());
@@ -780,7 +797,61 @@ impl PhysicalEngine {
                 }
             }
         }
+        // T-024 D4: the coupled step needs a barrier per sample, which CLAP's thread-pool
+        // forbids, so only dedicated workers share it.
+        let pool = match executor {
+            Executor::Dedicated(pool) => Some(*pool).filter(|pool| {
+                let mut weights = [0; KEYS];
+                for &k in &self.active[..active_n] {
+                    weights[k] = self.active_len[k];
+                }
+                self.tasks.plan(
+                    &weights,
+                    chunk_min_work(physical_min_work(min_work), n),
+                    pool,
+                    &self.coeff,
+                )
+            }),
+            _ => None,
+        };
+        if pool.is_some() {
+            for &k in &self.active[..active_n] {
+                let start = self.coeff.spans[k].start;
+                let (a, b, c) = if self.w[k] <= 0. {
+                    (
+                        &self.coeff.a_free,
+                        &self.coeff.b_free,
+                        &self.coeff.c_gamma_free,
+                    )
+                } else if self.w[k] >= 1. {
+                    (
+                        &self.coeff.a_damped,
+                        &self.coeff.b_damped,
+                        &self.coeff.c_gamma_damped,
+                    )
+                } else {
+                    (&self.a_blend, &self.b_blend, &self.c_gamma_blend)
+                };
+                self.tasks.stage(
+                    k,
+                    start..start + self.active_len[k],
+                    &self.u,
+                    &self.p,
+                    a,
+                    b,
+                    c,
+                    &self.g,
+                    &self.gdisp,
+                    &self.c_g,
+                    self.keys[k].hammer.in_contact,
+                    phantom_amount > 0. && self.coeff.phantom.n_modes[k] > 0,
+                    self.coeff.spans[k].len(),
+                );
+            }
+        }
+        let first_force = pool.map(|pool| self.tasks.pass(pool, None, true));
         let Self {
+            tasks,
             coeff,
             keys,
             u,
@@ -815,6 +886,8 @@ impl PhysicalEngine {
             ..
         } = self;
         arch.dispatch(StepChunk {
+            workers: pool.map(|pool| (&*tasks, pool)),
+            first_force,
             coeff,
             keys,
             u,
@@ -850,6 +923,17 @@ impl PhysicalEngine {
             right,
             board_live,
         });
+        if let Some(pool) = pool {
+            for &k in &self.active[..active_n] {
+                self.tasks.with_key(k, |key| {
+                    let start = self.coeff.spans[k].start;
+                    let n = self.active_len[k];
+                    self.u[start..start + n].copy_from_slice(&key.u[..n]);
+                    self.p[start..start + n].copy_from_slice(&key.p[..n]);
+                });
+            }
+            self.tasks.finish(pool);
+        }
         self.since_check += n;
         if self.since_check >= CHECK_INTERVAL {
             self.since_check = 0;
@@ -971,8 +1055,54 @@ impl PhysicalEngine {
     }
 }
 
+/// The string slopes' energies `(e_k, o_k)` that drive key `k`'s phantoms. `u` starts at bank
+/// index `offset`.
+#[inline(always)]
+pub(super) fn phantom_slope(
+    ph: &super::coeffs::PhantomCoeffs,
+    k: usize,
+    u: &[f32],
+    offset: usize,
+) -> (f64, f64) {
+    if ph.simd_stride[k] != 0 {
+        kernel::phantom_slope_regular(
+            &ph.simd_w[ph.simd_w_spans[k].clone()],
+            &u[ph.simd_u_spans[k].start - offset..ph.simd_u_spans[k].end - offset],
+            ph.simd_stride[k],
+        )
+    } else {
+        let mut sums = [0.0f64; 12];
+        for idx in ph.slope_spans[k].clone() {
+            sums[usize::from(ph.slope_slot[idx])] +=
+                ph.slope_weight[idx] * f64::from(u[ph.slope_mode_idx[idx] as usize - offset]);
+        }
+        let (mut ek, mut ok) = (0.0f64, 0.0f64);
+        for sq in 0..6 {
+            let se = sums[2 * sq];
+            let so = sums[2 * sq + 1];
+            ek += se * se + so * so;
+            ok += se * so;
+        }
+        (ek, 2.0 * ok)
+    }
+}
+
+/// Active modes below which the physical core stays on one thread: its per-sample barriers cost
+/// more than the measured core's one batch per chunk. At least 2048 unless tuned.
+fn physical_min_work(min_work: usize) -> usize {
+    let work = min_work.saturating_mul(4);
+    if min_work == DEFAULT_MIN_WORK_PER_TASK {
+        work.max(2048)
+    } else {
+        work
+    }
+}
+
 /// One chunk's coupled physical step dispatched once into the active SIMD target.
 struct StepChunk<'a> {
+    /// The string-side tasks and the threads that run them; `None` runs the strings here.
+    workers: Option<(&'a StringTasks, &'a RealTimePool)>,
+    first_force: Option<f64>,
     coeff: &'a PhysicalCoeffSet,
     keys: &'a mut [PhysicalKeyState; KEYS],
     u: &'a mut [f32],
@@ -1021,6 +1151,8 @@ impl pulp::WithSimd for StepChunk<'_> {
         let sweeps = if self.contacts.len() <= 1 { 1 } else { 3 };
         let mut bridge_any_moved = false;
         let n = self.left.len();
+        let mut next_force = self.first_force;
+        let tasks = self.workers.map(|(tasks, _)| tasks);
         for t in 0..n {
             // Coupled board modes' free velocity on the bridge.
             let mut vfree = 0.0f64;
@@ -1030,26 +1162,31 @@ impl pulp::WithSimd for StepChunk<'_> {
                         + (board.a[j] * self.coupled_p[j] + board.b[j] * self.coupled_u[j]));
             }
             // Active string runs' free force into a single SIMD accumulator.
-            let mut acc = simd.splat_f32s(0.0);
-            for run in self.force_runs {
-                let (s, e) = (run.start, run.end);
-                let (a, b) = match run.decay {
-                    RunDecay::Free => (&coeff.a_free[s..e], &coeff.b_free[s..e]),
-                    RunDecay::Damped => (&coeff.a_damped[s..e], &coeff.b_damped[s..e]),
-                    RunDecay::Blended => (&self.a_blend[s..e], &self.b_blend[s..e]),
-                };
-                kernel::free_force_simd(
-                    simd,
-                    a,
-                    b,
-                    &coeff.gamma[s..e],
-                    &self.u[s..e],
-                    &self.p[s..e],
-                    &mut self.delta[s..e],
-                    &mut acc,
-                );
-            }
-            let ffree = f64::from(simd.reduce_sum_f32s(acc));
+            // Not a closure: it would be compiled without the dispatched SIMD target.
+            let ffree = if let Some(f) = next_force.take() {
+                f
+            } else {
+                let mut acc = simd.splat_f32s(0.0);
+                for run in self.force_runs {
+                    let (s, e) = (run.start, run.end);
+                    let (a, b) = match run.decay {
+                        RunDecay::Free => (&coeff.a_free[s..e], &coeff.b_free[s..e]),
+                        RunDecay::Damped => (&coeff.a_damped[s..e], &coeff.b_damped[s..e]),
+                        RunDecay::Blended => (&self.a_blend[s..e], &self.b_blend[s..e]),
+                    };
+                    kernel::free_force_simd(
+                        simd,
+                        a,
+                        b,
+                        &coeff.gamma[s..e],
+                        &self.u[s..e],
+                        &self.p[s..e],
+                        &mut self.delta[s..e],
+                        &mut acc,
+                    );
+                }
+                f64::from(simd.reduce_sum_f32s(acc))
+            };
             // Hammer/bridge Gauss-Seidel sweeps over keys in contact.
             let mut extra = 0.0f64;
             for &k in self.contacts {
@@ -1068,14 +1205,18 @@ impl pulp::WithSimd for StepChunk<'_> {
                         let (s, e) = (coeff.spans[k].start, coeff.spans[k].end);
                         extra -= ks.hammer.cross * ks.hammer.force;
                         let v = (vfree + board.y * (ffree + extra)) / d;
-                        let (probe_v, probe_y) = kernel::contact_probe_simd(
-                            simd,
-                            &self.g[s..e],
-                            &self.gdisp[s..e],
-                            &self.u[s..e],
-                            &self.p[s..e],
-                            &self.delta[s..e],
-                        );
+                        let (probe_v, probe_y) = if let Some(tasks) = tasks {
+                            tasks.with_key(k, |key| key.probe)
+                        } else {
+                            kernel::contact_probe_simd(
+                                simd,
+                                &self.g[s..e],
+                                &self.gdisp[s..e],
+                                &self.u[s..e],
+                                &self.p[s..e],
+                                &self.delta[s..e],
+                            )
+                        };
                         let string_v = probe_v - ks.hammer.cross * v;
                         let rel = ks.hammer.vel - string_v;
                         let deformation = ks.hammer.pos - probe_y + self.h / 2.0 * rel;
@@ -1107,22 +1248,24 @@ impl pulp::WithSimd for StepChunk<'_> {
             let vbridge = vfree + board.y * big_f;
             let vb = vbridge as f32;
             // Non-contact active string runs.
-            for run in self.adv_runs {
-                let (s, e) = (run.start, run.end);
-                let c_gamma = match run.decay {
-                    RunDecay::Free => &coeff.c_gamma_free[s..e],
-                    RunDecay::Damped => &coeff.c_gamma_damped[s..e],
-                    RunDecay::Blended => &self.c_gamma_blend[s..e],
-                };
-                kernel::advance_strings_free_simd(
-                    simd,
-                    &coeff.two_theta[s..e],
-                    c_gamma,
-                    &self.delta[s..e],
-                    &mut self.u[s..e],
-                    &mut self.p[s..e],
-                    vb,
-                );
+            if tasks.is_none() {
+                for run in self.adv_runs {
+                    let (s, e) = (run.start, run.end);
+                    let c_gamma = match run.decay {
+                        RunDecay::Free => &coeff.c_gamma_free[s..e],
+                        RunDecay::Damped => &coeff.c_gamma_damped[s..e],
+                        RunDecay::Blended => &self.c_gamma_blend[s..e],
+                    };
+                    kernel::advance_strings_free_simd(
+                        simd,
+                        &coeff.two_theta[s..e],
+                        c_gamma,
+                        &self.delta[s..e],
+                        &mut self.u[s..e],
+                        &mut self.p[s..e],
+                        vb,
+                    );
+                }
             }
             // Contact keys (including any that released mid-chunk).
             for &k in self.contacts {
@@ -1136,18 +1279,23 @@ impl pulp::WithSimd for StepChunk<'_> {
                     &self.c_gamma_blend[s..e]
                 };
                 let ks = &mut self.keys[k];
+                if let Some(tasks) = tasks {
+                    tasks.set_force(k, ks.hammer.in_contact.then_some(ks.hammer.force as f32));
+                }
                 if ks.hammer.in_contact {
-                    kernel::advance_strings_contact_simd(
-                        simd,
-                        &coeff.two_theta[s..e],
-                        c_gamma,
-                        &self.c_g[s..e],
-                        &self.delta[s..e],
-                        &mut self.u[s..e],
-                        &mut self.p[s..e],
-                        ks.hammer.force as f32,
-                        vb,
-                    );
+                    if tasks.is_none() {
+                        kernel::advance_strings_contact_simd(
+                            simd,
+                            &coeff.two_theta[s..e],
+                            c_gamma,
+                            &self.c_g[s..e],
+                            &self.delta[s..e],
+                            &mut self.u[s..e],
+                            &mut self.p[s..e],
+                            ks.hammer.force as f32,
+                            vb,
+                        );
+                    }
                     let dv = -self.h * ks.hammer.force / coeff.hammer_mass[k];
                     ks.hammer.pos += self.h * (ks.hammer.vel + dv / 2.0);
                     ks.hammer.vel += dv;
@@ -1160,7 +1308,7 @@ impl pulp::WithSimd for StepChunk<'_> {
                         ks.hammer.in_contact = false;
                         ks.hammer.force = 0.0;
                     }
-                } else {
+                } else if tasks.is_none() {
                     kernel::advance_strings_free_simd(
                         simd,
                         &coeff.two_theta[s..e],
@@ -1171,6 +1319,9 @@ impl pulp::WithSimd for StepChunk<'_> {
                         vb,
                     );
                 }
+            }
+            if let Some((tasks, pool)) = self.workers {
+                next_force = Some(tasks.pass(pool, Some(vb), t + 1 < n));
             }
             // Mark sympathetically excited active keys live on the exact sample the bridge
             // first moves (matching `PhysicalPiano.advance_strings!`), before `step_phantom`
@@ -1204,27 +1355,11 @@ impl pulp::WithSimd for StepChunk<'_> {
                     }
                     let n_m = usize::from(ph.n_modes[k]);
                     let (e_k, o_k) = if !self.keys[k].live {
-                        (0.0, 0.0)
-                    } else if ph.simd_stride[k] != 0 {
-                        kernel::phantom_slope_regular(
-                            &ph.simd_w[ph.simd_w_spans[k].clone()],
-                            &self.u[ph.simd_u_spans[k].clone()],
-                            ph.simd_stride[k],
-                        )
+                        (0., 0.)
+                    } else if let Some(tasks) = tasks {
+                        tasks.with_key(k, |key| key.slope)
                     } else {
-                        let mut sums = [0.0f64; 12];
-                        for idx in ph.slope_spans[k].clone() {
-                            sums[usize::from(ph.slope_slot[idx])] += ph.slope_weight[idx]
-                                * f64::from(self.u[ph.slope_mode_idx[idx] as usize]);
-                        }
-                        let (mut ek, mut ok) = (0.0f64, 0.0f64);
-                        for sq in 0..6 {
-                            let se = sums[2 * sq];
-                            let so = sums[2 * sq + 1];
-                            ek += se * se + so * so;
-                            ok += se * so;
-                        }
-                        (ek, 2.0 * ok)
+                        phantom_slope(ph, k, self.u, 0)
                     };
                     self.phantom_dc[k] += ph.alpha_dc * (e_k - self.phantom_dc[k]);
                     let e_ac = e_k - self.phantom_dc[k];
@@ -1307,9 +1442,27 @@ mod tests {
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
         // First settle `last_w[k] = 1.0` on a released sounding note.
         e.note_on(k, 80.0, 0.0);
-        e.render_chunk(&mut l, &mut r, 0.0, &ps, false, 1.0);
+        e.render_chunk(
+            &mut l,
+            &mut r,
+            0.0,
+            &ps,
+            false,
+            1.0,
+            &mut Executor::Inline,
+            384,
+        );
         e.note_off(k, 0.0);
-        e.render_chunk(&mut l, &mut r, 0.0, &ps, false, 1.0);
+        e.render_chunk(
+            &mut l,
+            &mut r,
+            0.0,
+            &ps,
+            false,
+            1.0,
+            &mut Executor::Inline,
+            384,
+        );
         assert_eq!(e.last_w[k], 1.0);
         // Now strike and immediately release before any chunk renders.
         e.note_on(k, 80.0, 0.0);
@@ -1343,7 +1496,16 @@ mod tests {
         e.keys[k].held = true;
         e.keys[k].hold_samples = 0;
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
-        e.render_chunk(&mut l, &mut r, 0.0, &ps, false, 1.0);
+        e.render_chunk(
+            &mut l,
+            &mut r,
+            0.0,
+            &ps,
+            false,
+            1.0,
+            &mut Executor::Inline,
+            384,
+        );
         assert_eq!(e.keys[k].hold_samples, 64);
     }
 
@@ -1362,7 +1524,16 @@ mod tests {
         let ps = PedalSettings::default();
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
         for _ in 0..(seconds * 48_000.0 / 64.0) as usize {
-            e.render_chunk(&mut l, &mut r, sustain, &ps, sympathetic, 1.0);
+            e.render_chunk(
+                &mut l,
+                &mut r,
+                sustain,
+                &ps,
+                sympathetic,
+                1.0,
+                &mut Executor::Inline,
+                384,
+            );
         }
     }
 

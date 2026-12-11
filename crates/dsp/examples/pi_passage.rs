@@ -63,18 +63,19 @@ fn key_spans(model: &PianoModelV8) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// Real (padding excluded) or padded resonators of the keys still sounding, per the engine's
-/// own key states.
-fn active_resonators(e: &PianoEngine, spans: &[(usize, usize)], padded: bool) -> usize {
+/// Real resonators (padding excluded) of the keys still sounding, per the engine's own key
+/// states.
+fn active_resonators(e: &PianoEngine, spans: &[(usize, usize)]) -> usize {
     e.key_states()
         .enumerate()
         .filter(|(_, s)| s.sounding)
-        .map(|(k, _)| if padded { spans[k].1 } else { spans[k].0 })
+        .map(|(k, _)| spans[k].0)
         .sum()
 }
 
-/// The dense pedalled passage: RTF on one core, ns per resonator-sample, the slowest block.
-fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
+/// The dense pedalled passage: RTF, ns per resonator-sample, the slowest block.
+fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) -> (f64, f64, f64) {
+    let mut warm_block0 = 0.0f64;
     let keys: Vec<u8> = (0..PASSAGE_KEYS)
         .map(|i| {
             (36.0 + i as f64 * (84.0 - 36.0) / (PASSAGE_KEYS - 1) as f64).round_ties_even() as u8
@@ -96,7 +97,7 @@ fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
         "  resonators struck: {struck} real, {struck_padded} with padding; engine bank: {} modes",
         e.modes()
     );
-    for _ in 0..3 {
+    for run in 0..3 {
         let mut worst = (0.0f64, 0usize);
         e.reset();
         e.event(Event::Sustain(1.0));
@@ -109,20 +110,23 @@ fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
             let t = Instant::now();
             e.render(&mut l, &mut r);
             let dt = t.elapsed().as_secs_f64();
+            if run > 0 && b == 0 {
+                warm_block0 = warm_block0.max(dt);
+            }
             total += dt;
             if dt > worst.0 {
                 worst = (dt, b);
             }
-            res_samples += active_resonators(e, spans, false) as f64 * BLOCK as f64;
+            res_samples += active_resonators(e, spans) as f64 * BLOCK as f64;
         }
         let audio = blocks as f64 * budget;
         best_rtf = best_rtf.min(total / audio);
         ns_res = ns_res.min(1e9 * total / res_samples);
-        end_res = active_resonators(e, spans, false);
+        end_res = active_resonators(e, spans);
         worst_per_run.push(worst);
     }
     println!(
-        "  RTF on one core (best of 3): {best_rtf:.3} · ns per resonator-sample (real, best of 3): {ns_res:.2}"
+        "  RTF (best of 3): {best_rtf:.3} · ns per resonator-sample (real, best of 3): {ns_res:.2}"
     );
     println!("  resonators still sounding after {SECONDS:.0} s: {end_res} real");
     for (run, (t, b)) in worst_per_run.iter().enumerate() {
@@ -137,11 +141,12 @@ fn passage(e: &mut PianoEngine, spans: &[(usize, usize)]) {
             blocks
         );
     }
+    (best_rtf, ns_res, 1e6 * warm_block0)
 }
 
 /// The 10-note chord attack, as `chord_attack.rs` measures it (median over runs), plus the
 /// slowest single block inside a contact window and ns per resonator-sample.
-fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) {
+fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) -> f64 {
     let res: usize = CHORD.iter().map(|&k| spans[(k - 21) as usize].0).sum();
     let res_padded: usize = CHORD.iter().map(|&k| spans[(k - 21) as usize].1).sum();
     let (win, block) = (WINDOW as f64 / RATE, BLOCK as f64 / RATE);
@@ -196,15 +201,66 @@ fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) {
         1e6 * worst,
         100.0 * worst / block
     );
+    1e6 * a
 }
 
 fn main() {
+    let mut threads = 1;
+    let mut physical = false;
+    let mut sweep = false;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--physical" => physical = true,
+            "--sweep" => sweep = true,
+            "--threads" => {
+                threads = args
+                    .next()
+                    .expect("--threads requires a count")
+                    .parse()
+                    .expect("invalid thread count")
+            }
+            _ => panic!("unknown argument {arg}"),
+        }
+    }
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5/2026-12-09");
+        .join("../../models/piano")
+        .join(if physical {
+            "salamander-c5-physical/2026-12-10"
+        } else {
+            "salamander-c5/2026-12-09"
+        });
     let model = PianoModelV8::load(&dir).expect("model");
-    let spans = key_spans(&model);
-    let mut e = PianoEngine::new(&model).expect("engine");
-    e.prepare(RATE, BLOCK);
-    passage(&mut e, &spans);
-    chord(&mut e, &spans);
+    let spans = if physical {
+        instruments_dsp::piano::PhysicalModelData::new(&model)
+            .unwrap()
+            .keys
+            .iter()
+            .map(|key| {
+                let n = key.modes.iter().filter(|m| m.freq_hz < RATE / 2.).count();
+                (n, n.div_ceil(PAD) * PAD)
+            })
+            .collect()
+    } else {
+        key_spans(&model)
+    };
+    let mut rows = Vec::new();
+    for &count in if sweep {
+        &[1, 2, 4][..]
+    } else {
+        std::slice::from_ref(&threads)
+    } {
+        let mut engine = PianoEngine::new(&model).expect("engine");
+        engine.prepare(RATE, BLOCK);
+        engine.set_threads(count).expect("workers");
+        let (rtf, ns, block) = passage(&mut engine, &spans);
+        let attack = chord(&mut engine, &spans);
+        rows.push((engine.threads(), rtf, ns, block, attack));
+    }
+    if sweep {
+        println!("\nthreads     RTF    ns/res-sample   warm block 0 (µs)   chord attack (µs)");
+        for (threads, rtf, ns, block, attack) in rows {
+            println!("{threads:7} {rtf:7.3} {ns:16.3} {block:19.1} {attack:19.1}");
+        }
+    }
 }

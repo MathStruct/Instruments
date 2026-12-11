@@ -57,8 +57,8 @@ fn block(engine: &mut PianoEngine) -> [[f32; 512]; 2] {
     [l, r]
 }
 
-fn set(engine: &PianoEngine, settings: Settings) -> Box<CoeffSet> {
-    Box::new(CoeffSet::new(&engine.model, RATE, &settings))
+fn set(engine: &PianoEngine, settings: Settings) -> Arc<CoeffSet> {
+    Arc::new(CoeffSet::new(&engine.model, RATE, &settings))
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn tuning_moves_a_partial_and_silences_modes_above_nyquist() {
 #[test]
 fn damped_decay_remains_at_least_the_free_decay() {
     let engine = partial(C4);
-    let bank = |settings| set(&engine, settings).bank;
+    let bank = |settings| set(&engine, settings).bank.clone();
     let magnitude = |r: f32, i: f32| (1.0 + f64::from(r)).hypot(f64::from(i));
     let slow = bank(Settings {
         sustain: 4.0,
@@ -1020,7 +1020,7 @@ fn rate_swap_keeps_held_keys_and_rescales_their_ages() {
         ..Settings::default()
     };
     incoming
-        .push(Box::new(CoeffSet::new(&engine.model, 96_000.0, &capped)))
+        .push(Arc::new(CoeffSet::new(&engine.model, 96_000.0, &capped)))
         .unwrap();
     engine.begin_block();
     assert_eq!(engine.engine_sample_rate(), 48_000.0);
@@ -1124,7 +1124,7 @@ fn an_offline_set_installs_without_the_fade() {
     block(&mut engine);
     assert!(engine.is_active(), "fixture: a tail rings");
     let mut ultra = set(&engine, Settings::default());
-    ultra.offline = true;
+    Arc::get_mut(&mut ultra).unwrap().offline = true;
     incoming.push(ultra).unwrap();
     engine.begin_block();
     assert_eq!(engine.set.quality, QualityProfile::ULTRA, "at once");

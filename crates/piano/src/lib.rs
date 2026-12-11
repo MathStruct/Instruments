@@ -31,8 +31,10 @@ use clack_extensions::preset_discovery::prelude::{
 };
 use clack_extensions::render::{PluginRender, PluginRenderImpl, RenderMode};
 use clack_extensions::state::{HostState, PluginState};
+use clack_extensions::thread_pool::{PluginThreadPool, PluginThreadPoolImpl};
 use clack_plugin::entry::prelude::*;
 use clack_plugin::prelude::*;
+use instruments_dsp::piano::{ExternalPoolHandle, MAX_THREADS};
 use instruments_model_format::piano::PianoModelV8;
 use instruments_params::{Snapshot, Theme};
 
@@ -60,6 +62,7 @@ impl Plugin for PianoPlugin {
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginRender>()
+            .register::<PluginThreadPool>()
             .register::<PluginParams>()
             .register::<PluginState>()
             .register::<PluginPresetLoad>()
@@ -105,6 +108,8 @@ impl DefaultPluginFactory for PianoPlugin {
         let import_feedback = Arc::new(Mutex::new(None));
         testing::created_shared(&params, model, &pending_import, &import_feedback);
         Ok(PianoShared {
+            pools: Default::default(),
+            active_pool: 0.into(),
             params,
             model,
             view: Arc::new(EngineView::new(model)),
@@ -160,6 +165,8 @@ pub(crate) struct ImportFeedback {
 
 /// Data shared by all threads of one plugin instance.
 pub struct PianoShared {
+    pools: [std::sync::OnceLock<Arc<ExternalPoolHandle>>; MAX_THREADS],
+    active_pool: AtomicU8,
     params: Arc<SharedParams>,
     view: Arc<EngineView>,
     theme: Arc<AtomicU8>,
@@ -182,6 +189,16 @@ pub struct PianoShared {
     model: &'static PianoModelV8,
 }
 
+impl PluginThreadPoolImpl for PianoShared {
+    fn exec(&self, task_index: u32) {
+        let n = self.active_pool.load(Ordering::Acquire) as usize;
+        if n > 0
+            && let Some(pool) = self.pools[n - 1].get()
+        {
+            pool.exec(task_index as usize);
+        }
+    }
+}
 impl PluginShared<'_> for PianoShared {}
 
 /// The main-thread side of one plugin instance.
@@ -346,6 +363,7 @@ pub mod testing {
     };
 
     thread_local! {
+        static MAX_TASKS:Cell<Option<usize>>=const {Cell::new(None)};
         static USE_PHYSICAL:Cell<bool>=const {Cell::new(false)};
         static EDITOR_SCOPE:Cell<u8>=const {Cell::new(1)};
         static EXTERNAL: RefCell<Option<Arc<dyn ExternalTuning>>> = const { RefCell::new(None) };
@@ -358,6 +376,16 @@ pub mod testing {
         static FEEDBACK: RefCell<Option<Arc<Mutex<Option<super::ImportFeedback>>>>> = const { RefCell::new(None) };
         static PRESET_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
         static EDITOR_PRESETS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn set_thread_pool_max_tasks(limit: Option<usize>) {
+        MAX_TASKS.set(limit);
+    }
+    pub(crate) fn max_tasks() -> usize {
+        MAX_TASKS
+            .get()
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, usize::from))
+            .clamp(1, super::MAX_THREADS)
     }
 
     pub(crate) fn created_requests(requests: &Arc<SettingsRequests>) {

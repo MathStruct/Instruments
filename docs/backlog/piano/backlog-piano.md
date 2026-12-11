@@ -11,6 +11,4 @@ The physical-model piano.
 
 Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
-| Task | What | Area | Depends on | Status |
-| --- | --- | --- | --- | --- |
-| T-024 | Multithreading across keys: CLAP's thread-pool extension in the plugin, own real-time worker threads in the standalone app. Not needed on the desktop; **needed on the Raspberry Pi 3 for Ultra** (T-011 §4: peak 1.4 cores, 0.40 on four threads) ([[piano-13-real-time-implementation\|Piano 13]], *Threads*) | rust | T-011, T-008 | open |
+No open task.

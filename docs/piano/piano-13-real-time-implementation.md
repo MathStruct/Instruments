@@ -114,7 +114,7 @@ The physical model design uses the following mapping and default tuning.
 
 ## Threads
 
-The engine is single-threaded: [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] measured Ultra's dense pedalled passage at 6–8 % of one desktop core. On the Raspberry Pi 3 it does not fit one core (Ultra's peak 1.4 cores, T-011 §4), so keys are processed in parallel there ([[backlog-piano|T-024]]): in the plugin through **CLAP's thread-pool extension** (the host runs our jobs on its audio worker threads), in the standalone app (no CLAP host) on its own real-time worker threads meeting at a barrier after every block, as `modal-bench`'s `render_threads` does. Key states are independent within a block except for the bridge sum, which is reduced afterwards.
+The engine runs on one thread by default; [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] measured Ultra's dense pedalled passage at 6–8 % of one desktop core. On the Raspberry Pi 3 it does not fit one core (Ultra's peak 1.4 cores, T-011 §4), so [[t-024-multithreading-across-keys|T-024]] splits the keys (`parallel.rs`): in the plugin through **CLAP's thread-pool extension** (the host runs our jobs on its audio worker threads), in the standalone app on `RealTimePool`'s own workers (`PianoEngine::set_threads`). In the measured core each key's independent modes and the compact sympathetic bridge are separate tasks per chunk, summed in fixed order, so the output does not depend on scheduling. The physical core's bridge couples all keys every sample; it needs a barrier per sample, which CLAP forbids, so it uses only `RealTimePool`.
 
 ## Structure in `crates/dsp`
 
@@ -133,12 +133,15 @@ piano/
   edits.rs          per-note and per-string edits (T-047, T-068)
   quality.rs        QualityLevel, QualityProfile, QualitySettings, AdaptiveController (T-029)
   resample.rs       zero-alloc 32/16-tap Kaiser polyphase upsamplers for rate cap & ¼-rate symp (T-029)
+  parallel.rs       ExternalPoolHandle (CLAP thread-pool), RealTimePool, LPT partition (T-024)
+  measured_tasks.rs measured core's per-key and bridge tasks (T-024)
   exchange.rs       generic wait-free rtrb coefficient swap + background Worker<T> (T-016, T-029)
   engine.rs         PianoEngine facade: measured core + internal dispatch to physical/
   physical/         coupled physical piano engine (T-058, T-067):
     model.rs          PhysicalModelData from PianoModelV7 (15,930 string + 334 board modes)
     hammer.rs         velocity-to-speed law, real una corda weights, f64 Hunt–Crossley Newton solver
     coeffs.rs         PhysicalCoeffSet: exact f32 contractive trapezoidal coeffs + tuning/edits
+    tasks.rs          per-sample string tasks on dedicated workers (T-024)
     kernel.rs         pulp SIMD f32 string/board kernels (single-dispatch per 64-sample chunk)
     engine.rs         PhysicalEngine: global passive bridge, coupled/FF board, pedals, noises
 ```

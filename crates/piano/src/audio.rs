@@ -1,9 +1,11 @@
 //! The audio thread: turns CLAP events into DSP events at their sample offsets and renders.
 
 use clack_extensions::params::PluginAudioProcessorParams;
+use clack_extensions::thread_pool::HostThreadPool;
 use clack_plugin::events::Match;
 use clack_plugin::events::spaces::CoreEventSpace;
 use clack_plugin::prelude::*;
+use instruments_dsp::piano::ExternalPoolHandle;
 use instruments_dsp::{Event, PianoEngine, Processor, db_to_gain};
 
 use instruments_dsp::piano::{PedalSettings, Settings};
@@ -21,6 +23,7 @@ use crate::{PianoMainThread, PianoShared};
 pub struct PianoAudioProcessor<'a> {
     host: HostAudioProcessorHandle<'a>,
     shared: &'a PianoShared,
+    pool: Option<(HostThreadPool, &'a ExternalPoolHandle)>,
     engine: PianoEngine,
     /// The gain the processor currently uses, in dB (to detect changes from other threads).
     gain_db: f32,
@@ -58,7 +61,16 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         engine.set_sympathetic_amount(
             shared.params.store.cells()[SYMPATHETIC].applied_value() / 100.0,
         );
+        let pool = host.get_extension::<HostThreadPool>().map(|extension| {
+            let n = crate::testing::max_tasks();
+            let handle = shared.pools[n - 1].get_or_init(|| ExternalPoolHandle::new(n));
+            shared
+                .active_pool
+                .store(n as u8, std::sync::atomic::Ordering::Release);
+            (extension, handle.as_ref())
+        });
         let mut processor = Self {
+            pool,
             host,
             shared,
             engine,
@@ -105,16 +117,28 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
         self.editor = cursor;
 
         let mut changes = ParamChanges::default();
+        let mut rendered = 0;
         for batch in events.input.batch() {
             for event in batch.events() {
                 self.handle_event(event, &epochs, &mut changes);
             }
-            let range = batch.sample_bounds();
+            // CLAP requires ordered timestamps. Apply a late event at the current
+            // cursor when a host violates that contract, without repeating any samples.
+            let end = batch
+                .next_batch_first_sample()
+                .unwrap_or(left.len())
+                .clamp(rendered, left.len());
+            let range = rendered..end;
+            rendered = end;
             match right.as_deref_mut() {
-                Some(right) => self
-                    .engine
-                    .render_segment(&mut left[range], &mut right[range]),
-                None => render_mono(&mut self.engine, &mut left[range]),
+                Some(right) => self.render_segment(&mut left[range.clone()], &mut right[range]),
+                None => {
+                    let mut scratch = [0.; 64];
+                    for chunk in left[range].chunks_mut(64) {
+                        let n = chunk.len();
+                        self.render_segment(chunk, &mut scratch[..n]);
+                    }
+                }
             }
         }
         // One load observation per host block, however many segments it was split into.
@@ -139,6 +163,9 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
 
     fn deactivate(self, _main_thread: &PianoMainThread<'a>) {
         // Dropping the engine here joins its coefficient worker on the main thread.
+        self.shared
+            .active_pool
+            .store(0, std::sync::atomic::Ordering::Release);
         drop(self);
     }
 
@@ -155,17 +182,17 @@ impl<'a> PluginAudioProcessor<'a, PianoShared, PianoMainThread<'a>> for PianoAud
     }
 }
 
-/// Renders mono — the first channel (mic 1) only, since summing two mics comb-filters (T-009
-/// D5) — by rendering stereo in small stack chunks (no allocation).
-fn render_mono(engine: &mut PianoEngine, out: &mut [f32]) {
-    let mut scratch = [0.0f32; 64];
-    for chunk in out.chunks_mut(64) {
-        let n = chunk.len();
-        engine.render_segment(chunk, &mut scratch[..n]);
-    }
-}
-
 impl PianoAudioProcessor<'_> {
+    fn render_segment(&mut self, left: &mut [f32], right: &mut [f32]) {
+        if let Some((pool, handle)) = self.pool {
+            self.engine
+                .render_segment_with_external(left, right, handle, |n| {
+                    pool.request_exec(&mut self.host, n as u32).is_ok()
+                });
+        } else {
+            self.engine.render_segment(left, right);
+        }
+    }
     fn apply_gain(&mut self, db: f32) {
         self.gain_db = self.shared.params.store.cells()[GAIN].desc().clamp(db);
         self.engine.event(Event::Gain(db_to_gain(self.gain_db)));

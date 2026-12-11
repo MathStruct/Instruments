@@ -18,7 +18,7 @@ instruments-tuning = { path = "crates/tuning" }
 libloading = "0.8"
 pulp = { version = "0.22", features = ["x86-v4"] }
 clack-plugin = "0.2"
-clack-extensions = { version = "0.2", features = ["render", "audio-ports", "note-ports", "params", "state", "preset-discovery", "log", "gui", "clack-plugin", "raw-window-handle_06"] }
+clack-extensions = { version = "0.2", features = ["thread-pool", "render", "audio-ports", "note-ports", "params", "state", "preset-discovery", "log", "gui", "clack-plugin", "raw-window-handle_06"] }
 # default_fonts: egui 0.37 ships no fonts by default; without it all text renders as boxes.
 egui = { version = "0.37", features = ["default_fonts"] }
 egui-baseview = "0.9"

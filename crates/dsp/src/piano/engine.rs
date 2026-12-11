@@ -13,7 +13,9 @@ use super::edits::{NoteEdits, StringEdits};
 use super::exchange::DropProbe;
 use super::exchange::{AudioExchange, SettingsRequests, Worker};
 use super::key::KeyState;
+use super::measured_tasks::{MeasuredTasks, Unit};
 use super::model::{KeyModel, ModelError, PianoModel};
+use super::parallel::{DEFAULT_MIN_WORK_PER_TASK, Executor, ExternalPoolHandle, RealTimePool};
 use super::physical::{PhysicalCoeffSet, PhysicalEngine, PhysicalModelData};
 use super::quality::{AdaptiveController, QualityProfile};
 use super::resample::{self, SympUpsampler, Upsampler};
@@ -160,8 +162,11 @@ impl PedalNoiseTracker {
 /// measured-modal path is unchanged in either core's presence.
 #[derive(Debug)]
 pub struct PianoEngine {
+    pool: Option<Arc<RealTimePool>>,
+    parallel_min_work: usize,
+    measured_tasks: MeasuredTasks,
     model: Arc<PianoModel>,
-    set: Box<CoeffSet>,
+    set: Arc<CoeffSet>,
     state: ModeState,
     exchange: Option<AudioExchange<CoeffSet>>,
     worker: Option<Worker<CoeffSet>>,
@@ -214,9 +219,16 @@ impl Clone for PianoEngine {
     /// Copies playback state and coefficients into an independent engine.
     fn clone(&self) -> Self {
         Self {
+            pool: None,
+            parallel_min_work: self.parallel_min_work,
+            measured_tasks: MeasuredTasks::new(self.model.keys.iter().map(|k| k.modes.len())),
             model: Arc::clone(&self.model),
-            set: self.set.clone(),
-            state: self.state.clone(),
+            set: Arc::new((*self.set).clone()),
+            state: {
+                let mut state = self.state.clone();
+                self.measured_tasks.copy_rest_to(&mut state);
+                state
+            },
             exchange: None,
             worker: None,
             keys: self.keys,
@@ -286,8 +298,11 @@ impl PianoEngine {
     /// was set to `None`), prepared for 48 kHz. Allocates.
     pub fn from_model(model: PianoModel) -> Self {
         let mut e = Self {
+            pool: None,
+            parallel_min_work: DEFAULT_MIN_WORK_PER_TASK,
+            measured_tasks: MeasuredTasks::new(model.keys.iter().map(|k| k.modes.len())),
             model: Arc::new(model),
-            set: Box::default(),
+            set: Arc::default(),
             state: ModeState::default(),
             exchange: None,
             worker: None,
@@ -368,16 +383,16 @@ impl PianoEngine {
                 string_edits,
                 true,
                 move |req| {
-                    let mut next = Box::new(PhysicalCoeffSet::build(
+                    let mut next = PhysicalCoeffSet::build(
                         &model,
                         rate,
                         req.settings,
                         req.targets,
                         Some(req.edits),
                         Some(req.string_edits),
-                    ));
+                    );
                     next.offline = req.offline;
-                    next
+                    Arc::new(next)
                 },
             )?;
             core.worker = Some(worker);
@@ -394,19 +409,14 @@ impl PianoEngine {
                 string_edits,
                 false,
                 move |req| {
-                    let mut next = Box::new(CoeffSet::build(
-                        &model,
-                        rate,
-                        req.settings,
-                        req.targets,
-                        Some(req.edits),
-                    ));
+                    let mut next =
+                        CoeffSet::build(&model, rate, req.settings, req.targets, Some(req.edits));
                     next.offline = req.offline;
                     #[cfg(test)]
                     {
                         next.drop_probe = Some(DropProbe::build(req.stats));
                     }
-                    next
+                    Arc::new(next)
                 },
             )?;
             self.worker = Some(worker);
@@ -492,6 +502,7 @@ impl PianoEngine {
     }
 
     fn install(&mut self, layout: bool) {
+        self.measured_tasks.collect_rest(&mut self.state);
         let old_rate = self.engine_sample_rate();
         let swapped = match self.physical.as_mut() {
             Some(core) => {
@@ -665,8 +676,74 @@ impl PianoEngine {
             .sum()
     }
 
+    /// Reconfigures dedicated workers off the audio thread.
+    pub fn set_threads(&mut self, threads: usize) -> std::io::Result<()> {
+        if threads.clamp(1, super::MAX_THREADS) != self.threads() {
+            self.pool = if threads <= 1 {
+                None
+            } else {
+                Some(Arc::new(RealTimePool::new(threads)?))
+            };
+        }
+        Ok(())
+    }
+
+    pub fn threads(&self) -> usize {
+        self.pool.as_deref().map_or(1, RealTimePool::threads)
+    }
+
+    pub fn set_parallel_min_work(&mut self, min_work: usize) {
+        self.parallel_min_work = min_work.max(1);
+    }
+
+    pub fn event(&mut self, event: Event) {
+        <Self as Processor>::event(self, event);
+    }
+
+    pub fn render_segment_with_external(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        handle: &ExternalPoolHandle,
+        mut dispatch: impl FnMut(usize) -> bool,
+    ) {
+        // Preserve ownership of engine state even if a Rust host unwinds through its
+        // dispatch closure. Finish the segment before returning the panic to the host.
+        let mut failure = None;
+        self.render_using(
+            left,
+            right,
+            &mut Executor::External(handle, &mut |n| {
+                if failure.is_some() {
+                    return false;
+                }
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(n))) {
+                    Ok(answer) => answer,
+                    Err(payload) => {
+                        failure = Some(payload);
+                        false
+                    }
+                }
+            }),
+        );
+        if let Some(payload) = failure {
+            std::panic::resume_unwind(payload);
+        }
+    }
+
     /// Renders a segment using the block's coefficients.
     pub fn render_segment(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let pool = self.pool.clone();
+        self.render_using(
+            left,
+            right,
+            &mut pool
+                .as_deref()
+                .map_or(Executor::Inline, Executor::Dedicated),
+        );
+    }
+
+    fn render_using(&mut self, left: &mut [f32], right: &mut [f32], executor: &mut Executor) {
         debug_assert_eq!(left.len(), right.len());
         let _ftz = DenormalGuard::new();
         left.fill(0.0);
@@ -687,12 +764,12 @@ impl PianoEngine {
                 &mut right[offset..offset + n],
             );
             if factor == 1 {
-                self.render_chunk(l, r);
+                self.render_chunk(l, r, executor);
             } else {
                 let phase = self.upsampler.phase();
                 let ticks = (n + phase).div_ceil(factor) - usize::from(phase > 0);
                 let (mut il, mut ir) = ([0.; MAX_BLOCK], [0.; MAX_BLOCK]);
-                self.render_chunk(&mut il[..ticks], &mut ir[..ticks]);
+                self.render_chunk(&mut il[..ticks], &mut ir[..ticks], executor);
                 let mut i = 0;
                 for (l, r) in l.iter_mut().zip(r.iter_mut()) {
                     let sample = (self.upsampler.phase() == 0).then(|| {
@@ -750,6 +827,7 @@ impl PianoEngine {
         edits: Option<&NoteEdits>,
         string_edits: Option<&StringEdits>,
     ) {
+        self.measured_tasks.collect_rest(&mut self.state);
         self.host_rate = sample_rate;
         resample::init();
         self.fade = Fade::Idle;
@@ -759,13 +837,22 @@ impl PianoEngine {
         if let Some(core) = &mut self.physical {
             core.prepare(sample_rate, &settings, targets, edits, string_edits);
         } else {
-            *self.set = CoeffSet::build(&self.model, sample_rate, &settings, targets, edits);
+            self.set = Arc::new(CoeffSet::build(
+                &self.model,
+                sample_rate,
+                &settings,
+                targets,
+                edits,
+            ));
             let modes: usize = self.model.keys.iter().map(|key| key.modes.len()).sum();
             self.state = ModeState::with_sympathetic_prefix(
                 modes + (KEYS + 1) * PAD,
                 modes.div_ceil(PAD) * PAD,
             );
-            self.noise_bank = self.set.replacement_noise.take();
+            self.noise_bank = Arc::get_mut(&mut self.set)
+                .unwrap()
+                .replacement_noise
+                .take();
         }
         self.set_clock();
         self.adaptive = Default::default();
@@ -897,6 +984,7 @@ impl PianoEngine {
     }
 
     fn silence(&mut self) {
+        self.measured_tasks.collect_rest(&mut self.state);
         self.upsampler = Default::default();
         self.symp_up = Default::default();
         self.fade_strikes = [None; KEYS];
@@ -920,6 +1008,7 @@ impl PianoEngine {
 
     /// Immediately silences one key without changing the damper pedal.
     pub fn choke(&mut self, key: u8) {
+        self.measured_tasks.collect_rest(&mut self.state);
         let Some(k) = Self::key_index(key) else {
             return;
         };
@@ -945,6 +1034,7 @@ impl PianoEngine {
     }
 
     fn note_on(&mut self, k: usize, midi_velocity: f64) {
+        self.measured_tasks.collect_rest(&mut self.state);
         let midi_velocity = self.soft_velocity(k, midi_velocity);
         let (j, w, below) = self.model.velocity_weights(midi_velocity);
         let set = &self.set;
@@ -1105,6 +1195,7 @@ impl PianoEngine {
     }
 
     fn pedal_breath(&mut self, len: f64, scale: f32) {
+        self.measured_tasks.collect_rest(&mut self.state);
         for (k, ks) in self.keys.iter_mut().enumerate() {
             if !self.model.keys[k].has_damper
                 || ks.held
@@ -1169,13 +1260,18 @@ impl PianoEngine {
                 })
                 .sum();
             let rb: f32 = if ks.active {
-                self.set.rest_spans[k]
-                    .range()
-                    .map(|i| {
-                        self.set.gain_abs[i]
-                            * (b.zr[i].abs() + b.zi[i].abs() + b.ur[i].abs() + b.ui[i].abs())
+                self.measured_tasks
+                    .with_rest(k, b, self.set.rest_spans[k], |b, span| {
+                        span.range()
+                            .map(|i| {
+                                self.set.gain_abs[i + b.bank_offset]
+                                    * (b.zr[i].abs()
+                                        + b.zi[i].abs()
+                                        + b.ur[i].abs()
+                                        + b.ui[i].abs())
+                            })
+                            .sum()
                     })
-                    .sum()
             } else {
                 0.0
             };
@@ -1205,25 +1301,32 @@ impl PianoEngine {
             let threshold = (ks.peak_bound * ratio).max(ACTIVITY_THRESHOLD);
             let keep = if prefix.is_empty() { PAD } else { 0 };
             if ks.active && !ks.in_contact() {
-                let chunk_threshold = threshold / (rest_span.len / PAD).max(1) as f32;
-                while ks.active_rest_len >= keep + PAD {
-                    let end = rest_span.start + ks.active_rest_len;
-                    let range = end - PAD..end;
-                    let cb: f32 = range
-                        .clone()
-                        .map(|i| self.set.gain_abs[i] * (b.zr[i].abs() + b.zi[i].abs()))
-                        .sum();
-                    if cb >= chunk_threshold {
-                        break;
-                    }
-                    b.clear(range.into());
-                    ks.active_rest_len -= PAD;
-                }
+                self.measured_tasks
+                    .with_rest(k, b, rest_span, |b, rest_span| {
+                        let chunk_threshold = threshold / (rest_span.len / PAD).max(1) as f32;
+                        while ks.active_rest_len >= keep + PAD {
+                            let end = rest_span.start + ks.active_rest_len;
+                            let range = end - PAD..end;
+                            let cb: f32 = range
+                                .clone()
+                                .map(|i| {
+                                    self.set.gain_abs[i + b.bank_offset]
+                                        * (b.zr[i].abs() + b.zi[i].abs())
+                                })
+                                .sum();
+                            if cb >= chunk_threshold {
+                                break;
+                            }
+                            b.clear(range.into());
+                            ks.active_rest_len -= PAD;
+                        }
+                    });
             }
             if coupled && coupled_group_alive {
                 // Keep the coupled prefix alive; retire only a finished struck rest span.
                 if ks.active && bound < ACTIVITY_THRESHOLD {
-                    b.clear(rest_span);
+                    self.measured_tasks
+                        .with_rest(k, b, rest_span, |b, s| b.clear(s));
                     *ks = KeyState {
                         held: ks.held,
                         strike_vel: ks.strike_vel,
@@ -1238,7 +1341,8 @@ impl PianoEngine {
             if bound < ACTIVITY_THRESHOLD {
                 b.clear(prefix.into());
                 if ks.active {
-                    b.clear(rest_span);
+                    self.measured_tasks
+                        .with_rest(k, b, rest_span, |b, s| b.clear(s));
                 }
                 *ks = KeyState {
                     held: ks.held,
@@ -1251,9 +1355,9 @@ impl PianoEngine {
         }
     }
 
-    fn render_modes(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn render_modes(&mut self, left: &mut [f32], right: &mut [f32], executor: &mut Executor) {
         if self.set.symp_rate_div == 1 {
-            self.render_mode_group(left, right, true, true);
+            self.render_mode_group(left, right, true, true, executor);
             return;
         }
         let mut sl = [0.; MAX_BLOCK];
@@ -1262,9 +1366,9 @@ impl PianoEngine {
         let factor = SympUpsampler::FACTOR;
         let ticks = (left.len() + phase).div_ceil(factor) - usize::from(phase > 0);
         if ticks > 0 {
-            self.render_mode_group(&mut sl[..ticks], &mut sr[..ticks], true, false);
+            self.render_mode_group(&mut sl[..ticks], &mut sr[..ticks], true, false, executor);
         }
-        self.render_mode_group(left, right, false, true);
+        self.render_mode_group(left, right, false, true, executor);
         // The prefix back to the engine rate through a windowed-sinc interpolator (review
         // M7), continuous across segments of any length.
         let mut i = 0;
@@ -1285,6 +1389,7 @@ impl PianoEngine {
         right: &mut [f32],
         prefix_on: bool,
         rest_on: bool,
+        executor: &mut Executor,
     ) {
         if !self.keys.iter().any(|ks| ks.active || ks.symp_active) {
             return;
@@ -1310,6 +1415,11 @@ impl PianoEngine {
         let strength = self.sympathetic_amount.sqrt();
         let mut alpha2_sum = 0.0;
         let (mut spans, mut runs, mut contacts) = (0, 0, 0);
+        let mut units = [Unit::default(); 2 * KEYS];
+        let plan = executor.capacity() > 1;
+        if !plan {
+            self.measured_tasks.collect_rest(&mut self.state);
+        }
         let bank = &self.set.bank;
         for (k, (ks, w)) in self.keys.iter_mut().zip(weights).enumerate() {
             let range = &self.set.symp_ranges[k];
@@ -1359,7 +1469,11 @@ impl PianoEngine {
             if !ks.active {
                 rest.len = 0;
             }
-            for mut span in [prefix, rest].into_iter().filter(|span| span.len > 0) {
+            for (part, mut span) in [prefix, rest]
+                .into_iter()
+                .enumerate()
+                .filter(|(_, span)| span.len > 0)
+            {
                 span.decay = if w <= 0.0 {
                     Decay::Free
                 } else if w >= 1.0 {
@@ -1368,7 +1482,13 @@ impl PianoEngine {
                     self.state.blend(bank, span, w);
                     Decay::Blended
                 };
-                if in_contact {
+                if plan {
+                    units[2 * k + part] = Unit {
+                        span,
+                        attack: in_contact,
+                    };
+                }
+                if in_contact && !plan {
                     resonator::process_attack(
                         self.arch,
                         bank,
@@ -1378,33 +1498,66 @@ impl PianoEngine {
                         left,
                         right,
                     );
-                } else {
+                } else if !in_contact {
                     self.spans[spans] = span;
                     spans += 1;
                 }
             }
         }
-        if bridge_on {
-            self.arch.dispatch(Bridge {
-                bank,
-                state: &mut self.state,
-                runs: &self.coupled_runs[..runs],
-                contacts: &self.coupled_contacts[..contacts],
-                key_ranges: &self.set.symp_ranges,
-                shares: &self.shares,
-                scale: h / (1.0 + 0.5 * h * alpha2_sum),
+        let scale = h / (1.0 + 0.5 * h * alpha2_sum);
+        let rendered = plan
+            && self.measured_tasks.render(
+                executor,
+                self.parallel_min_work,
+                &self.set,
+                &mut self.state,
+                &units,
+                &self.coupled_runs[..runs],
+                &self.coupled_contacts[..contacts],
+                &self.shares,
+                scale,
                 left,
                 right,
-            });
+            );
+        if !rendered {
+            if plan {
+                if rest_on {
+                    self.measured_tasks.collect_rest(&mut self.state);
+                }
+                for (i, u) in units.iter().enumerate().filter(|(_, u)| u.attack) {
+                    resonator::process_attack(
+                        self.arch,
+                        bank,
+                        &mut self.state,
+                        u.span,
+                        &self.shares[i / 2][..n],
+                        left,
+                        right,
+                    );
+                }
+            }
+            if bridge_on {
+                self.arch.dispatch(Bridge {
+                    bank,
+                    state: &mut self.state,
+                    runs: &self.coupled_runs[..runs],
+                    contacts: &self.coupled_contacts[..contacts],
+                    key_ranges: &self.set.symp_ranges,
+                    shares: &self.shares,
+                    scale,
+                    left,
+                    right,
+                });
+            }
+            resonator::process(
+                self.arch,
+                bank,
+                &mut self.state,
+                &self.spans[..spans],
+                left,
+                right,
+            );
         }
-        resonator::process(
-            self.arch,
-            bank,
-            &mut self.state,
-            &self.spans[..spans],
-            left,
-            right,
-        );
         for (k, ks) in self.keys.iter_mut().enumerate() {
             if !rest_on {
                 if ks.steps == 0 || ks.symp_step >= contact::steps(ks.len / 4.) {
@@ -1424,19 +1577,25 @@ impl PianoEngine {
                         self.state
                             .clear_pending(self.set.symp_ranges[k].clone().into());
                     }
-                    self.state.clear_pending(self.set.rest_spans[k]);
+                    self.measured_tasks.with_rest(
+                        k,
+                        &mut self.state,
+                        self.set.rest_spans[k],
+                        |b, span| b.clear_pending(span),
+                    );
                 }
             }
         }
     }
 
-    fn render_chunk(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn render_chunk(&mut self, left: &mut [f32], right: &mut [f32], executor: &mut Executor) {
         let mut offset = 0;
         while offset < left.len() {
             let n = (MAX_BLOCK - self.since_check).min(left.len() - offset);
             self.render_internal(
                 &mut left[offset..offset + n],
                 &mut right[offset..offset + n],
+                executor,
             );
             offset += n;
             self.since_check += n;
@@ -1448,7 +1607,7 @@ impl PianoEngine {
             }
         }
     }
-    fn render_internal(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn render_internal(&mut self, left: &mut [f32], right: &mut [f32], executor: &mut Executor) {
         if left.is_empty() {
             return;
         }
@@ -1463,11 +1622,20 @@ impl PianoEngine {
                     self.sympathetic_amount > 0.0 && core.coeff.quality.sympathetic_partials > 0;
                 core.cull_db = (core.coeff.quality.cull_db + self.adaptive.boost_db).min(-40.);
                 let phantom = f64::from(self.phantom_amount);
-                core.render_chunk(left, right, sustain, settings, sympathetic, phantom);
+                core.render_chunk(
+                    left,
+                    right,
+                    sustain,
+                    settings,
+                    sympathetic,
+                    phantom,
+                    executor,
+                    self.parallel_min_work,
+                );
                 core.process_noises(left, right, release, pedal);
             }
             None => {
-                self.render_modes(left, right);
+                self.render_modes(left, right, executor);
                 if let Some(a) = &mut self.noise_bank {
                     a.process(left, right, release, pedal);
                 }

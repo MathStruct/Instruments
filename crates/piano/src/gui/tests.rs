@@ -287,7 +287,7 @@ fn palette_text_meets_wcag_contrast_on_editor_surfaces() {
 
 #[test]
 fn repaint_is_fast_for_meters_keys_or_pointer_and_slow_at_rest() {
-    use instruments_dsp::{Event, Processor};
+    use instruments_dsp::Event;
 
     let model = crate::model::model().unwrap();
     let view = EngineView::new(model);
@@ -319,7 +319,7 @@ fn repaint_is_fast_for_meters_keys_or_pointer_and_slow_at_rest() {
 /// T-010 D6: Sustain and Soft show Up, Down or Half with the travel; Sostenuto Up or Down.
 #[test]
 fn pedal_slots_follow_the_view_with_travel() {
-    use instruments_dsp::{Event, Processor};
+    use instruments_dsp::Event;
     use keyboard::Pedal;
 
     let model = crate::model::model().unwrap();
@@ -1058,7 +1058,7 @@ fn the_keyboard_fits_the_window_at_every_size_and_follows_the_selection_when_zoo
 /// The pedal slots keep their places when a state word changes (Up, Down, Half n %).
 #[test]
 fn pedal_slots_stay_put_when_the_pedal_states_change() {
-    use instruments_dsp::{Event, Processor};
+    use instruments_dsp::Event;
 
     let model = crate::model::model().unwrap();
     let mut engine = instruments_dsp::PianoEngine::new(model).unwrap();

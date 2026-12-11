@@ -86,10 +86,17 @@ impl Decay {
         br: &'a [f32],
         bi: &'a [f32],
         range: core::ops::Range<usize>,
+        offset: usize,
     ) -> (&'a [f32], &'a [f32]) {
         match self {
-            Self::Free => (&bank.cr[range.clone()], &bank.ci[range]),
-            Self::Damped => (&bank.dr[range.clone()], &bank.di[range]),
+            Self::Free => (
+                &bank.cr[range.start + offset..range.end + offset],
+                &bank.ci[range.start + offset..range.end + offset],
+            ),
+            Self::Damped => (
+                &bank.dr[range.start + offset..range.end + offset],
+                &bank.di[range.start + offset..range.end + offset],
+            ),
             Self::Blended => (&br[range.clone()], &bi[range]),
         }
     }
@@ -147,6 +154,8 @@ impl Bank {
 /// The ringing and pending hammer-contact states, in bank order.
 #[derive(Debug, Clone, Default)]
 pub struct ModeState {
+    /// Bank index of local mode zero (per-key parallel scratch).
+    pub(crate) bank_offset: usize,
     /// State, real part.
     pub zr: Vec<f32>,
     /// State, imaginary part.
@@ -262,14 +271,20 @@ pub fn process_scalar(
     for sp in spans {
         for i in sp.start..sp.start + sp.len {
             let (cr, ci) = match sp.decay {
-                Decay::Free => (bank.cr[i], bank.ci[i]),
-                Decay::Damped => (bank.dr[i], bank.di[i]),
+                Decay::Free => (
+                    bank.cr[i + state.bank_offset],
+                    bank.ci[i + state.bank_offset],
+                ),
+                Decay::Damped => (
+                    bank.dr[i + state.bank_offset],
+                    bank.di[i + state.bank_offset],
+                ),
                 Decay::Blended => (state.br[i], state.bi[i]),
             };
             let (mut r, mut im) = (state.zr[i], state.zi[i]);
             for (o0, o1) in out0.iter_mut().zip(out1.iter_mut()) {
-                *o0 += bank.g0r[i] * r + bank.g0n[i] * im;
-                *o1 += bank.g1r[i] * r + bank.g1n[i] * im;
+                *o0 += bank.g0r[i + state.bank_offset] * r + bank.g0n[i + state.bank_offset] * im;
+                *o1 += bank.g1r[i + state.bank_offset] * r + bank.g1n[i + state.bank_offset] * im;
                 let nr = r + (cr * r - ci * im);
                 let ni = im + (cr * im + ci * r);
                 r = nr;
@@ -318,15 +333,21 @@ pub fn process_attack_scalar(
 ) {
     for i in span.start..span.start + span.len {
         let (cr, ci) = match span.decay {
-            Decay::Free => (bank.cr[i], bank.ci[i]),
-            Decay::Damped => (bank.dr[i], bank.di[i]),
+            Decay::Free => (
+                bank.cr[i + state.bank_offset],
+                bank.ci[i + state.bank_offset],
+            ),
+            Decay::Damped => (
+                bank.dr[i + state.bank_offset],
+                bank.di[i + state.bank_offset],
+            ),
             Decay::Blended => (state.br[i], state.bi[i]),
         };
         let (mut r, mut im) = (state.zr[i], state.zi[i]);
         let (mut ur, mut ui) = (state.ur[i], state.ui[i]);
         for ((o0, o1), &q) in out0.iter_mut().zip(out1.iter_mut()).zip(shares) {
-            *o0 += bank.g0r[i] * r + bank.g0n[i] * im;
-            *o1 += bank.g1r[i] * r + bank.g1n[i] * im;
+            *o0 += bank.g0r[i + state.bank_offset] * r + bank.g0n[i + state.bank_offset] * im;
+            *o1 += bank.g1r[i + state.bank_offset] * r + bank.g1n[i + state.bank_offset] * im;
             let nr = r + (cr * r - ci * im);
             let ni = im + (cr * im + ci * r);
             let vr = ur + (cr * ur - ci * ui);
@@ -446,13 +467,18 @@ impl pulp::WithSimd for Kernel<'_> {
                 };
                 process_scalar(b, self.state, &[tail], self.out0, self.out1);
             }
-            let (cr, ci) = sp
-                .decay
-                .of(b, &self.state.br, &self.state.bi, range.clone());
+            let (cr, ci) = sp.decay.of(
+                b,
+                &self.state.br,
+                &self.state.bi,
+                range.clone(),
+                self.state.bank_offset,
+            );
             let (zr, _) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
             let (zi, _) = S::as_mut_simd_f32s(&mut self.state.zi[range.clone()]);
             let (cr, _) = S::as_simd_f32s(cr);
             let (ci, _) = S::as_simd_f32s(ci);
+            let range = range.start + self.state.bank_offset..range.end + self.state.bank_offset;
             let g = [
                 S::as_simd_f32s(&b.g0r[range.clone()]).0,
                 S::as_simd_f32s(&b.g0n[range.clone()]).0,
@@ -570,15 +596,20 @@ impl pulp::WithSimd for AttackKernel<'_> {
             };
             process_attack_scalar(b, self.state, tail, self.shares, self.out0, self.out1);
         }
-        let (cr, ci) = sp
-            .decay
-            .of(b, &self.state.br, &self.state.bi, range.clone());
+        let (cr, ci) = sp.decay.of(
+            b,
+            &self.state.br,
+            &self.state.bi,
+            range.clone(),
+            self.state.bank_offset,
+        );
         let (zr, _) = S::as_mut_simd_f32s(&mut self.state.zr[range.clone()]);
         let (zi, _) = S::as_mut_simd_f32s(&mut self.state.zi[range.clone()]);
         let (ur, _) = S::as_mut_simd_f32s(&mut self.state.ur[range.clone()]);
         let (ui, _) = S::as_mut_simd_f32s(&mut self.state.ui[range.clone()]);
         let (cr, _) = S::as_simd_f32s(cr);
         let (ci, _) = S::as_simd_f32s(ci);
+        let range = range.start + self.state.bank_offset..range.end + self.state.bank_offset;
         let g = [
             S::as_simd_f32s(&b.g0r[range.clone()]).0,
             S::as_simd_f32s(&b.g0n[range.clone()]).0,

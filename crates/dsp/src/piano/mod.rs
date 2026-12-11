@@ -20,6 +20,7 @@ pub use quality::{
     EngineRateCap, PhantomKeyCap, QualityLevel, QualityProfile, QualitySettings, SympatheticRate,
 };
 mod key;
+mod measured_tasks;
 mod model;
 pub mod physical;
 pub mod resonator;
@@ -34,3 +35,5 @@ pub use exchange::{ExternalTuning, SettingsRequests};
 pub use model::{ModelError, PianoModel};
 pub use physical::{PhantomMode, PhantomModelData, PhantomParity, PhysicalModelData};
 pub use tuning::KeyTargets;
+mod parallel;
+pub use parallel::{DEFAULT_MIN_WORK_PER_TASK, ExternalPoolHandle, MAX_THREADS, RealTimePool};

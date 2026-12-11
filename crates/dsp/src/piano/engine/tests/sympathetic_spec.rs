@@ -866,7 +866,10 @@ fn coupled_contact_with_zero_alpha_matches_uncoupled_attack() {
         let mut e = engine_for(model);
         e.set_sympathetic_amount(amount);
         if zero_alpha {
-            e.set.alpha_base.fill(0.0);
+            std::sync::Arc::get_mut(&mut e.set)
+                .unwrap()
+                .alpha_base
+                .fill(0.0);
         }
         send(&mut e, Event::Sustain(1.0));
         send(&mut e, strike(A, 1.0));
@@ -899,7 +902,7 @@ fn non_identity_swaps_preserve_exact_layout_dimensions() {
     let mut edits = NoteEdits::default();
     edits.set(A, NoteField::Tune, 50.0);
     edits.set(B, NoteField::Sustain, 2.0);
-    let swapped = Box::new(CoeffSet::build(
+    let swapped = std::sync::Arc::new(CoeffSet::build(
         &e.model,
         RATE,
         &settings_with(2.0, 446.0),
