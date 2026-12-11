@@ -8,11 +8,9 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-024-multithreading-across-keys|T-024]] done**: multithreading across keys. The plugin offers CLAP `thread-pool` (`measured-modal` only); `PianoEngine::set_threads(n)` runs dedicated workers for standalone/CLI (both cores). Four desktop threads: 1.5× (measured) / 1.8× (physical) on the dense passage, but only 1.26× / 1.4× on the attack block. Finishing it also fixed a 2.6× single-thread slowdown of the physical core that both reviews had missed. Gates: 677 nextest, 14,368 Julia, 38 clap-validator.
+**[[t-072-hammond-organ-series|T-072]] done** (docs only, maintainer's request, 2026-12-11): the Hammond organ's explanatory series, [[hammond-organ-00-overview|Hammond organ 00]]–14 in `docs/hammond-organ/` (tonewheel generator, leakage, drawbars and busbar network, key click, percussion, scanner vibrato, preamp, Leslie, fitting, real time, cost). Planning material for T-032: questions for the spec on page 00; figures marked *about* still to be checked against service manuals and a measured instrument. No follow-up until T-032 starts.
 
-**Maintainer:** D1–D7 on the task page were built without your confirmation; say if one is wrong. **The Pi is not measured**: run `pi_passage --sweep` there (command on the task page).
-
-**[[t-069-pipe-organ-series|T-069]] done** (docs only, maintainer's request): the pipe organ's explanatory series, [[pipe-organ-00-overview|Pipe organ 00]]–14 in `docs/pipe-organ/`; planning material for T-033 (questions for the organ spec on page 00, no organ data chosen, costs estimated). No follow-up until T-033 starts.
+**Before that:** [[t-024-multithreading-across-keys|T-024]] done (multithreading across keys). **Maintainer:** its D1–D7 were built without your confirmation; say if one is wrong. **The Pi is not measured**: run `pi_passage --sweep` there (command on the task page). [[t-069-pipe-organ-series|T-069]] (pipe organ series, docs only) is done too.
 
 ## Next task
 

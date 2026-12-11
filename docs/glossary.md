@@ -35,3 +35,12 @@ title: "Glossary — terms from block size to SSM"
 | **Pallet** | The valve under an organ key's channel; opened by the key through the action. |
 | **Speech, chiff, voicing** | How an organ pipe starts its tone; the short precursor at the start; the builder's adjustment of each pipe's mouth, flue and toe. See [[pipe-organ-05-speech-attack-noise-voicing\|Pipe organ 05]]. |
 | **Wind sag** | The dip and recovery of the organ's wind pressure when many pipes start at once. See [[pipe-organ-08-the-wind-system\|Pipe organ 08]]. |
+| **Tonewheel** | Hammond organ: a steel disc with a wavy edge turning in front of a magnetic pickup; it induces a nearly sinusoidal voltage. 91 of them, always running, make all pitches. See [[hammond-organ-02-the-tonewheel-and-its-pickup\|Hammond organ 02]]. |
+| **Drawbar, busbar** | Hammond organ: nine sliders setting the level (0–8) of nine footages; each key's contacts put one wheel per footage onto that footage's busbar. See [[hammond-organ-04-drawbars-busbars-and-the-mix\|Hammond organ 04]]. |
+| **Foldback** | Hammond organ: a drawbar pitch beyond the highest (or lowest) wheel is taken an octave closer instead. |
+| **Leakage (crosstalk)** | Hammond organ: faint signals of other wheels that couple into each wheel's wiring. See [[hammond-organ-03-leakage-crosstalk-and-noise\|Hammond organ 03]]. |
+| **Key click** | Hammond organ: the transient of nine key contacts switching running wheel signals, a little apart and with bounce. See [[hammond-organ-05-key-contacts-and-key-click\|Hammond organ 05]]. |
+| **Percussion (Hammond)** | A decaying second or third harmonic on the upper manual, single-triggered: only after all keys were released. See [[hammond-organ-06-percussion\|Hammond organ 06]]. |
+| **Scanner vibrato / chorus** | Hammond organ: an LC delay line read by a rotating capacitive scanner (V1–V3), mixed with the dry signal for chorus (C1–C3). See [[hammond-organ-07-vibrato-and-chorus-scanner\|Hammond organ 07]]. |
+| **Leslie** | A speaker cabinet with a rotating treble horn and a rotating bass drum; Doppler and rotating directivity, two speeds. See [[hammond-organ-09-the-leslie-rotors\|Hammond organ 09]]. |
+| **ADAA** | Antiderivative anti-aliasing: evaluating a static nonlinearity through its antiderivative to reduce aliasing without (much) oversampling. |
