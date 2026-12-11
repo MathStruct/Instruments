@@ -43,4 +43,10 @@ title: "Glossary — terms from block size to SSM"
 | **Percussion (Hammond)** | A decaying second or third harmonic on the upper manual, single-triggered: only after all keys were released. See [[hammond-organ-06-percussion\|Hammond organ 06]]. |
 | **Scanner vibrato / chorus** | Hammond organ: an LC delay line read by a rotating capacitive scanner (V1–V3), mixed with the dry signal for chorus (C1–C3). See [[hammond-organ-07-vibrato-and-chorus-scanner\|Hammond organ 07]]. |
 | **Leslie** | A speaker cabinet with a rotating treble horn and a rotating bass drum; Doppler and rotating directivity, two speeds. See [[hammond-organ-09-the-leslie-rotors\|Hammond organ 09]]. |
+| **Tine, tonebar** | Rhodes: the thin steel rod the hammer strikes and the pickup reads, and the heavier bar it is fixed to; together a lopsided tuning fork that gives the long sustain. See [[electric-piano-02-the-rhodes-tine-and-tonebar\|Electric piano 02]]. |
+| **Reed (Wurlitzer)** | A flat steel bar clamped at one end, tuned with solder at its tip, struck by a felt hammer. See [[electric-piano-05-the-wurlitzer-reed\|Electric piano 05]]. |
+| **Pickup map** | Electric piano: the flux (Rhodes, magnetic) or capacitance (Wurlitzer, electrostatic) as a bell-shaped function of the bar tip's position; the output is its time derivative. Nonlinear, one per key. See [[electric-piano-04-the-rhodes-pickup\|Electric piano 04]]. |
+| **Voicing (electric piano)** | The rest position of a tine or reed relative to its pickup: centred gives a thin, second-harmonic tone, offset a round fundamental; it sets where bark begins. |
+| **Bark, growl** | The harmonic-rich tone of a Rhodes (bark) or Wurlitzer (growl) played hard: the bar swings beyond the flank of its pickup map. |
+| **Electric grand** | A piano with strings, hammers and a grand action but piezo pickups at the bridge instead of a soundboard (Yamaha CP-70/80); physically a piano. See [[electric-piano-00-overview\|Electric piano 00]]. |
 | **ADAA** | Antiderivative anti-aliasing: evaluating a static nonlinearity through its antiderivative to reduce aliasing without (much) oversampling. |

@@ -8,9 +8,9 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-072-hammond-organ-series|T-072]] done** (docs only, maintainer's request, 2026-12-11): the Hammond organ's explanatory series, [[hammond-organ-00-overview|Hammond organ 00]]–14 in `docs/hammond-organ/` (tonewheel generator, leakage, drawbars and busbar network, key click, percussion, scanner vibrato, preamp, Leslie, fitting, real time, cost). Planning material for T-032: questions for the spec on page 00; figures marked *about* still to be checked against service manuals and a measured instrument. No follow-up until T-032 starts.
+**[[t-073-electric-piano-series|T-073]] done** (docs only, maintainer's request, 2026-12-11): the electric piano's explanatory series, [[electric-piano-00-overview|Electric piano 00]]–14 in `docs/electric-piano/`. It covers the Rhodes and the Wurlitzer: clamped bars, tine and tonebar, hammers, nonlinear pickups per key, dampers, amplifiers, tremolo, fitting, real time, and cost. **Maintainer:** page 00 argues that the Yamaha CP-70/80 is physically a piano and proposes it as a **piano variant** (Spec 001's engine with a pickup output), not part of T-031. Say if you want it elsewhere. The figures marked *about* and the e-piano literature still have to be checked. There is no follow-up until T-031 starts.
 
-**Before that:** [[t-024-multithreading-across-keys|T-024]] done (multithreading across keys). **Maintainer:** its D1–D7 were built without your confirmation; say if one is wrong. **The Pi is not measured**: run `pi_passage --sweep` there (command on the task page). [[t-069-pipe-organ-series|T-069]] (pipe organ series, docs only) is done too.
+**Before that:** [[t-072-hammond-organ-series|T-072]] (Hammond organ series, docs only) and [[t-069-pipe-organ-series|T-069]] (pipe organ series) are done. [[t-024-multithreading-across-keys|T-024]] is done (multithreading across keys). **Maintainer:** its D1–D7 were built without your confirmation; say if one is wrong. **The Pi is not measured**: run `pi_passage --sweep` there (command on the task page).
 
 ## Next task
 

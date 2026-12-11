@@ -72,6 +72,12 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | [[t-029-quality-levels-and-cost-settings\|T-029]] | Quality levels and cost settings in the engine & CLAP plugin (D1–D8; zero new deps; default Ultra sound unchanged): `QualityLevel` (`Ultra`/`High`/`Medium`/`Low`/`Custom`) + `QualityProfile` across both `measured-modal` and `physical` cores (`quality.rs`), trailing `PAD`-chunk culling (`cull_db`), $f_\text{max}$ cap, separate-string & second-polarisation folding (preserving `StringEdits` & RMS una corda weight), sympathetic cost caps & 16-tap Kaiser ¼-rate multirate, `phantom_max_key`, 32-tap Kaiser polyphase `EngineRateCap` (`resample.rs`, > 70 dB rejection), per-block `AdaptiveController` (`end_block()`), T-016 D6 layout/rate swaps (immediate when silent/offline; 20 ms fade preserving pedals/held keys & replaying strikes during fade), CLAP `PluginRender` offline Ultra override, and parameters IDs `20..=30` (`Quality` group in `EDIT_GROUPS`, `Scale::Integer`); release 40-key dense passage speeds up 1.6× (measured) / 5.7× (physical) at Low; Claude Sonnet spec tests, Codex impl, Claude Opus review (14 findings + cull weights fixed with regression tests), GLM-5.3 second review (0 defects), all gates green (628 nextest, 182 piano single-process, 14,368 Julia, 38 clap-validator, 2 X11 smoke) | rust, piano | T-008, T-025 | done (DAW check pending) |
 | [[t-024-multithreading-across-keys\|T-024]] | Multithreading across keys: CLAP `thread-pool` in the plugin (`measured-modal` only), `RealTimePool` for standalone/CLI (both cores), LPT partition per chunk, deterministic. On four desktop threads the dense passage runs 1.5× (measured) / 1.8× (physical) faster; not yet measured on the Pi | rust, piano | T-011, T-008 | done |
 
+## Electric piano
+
+| Task | What | Area | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| [[t-073-electric-piano-series\|T-073]] | The electric piano's explanatory series, pages 00–14 in `docs/electric-piano/` (Rhodes and Wurlitzer: bars, hammers, nonlinear pickups, circuits, fitting, real time, quality levels; the CP-70/80 placed as a piano variant), written ahead of T-031; planning material, questions for the spec on page 00 | docs, epiano | — | done |
+
 ## Hammond organ
 
 | Task | What | Area | Depends on | Status |
