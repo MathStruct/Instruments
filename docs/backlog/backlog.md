@@ -22,7 +22,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-- [[t-075-treble-diagnosis|T-075]] Diagnose and correct the upper register (*in progress, awaiting listening*)
 - **T-070** Spike: the turned-down model alternatives as selectable variants (engine and renders), scored with T-022/T-066; first the ablations and the convolution soundboard — after T-067, T-061; the convolution after T-017
 
 ## [[backlog-electric-piano|Electric piano]]
