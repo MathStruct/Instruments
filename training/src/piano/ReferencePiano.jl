@@ -985,7 +985,7 @@ end
 """
     piano_manifest(T; name, model_version, channel_names, license, sources, fit, golden = nothing)
 
-The manifest of a v5 piano model file (T-015, `InstrumentsTraining.PianoModelFile`) for the
+The manifest of a v5 piano model file (T-015, `InstrumentsTraining.Piano.PianoModelFile`) for the
 tables `T` (with `[attack]` when `T` has one, T-063); `golden` is the `[golden]` table when a
 golden file is written.
 """

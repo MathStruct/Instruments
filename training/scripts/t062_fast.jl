@@ -10,7 +10,7 @@
 
 include(joinpath(@__DIR__, "t012_soundboard.jl"))
 
-using InstrumentsTraining.ReferencePiano: FAST_PARTIALS
+using InstrumentsTraining.Piano.ReferencePiano: FAST_PARTIALS
 
 const T062_SECONDS = 6.0       # fitted from the strike on, at most this long …
 const FADE_S = 1.5             # … and never into the samples' fade-out

@@ -11,9 +11,9 @@
 
 include(joinpath(@__DIR__, "t007_reference_piano.jl"))
 
-using InstrumentsTraining.Soundboard
+using InstrumentsTraining.Piano.Soundboard
 using FFTW: rfft
-using InstrumentsTraining.ReferencePiano: contact_s, f0_of, B_of, mode_freq, rates
+using InstrumentsTraining.Piano.ReferencePiano: contact_s, f0_of, B_of, mode_freq, rates
 
 const OUT12 = joinpath(ROOT, "data", "t012")
 const ALIGN_KEYS = ["C1", "C3", "C4", "C6"]            # D2 (c)

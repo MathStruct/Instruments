@@ -14,7 +14,7 @@
 
 include(joinpath(@__DIR__, "t050_layers.jl"))
 
-using InstrumentsTraining.ReleaseFit: huber_line
+using InstrumentsTraining.Piano.ReleaseFit: huber_line
 
 const NMAX35 = 12                     # partials in the tilt
 const NMAX35_CHECK = 24               # fits only: the same over more partials, to see the law's shape

@@ -1,10 +1,10 @@
-# Tests of the T-007 code (InstrumentsTraining.ReferencePiano): parameter expansion, the event
+# Tests of the T-007 code (InstrumentsTraining.Piano.ReferencePiano): parameter expansion, the event
 # renderer against the closed form, re-strikes, dampers, pedal, and the model-file export.
-using InstrumentsTraining.ReferencePiano
-using InstrumentsTraining.PianoModelFile: write_piano_model, validate_piano_model
-using InstrumentsTraining.ReferencePiano: Curves, f0_of, B_of, loglaws, logdevs, PianoTables,
+using InstrumentsTraining.Piano.ReferencePiano
+using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model
+using InstrumentsTraining.Piano.ReferencePiano: Curves, f0_of, B_of, loglaws, logdevs, PianoTables,
     BELOW_FIRST_TILT_KNOTS, BELOW_FIRST_TILT_DB_PER_OCTAVE_PER_VELOCITY, BELOW_FIRST_TILT_PIVOT_OCTAVES, below_first_tilt
-using InstrumentsTraining.KeyboardFit: KeyboardFit, JointConfig, joint_index, render_joint_closed!
+using InstrumentsTraining.Piano.KeyboardFit: KeyboardFit, JointConfig, joint_index, render_joint_closed!
 using Random: Xoshiro
 
 seg(c...) = [Dict("lo" => 0.0, "hi" => 45.0, "coeffs" => collect(c)), Dict("lo" => 45.0, "hi" => 128.0, "coeffs" => collect(c))]
@@ -256,7 +256,7 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
         r = validate_piano_model(dir)
         @test r.manifest["format_version"] == 8
         # review (Codex): a manifest does not share the law's arrays with the renderer
-        let m1 = InstrumentsTraining.ReferencePiano.piano_manifest(T; name = "a", model_version = "x", channel_names = ["l", "r"],
+        let m1 = InstrumentsTraining.Piano.ReferencePiano.piano_manifest(T; name = "a", model_version = "x", channel_names = ["l", "r"],
                                                                      license = "CC-BY-4.0", sources = [], fit = Dict())
             E = excitation_db(T, 30, 10.0)
             m1["excitation"]["below_first_layer_tilt_db_per_octave_per_velocity"][1] = 0.9
@@ -272,7 +272,7 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
     end
 
     @testset "fast fourth component (T-062)" begin
-        RP = InstrumentsTraining.ReferencePiano
+        RP = InstrumentsTraining.Piano.ReferencePiano
         σf(k, n) = 6.0 + n
         s4 = map(samples) do s
             A = zeros(ComplexF64, 2, 4, size(s.A, 3))
@@ -314,8 +314,8 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
     end
 
     @testset "parametric attack (T-063)" begin
-        RP = InstrumentsTraining.ReferencePiano
-        AT = InstrumentsTraining.Attack
+        RP = InstrumentsTraining.Piano.ReferencePiano
+        AT = InstrumentsTraining.Piano.Attack
         Tn = 6; step = 0.002
         P = [-40.0 - 3v - 0.5k - 2c - 4b - 3(t - 1) for v in 1:4, k in 1:2, c in 1:2, b in 1:2, t in 1:Tn]
         P[:, :, :, :, Tn] .= -200
@@ -384,8 +384,8 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
     end
 
     @testset "mechanical noises (T-057)" begin
-        RP = InstrumentsTraining.ReferencePiano
-        AT = InstrumentsTraining.Attack
+        RP = InstrumentsTraining.Piano.ReferencePiano
+        AT = InstrumentsTraining.Piano.Attack
         fs = 48000.0
         bands = [250.0, 1000.0]
         step = 0.002

@@ -1,8 +1,8 @@
 # julia --project=training -t 8 training/scripts/t061_refine.jl fit|export|check
 module T061
-using InstrumentsTraining.PianoModelFile: validate_piano_model
-using InstrumentsTraining.PhysicalPiano
-using InstrumentsTraining.PhysicalFit
+using InstrumentsTraining.Piano.PianoModelFile: validate_piano_model
+using InstrumentsTraining.Piano.PhysicalPiano
+using InstrumentsTraining.Piano.PhysicalFit
 using InstrumentsTraining.NoteFit: STFTLoss
 using InstrumentsTraining.NoteAnalysis: find_onset
 using InstrumentsTraining.Wav: read_wav
@@ -11,7 +11,7 @@ using LinearAlgebra: BLAS, dot
 using Printf, TOML, Optimisers, Random
 include("t060_phantom.jl")
 import .T060.T058
-import InstrumentsTraining.PhysicalFit as PF
+import InstrumentsTraining.Piano.PhysicalFit as PF
 
 const FS = 48000
 const VERSION_DATE = "2026-12-10"

@@ -1,10 +1,10 @@
-# Tests of the T-038 code (InstrumentsTraining.TailFit): the envelope-domain fit of decay-law
+# Tests of the T-038 code (InstrumentsTraining.Piano.TailFit): the envelope-domain fit of decay-law
 # curves, its time weighting, and the STFT loss's span weights.
 using InstrumentsTraining.NoteFit: NoteFit, STFTLoss, stft_loss, stft_loss_grad!, fit!
-using InstrumentsTraining.KeyboardFit
-using InstrumentsTraining.KeyboardFit: KeyboardFit, coef_index, dev_index, dev_indices, curve_devs, Penalised, ndevcoef
+using InstrumentsTraining.Piano.KeyboardFit
+using InstrumentsTraining.Piano.KeyboardFit: KeyboardFit, coef_index, dev_index, dev_indices, curve_devs, Penalised, ndevcoef
 using InstrumentsTraining.NoteAnalysis: NoteAnalysis, Envelopes, et_frequency
-using InstrumentsTraining.TailFit
+using InstrumentsTraining.Piano.TailFit
 using Random: Xoshiro
 
 # Truth per note: shared rates from the laws, a beating slow pair, per-channel amplitudes.

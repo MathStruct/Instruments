@@ -1,8 +1,8 @@
 # julia --project=training -t 4 training/scripts/t060_phantom.jl fit|eval|render
 module T060
 
-using InstrumentsTraining.PhysicalPiano
-import InstrumentsTraining.PhysicalPiano as PP
+using InstrumentsTraining.Piano.PhysicalPiano
+import InstrumentsTraining.Piano.PhysicalPiano as PP
 using InstrumentsTraining.NoteAnalysis: find_onset, median
 using InstrumentsTraining.Wav: read_wav, write_wav
 using FFTW: rfft, rfftfreq

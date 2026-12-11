@@ -1,7 +1,7 @@
-# Tests of the T-037 code (InstrumentsTraining.KeyboardFit): two-mic model, decimation, curves.
+# Tests of the T-037 code (InstrumentsTraining.Piano.KeyboardFit): two-mic model, decimation, curves.
 using InstrumentsTraining.NoteFit: NoteFit, measure_partials, fit!
-using InstrumentsTraining.KeyboardFit
-using InstrumentsTraining.KeyboardFit: KeyboardFit, coef_index
+using InstrumentsTraining.Piano.KeyboardFit
+using InstrumentsTraining.Piano.KeyboardFit: KeyboardFit, coef_index
 using Random: Xoshiro
 
 # A synthetic two-channel note: shared rates and beats, per-channel amplitudes, phases, onsets.

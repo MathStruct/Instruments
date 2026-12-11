@@ -10,8 +10,8 @@
 
 include(joinpath(@__DIR__, "t012_analyse.jl"))
 
-using InstrumentsTraining.Attack
-using InstrumentsTraining.ReferencePiano: AttackTable, with_attack, PianoTables
+using InstrumentsTraining.Piano.Attack
+using InstrumentsTraining.Piano.ReferencePiano: AttackTable, with_attack, PianoTables
 using InstrumentsTraining: write_model, read_model
 
 const ATTACK_STEP = 0.01                 # s between the envelope's points …

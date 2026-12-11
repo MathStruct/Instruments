@@ -1,7 +1,7 @@
-# Tests of the T-039 code (InstrumentsTraining.ReleaseFit): damping onset, damped rates per
+# Tests of the T-039 code (InstrumentsTraining.Piano.ReleaseFit): damping onset, damped rates per
 # partial, the damper law over keys and frequencies, and its use in ReferencePiano.expand.
-using InstrumentsTraining.ReleaseFit
-using InstrumentsTraining.ReleaseFit: huber_line
+using InstrumentsTraining.Piano.ReleaseFit
+using InstrumentsTraining.Piano.ReleaseFit: huber_line
 using InstrumentsTraining.NoteAnalysis: partial_envelopes
 using Random: Xoshiro
 

@@ -13,7 +13,7 @@ lists equal.
 """
 module PianoModelFile
 
-using ..InstrumentsTraining: write_model, read_model, tensor_list, DTYPE_NAMES
+using ...InstrumentsTraining: write_model, read_model, tensor_list, DTYPE_NAMES
 
 export write_piano_model, validate_piano_model, validate_piano, PIANO_FORMAT_VERSION,
     PHANTOM_KIND, MAX_PHANTOM_MODES, MAX_PHANTOM_DC_BLOCK_HZ

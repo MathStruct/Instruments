@@ -8,7 +8,7 @@ module SoftLayerMeasures51
 include(joinpath(@__DIR__, "t035_tilt.jl"))
 end
 using .SoftLayerMeasures51: partials48, bands48, hw48, POST48, band_power, tilt35, NMAX35
-using InstrumentsTraining.ReferencePiano: ON, attack_db
+using InstrumentsTraining.Piano.ReferencePiano: ON, attack_db
 
 const OUT51 = joinpath(ROOT, "data", "t051")
 const SOFT_LAYERS51 = Tuple(SOFT_LAYERS)   # T-064 moved the layers and their build into t007

@@ -3,8 +3,8 @@ module PhysicalFit
 
 using ..PhysicalPiano
 import ..PhysicalPiano as PP
-using ..NoteFit: STFTLoss, stft_loss_grad!
-using ..EvalProtocol: SALAMANDER_HELD_OUT_KEYS, SALAMANDER_HELD_OUT_LAYERS
+using ...NoteFit: STFTLoss, stft_loss_grad!
+using ...EvalProtocol: SALAMANDER_HELD_OUT_KEYS, SALAMANDER_HELD_OUT_LAYERS
 import Optimisers
 
 export T061_HELD_OUT_KEYS, T061_HELD_OUT_LAYERS, T061_TRAIN_KEYS, T061_TRAIN_LAYERS,

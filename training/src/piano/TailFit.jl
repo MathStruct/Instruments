@@ -26,9 +26,9 @@ curves over the key, with `KeyboardFit.CurveProblem` unchanged.
 module TailFit
 
 using Enzyme: Enzyme, Reverse, Const, Duplicated, Active, autodiff
-using ..NoteFit: NoteFit
+using ...NoteFit: NoteFit
 using ..KeyboardFit: KeyboardFit, JointConfig, joint_index, law_mask_joint
-using ..NoteAnalysis: partial_envelopes
+using ...NoteAnalysis: partial_envelopes
 using FFTW: FFTW
 
 export EnvelopeProblem, span_weights, envelope_db, tail_mask, measured_envelopes, partial_tail_excess,

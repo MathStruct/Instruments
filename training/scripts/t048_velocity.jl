@@ -16,10 +16,10 @@
 
 include(joinpath(@__DIR__, "t007_reference_piano.jl"))
 
-using InstrumentsTraining.VelocityFit
+using InstrumentsTraining.Piano.VelocityFit
 using InstrumentsTraining.Datasets: Datasets
 using InstrumentsTraining.Wav: read_wav
-using InstrumentsTraining.ReferencePiano: Event, render_events, ON
+using InstrumentsTraining.Piano.ReferencePiano: Event, render_events, ON
 using Base.Threads: @threads, nthreads
 
 const MAESTRO = joinpath(ROOT, "data", "maestro")
