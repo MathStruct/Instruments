@@ -9,7 +9,7 @@ pub use cell::{GuiEvent, ParamCell};
 mod note;
 mod preset;
 mod state;
-pub use note::{NoteRecord, StringRecord, field_key, note_name, parse_note};
+pub use note::{EditLimits, NoteRecord, StringRecord, field_key, note_name, parse_note};
 pub use preset::{PresetError, PresetMetadata};
 pub use state::{ModelId, Snapshot, Theme, TuningFiles};
 

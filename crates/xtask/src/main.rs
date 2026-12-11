@@ -1,8 +1,8 @@
 //! Project tasks that need more than cargo. Run with `cargo xtask <task>`.
 //!
-//! * `bundle <plugin> [--release]` — build a plugin crate and package it as a `.clap` bundle in
-//!   `target/bundled/`: on Linux and Windows the shared library renamed to `<Name>.clap`, on
-//!   macOS a bundle directory `<Name>.clap/Contents/{Info.plist,PkgInfo,MacOS/<Name>}`.
+//! * `bundle [--release]` — build the plugin and package it as `target/bundled/Instruments.clap`.
+//!   On Linux and Windows this is a shared library, on macOS a bundle directory with
+//!   `Contents/{Info.plist,PkgInfo,MacOS/Instruments}`.
 //! * `render-demos [--out DIR] [--no-ogg]` — render the demo set (T-040) with the release build
 //!   of `instruments-demos` to `target/demos/` (WAV, Ogg Vorbis, `listing.md`); publish it with
 //!   `scripts/publish-demos.sh`.
@@ -12,20 +12,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-/// A plugin that can be bundled: short name, crate, display name, CLAP id.
-struct PluginSpec {
-    short: &'static str,
-    package: &'static str,
-    name: &'static str,
-    id: &'static str,
-}
-
-const PLUGINS: &[PluginSpec] = &[PluginSpec {
-    short: "piano",
-    package: "instruments-piano",
-    name: "Instruments Piano",
-    id: "io.github.danielboigk.instruments.piano",
-}];
+const PLUGIN_PACKAGE: &str = "instruments-plugin";
+const BUNDLE_NAME: &str = "Instruments";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -47,11 +35,8 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> String {
-    let names: Vec<_> = PLUGINS.iter().map(|p| p.short).collect();
-    format!(
-        "usage: cargo xtask bundle <{}> [--release]\n       cargo xtask render-demos [--out DIR] [--no-ogg]",
-        names.join("|")
-    )
+    "usage: cargo xtask bundle [--release]\n       cargo xtask render-demos [--out DIR] [--no-ogg]"
+        .into()
 }
 
 fn render_demos(args: &[String]) -> Result<PathBuf, String> {
@@ -84,22 +69,18 @@ fn render_demos(args: &[String]) -> Result<PathBuf, String> {
 }
 
 fn bundle(args: &[String]) -> Result<PathBuf, String> {
-    let release = args.iter().any(|a| a == "--release");
-    let name = args
-        .iter()
-        .find(|a| !a.starts_with("--"))
-        .ok_or_else(usage)?;
-    let plugin = PLUGINS
-        .iter()
-        .find(|p| p.short == name || p.package == name)
-        .ok_or_else(usage)?;
+    let release = match args {
+        [] => false,
+        [flag] if flag == "--release" => true,
+        _ => return Err(usage()),
+    };
 
     let root = workspace_root();
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut build = Command::new(cargo);
     build
         .current_dir(&root)
-        .args(["build", "--package", plugin.package]);
+        .args(["build", "--package", PLUGIN_PACKAGE]);
     if release {
         build.arg("--release");
     }
@@ -112,14 +93,14 @@ fn bundle(args: &[String]) -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target"));
     let profile = if release { "release" } else { "debug" };
-    let library = target.join(profile).join(library_file(plugin.package));
+    let library = target.join(profile).join(library_file(PLUGIN_PACKAGE));
     if !library.is_file() {
         return Err(format!("built library not found: {}", library.display()));
     }
 
     let out_dir = target.join("bundled");
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-    let bundle = out_dir.join(format!("{}.clap", plugin.name));
+    let bundle = out_dir.join(format!("{BUNDLE_NAME}.clap"));
     if bundle.is_dir() {
         fs::remove_dir_all(&bundle).map_err(|e| e.to_string())?;
     } else if bundle.exists() {
@@ -127,7 +108,7 @@ fn bundle(args: &[String]) -> Result<PathBuf, String> {
     }
 
     if cfg!(target_os = "macos") {
-        make_macos_bundle(plugin, &library, &bundle)?;
+        make_macos_bundle(&library, &bundle)?;
     } else {
         fs::copy(&library, &bundle).map_err(|e| e.to_string())?;
     }
@@ -154,11 +135,11 @@ fn library_file(package: &str) -> String {
     }
 }
 
-fn make_macos_bundle(plugin: &PluginSpec, library: &Path, bundle: &Path) -> Result<(), String> {
+fn make_macos_bundle(library: &Path, bundle: &Path) -> Result<(), String> {
     let contents = bundle.join("Contents");
     let macos = contents.join("MacOS");
     fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
-    fs::copy(library, macos.join(plugin.name)).map_err(|e| e.to_string())?;
+    fs::copy(library, macos.join(BUNDLE_NAME)).map_err(|e| e.to_string())?;
     fs::write(contents.join("PkgInfo"), "BNDL????").map_err(|e| e.to_string())?;
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -167,7 +148,7 @@ fn make_macos_bundle(plugin: &PluginSpec, library: &Path, bundle: &Path) -> Resu
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>English</string>
   <key>CFBundleExecutable</key><string>{name}</string>
-  <key>CFBundleIdentifier</key><string>{id}</string>
+  <key>CFBundleIdentifier</key><string>org.mathstruct.instruments</string>
   <key>CFBundleName</key><string>{name}</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
   <key>CFBundleSignature</key><string>????</string>
@@ -176,8 +157,7 @@ fn make_macos_bundle(plugin: &PluginSpec, library: &Path, bundle: &Path) -> Resu
 </dict>
 </plist>
 "#,
-        name = plugin.name,
-        id = plugin.id,
+        name = BUNDLE_NAME,
         version = env!("CARGO_PKG_VERSION"),
     );
     fs::write(contents.join("Info.plist"), plist).map_err(|e| e.to_string())

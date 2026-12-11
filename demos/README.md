@@ -1,6 +1,6 @@
 # Demo renders
 
-A few pieces rendered offline with the current piano: the plugin's engine (`instruments_dsp::PianoEngine`) and the model it compiles in, at 48 kHz in 64-sample blocks, as a host plays it ([T-040](../docs/backlog/piano/t-040-demo-renders.md)). The rendered audio is **not** on `main`; it is on the branch [`listening`](https://github.com/DanielBoigk/Instruments/tree/listening/demos), in `demos/current/` with the renders before the last refresh in `demos/previous/`.
+A few pieces rendered offline with the current piano: the plugin's engine (`instruments_piano::PianoEngine`) and the model it compiles in, at 48 kHz in 64-sample blocks, as a host plays it ([T-040](../docs/backlog/piano/t-040-demo-renders.md)). The rendered audio is **not** on `main`; it is on the branch [`listening`](https://github.com/DanielBoigk/Instruments/tree/listening/demos), in `demos/current/` with the renders before the last refresh in `demos/previous/`.
 
 Every task that changes the sound (model, engine, plugin DSP) refreshes them and adds a line to [CHANGES.md](CHANGES.md):
 

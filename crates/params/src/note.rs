@@ -1,4 +1,6 @@
-//! Piano note names (ASCII, like the rest of the parameter text) and per-note edit records.
+//! MIDI note names (ASCII, like the rest of the parameter text) and per-note edit records.
+
+use std::ops::RangeInclusive;
 
 const NAMES: [&str; 12] = [
     "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B",
@@ -13,9 +15,8 @@ pub fn note_name(note: u8) -> String {
     )
 }
 
-/// A piano key by name (`C4`, `c#4`, `Db4`) or MIDI number; `None` unless it is one of the 88
-/// keys (MIDI 21–108).
-pub fn parse_note(text: &str) -> Option<u8> {
+/// Parses a note name (`C4`, `c#4`, `Db4`) or MIDI number in the supplied range.
+pub fn parse_note(text: &str, notes: RangeInclusive<u8>) -> Option<u8> {
     let text = text.trim();
     let note = if let Ok(number) = text.parse::<i32>() {
         number
@@ -47,7 +48,31 @@ pub fn parse_note(text: &str) -> Option<u8> {
             .checked_mul(12)?
             .checked_add(class + shift)?
     };
-    (21..=108).contains(&note).then_some(note as u8)
+    (i32::from(*notes.start())..=i32::from(*notes.end()))
+        .contains(&note)
+        .then_some(note as u8)
+}
+
+/// The instrument's note and string ranges and edit record limits.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EditLimits {
+    /// Lowest editable MIDI note, inclusive.
+    pub first_note: u8,
+    /// Highest editable MIDI note, inclusive.
+    pub last_note: u8,
+    /// Most editable strings on one note.
+    pub strings_per_note: u8,
+    /// Most per-note records in a state or preset.
+    pub note_records: u16,
+    /// Most per-string records in a state or preset.
+    pub string_records: u16,
+}
+
+impl EditLimits {
+    /// The inclusive range of editable MIDI notes.
+    pub fn notes(self) -> RangeInclusive<u8> {
+        self.first_note..=self.last_note
+    }
 }
 
 /// One per-note edit (T-047 D5): a field of a note's edits and its value. The plugin checks

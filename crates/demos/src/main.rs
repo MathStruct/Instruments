@@ -28,8 +28,9 @@ use std::time::Instant;
 use instruments_demos::{
     CEILING_DBFS, GAIN_DB, SAMPLE_RATE, SET, compose, midi, render, render_score, wav,
 };
-use instruments_dsp::{Event, PianoEngine, Processor, db_to_gain};
-use instruments_model_format::piano::PianoModelV8;
+use instruments_dsp::{Event, Processor, db_to_gain};
+use instruments_piano::PianoEngine;
+use instruments_piano::model_file::PianoModelV8;
 use instruments_piano::shape_velocity;
 
 fn main() -> ExitCode {

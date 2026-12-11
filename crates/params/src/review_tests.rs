@@ -1,5 +1,6 @@
 //! Review probes for T-025 (defects only). Scratch tests; not part of the shipped suite.
 
+use super::tests::EDIT_LIMITS;
 use super::*;
 
 const GAIN: ParamDesc = ParamDesc {
@@ -62,7 +63,11 @@ fn v3(records: &[(u32, f32)]) -> Vec<u8> {
 #[test]
 fn probe_v3_duplicate_ids_last_record_wins() {
     let store = ParamStore::new(TABLE);
-    assert!(store.load_state(&v3(&[(1, -10.0), (1, -20.0), (3, 450.0)]), LEGACY));
+    assert!(store.load_state(
+        EDIT_LIMITS,
+        &v3(&[(1, -10.0), (1, -20.0), (3, 450.0)]),
+        LEGACY
+    ));
     assert_eq!(store.cell(0).unwrap().value(), -20.0, "last record wins");
     assert_eq!(store.cell(2).unwrap().value(), 450.0);
     assert_eq!(
@@ -76,14 +81,18 @@ fn probe_v3_duplicate_ids_last_record_wins() {
 fn probe_v3_count_zero_is_accepted_and_resets_to_defaults() {
     let store = ParamStore::new(TABLE);
     store.cell(0).unwrap().set_from_host(-30.0);
-    assert!(store.load_state(&[3, 0, 0], LEGACY));
+    assert!(store.load_state(EDIT_LIMITS, &[3, 0, 0], LEGACY));
     assert_eq!(store.cell(0).unwrap().value(), 0.0);
 }
 
 #[test]
 fn probe_v3_unknown_and_zero_ids_are_skipped() {
     let store = ParamStore::new(TABLE);
-    assert!(store.load_state(&v3(&[(0, -5.0), (99, 123.0), (2, 3.0)]), LEGACY));
+    assert!(store.load_state(
+        EDIT_LIMITS,
+        &v3(&[(0, -5.0), (99, 123.0), (2, 3.0)]),
+        LEGACY
+    ));
     assert_eq!(store.cell(0).unwrap().value(), 0.0, "id 0 unknown: default");
     assert_eq!(store.cell(1).unwrap().value(), 3.0);
 }
@@ -94,35 +103,38 @@ fn probe_legacy_v1_and_v2_reject_wrong_lengths() {
     // v1 with 8 bytes of data (trailing bytes) must be refused, as v2 decode did.
     let mut v1_extra = vec![1];
     v1_extra.extend(8u8.to_le_bytes().iter().flat_map(|_| 0u8.to_le_bytes()));
-    assert!(!store.load_state(&v1_extra, LEGACY));
+    assert!(!store.load_state(EDIT_LIMITS, &v1_extra, LEGACY));
     // v2 with only 8 bytes.
-    assert!(!store.load_state(&[2, 0, 0, 0, 0, 0, 0, 0, 0], LEGACY));
+    assert!(!store.load_state(EDIT_LIMITS, &[2, 0, 0, 0, 0, 0, 0, 0, 0], LEGACY));
     // v2 correct length loads.
     let mut v2 = vec![2];
     for value in [-12.5f32, 2.0, 450.0] {
         v2.extend(value.to_le_bytes());
     }
-    assert!(store.load_state(&v2, LEGACY));
+    assert!(store.load_state(EDIT_LIMITS, &v2, LEGACY));
     // v1 with no legacy table entry for the version is refused.
-    assert!(!store.load_state(&[2, 0, 0, 0, 0], &[]));
+    assert!(!store.load_state(EDIT_LIMITS, &[2, 0, 0, 0, 0], &[]));
 }
 
 #[test]
 fn probe_v3_truncated_and_overlong_are_refused() {
     let store = ParamStore::new(TABLE);
     let good = v3(&[(1, -10.0), (2, 2.0), (3, 450.0)]);
-    assert!(store.load_state(&good, LEGACY));
+    assert!(store.load_state(EDIT_LIMITS, &good, LEGACY));
     assert!(
-        !store.load_state(&good[..good.len() - 1], LEGACY),
+        !store.load_state(EDIT_LIMITS, &good[..good.len() - 1], LEGACY),
         "truncated"
     );
     let mut over = good.clone();
     over.extend([0u8; 8]);
-    assert!(!store.load_state(&over, LEGACY), "over-long");
+    assert!(!store.load_state(EDIT_LIMITS, &over, LEGACY), "over-long");
     // One extra byte is enough to detect (the piano reads MAX+1 bytes).
     let mut over1 = good.clone();
     over1.push(0);
-    assert!(!store.load_state(&over1, LEGACY), "one extra byte");
+    assert!(
+        !store.load_state(EDIT_LIMITS, &over1, LEGACY),
+        "one extra byte"
+    );
 }
 
 #[test]
@@ -244,7 +256,7 @@ fn probe_store_load_clears_every_cells_pending_edit() {
     let store = ParamStore::new(TABLE);
     store.cell(0).unwrap().set_from_gui(-12.0);
     store.cell(1).unwrap().set_from_gui(2.0);
-    assert!(store.load_state(&v3(&[(1, -3.0), (2, 1.5), (3, 442.0)]), LEGACY));
+    assert!(store.load_state(EDIT_LIMITS, &v3(&[(1, -3.0), (2, 1.5), (3, 442.0)]), LEGACY));
     let mut events = Vec::new();
     store.emit_gui_changes(
         |_, e| {
@@ -266,7 +278,7 @@ fn probe_save_includes_pending_gui_value_and_load_restores_it() {
     store.cell(0).unwrap().set_from_gui(-9.0);
     let bytes = store.save_state();
     let fresh = ParamStore::new(TABLE);
-    assert!(fresh.load_state(&bytes, LEGACY));
+    assert!(fresh.load_state(EDIT_LIMITS, &bytes, LEGACY));
     assert_eq!(fresh.cell(0).unwrap().value(), -9.0);
     assert!(
         fresh.cell(0).unwrap().take_host_change().0,

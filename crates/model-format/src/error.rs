@@ -48,9 +48,9 @@ impl std::error::Error for Error {
 }
 
 /// `Err(Error::Invalid(format!(...)))`.
+#[macro_export]
 macro_rules! invalid {
     ($($arg:tt)*) => {
         Err($crate::Error::Invalid(format!($($arg)*)))
     };
 }
-pub(crate) use invalid;

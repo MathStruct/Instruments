@@ -9,8 +9,7 @@ publish = false
 
 [dependencies]
 instruments-dsp = { workspace = true }
-instruments-model-format = { workspace = true }
-instruments-piano = { path = "../piano" }
+instruments-piano = { workspace = true }
 # no default features: the "parallel" feature pulls in rayon
 midly = { version = "0.5", default-features = false, features = ["std"] }
 

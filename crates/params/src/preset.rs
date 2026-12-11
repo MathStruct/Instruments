@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 use crate::{
-    ModelId, NoteRecord, ParamTable, Snapshot, StringRecord, TuningFiles, field_key, note_name,
-    parse_note,
+    EditLimits, ModelId, NoteRecord, ParamTable, Snapshot, StringRecord, TuningFiles, field_key,
+    note_name, parse_note,
 };
 
 const FORMAT: &str = "instruments-piano-preset";
@@ -107,6 +107,7 @@ impl Snapshot {
     /// come back as [`NoteRecord::UNKNOWN_NOTE`] and [`NoteRecord::UNKNOWN_FIELD`] records, so
     /// that the plugin can report them.
     pub fn from_preset(
+        limits: EditLimits,
         text: &str,
         fields: ParamTable,
         string_fields: ParamTable,
@@ -131,7 +132,7 @@ impl Snapshot {
         params.sort_by_key(|(id, _)| *id);
         let mut notes = Vec::new();
         for (key, value) in &file.notes {
-            let midi = parse_note(key).unwrap_or(NoteRecord::UNKNOWN_NOTE);
+            let midi = parse_note(key, limits.notes()).unwrap_or(NoteRecord::UNKNOWN_NOTE);
             let Value::Table(table) = value else {
                 notes.push(NoteRecord {
                     midi,
@@ -148,12 +149,12 @@ impl Snapshot {
                 });
             }
         }
-        if notes.len() > crate::state::MAX_NOTE_RECORDS {
+        if notes.len() > usize::from(limits.note_records) {
             return Err(PresetError::TooLarge);
         }
         let mut strings = Vec::new();
         for (key, value) in &file.strings {
-            let midi = parse_note(key).unwrap_or(StringRecord::UNKNOWN_NOTE);
+            let midi = parse_note(key, limits.notes()).unwrap_or(StringRecord::UNKNOWN_NOTE);
             let invalid = StringRecord {
                 midi,
                 string: StringRecord::UNKNOWN_STRING,
@@ -165,12 +166,13 @@ impl Snapshot {
                 continue;
             };
             for (key, value) in note {
-                let string = match key.as_str() {
-                    "1" => 0,
-                    "2" => 1,
-                    "3" => 2,
-                    _ => StringRecord::UNKNOWN_STRING,
-                };
+                let string = key
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|&n| {
+                        (1..=limits.strings_per_note).contains(&n) && !key.starts_with(['0', '+'])
+                    })
+                    .map_or(StringRecord::UNKNOWN_STRING, |n| n - 1);
                 let Value::Table(fields) = value else {
                     strings.push(StringRecord { string, ..invalid });
                     continue;
@@ -185,7 +187,7 @@ impl Snapshot {
                 }
             }
         }
-        if strings.len() > crate::state::MAX_STRING_RECORDS {
+        if strings.len() > usize::from(limits.string_records) {
             return Err(PresetError::TooLarge);
         }
         strings.sort_by_key(|r| (r.midi, r.string, r.field));
@@ -207,6 +209,7 @@ impl Snapshot {
     /// per-note edits under `[notes.<name>]` with the field keys of `fields`.
     pub fn to_preset(
         &self,
+        limits: EditLimits,
         metadata: &PresetMetadata,
         table: ParamTable,
         fields: ParamTable,
@@ -236,7 +239,7 @@ impl Snapshot {
         let mut notes: Vec<_> = self
             .notes
             .iter()
-            .filter(|n| (21..=108).contains(&n.midi))
+            .filter(|n| limits.notes().contains(&n.midi))
             .collect();
         notes.sort_by_key(|note| (note.midi, note.field));
         let mut last = None;
@@ -255,7 +258,7 @@ impl Snapshot {
         let mut strings: Vec<_> = self
             .strings
             .iter()
-            .filter(|n| (21..=108).contains(&n.midi) && n.string < 3)
+            .filter(|n| limits.notes().contains(&n.midi) && n.string < limits.strings_per_note)
             .collect();
         strings.sort_by_key(|note| (note.midi, note.string, note.field));
         let mut last = None;

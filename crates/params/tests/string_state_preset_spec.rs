@@ -7,8 +7,16 @@
 //! Inharmonicity 4, Bridge coupling 5, Polarisation coupling 6) keep the format under test.
 
 use instruments_params::{
-    Class, NoteRecord, ParamDesc, ParamTable, PresetMetadata, Scale, Snapshot, StringRecord,
-    TuningFiles,
+    Class, EditLimits, NoteRecord, ParamDesc, ParamTable, PresetMetadata, Scale, Snapshot,
+    StringRecord, TuningFiles,
+};
+
+const EDIT_LIMITS: EditLimits = EditLimits {
+    first_note: 21,
+    last_note: 108,
+    strings_per_note: 3,
+    note_records: 88 * 16,
+    string_records: 88 * 3 * 16,
 };
 
 const GAIN: ParamDesc = ParamDesc {
@@ -210,12 +218,12 @@ fn strings_round_trip_in_state_and_none_write_no_strg_section() {
     assert_eq!(StringRecord::UNKNOWN_STRING, u8::MAX);
     assert_eq!(StringRecord::UNKNOWN_FIELD, u16::MAX);
 
-    let plain = snapshot().to_state().unwrap();
+    let plain = snapshot().to_state(EDIT_LIMITS).unwrap();
     let empty = Snapshot {
         strings: Vec::new(),
         ..snapshot()
     }
-    .to_state()
+    .to_state(EDIT_LIMITS)
     .unwrap();
     assert_eq!(
         empty, plain,
@@ -241,10 +249,15 @@ fn strings_round_trip_in_state_and_none_write_no_strg_section() {
         strings: records.clone(),
         ..snapshot()
     }
-    .to_state()
+    .to_state(EDIT_LIMITS)
     .unwrap();
     assert!(with.windows(4).any(|w| w == b"STRG"));
-    assert_eq!(Snapshot::from_state(&with, &[]).unwrap().strings, records);
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, &with, &[])
+            .unwrap()
+            .strings,
+        records
+    );
 
     // the exact bytes of the section
     let at = with.windows(4).position(|w| w == b"STRG").unwrap();
@@ -265,7 +278,7 @@ fn malformed_strg_sections_are_refused_and_later_versions_skipped() {
         value: 1.0,
     }]);
     let strg = (b"STRG", one.as_slice());
-    let loaded = Snapshot::from_state(&state(&[(b"PARM", PARM), strg]), &[]).unwrap();
+    let loaded = Snapshot::from_state(EDIT_LIMITS, &state(&[(b"PARM", PARM), strg]), &[]).unwrap();
     assert_eq!(
         loaded.strings,
         [StringRecord {
@@ -277,9 +290,13 @@ fn malformed_strg_sections_are_refused_and_later_versions_skipped() {
     );
 
     // a truncated header, a truncated record, a count past the records
-    assert!(Snapshot::from_state(&state(&[(b"PARM", PARM), (b"STRG", &[])]), &[]).is_none());
+    assert!(
+        Snapshot::from_state(EDIT_LIMITS, &state(&[(b"PARM", PARM), (b"STRG", &[])]), &[])
+            .is_none()
+    );
     assert!(
         Snapshot::from_state(
+            EDIT_LIMITS,
             &state(&[(b"PARM", PARM), (b"STRG", &one[..one.len() - 1])]),
             &[]
         )
@@ -288,7 +305,12 @@ fn malformed_strg_sections_are_refused_and_later_versions_skipped() {
     let mut two = one.clone();
     two[1..3].copy_from_slice(&2u16.to_le_bytes());
     assert!(
-        Snapshot::from_state(&state(&[(b"PARM", PARM), (b"STRG", two.as_slice())]), &[]).is_none()
+        Snapshot::from_state(
+            EDIT_LIMITS,
+            &state(&[(b"PARM", PARM), (b"STRG", two.as_slice())]),
+            &[]
+        )
+        .is_none()
     );
 
     // the cap: 88 x 3 x 16 = 4224 records load and round trip, one more is refused
@@ -298,9 +320,14 @@ fn malformed_strg_sections_are_refused_and_later_versions_skipped() {
         strings: cap.clone(),
         ..snapshot()
     }
-    .to_state()
+    .to_state(EDIT_LIMITS)
     .unwrap();
-    assert_eq!(Snapshot::from_state(&saved, &[]).unwrap().strings, cap);
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, &saved, &[])
+            .unwrap()
+            .strings,
+        cap
+    );
     let mut over = cap;
     over.push(StringRecord {
         midi: 60,
@@ -313,13 +340,14 @@ fn malformed_strg_sections_are_refused_and_later_versions_skipped() {
             strings: over.clone(),
             ..snapshot()
         }
-        .to_state(),
+        .to_state(EDIT_LIMITS),
         None,
         "to_state refuses more than the cap"
     );
     let over_payload = strg_payload(&over);
     assert!(
         Snapshot::from_state(
+            EDIT_LIMITS,
             &state(&[(b"PARM", PARM), (b"STRG", over_payload.as_slice())]),
             &[]
         )
@@ -329,15 +357,19 @@ fn malformed_strg_sections_are_refused_and_later_versions_skipped() {
 
     // a duplicate STRG section refuses the whole state
     assert!(
-        Snapshot::from_state(&state(&[(b"PARM", PARM), strg, strg]), &[]).is_none(),
+        Snapshot::from_state(EDIT_LIMITS, &state(&[(b"PARM", PARM), strg, strg]), &[]).is_none(),
         "a duplicate STRG section"
     );
 
     // a later version is skipped cleanly: no strings, the rest of the state loads
     let mut later = one.clone();
     later[0] = 2;
-    let loaded =
-        Snapshot::from_state(&state(&[(b"PARM", PARM), (b"STRG", later.as_slice())]), &[]).unwrap();
+    let loaded = Snapshot::from_state(
+        EDIT_LIMITS,
+        &state(&[(b"PARM", PARM), (b"STRG", later.as_slice())]),
+        &[],
+    )
+    .unwrap();
     assert!(loaded.strings.is_empty());
     assert_eq!(loaded.params, snapshot().params);
 }
@@ -356,7 +388,7 @@ fn the_state_still_fits_in_64_kib() {
         ..snapshot()
     };
     assert_eq!(
-        snap.to_state(),
+        snap.to_state(EDIT_LIMITS),
         None,
         "strings and a tuning together exceed the 64 KiB state cap"
     );
@@ -392,7 +424,7 @@ fn presets_carry_string_edits_by_name_and_number() {
         ..snapshot()
     };
     let text = snap
-        .to_preset(&metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
         .unwrap();
     // one-based string keys, sections sorted by (midi, string)
     let c4_first = text.find("[strings.C4.\"1\"]").expect("C4's first string");
@@ -403,7 +435,8 @@ fn presets_carry_string_edits_by_name_and_number() {
     assert!(c4_first < c4_third && c4_third < cs4_second, "{text}");
     assert!(text.contains("detune = 50.0"), "{text}");
     assert!(text.contains("polarisation_coupling = 1.5"), "{text}");
-    let (loaded, _) = Snapshot::from_preset(&text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(EDIT_LIMITS, &text, NOTE_FIELDS, STRING_FIELDS).unwrap();
     assert_eq!(
         loaded.strings,
         [
@@ -443,7 +476,8 @@ sustain = 1.5
 [strings."61"."1"]
 "1" = 3.0
 "#;
-    let (loaded, _) = Snapshot::from_preset(by_number, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(EDIT_LIMITS, by_number, NOTE_FIELDS, STRING_FIELDS).unwrap();
     assert_eq!(
         loaded.strings,
         [
@@ -494,7 +528,7 @@ release = 1.0
 [strings.H9."1"]
 detune = 1.0
 "#;
-    let (loaded, _) = Snapshot::from_preset(text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) = Snapshot::from_preset(EDIT_LIMITS, text, NOTE_FIELDS, STRING_FIELDS).unwrap();
     // NaN never equals itself, so it is compared through a sentinel
     let value = |v: f32| if v.is_nan() { -1.0 } else { v };
     let got: Vec<(u8, u8, u16, f32)> = loaded
@@ -551,11 +585,12 @@ fn to_preset_filters_records_that_name_no_key_or_no_string() {
         ..snapshot()
     };
     let text = snap
-        .to_preset(&metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
         .unwrap();
     assert_eq!(text.matches("[strings").count(), 1, "{text}");
     assert!(text.contains("[strings.C4.\"1\"]"), "{text}");
-    let (loaded, _) = Snapshot::from_preset(&text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(EDIT_LIMITS, &text, NOTE_FIELDS, STRING_FIELDS).unwrap();
     assert_eq!(
         loaded.strings,
         [StringRecord {
@@ -568,10 +603,11 @@ fn to_preset_filters_records_that_name_no_key_or_no_string() {
 
     // a preset without [strings] carries none
     let plain = snapshot()
-        .to_preset(&metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
         .unwrap();
     assert!(!plain.contains("[strings"), "{plain}");
-    let (loaded, _) = Snapshot::from_preset(&plain, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(EDIT_LIMITS, &plain, NOTE_FIELDS, STRING_FIELDS).unwrap();
     assert!(loaded.strings.is_empty());
 }
 
@@ -592,11 +628,12 @@ fn presets_carry_notes_and_strings_together() {
         ..snapshot()
     };
     let text = snap
-        .to_preset(&metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
+        .to_preset(EDIT_LIMITS, &metadata(), TABLE, NOTE_FIELDS, STRING_FIELDS)
         .unwrap();
     assert!(text.contains("[notes.C4]"), "{text}");
     assert!(text.contains("[strings.C4.\"2\"]"), "{text}");
-    let (loaded, _) = Snapshot::from_preset(&text, NOTE_FIELDS, STRING_FIELDS).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(EDIT_LIMITS, &text, NOTE_FIELDS, STRING_FIELDS).unwrap();
     assert_eq!(loaded.notes, snap.notes);
     assert_eq!(loaded.strings, snap.strings);
 }

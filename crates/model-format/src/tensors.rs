@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use safetensors::{Dtype, SafeTensors};
 use serde::Deserialize;
 
-use crate::error::invalid;
-use crate::{Error, Result};
+use crate::{Error, Result, invalid};
 
 /// An owned, row-major array with its shape (the Julia shape, see the crate docs).
 #[derive(Debug, Clone, PartialEq)]
@@ -95,20 +94,21 @@ pub struct TensorEntry {
 }
 
 /// A parsed safetensors file.
-pub(crate) struct TensorFile<'a> {
+pub struct TensorFile<'a> {
     file: &'static str,
     st: SafeTensors<'a>,
 }
 
 impl<'a> TensorFile<'a> {
-    pub(crate) fn parse(file: &'static str, bytes: &'a [u8]) -> Result<Self> {
+    /// Parses a safetensors buffer, retaining the file name for errors.
+    pub fn parse(file: &'static str, bytes: &'a [u8]) -> Result<Self> {
         let st = SafeTensors::deserialize(bytes)
             .map_err(|source| Error::SafeTensors { file, source })?;
         Ok(Self { file, st })
     }
 
     /// Every tensor's dtype and shape, by name.
-    pub(crate) fn header(&self) -> BTreeMap<String, TensorEntry> {
+    pub fn header(&self) -> BTreeMap<String, TensorEntry> {
         self.st
             .iter()
             .map(|(name, v)| {
@@ -123,12 +123,13 @@ impl<'a> TensorFile<'a> {
             .collect()
     }
 
-    pub(crate) fn names(&self) -> Vec<&str> {
+    /// The tensor names in the file.
+    pub fn names(&self) -> Vec<&str> {
         self.st.names()
     }
 
     /// The tensor `name` as `T`, of rank `shape.len()`; `None` entries in `shape` accept any length.
-    pub(crate) fn take<T: Element>(&self, name: &str, shape: &[Option<usize>]) -> Result<Array<T>> {
+    pub fn take<T: Element>(&self, name: &str, shape: &[Option<usize>]) -> Result<Array<T>> {
         let file = self.file;
         let Ok(view) = self.st.tensor(name) else {
             return invalid!("{file}: missing tensor `{name}`");

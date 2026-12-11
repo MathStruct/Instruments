@@ -1,4 +1,4 @@
-use instruments_piano_core::presets::factory_key;
+use instruments_piano::presets::factory_key;
 use serde::Deserialize;
 use std::{
     env, fs,
@@ -61,7 +61,7 @@ impl Settings {
             ),
             ((16..=8192).contains(&a.buffer), "audio.buffer", "16..=8192"),
             (
-                (1..=instruments_dsp::piano::MAX_THREADS).contains(&a.threads),
+                (1..=instruments_piano::dsp::MAX_THREADS).contains(&a.threads),
                 "audio.threads",
                 "1..=8",
             ),

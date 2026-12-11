@@ -11,13 +11,15 @@
 
 #![deny(unsafe_code)]
 
-#[allow(unsafe_code)] // FTZ/DAZ control registers, the crate's only unsafe code
+pub mod contact;
+#[allow(unsafe_code)] // FTZ/DAZ control registers, local to this module
 mod ftz;
-pub mod piano;
+pub mod parallel;
+pub mod resample;
+pub mod resonator;
 mod sine;
 
 pub use ftz::DenormalGuard;
-pub use piano::PianoEngine;
 pub use sine::SineVoices;
 
 /// An event a processor reacts to, applied between two samples.

@@ -1,9 +1,7 @@
-//! **Placeholder sound** until the piano engine lands (T-008): one sine per key with a short
-//! attack and release. It exists to exercise the whole chain — events, sample-accurate timing,
-//! gain smoothing, the plugin and its GUI — and will be replaced, not extended.
+//! A reference processor with one sine per key and a short attack and release.
+//! It exercises events, sample-accurate timing and gain smoothing.
 //!
-//! Like the planned piano engine it keeps **one state per key** instead of a voice pool
-//! (see Piano 13): a key that is struck again continues from its current state.
+//! A key that is struck again continues from its current state.
 
 use crate::{Event, Processor, key_to_hz};
 

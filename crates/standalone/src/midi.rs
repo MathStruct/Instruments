@@ -1,5 +1,6 @@
-use instruments_dsp::{Event, PianoEngine};
-use instruments_piano_core::{
+use instruments_dsp::Event;
+use instruments_piano::PianoEngine;
+use instruments_piano::{
     params::{HARDEST_TOUCH, SharedParams, VELOCITY_CURVE},
     shape_velocity, travel,
 };
@@ -227,7 +228,7 @@ mod tests {
 mod playing_tests {
     use super::*;
     use crate::Player;
-    use instruments_piano_core::model::model;
+    use instruments_piano::model::model;
 
     fn setup() -> (Player, Ports) {
         Player::new(model().unwrap(), SharedParams::default(), 48000, 64, 1, 0).unwrap()
@@ -337,9 +338,9 @@ mod playing_tests {
 mod tuning_tests {
     use super::*;
     use crate::Player;
-    use instruments_dsp::piano::{ExternalTuning, Settings};
     use instruments_params::TuningFiles;
-    use instruments_piano_core::{
+    use instruments_piano::dsp::{ExternalTuning, Settings};
+    use instruments_piano::{
         model::model,
         params::{MTS, TUNING},
     };

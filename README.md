@@ -25,8 +25,8 @@ just docs-serve      # preview the vault on http://localhost:8080
 
 ```bash
 cargo nextest run                         # tests (in the dev shell)
-cargo xtask bundle piano --release        # → target/bundled/Instruments Piano.clap
-clap-validator validate "target/bundled/Instruments Piano.clap"
+cargo xtask bundle --release             # → target/bundled/Instruments.clap
+clap-validator validate target/bundled/Instruments.clap
 ```
 
 Install by copying the bundle to `~/.clap` (Linux), `~/Library/Audio/Plug-Ins/CLAP` (macOS) or `%COMMONPROGRAMFILES%\CLAP` (Windows). The piano is work in progress: it plays the stage-1 modal piano fitted to the Salamander Grand Piano (dampers fitted to its release samples).
@@ -42,7 +42,7 @@ Demo renders of the current piano (a few MIDI pieces, refreshed by every task th
 | `flake.nix`, `rust-toolchain.toml` | The toolchain ([docs](docs/architecture/toolchain.md)) |
 | `docs/` | Obsidian vault: spec, architecture, decisions, backlog |
 | `site/` | Builds the vault with Quartz |
-| `crates/dsp`, `crates/piano`, `crates/standalone`, `crates/demos`, `crates/xtask` | DSP core, the piano CLAP plugin, the piano without a DAW (`piano-standalone`), demo renders, bundling |
+| `crates/dsp`, `crates/piano`, `crates/plugin`, `crates/standalone`, `crates/demos`, `crates/xtask` | Shared DSP, the piano engine, the CLAP plugin, the piano without a DAW (`piano-standalone`), demo renders, bundling |
 | `demos/` | The demo set (MIDI, sources and licences) |
 | `training/`, `models/` | Planned: see [Overview](docs/architecture/overview.md) |
 

@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use instruments_demos::midi::{self, Score, Timed};
 use instruments_demos::render::{BLOCK, render_into};
 use instruments_demos::{SAMPLE_RATE, SET, compose, render_score, wav};
-use instruments_dsp::{Event, PianoEngine, Processor};
+use instruments_dsp::{Event, Processor};
+use instruments_piano::PianoEngine;
 use midly::num::{u4, u7, u15, u24, u28};
 use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
 

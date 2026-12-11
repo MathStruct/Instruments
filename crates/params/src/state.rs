@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::{NoteRecord, ParamStore, StringRecord};
+use crate::{EditLimits, NoteRecord, ParamStore, StringRecord};
 
 const VERSION: u8 = 4;
 pub(crate) const MAX_PARAMETERS: usize = 1024;
@@ -42,11 +42,8 @@ const SCAL_VERSION: u8 = 1;
 /// `NOTE` v1 (T-047 D5): `[1, count u16, count × (midi u8, field u16, value f32)]`.
 const STRG_VERSION: u8 = 1;
 const STRG_RECORD: usize = 8;
-pub(crate) const MAX_STRING_RECORDS: usize = 88 * 3 * 16;
 const NOTE_VERSION: u8 = 1;
 const NOTE_RECORD: usize = 7;
-/// More records than 88 keys × 16 fields is refused.
-pub(crate) const MAX_NOTE_RECORDS: usize = 88 * 16;
 
 /// A loaded Scala tuning (T-049 D6): the files' names and their text, so that a project or a
 /// preset plays the same on a machine without the files. An empty `kbm` means no mapping.
@@ -92,11 +89,13 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Encodes v4. Returns `None` if the record count or encoded size exceeds the format limits.
-    pub fn to_state(&self) -> Option<Vec<u8>> {
+    pub fn to_state(&self, limits: EditLimits) -> Option<Vec<u8>> {
         if self.params.len() > MAX_PARAMETERS {
             return None;
         }
-        if self.notes.len() > MAX_NOTE_RECORDS || self.strings.len() > MAX_STRING_RECORDS {
+        if self.notes.len() > usize::from(limits.note_records)
+            || self.strings.len() > usize::from(limits.string_records)
+        {
             return None;
         }
         let count = 2
@@ -177,13 +176,13 @@ impl Snapshot {
     }
 
     /// Decodes v1–v4. Legacy layouts supply the positional ids for v1 and v2.
-    pub fn from_state(bytes: &[u8], legacy: &[&[u32]]) -> Option<Self> {
+    pub fn from_state(limits: EditLimits, bytes: &[u8], legacy: &[&[u32]]) -> Option<Self> {
         if bytes.len() > MAX_STATE_BYTES {
             return None;
         }
         let (&version, data) = bytes.split_first()?;
         let params = match version {
-            VERSION => return Self::from_sections(data),
+            VERSION => return Self::from_sections(data, limits),
             3 => decode_records(data)?,
             1 | 2 => {
                 let ids = legacy.get(usize::from(version - 1))?;
@@ -204,7 +203,7 @@ impl Snapshot {
         })
     }
 
-    fn from_sections(data: &[u8]) -> Option<Self> {
+    fn from_sections(data: &[u8], limits: EditLimits) -> Option<Self> {
         let (count, mut sections) = data.split_first_chunk::<2>()?;
         let mut tags = BTreeSet::new();
         let mut params = None;
@@ -248,8 +247,8 @@ impl Snapshot {
                     _ => {}
                 },
                 b"SCAL" => tuning = Some(decode_tuning(section)?),
-                b"STRG" => strings = decode_strings(section)?,
-                b"NOTE" => notes = decode_notes(section)?,
+                b"STRG" => strings = decode_strings(section, limits.string_records)?,
+                b"NOTE" => notes = decode_notes(section, limits.note_records)?,
                 _ => {}
             }
         }
@@ -270,14 +269,14 @@ impl Snapshot {
 
 /// A `NOTE` section. A later version is skipped (an older build keeps the rest of the state);
 /// a malformed v1 section refuses the state, like a malformed `SCAL`.
-fn decode_notes(section: &[u8]) -> Option<Vec<NoteRecord>> {
+fn decode_notes(section: &[u8], max_records: u16) -> Option<Vec<NoteRecord>> {
     let (&version, rest) = section.split_first()?;
     if version != NOTE_VERSION {
         return Some(Vec::new());
     }
     let (count, records) = rest.split_first_chunk::<2>()?;
     let count = usize::from(u16::from_le_bytes(*count));
-    if count > MAX_NOTE_RECORDS || records.len() != count * NOTE_RECORD {
+    if count > usize::from(max_records) || records.len() != count * NOTE_RECORD {
         return None;
     }
     let (records, _) = records.as_chunks::<NOTE_RECORD>();
@@ -293,14 +292,14 @@ fn decode_notes(section: &[u8]) -> Option<Vec<NoteRecord>> {
     )
 }
 
-fn decode_strings(section: &[u8]) -> Option<Vec<StringRecord>> {
+fn decode_strings(section: &[u8], max_records: u16) -> Option<Vec<StringRecord>> {
     let (&version, rest) = section.split_first()?;
     if version != STRG_VERSION {
         return Some(Vec::new());
     }
     let (count, records) = rest.split_first_chunk::<2>()?;
     let count = usize::from(u16::from_le_bytes(*count));
-    if count > MAX_STRING_RECORDS || records.len() != count * STRG_RECORD {
+    if count > usize::from(max_records) || records.len() != count * STRG_RECORD {
         return None;
     }
     let (records, _) = records.as_chunks::<STRG_RECORD>();
@@ -382,13 +381,13 @@ impl ParamStore {
 
     pub fn save_state(&self) -> Vec<u8> {
         self.snapshot(None)
-            .to_state()
+            .to_state(EditLimits::default())
             .expect("a validated parameter table fits in state v4")
     }
 
     /// Loads v1–v4. Invalid payloads leave the store untouched. Call on the main thread.
-    pub fn load_state(&self, bytes: &[u8], legacy: &[&[u32]]) -> bool {
-        let Some(snapshot) = Snapshot::from_state(bytes, legacy) else {
+    pub fn load_state(&self, limits: EditLimits, bytes: &[u8], legacy: &[&[u32]]) -> bool {
+        let Some(snapshot) = Snapshot::from_state(limits, bytes, legacy) else {
             return false;
         };
         self.apply_snapshot(&snapshot);

@@ -4,7 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use instruments_demos::{SAMPLE_RATE, midi::Timed, render, wav};
-use instruments_dsp::{Event, PianoEngine, Processor};
+use instruments_dsp::{Event, Processor};
+use instruments_piano::PianoEngine;
 
 const REQUIRED: [&str; 4] = ["id", "key", "velocity", "duration_s"];
 const OPTIONAL: [&str; 3] = ["release_s", "soft", "sustain"];

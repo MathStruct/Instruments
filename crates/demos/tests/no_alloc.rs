@@ -5,7 +5,8 @@
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use instruments_demos::render::{BLOCK, render_into};
 use instruments_demos::{compose, midi};
-use instruments_dsp::{PianoEngine, Processor};
+use instruments_dsp::Processor;
+use instruments_piano::PianoEngine;
 
 #[cfg(debug_assertions)]
 #[global_allocator]

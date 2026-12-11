@@ -1,8 +1,8 @@
 #![deny(unsafe_code)]
 mod inputs;
 mod output;
-use instruments_model_format::piano::PianoModelV8;
-use instruments_piano_core::{
+use instruments_piano::model_file::PianoModelV8;
+use instruments_piano::{
     model,
     params::{QUALITY_LEVEL, SharedParams},
     presets::{apply_snapshot, factory_key, read_factory_preset, read_preset_file},
@@ -159,7 +159,7 @@ mod tests {
         params.sync_recompute();
         assert_eq!(
             params.recompute.settings().quality.level,
-            instruments_dsp::piano::QualityLevel::Low
+            instruments_piano::dsp::QualityLevel::Low
         );
     }
 }

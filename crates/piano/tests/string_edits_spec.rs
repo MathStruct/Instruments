@@ -1,427 +1,990 @@
-//! Per-string edits (T-068) through the plugin: they are kept in the project (`STRG`) and in
-//! presets (`[strings]`) on the physical model, dropped with one warning on the measured
-//! modal model, and the editor path of the last instance reaches the worker.
+//! Spec-driven tests of the per-string edits (T-068): the six fields of the inspector's String
+//! scope, their composition with the instrument and note values, the physical coefficient
+//! build they enter, and live swaps while chords sound.
+//!
+//! Written from the specification and the agreed public API only, before the implementation
+//! exists: this file has not been compiled or executed. Choices the specification leaves open
+//! (the polarisation the inferred inharmonicity is read from, the worker's latency bound) are
+//! made here with the tolerances noted at their assertions.
 
-use std::time::Duration;
+use std::f64::consts::PI;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
-use clack_extensions::log::LogSeverity;
-use clack_extensions::state::PluginState;
-use clack_host::events::Match;
-use clack_host::events::event_types::NoteOnEvent;
-use clack_host::prelude::*;
-use instruments_dsp::piano::StringField;
-use instruments_params::{ModelId, ParamTable, PresetMetadata, Snapshot, StringRecord};
+use assert_no_alloc::assert_no_alloc;
+use instruments_dsp::{Event, Processor};
+use instruments_piano::PianoEngine;
+use instruments_piano::dsp::physical::{PhysicalCoeffSet, PhysicalMode, PhysicalModelData};
+use instruments_piano::dsp::{
+    KeyTargets, MAX_STRINGS, NoteEdits, NoteField, Settings, SettingsRequests, StringEdits,
+    StringField,
+};
+use instruments_piano::model_file::{FIRST_MIDI, KEYS, PianoModelV8};
+use instruments_tuning::mts::NOTES;
 
-mod common;
-use common::{Host, HostAudio, load};
+#[cfg(debug_assertions)]
+#[global_allocator]
+static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
-const BLOCK: usize = 64;
+const RATE: f64 = 48_000.0;
 
-/// Field ids (`params::STRING_FIELDS`): Detune 1, Sustain 2, Release 3, Inharmonicity 4,
-/// Bridge coupling 5, Polarisation coupling 6.
-const DETUNE: u16 = 1;
-const SUSTAIN: u16 = 2;
+type Stereo = [Vec<f32>; 2];
 
-/// Loads the physical model for this thread and always resets it, even on panic, so the
-/// parallel tests of one process never see another test's model.
-struct PhysicalGuard;
-
-impl PhysicalGuard {
-    fn new() -> Self {
-        instruments_piano::testing::use_physical_model(true);
-        Self
-    }
-}
-
-impl Drop for PhysicalGuard {
-    fn drop(&mut self) {
-        instruments_piano::testing::use_physical_model(false);
-    }
-}
-
-fn rec(midi: u8, string: u8, field: u16, value: f32) -> StringRecord {
-    StringRecord {
-        midi,
-        string,
-        field,
-        value,
-    }
-}
-
-fn saved_state(strings: Vec<StringRecord>, model: Option<ModelId>) -> Vec<u8> {
-    Snapshot {
-        strings,
-        model,
-        ..Snapshot::default()
-    }
-    .to_state()
-    .unwrap()
-}
-
-/// The strings the plugin keeps after loading `saved` and any string-edit warnings the load
-/// logged, read back through a save on the same instance.
-fn load_strings_and_warnings(saved: &[u8]) -> (Vec<StringRecord>, Vec<(LogSeverity, String)>) {
-    let (_entry, mut plugin) = load();
-    let handle = plugin.plugin_handle();
-    let state = handle.get_extension::<PluginState>().unwrap();
-    state.load(&handle, &mut saved.to_vec().as_slice()).unwrap();
-    let mut after = Vec::new();
-    state.save(&handle, &mut after).unwrap();
-    let strings = Snapshot::from_state(&after, &[]).unwrap().strings;
-    let warnings = string_edit_warnings(&plugin);
-    (strings, warnings)
-}
-
-/// Every warning that mentions string edits, as the host received it.
-fn string_edit_warnings(plugin: &PluginInstance<Host>) -> Vec<(LogSeverity, String)> {
-    let mut logs = Vec::new();
-    plugin.access_shared_handler(|host| {
-        let host_logs = host.logs.lock().unwrap();
-        logs = host_logs
-            .iter()
-            .filter(|(_, message)| message.contains("string edits"))
-            .cloned()
-            .collect();
-    });
-    logs
-}
-
-fn run(
-    processor: &mut StartedPluginAudioProcessor<Host>,
-    events: &EventBuffer,
-    blocks: usize,
-) -> Vec<f32> {
-    let mut left = Vec::new();
-    for b in 0..blocks {
-        let empty = EventBuffer::new();
-        let events = if b == 0 { events } else { &empty };
-        let mut out = [vec![0f32; BLOCK], vec![0f32; BLOCK]];
-        let mut output_events = EventBuffer::with_capacity(16);
-        let mut ports = AudioPorts::with_capacity(2, 1);
-        let mut outputs = ports.with_output_buffers([AudioPortBuffer {
-            channels: AudioPortBufferType::f32_output_only(
-                out.iter_mut().map(|b| b.as_mut_slice()),
-            ),
-            latency: 0,
-        }]);
-        processor
-            .process(
-                &InputAudioBuffers::empty(),
-                &mut outputs,
-                &events.as_input(),
-                &mut output_events.as_output(),
-                None,
-                None,
-            )
-            .unwrap();
-        left.extend_from_slice(&out[0]);
-    }
-    left
-}
-
-fn strike(key: u16) -> EventBuffer {
-    let mut events = EventBuffer::new();
-    events.push(&NoteOnEvent::new(
-        0,
-        Pckn::new(0u16, 0u16, key, Match::All),
-        0.8,
-    ));
-    events
-}
-
-/// Strikes `key` at 0.8 for 0.2 s in a fresh instance, applying `edit` to the last instance
-/// on this thread before activation, as the inspector does.
-fn render_with_edit(edit: Option<(u8, u8, StringField, f32)>, key: u16) -> Vec<f32> {
-    let (_entry, mut plugin) = load();
-    if let Some((midi, string, field, value)) = edit {
-        instruments_piano::testing::edit_string_of_last_instance(midi, string, field, value);
-    }
-    let config = PluginAudioConfiguration {
-        sample_rate: 48_000.0,
-        min_frames_count: 1,
-        max_frames_count: BLOCK as u32,
-    };
-    let processor = plugin.activate(|_, _| HostAudio, config).unwrap();
-    let mut processor = processor.start_processing().unwrap();
-    run(&mut processor, &EventBuffer::new(), 1);
-    // the worker publishes a new coefficient set within a few milliseconds
-    std::thread::sleep(Duration::from_millis(30));
-    run(&mut processor, &EventBuffer::new(), 1);
-    let out = run(&mut processor, &strike(key), 150);
-    plugin.deactivate(processor.stop_processing());
-    out
-}
+// -----------------------------------------------------------------------------------------
+// The six string fields
+// -----------------------------------------------------------------------------------------
 
 #[test]
-fn string_fields_metadata_matches_the_contract() {
-    let fields = instruments_piano::testing::STRING_FIELDS;
-    assert_eq!(fields.entries().len(), 6);
-    let expected = [
-        ("Detune", "Tuning & unison", "cents", -100.0, 100.0, 0.0),
-        ("Sustain", "Losses & decay", "×", 0.25, 4.0, 1.0),
-        ("Release", "Losses & decay", "×", 0.25, 4.0, 1.0),
-        ("Inharmonicity", "Dispersion", "×", 0.25, 4.0, 1.0),
-        ("Bridge coupling", "Coupling", "×", 0.25, 4.0, 1.0),
-        ("Polarisation coupling", "Coupling", "×", 0.25, 4.0, 1.0),
-    ];
-    for (index, desc) in fields.entries().iter().enumerate() {
-        let (name, group, unit, min, max, default) = expected[index];
-        assert_eq!(desc.id, index as u32 + 1, "{name}");
-        assert_eq!(desc.name, name);
-        assert_eq!(desc.group, group);
-        assert_eq!(desc.unit, unit);
-        assert_eq!(desc.min, min, "{name}");
-        assert_eq!(desc.max, max, "{name}");
-        assert_eq!(desc.default, default, "{name}");
-    }
-}
-
-/// The measured modal model has no strings: every record is dropped with one warning.
-#[test]
-fn measured_modal_drops_all_string_records_and_warns() {
-    let saved = saved_state(
-        vec![rec(60, 1, DETUNE, 25.0), rec(21, 0, SUSTAIN, 2.0)],
-        None,
-    );
-    let (_entry, mut plugin) = load();
-    let handle = plugin.plugin_handle();
-    let state = handle.get_extension::<PluginState>().unwrap();
-    state.load(&handle, &mut saved.as_slice()).unwrap();
-    let mut after = Vec::new();
-    state.save(&handle, &mut after).unwrap();
-    assert_eq!(Snapshot::from_state(&after, &[]).unwrap().strings, []);
-    plugin.access_shared_handler(|host| {
-        let logs = host.logs.lock().unwrap();
-        assert_eq!(logs.len(), 1, "{logs:?}");
-        assert_eq!(logs[0].0, LogSeverity::Warning);
-        assert!(logs[0].1.contains("2 string edits"), "{logs:?}");
-    });
-}
-
-/// A preset's `[strings]` records reach the same path: dropped on the measured modal model.
-#[test]
-fn measured_modal_drops_string_records_from_a_preset() {
-    let string_fields = instruments_piano::testing::STRING_FIELDS;
-    let note_fields = instruments_piano::testing::NOTE_FIELDS;
-    let with = Snapshot {
-        strings: vec![rec(60, 0, DETUNE, 5.0), rec(61, 1, SUSTAIN, 2.0)],
-        ..Snapshot::default()
-    };
-    let text = with
-        .to_preset(
-            &PresetMetadata {
-                name: "Voiced".into(),
-                creator: "".into(),
-                description: "".into(),
-            },
-            ParamTable::new(&[]),
-            note_fields,
-            string_fields,
-        )
-        .unwrap();
-    let (preset, _) = Snapshot::from_preset(&text, note_fields, string_fields).unwrap();
-    let saved = preset.to_state().unwrap();
-
-    let (_entry, mut plugin) = load();
-    let handle = plugin.plugin_handle();
-    let state = handle.get_extension::<PluginState>().unwrap();
-    state.load(&handle, &mut saved.as_slice()).unwrap();
-    let mut after = Vec::new();
-    state.save(&handle, &mut after).unwrap();
-    assert_eq!(Snapshot::from_state(&after, &[]).unwrap().strings, []);
-    plugin.access_shared_handler(|host| {
-        let logs = host.logs.lock().unwrap();
-        assert_eq!(logs.len(), 1, "{logs:?}");
-        assert_eq!(logs[0].0, LogSeverity::Warning);
-        assert!(logs[0].1.contains("2 string edits"), "{logs:?}");
-    });
-}
-
-#[test]
-fn physical_keeps_valid_string_edits() {
-    let _physical = PhysicalGuard::new();
-    let saved = saved_state(
-        vec![rec(60, 2, DETUNE, 25.0), rec(21, 0, SUSTAIN, 2.0)],
-        None,
-    );
-    let (kept, warnings) = load_strings_and_warnings(&saved);
-    assert_eq!(kept, [rec(21, 0, SUSTAIN, 2.0), rec(60, 2, DETUNE, 25.0)]);
-    assert!(
-        warnings.is_empty(),
-        "nothing was dropped or came from another model: {warnings:?}"
-    );
-}
-
-/// The physical model's string counts (A0-E1: 1, F1-E2: 2, F2-C8: 3) decide what stays;
-/// values clamp to their field's range and everything else drops into one warning.
-#[test]
-fn physical_clamps_and_drops_and_warns_once() {
-    let _physical = PhysicalGuard::new();
-    let saved = saved_state(
-        vec![
-            rec(60, 0, DETUNE, 500.0),     // clamped to 100 cents, kept
-            rec(60, 0, 99, 1.0),           // no field
-            rec(5, 0, DETUNE, 1.0),        // no key
-            rec(61, 0, SUSTAIN, f32::NAN), // no number
-            rec(21, 1, DETUNE, 1.0),       // A0 has one string
-            rec(29, 2, DETUNE, 1.0),       // F1 has two strings
-            rec(60, 3, DETUNE, 1.0),       // C4 has three strings
-        ],
-        None,
-    );
-    let (_entry, mut plugin) = load();
-    let handle = plugin.plugin_handle();
-    let state = handle.get_extension::<PluginState>().unwrap();
-    state.load(&handle, &mut saved.as_slice()).unwrap();
-    let mut after = Vec::new();
-    state.save(&handle, &mut after).unwrap();
+fn string_fields_match_the_public_contract() {
+    assert_eq!(MAX_STRINGS, 3);
+    assert_eq!(StringField::COUNT, 6);
     assert_eq!(
-        Snapshot::from_state(&after, &[]).unwrap().strings,
-        [rec(60, 0, DETUNE, 100.0)]
+        StringField::ALL,
+        [
+            StringField::Detune,
+            StringField::Sustain,
+            StringField::Release,
+            StringField::Inharmonicity,
+            StringField::BridgeCoupling,
+            StringField::PolarisationCoupling,
+        ]
     );
-    plugin.access_shared_handler(|host| {
-        let logs = host.logs.lock().unwrap();
-        assert_eq!(logs.len(), 1, "{logs:?}");
-        assert_eq!(logs[0].0, LogSeverity::Warning);
-        assert!(logs[0].1.contains("6 string edits"), "{logs:?}");
-    });
-}
-
-#[test]
-fn duplicate_string_records_last_wins() {
-    let _physical = PhysicalGuard::new();
-    let saved = saved_state(
-        vec![rec(60, 1, DETUNE, 10.0), rec(60, 1, DETUNE, -5.0)],
-        None,
-    );
-    let (kept, warnings) = load_strings_and_warnings(&saved);
-    assert_eq!(kept, [rec(60, 1, DETUNE, -5.0)]);
-    assert!(warnings.is_empty(), "{warnings:?}");
-}
-
-/// Edits are relative to the fit, so another model keeps them; the log says so.
-#[test]
-fn another_model_keeps_compatible_string_edits() {
-    let _physical = PhysicalGuard::new();
-    let other = ModelId {
-        name: "another-piano".into(),
-        version: "older".into(),
-    };
-    let saved = saved_state(vec![rec(60, 1, DETUNE, -5.0)], Some(other));
-    let (kept, warnings) = load_strings_and_warnings(&saved);
-    assert_eq!(kept, [rec(60, 1, DETUNE, -5.0)]);
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(warnings[0].0, LogSeverity::Warning);
-    assert!(
-        warnings[0].1.contains("1 string edits") && warnings[0].1.contains("kept"),
-        "{warnings:?}"
-    );
-}
-
-#[test]
-fn loading_without_string_records_clears_them() {
-    let _physical = PhysicalGuard::new();
-    let with = saved_state(
-        vec![rec(60, 1, DETUNE, 5.0), rec(60, 2, SUSTAIN, 2.0)],
-        None,
-    );
-    let without = saved_state(Vec::new(), None);
-    let (_entry, mut plugin) = load();
-    let handle = plugin.plugin_handle();
-    let state = handle.get_extension::<PluginState>().unwrap();
-    state.load(&handle, &mut with.as_slice()).unwrap();
-    let mut after_with = Vec::new();
-    state.save(&handle, &mut after_with).unwrap();
-    assert_eq!(
-        Snapshot::from_state(&after_with, &[]).unwrap().strings,
-        [rec(60, 1, DETUNE, 5.0), rec(60, 2, SUSTAIN, 2.0)]
-    );
-    state.load(&handle, &mut without.as_slice()).unwrap();
-    let mut after_without = Vec::new();
-    state.save(&handle, &mut after_without).unwrap();
-    assert_eq!(
-        Snapshot::from_state(&after_without, &[]).unwrap().strings,
-        []
-    );
-}
-
-/// The editor path of the last instance: the edit is kept as a record and changes only its
-/// own note's sound.
-#[test]
-fn a_string_edit_of_the_last_instance_is_kept_and_changes_only_its_note() {
-    let _physical = PhysicalGuard::new();
-
-    // kept: a save carries the record
-    {
-        let (_entry, mut plugin) = load();
-        instruments_piano::testing::edit_string_of_last_instance(60, 1, StringField::Detune, 30.0);
-        let handle = plugin.plugin_handle();
-        let state = handle.get_extension::<PluginState>().unwrap();
-        let mut bytes = Vec::new();
-        state.save(&handle, &mut bytes).unwrap();
+    for (index, field) in StringField::ALL.into_iter().enumerate() {
+        assert_eq!(field as usize, index, "{field:?} moved");
+        assert_eq!(field.neutral(), if index == 0 { 0.0 } else { 1.0 });
+        assert_eq!(field.is_factor(), index != 0, "{field:?}");
+    }
+    // composition: cents add, the five factors multiply
+    assert_eq!(StringField::Detune.compose(-5.0, 3.0), -2.0);
+    for field in StringField::ALL {
+        assert_eq!(field.compose(0.75, field.neutral()), 0.75, "{field:?}");
         assert_eq!(
-            Snapshot::from_state(&bytes, &[]).unwrap().strings,
-            [rec(60, 1, DETUNE, 30.0)]
+            field.compose(0.75, if field.is_factor() { 2.0 } else { 0.25 }),
+            if field.is_factor() { 1.5 } else { 1.0 },
+            "{field:?}"
         );
     }
-
-    let plain = render_with_edit(None, 60);
-    let edited = render_with_edit(Some((60, 1, StringField::Detune, 30.0)), 60);
-    assert_ne!(plain, edited, "a 30-cent detune of one string is inaudible");
+    // the note fields three of them compose with
     assert_eq!(
-        render_with_edit(Some((60, 1, StringField::Detune, 30.0)), 62),
-        render_with_edit(None, 62),
-        "D4 changed by a C4 string edit"
+        StringField::Detune.note_counterpart(),
+        Some(NoteField::Tune)
+    );
+    assert_eq!(
+        StringField::Sustain.note_counterpart(),
+        Some(NoteField::Sustain)
+    );
+    assert_eq!(
+        StringField::Release.note_counterpart(),
+        Some(NoteField::Release)
+    );
+    assert_eq!(StringField::Inharmonicity.note_counterpart(), None);
+    assert_eq!(StringField::BridgeCoupling.note_counterpart(), None);
+    assert_eq!(StringField::PolarisationCoupling.note_counterpart(), None);
+}
+
+#[test]
+fn string_edits_set_get_clear_count_and_iterate() {
+    let mut edits = StringEdits::default();
+    assert!(edits.is_empty());
+    assert_eq!(edits.value(60, 1, StringField::Detune), 0.0);
+    assert_eq!(edits.value(60, 1, StringField::Sustain), 1.0);
+    assert_eq!(edits.value(20, 0, StringField::Sustain), 1.0, "outside");
+    assert_eq!(edits.get(60, 1, StringField::Detune), None);
+
+    assert!(edits.set(60, 1, StringField::Detune, 12.0));
+    assert!(edits.set(60, 1, StringField::Sustain, 1.0)); // neutral, still an override
+    assert!(edits.set(21, 0, StringField::Inharmonicity, 2.0));
+    assert!(edits.set(60, 2, StringField::Release, 0.5));
+    assert!(!edits.set(20, 0, StringField::Detune, 1.0), "below A0");
+    assert!(!edits.set(109, 0, StringField::Detune, 1.0), "above C8");
+    assert!(!edits.set(60, 3, StringField::Detune, 1.0), "string 3");
+    assert!(!edits.set(60, 0, StringField::Detune, f32::NAN), "NaN");
+    assert!(!edits.set(60, 0, StringField::Detune, f32::INFINITY), "Inf");
+
+    assert_eq!(edits.get(60, 1, StringField::Detune), Some(12.0));
+    assert_eq!(edits.get(60, 1, StringField::Sustain), Some(1.0));
+    assert_eq!(edits.get(60, 1, StringField::Release), None);
+    assert_eq!(edits.get(61, 1, StringField::Detune), None);
+    assert_eq!(edits.value(60, 1, StringField::Detune), 12.0);
+    assert_eq!(edits.value(60, 1, StringField::Release), 1.0, "unset");
+    assert_eq!(edits.key_value(39, 1, StringField::Detune), 12.0);
+    assert_eq!(edits.key_value(0, 0, StringField::Inharmonicity), 2.0);
+    assert_eq!(edits.count(60, 1), 2);
+    assert_eq!(edits.count(60, 2), 1);
+    assert_eq!(edits.count(61, 0), 0);
+    assert_eq!(edits.count_note(60), 3);
+    assert_eq!(edits.count_note(61), 0);
+    assert_eq!(
+        edits.iter().collect::<Vec<_>>(),
+        [
+            (21, 0, StringField::Inharmonicity, 2.0),
+            (60, 1, StringField::Detune, 12.0),
+            (60, 1, StringField::Sustain, 1.0),
+            (60, 2, StringField::Release, 0.5),
+        ]
+    );
+
+    edits.clear(60, 1, StringField::Detune);
+    assert_eq!(edits.get(60, 1, StringField::Detune), None);
+    assert_eq!(edits.value(60, 1, StringField::Detune), 0.0);
+    assert_eq!(edits.count(60, 1), 1);
+    edits.clear_string(60, 2);
+    assert_eq!(edits.count(60, 2), 0);
+    edits.clear_note(60);
+    edits.clear_note(21);
+    assert!(edits.is_empty());
+    assert_eq!(edits, StringEdits::default());
+
+    // the same overrides in another insertion order are the same edits
+    let mut a = StringEdits::default();
+    assert!(a.set(60, 0, StringField::Detune, 5.0));
+    assert!(a.set(61, 2, StringField::Sustain, 2.0));
+    let mut b = StringEdits::default();
+    assert!(b.set(61, 2, StringField::Sustain, 2.0));
+    assert!(b.set(60, 0, StringField::Detune, 5.0));
+    assert_eq!(a, b);
+    assert!(a.set(60, 0, StringField::Detune, 6.0));
+    assert_ne!(a, b);
+}
+
+#[test]
+fn settings_requests_carry_string_edits() {
+    let requests = SettingsRequests::default();
+    assert_eq!(requests.string_edits(), StringEdits::default());
+    let mut edits = StringEdits::default();
+    assert!(edits.set(60, 1, StringField::Detune, 33.0));
+    requests.set_string_edits(&edits);
+    assert_eq!(requests.string_edits(), edits);
+    // publishing the same edits again changes nothing
+    requests.set_string_edits(&edits);
+    assert_eq!(requests.string_edits(), edits);
+    let mut other = edits.clone();
+    assert!(other.set(60, 1, StringField::Detune, 0.0)); // a neutral override
+    requests.set_string_edits(&other);
+    assert_eq!(requests.string_edits(), other);
+    assert_ne!(requests.string_edits(), edits);
+}
+
+// -----------------------------------------------------------------------------------------
+// The coefficient build
+// -----------------------------------------------------------------------------------------
+
+fn repo_dir(relative: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(relative)
+}
+
+fn model() -> &'static PhysicalModelData {
+    static M: OnceLock<PhysicalModelData> = OnceLock::new();
+    M.get_or_init(|| {
+        let m = PianoModelV8::load(&repo_dir("models/piano/salamander-c5-physical/2026-12-10"))
+            .expect("committed physical model loads");
+        PhysicalModelData::new(&m).expect("engine layout")
+    })
+}
+
+/// The same model without the fitted inharmonicity curve, so `B` has to be inferred.
+fn model_without_fitted_b() -> PhysicalModelData {
+    let mut m = model().clone();
+    m.log10_b = None;
+    m
+}
+
+/// The build under test; the targets, note edits and string edits are what the tests vary.
+fn build(
+    model: &PhysicalModelData,
+    fs: f64,
+    settings: &Settings,
+    targets: Option<&KeyTargets>,
+    edits: Option<&NoteEdits>,
+    strings: Option<&StringEdits>,
+) -> PhysicalCoeffSet {
+    PhysicalCoeffSet::build(model, fs, settings, targets, edits, strings)
+}
+
+/// The model's modes of key `k` that the layout keeps, each with its bank index, in the
+/// order the build fills them in.
+fn bank_modes<'a>(
+    model: &'a PhysicalModelData,
+    set: &PhysicalCoeffSet,
+    k: usize,
+    fs: f64,
+) -> impl Iterator<Item = (&'a PhysicalMode, usize)> {
+    let mut i = set.spans[k].start;
+    model.keys[k].modes.iter().filter_map(move |mode| {
+        let kept = mode.freq_hz < 0.49 * fs;
+        let mode_at = kept.then_some((mode, i));
+        i += usize::from(kept);
+        mode_at
+    })
+}
+
+/// The tuned frequency a `theta` encodes.
+fn freq_of(theta: f64, fs: f64) -> f64 {
+    theta.atan() * fs / PI
+}
+
+/// The inharmonicity factor of partial `n` when the coefficient `B` is stretched by `s_b`.
+fn inharmonicity_ratio(b: f64, s_b: f64, n: f64) -> f64 {
+    ((1.0 + b * s_b * n * n) / (1.0 + b * n * n) * (1.0 + b) / (1.0 + b * s_b)).sqrt()
+}
+
+/// A whole key's bank slice is the same in both sets.
+fn assert_untouched(plain: &PhysicalCoeffSet, edited: &PhysicalCoeffSet, k: usize, what: &str) {
+    let span = plain.spans[k].clone();
+    assert_eq!(
+        &edited.theta[span.clone()],
+        &plain.theta[span.clone()],
+        "{what}: key {k} theta"
+    );
+    assert_eq!(
+        &edited.sigma_int[span.clone()],
+        &plain.sigma_int[span.clone()],
+        "{what}: key {k} sigma_int"
+    );
+    assert_eq!(
+        &edited.sigma_damped[span.clone()],
+        &plain.sigma_damped[span.clone()],
+        "{what}: key {k} sigma_damped"
+    );
+    assert_eq!(
+        &edited.gamma[span.clone()],
+        &plain.gamma[span.clone()],
+        "{what}: key {k} gamma"
+    );
+    assert_eq!(
+        &edited.a_free[span.clone()],
+        &plain.a_free[span.clone()],
+        "{what}: key {k} a_free"
+    );
+    assert_eq!(
+        &edited.muted[span.clone()],
+        &plain.muted[span],
+        "{what}: key {k} muted"
     );
 }
 
-/// Exercise the host's file-preset entry point and compare the resulting saved state.
+/// Two whole coefficient sets are bit-identical.
+fn assert_identical(a: &PhysicalCoeffSet, b: &PhysicalCoeffSet, what: &str) {
+    let checks = [
+        ("spans", a.spans == b.spans),
+        ("n_modes", a.n_modes == b.n_modes),
+        ("total", a.total == b.total),
+        ("a_free", a.a_free == b.a_free),
+        ("b_free", a.b_free == b.b_free),
+        ("c_free", a.c_free == b.c_free),
+        ("c_gamma_free", a.c_gamma_free == b.c_gamma_free),
+        ("a_damped", a.a_damped == b.a_damped),
+        ("b_damped", a.b_damped == b.b_damped),
+        ("c_damped", a.c_damped == b.c_damped),
+        ("c_gamma_damped", a.c_gamma_damped == b.c_gamma_damped),
+        ("two_theta", a.two_theta == b.two_theta),
+        ("gamma", a.gamma == b.gamma),
+        ("theta", a.theta == b.theta),
+        ("sigma_int", a.sigma_int == b.sigma_int),
+        ("sigma_damped", a.sigma_damped == b.sigma_damped),
+        ("base_g", a.base_g == b.base_g),
+        ("string_idx", a.string_idx == b.string_idx),
+        ("muted", a.muted == b.muted),
+        ("gs_free", a.gs_free == b.gs_free),
+        ("gs_damped", a.gs_damped == b.gs_damped),
+        ("n_strings", a.n_strings == b.n_strings),
+        ("has_damper", a.has_damper == b.has_damper),
+        ("felt_k", a.felt_k == b.felt_k),
+        ("level_db", a.level_db == b.level_db),
+        ("level_scale", a.level_scale == b.level_scale),
+        ("board.y", a.board.y == b.board.y),
+        (
+            "board.direct_gain",
+            a.board.direct_gain == b.board.direct_gain,
+        ),
+        ("board.nc", a.board.nc == b.board.nc),
+        ("board.theta", a.board.theta == b.board.theta),
+        ("board.a", a.board.a == b.board.a),
+        ("board.b", a.board.b == b.board.b),
+        ("board.drive", a.board.drive == b.board.drive),
+        ("board.feedback", a.board.feedback == b.board.feedback),
+        ("board.re1", a.board.re1 == b.board.re1),
+        ("board.im1", a.board.im1 == b.board.im1),
+        ("board.re2", a.board.re2 == b.board.re2),
+        ("board.im2", a.board.im2 == b.board.im2),
+        ("board.ff.len", a.board.ff.len == b.board.ff.len),
+        ("board.ff.a", a.board.ff.a == b.board.ff.a),
+        ("board.ff.b", a.board.ff.b == b.board.ff.b),
+        ("board.ff.theta", a.board.ff.theta == b.board.ff.theta),
+        ("board.ff.drive", a.board.ff.drive == b.board.ff.drive),
+        ("board.ff.re1", a.board.ff.re1 == b.board.ff.re1),
+        ("board.ff.im1", a.board.ff.im1 == b.board.ff.im1),
+        ("board.ff.re2", a.board.ff.re2 == b.board.ff.re2),
+        ("board.ff.im2", a.board.ff.im2 == b.board.ff.im2),
+    ];
+    for (field, same) in checks {
+        assert!(same, "{what}: {field} differs");
+    }
+}
+
 #[test]
-fn physical_file_preset_and_state_restore_the_same_strings() {
-    use clack_extensions::preset_discovery::prelude::{Location, PluginPresetLoad};
-    let _guard = PhysicalGuard::new();
-    let snapshot = Snapshot {
-        strings: vec![rec(60, 0, DETUNE, 5.0), rec(61, 1, SUSTAIN, 1.5)],
-        ..Default::default()
-    };
-    let text = snapshot
-        .to_preset(
-            &PresetMetadata {
-                name: "Strings".into(),
-                creator: String::new(),
-                description: String::new(),
-            },
-            ParamTable::new(&[]),
-            instruments_piano::testing::NOTE_FIELDS,
-            instruments_piano::testing::STRING_FIELDS,
-        )
-        .unwrap();
-    let path = std::env::temp_dir().join(format!(
-        "instruments-string-edits-{}.inpiano",
-        std::process::id()
-    ));
-    std::fs::write(&path, text).unwrap();
-    let clap_path = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
-    let (_entry, mut plugin) = load();
-    let handle = plugin.plugin_handle();
-    let presets = handle.get_extension::<PluginPresetLoad>().unwrap();
-    let loaded = presets.load_from_location(&handle, Location::File { path: &clap_path }, None);
-    std::fs::remove_file(path).unwrap();
-    loaded.unwrap();
-    let state = handle.get_extension::<PluginState>().unwrap();
-    let mut preset_bytes = Vec::new();
-    state.save(&handle, &mut preset_bytes).unwrap();
-    assert_eq!(
-        Snapshot::from_state(&preset_bytes, &[]).unwrap().strings,
-        snapshot.strings
+fn neutral_string_edits_build_what_no_edits_build() {
+    let settings = Settings::default();
+    let plain = build(model(), RATE, &settings, None, None, None);
+    let empty = build(
+        model(),
+        RATE,
+        &settings,
+        None,
+        None,
+        Some(&StringEdits::default()),
     );
-    presets
-        .load_from_location(&handle, Location::Plugin, Some(c"long-sustain"))
-        .unwrap();
-    state
-        .load(&handle, &mut snapshot.to_state().unwrap().as_slice())
-        .unwrap();
-    let mut state_bytes = Vec::new();
-    state.save(&handle, &mut state_bytes).unwrap();
-    assert_eq!(preset_bytes, state_bytes);
+    assert_identical(&plain, &empty, "empty string edits");
+
+    // every field of every string of every key, explicitly set to its neutral value
+    let mut neutral = StringEdits::default();
+    for midi in FIRST_MIDI..=108 {
+        for string in 0..MAX_STRINGS {
+            for field in StringField::ALL {
+                assert!(neutral.set(midi, string as u8, field, field.neutral()));
+            }
+        }
+    }
+    assert!(!neutral.is_empty());
+    let explicit = build(model(), RATE, &settings, None, None, Some(&neutral));
+    assert_identical(&plain, &explicit, "neutral overrides");
+}
+
+#[test]
+fn string_detune_moves_every_mode_of_only_its_string() {
+    const FS: f64 = 48_000.0;
+    let key = 39; // C4 = MIDI 60, three strings
+    let cents = 50.0f32;
+    let settings = Settings::default();
+    let plain = build(model(), FS, &settings, None, None, None);
+
+    let mut edits = StringEdits::default();
+    assert!(edits.set(60, 1, StringField::Detune, cents));
+    let edited = build(model(), FS, &settings, None, None, Some(&edits));
+
+    assert_eq!(plain.spans, edited.spans);
+    assert_eq!(plain.total, edited.total);
+    let mut moved = 0;
+    for (mode, i) in bank_modes(model(), &plain, key, FS) {
+        assert!(
+            !plain.muted[i] || edited.muted[i],
+            "the edit unmuted a mode"
+        );
+        if mode.string_idx != 1 {
+            assert_eq!(edited.theta[i], plain.theta[i], "another string moved");
+            assert_eq!(edited.sigma_int[i], plain.sigma_int[i]);
+            assert_eq!(edited.gamma[i], plain.gamma[i]);
+            continue;
+        }
+        if edited.muted[i] {
+            // tuned to or beyond 0.49 fs: muted in place, zeroed coefficients
+            assert_eq!(edited.a_free[i], 0.0);
+            assert_eq!(edited.gamma[i], 0.0);
+            continue;
+        }
+        moved += 1;
+        let moved_cents =
+            1200.0 * (freq_of(edited.theta[i], FS) / freq_of(plain.theta[i], FS)).log2();
+        assert!(
+            (moved_cents - f64::from(cents)).abs() < 1e-9,
+            "partial {} of string 1 moved by {moved_cents} cents",
+            mode.partial
+        );
+        // only the frequency changes; gamma keeps raw bridge_gamma with the new theta prewarp
+        assert_eq!(edited.sigma_int[i], plain.sigma_int[i]);
+        let want_gamma = (mode.bridge_gamma * (1.0 + edited.theta[i].powi(2)).sqrt()) as f32;
+        assert_eq!(edited.gamma[i], want_gamma);
+    }
+    assert!(moved > 0, "C4 has no modes on its second string");
+    for k in 0..KEYS {
+        if k != key {
+            assert_untouched(&plain, &edited, k, "another key");
+        }
+    }
+
+    // The same ratio on top of the instrument tuning, an external target and a note tune.
+    let mut notes = NoteEdits::default();
+    assert!(notes.set(60, NoteField::Tune, 25.0));
+    let mut frequencies = [0.0f64; NOTES];
+    for (note, hz) in frequencies.iter_mut().enumerate() {
+        *hz = 445.0 * ((note as f64 - 69.0) / 12.0).exp2();
+    }
+    let targets = KeyTargets::from_notes(&frequencies);
+    let base = build(model(), FS, &settings, Some(&targets), Some(&notes), None);
+    let on_top = build(
+        model(),
+        FS,
+        &settings,
+        Some(&targets),
+        Some(&notes),
+        Some(&edits),
+    );
+    for (mode, i) in bank_modes(model(), &base, key, FS) {
+        if mode.string_idx != 1 || on_top.muted[i] {
+            continue;
+        }
+        let moved_cents =
+            1200.0 * (freq_of(on_top.theta[i], FS) / freq_of(base.theta[i], FS)).log2();
+        assert!(
+            (moved_cents - f64::from(cents)).abs() < 1e-9,
+            "on top of the tuning: partial {} moved by {moved_cents} cents",
+            mode.partial
+        );
+    }
+}
+
+#[test]
+fn string_sustain_and_release_scale_only_their_string() {
+    const FS: f64 = 48_000.0;
+    let key = 39; // C4 = MIDI 60
+    let settings = Settings {
+        sustain: 2.0,
+        release: 2.0,
+        ..Settings::default()
+    };
+    let mut notes = NoteEdits::default();
+    assert!(notes.set(60, NoteField::Sustain, 2.0));
+    assert!(notes.set(60, NoteField::Release, 2.0));
+    let plain = build(model(), FS, &settings, None, Some(&notes), None);
+
+    let mut strings = StringEdits::default();
+    assert!(strings.set(60, 1, StringField::Sustain, 2.0));
+    assert!(strings.set(60, 1, StringField::Release, 2.0));
+    let edited = build(model(), FS, &settings, None, Some(&notes), Some(&strings));
+
+    for (mode, i) in bank_modes(model(), &plain, key, FS) {
+        // only the decay rates change, never the frequency or the bridge gain
+        assert_eq!(edited.theta[i], plain.theta[i]);
+        assert_eq!(edited.gamma[i], plain.gamma[i]);
+        // the whole key keeps instrument x note; the second string adds its own factor
+        let string_factor = if mode.string_idx == 1 { 8.0 } else { 4.0 };
+        let want_int = mode.sigma_int / string_factor;
+        let want_damped = mode.sigma_damped / string_factor;
+        assert!(
+            (edited.sigma_int[i] - want_int).abs() <= 1e-12 * want_int,
+            "partial {} of string {}: sigma_int {} instead of {want_int}",
+            mode.partial,
+            mode.string_idx,
+            edited.sigma_int[i]
+        );
+        assert!(
+            (edited.sigma_damped[i] - want_damped).abs() <= 1e-12 * want_damped,
+            "partial {} of string {}: sigma_damped {} instead of {want_damped}",
+            mode.partial,
+            mode.string_idx,
+            edited.sigma_damped[i]
+        );
+    }
+    for k in 0..KEYS {
+        if k != key {
+            assert_untouched(&plain, &edited, k, "another key");
+        }
+    }
+}
+
+#[test]
+fn string_release_clamps_at_the_free_rate() {
+    const FS: f64 = 48_000.0;
+    let key = 39; // C4 = MIDI 60
+    let settings = Settings {
+        release: 4.0,
+        ..Settings::default()
+    };
+    let mut notes = NoteEdits::default();
+    assert!(notes.set(60, NoteField::Release, 4.0));
+    let mut strings = StringEdits::default();
+    assert!(strings.set(60, 1, StringField::Release, 4.0));
+    let edited = build(model(), FS, &settings, None, Some(&notes), Some(&strings));
+
+    let mut clamped = 0;
+    for (mode, i) in bank_modes(model(), &edited, key, FS) {
+        // sustain is neutral, so sigma_int keeps the raw value
+        let want_int = mode.sigma_int;
+        assert!(
+            (edited.sigma_int[i] - want_int).abs() <= 1e-12 * want_int,
+            "sigma_int {} instead of {want_int}",
+            edited.sigma_int[i]
+        );
+        // release: 4 x 4 x 4 = 64, clamped at sigma_int
+        let want_damped = (mode.sigma_damped / 64.0).max(want_int);
+        assert!(
+            (edited.sigma_damped[i] - want_damped).abs() <= 1e-12 * want_damped,
+            "partial {} of string {}: sigma_damped {} instead of {want_damped}",
+            mode.partial,
+            mode.string_idx,
+            edited.sigma_damped[i]
+        );
+        if mode.string_idx == 1 && mode.sigma_damped / 64.0 < want_int {
+            clamped += 1;
+        }
+    }
+    assert!(
+        clamped > 0,
+        "no mode of C4's second string reaches the clamp"
+    );
+}
+
+#[test]
+fn string_inharmonicity_moves_only_partials_above_the_first() {
+    const FS: f64 = 48_000.0;
+    let key = 27; // C3 = MIDI 48, three strings
+    let mut edits = StringEdits::default();
+    assert!(edits.set(48, 0, StringField::Inharmonicity, 2.0));
+
+    // the fitted curve: B of the key
+    let settings = Settings::default();
+    let plain = build(model(), FS, &settings, None, None, None);
+    let edited = build(model(), FS, &settings, None, None, Some(&edits));
+    let b = model()
+        .log10_b
+        .expect("the committed model fits log10_B")
+        .map(|log10_b| 10f64.powf(log10_b));
+
+    for (mode, i) in bank_modes(model(), &plain, key, FS) {
+        assert!(!plain.muted[i] && !edited.muted[i], "no mode of C3 mutes");
+        if mode.string_idx != 0 {
+            assert_eq!(edited.theta[i], plain.theta[i], "another string moved");
+            continue;
+        }
+        let moved = if mode.partial == 1 {
+            1.0
+        } else {
+            inharmonicity_ratio(b[key], 2.0, f64::from(mode.partial))
+        };
+        let ratio = freq_of(edited.theta[i], FS) / freq_of(plain.theta[i], FS);
+        assert!(
+            (ratio - moved).abs() <= 1e-9 * moved,
+            "partial {} moved by {ratio} instead of {moved}",
+            mode.partial
+        );
+    }
+    for k in 0..KEYS {
+        if k != key {
+            assert_untouched(&plain, &edited, k, "another key");
+        }
+    }
+
+    // without the fitted curve, B is inferred from f2 / (2 f1) of that string
+    let inferred = model_without_fitted_b();
+    let plain_wo = build(&inferred, FS, &settings, None, None, None);
+    let edited_wo = build(&inferred, FS, &settings, None, None, Some(&edits));
+    let partial = |string: u8, pol: u8, n: u16| {
+        inferred.keys[key]
+            .modes
+            .iter()
+            .find(|m| m.string_idx == string && m.pol_idx == pol && m.partial == n)
+            .map(|m| m.freq_hz)
+    };
+    let f1 = partial(0, 0, 1).expect("partial 1");
+    let f2 = partial(0, 0, 2).expect("partial 2");
+    let r2 = (f2 / (2.0 * f1)).powi(2);
+    assert!(1.0 < r2 && r2 < 4.0, "C3's first string has no B to infer");
+    let b_inferred = ((r2 - 1.0) / (4.0 - r2)).max(0.0);
+    assert!(b_inferred > 0.0, "the inferred B is zero");
+
+    for (mode, i) in bank_modes(&inferred, &plain_wo, key, FS) {
+        if mode.string_idx != 0 || mode.partial == 1 {
+            assert_eq!(edited_wo.theta[i], plain_wo.theta[i]);
+            continue;
+        }
+        let want = inharmonicity_ratio(b_inferred, 2.0, f64::from(mode.partial));
+        let ratio = freq_of(edited_wo.theta[i], FS) / freq_of(plain_wo.theta[i], FS);
+        // The polarisation the inference reads is not fixed by the specification; the two
+        // polarisations of the same string agree on B to 0.1 %, so does this check.
+        assert!(
+            (ratio - want).abs() <= 1e-3 * want,
+            "partial {} moved by {ratio} instead of {want}",
+            mode.partial
+        );
+    }
+}
+
+#[test]
+fn bridge_and_polarisation_coupling_scale_the_right_polarisations() {
+    const FS: f64 = 48_000.0;
+    let key = 39; // C4 = MIDI 60
+    let string = 2;
+    let settings = Settings::default();
+    let plain = build(model(), FS, &settings, None, None, None);
+
+    let mut bridge = StringEdits::default();
+    assert!(bridge.set(60, string, StringField::BridgeCoupling, 2.0));
+    let bridge_set = build(model(), FS, &settings, None, None, Some(&bridge));
+
+    let mut pol = StringEdits::default();
+    assert!(pol.set(60, string, StringField::PolarisationCoupling, 3.0));
+    let pol_set = build(model(), FS, &settings, None, None, Some(&pol));
+
+    let mut both = bridge.clone();
+    assert!(both.set(60, string, StringField::PolarisationCoupling, 3.0));
+    let both_set = build(model(), FS, &settings, None, None, Some(&both));
+
+    let mut seen = [0, 0];
+    for (mode, i) in bank_modes(model(), &plain, key, FS) {
+        seen[usize::from(mode.pol_idx == 1)] += 1;
+        let factors = if mode.pol_idx == 1 {
+            [2.0, 3.0, 6.0]
+        } else {
+            [2.0, 1.0, 2.0]
+        };
+        for (set, want) in [
+            (&bridge_set, factors[0]),
+            (&pol_set, factors[1]),
+            (&both_set, factors[2]),
+        ] {
+            assert_eq!(set.theta[i], plain.theta[i], "a coupling moved a frequency");
+            if mode.string_idx != string {
+                assert_eq!(set.gamma[i], plain.gamma[i], "another string changed");
+                continue;
+            }
+            let plain_gamma = f64::from(plain.gamma[i]);
+            let gamma = f64::from(set.gamma[i]);
+            if plain_gamma == 0.0 {
+                assert_eq!(gamma, 0.0);
+            } else {
+                assert!(
+                    (gamma / plain_gamma - want).abs() <= 1e-6 * want,
+                    "pol {}: gamma {} instead of {want} x {plain_gamma}",
+                    mode.pol_idx,
+                    gamma
+                );
+            }
+        }
+    }
+    assert!(seen[0] > 0 && seen[1] > 0, "C4 has no two polarisations");
+    for set in [&bridge_set, &pol_set, &both_set] {
+        for k in 0..KEYS {
+            if k != key {
+                assert_untouched(&plain, set, k, "another key");
+            }
+        }
+    }
+}
+
+#[test]
+fn extreme_edits_mute_in_place_and_keep_the_layout() {
+    // The committed model's highest mode is 18 kHz, so only a low rate brings modes near
+    // 0.49 fs, where a whole-semitone detune pushes them over.
+    const FS: f64 = 38_000.0;
+    let settings = Settings::default();
+    let plain = build(model(), FS, &settings, None, None, None);
+
+    let mut edits = StringEdits::default();
+    for midi in FIRST_MIDI..=108 {
+        for string in 0..MAX_STRINGS {
+            assert!(edits.set(midi, string as u8, StringField::Detune, 100.0));
+        }
+    }
+    let edited = build(model(), FS, &settings, None, None, Some(&edits));
+
+    // the layout does not move: same spans, same total, and a mode whose detuned frequency
+    // reaches 0.49 fs is muted in place, never a mode below it
+    assert_eq!(plain.spans, edited.spans);
+    assert_eq!(plain.n_modes, edited.n_modes);
+    assert_eq!(plain.total, edited.total);
+    let mut crossing = 0;
+    for k in 0..KEYS {
+        for (_mode, i) in bank_modes(model(), &plain, k, FS) {
+            assert!(!plain.muted[i], "a mode of the plain build is muted");
+            let hz = freq_of(plain.theta[i], FS);
+            if hz * 2f64.powf(100.0 / 1200.0) >= 0.49 * FS {
+                crossing += 1;
+                assert!(edited.muted[i], "a mode at {hz} Hz was not muted in place");
+                assert_eq!(edited.a_free[i], 0.0, "muted but not zeroed");
+                assert_eq!(edited.gamma[i], 0.0, "muted but not zeroed");
+                assert_eq!(edited.theta[i], 0.0, "muted but not zeroed");
+            } else {
+                assert!(!edited.muted[i], "a mode at {hz} Hz below the limit muted");
+            }
+        }
+    }
+    assert!(
+        crossing > 0,
+        "no mode crosses 0.49 fs; the test checks nothing"
+    );
+
+    // Inharmonicity alone mutes too: A3's top partials stretch past the limit.
+    let mut stretched = StringEdits::default();
+    for string in 0..MAX_STRINGS {
+        assert!(stretched.set(57, string as u8, StringField::Inharmonicity, 4.0));
+    }
+    let stretched_set = build(model(), FS, &settings, None, None, Some(&stretched));
+    assert_eq!(plain.spans, stretched_set.spans);
+    assert_eq!(plain.total, stretched_set.total);
+    let mut stretched_muted = 0;
+    for (mode, i) in bank_modes(model(), &plain, 36, FS) {
+        // A3 = MIDI 57, key 36; the first partial never mutes
+        if mode.partial > 1 && stretched_set.muted[i] {
+            assert!(!plain.muted[i]);
+            assert_eq!(stretched_set.a_free[i], 0.0);
+            assert_eq!(stretched_set.gamma[i], 0.0);
+            stretched_muted += 1;
+        }
+    }
+    assert!(stretched_muted > 0, "inharmonicity muted nothing of A3");
+    for k in 0..KEYS {
+        if k != 36 {
+            assert_untouched(&plain, &stretched_set, k, "another key");
+        }
+    }
+}
+
+#[test]
+fn coefficients_stay_contractive_under_extreme_string_edits() {
+    let mut edits = StringEdits::default();
+    for midi in FIRST_MIDI..=108 {
+        for string in 0..MAX_STRINGS {
+            for field in StringField::ALL {
+                let value = if field == StringField::Detune {
+                    100.0
+                } else {
+                    4.0
+                };
+                assert!(edits.set(midi, string as u8, field, value));
+            }
+        }
+    }
+    for settings in [
+        Settings::default(),
+        Settings {
+            sustain: 4.0,
+            release: 4.0,
+            ..Settings::default()
+        },
+    ] {
+        let set = build(model(), 44_100.0, &settings, None, None, Some(&edits));
+        for i in 0..set.total {
+            let free = 1.0 + 2.0 * f64::from(set.a_free[i])
+                - f64::from(set.two_theta[i]) * f64::from(set.b_free[i]);
+            assert!(free <= 1.0, "free mode {i}: determinant {free}");
+            let damped = 1.0 + 2.0 * f64::from(set.a_damped[i])
+                - f64::from(set.two_theta[i]) * f64::from(set.b_damped[i]);
+            assert!(damped <= 1.0, "damped mode {i}: determinant {damped}");
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------------------
+// The engine
+// -----------------------------------------------------------------------------------------
+
+/// Strings and soundboard only: no knock and no mechanical noises.
+fn string_model() -> PhysicalModelData {
+    let mut m = model().clone();
+    m.attack = None;
+    m.noises = None;
+    m
+}
+
+fn string_engine(rate: f64) -> PianoEngine {
+    let mut e = PianoEngine::from_physical(string_model());
+    e.prepare(rate, 512);
+    e
+}
+
+/// A string engine activated at the settings `setup` requests (applied during `activate`).
+fn configured(rate: f64, setup: impl FnOnce(&SettingsRequests)) -> PianoEngine {
+    let requests = Arc::new(SettingsRequests::default());
+    setup(&requests);
+    let mut e = string_engine(rate);
+    e.activate(rate, requests).expect("activate");
+    e
+}
+
+fn note_on(key: u8, midi_velocity: f32) -> Event {
+    Event::NoteOn {
+        key,
+        velocity: midi_velocity / 127.0,
+    }
+}
+
+fn samples(rate: f64, seconds: f64) -> usize {
+    (rate * seconds).round() as usize
+}
+
+/// Renders `len` samples in blocks of `block`, applying events at their samples; everything
+/// on the "audio thread" runs with allocation forbidden.
+fn render_with(
+    e: &mut PianoEngine,
+    block: usize,
+    len: usize,
+    events: &[(usize, Event)],
+    segmented: bool,
+) -> Stereo {
+    let (mut left, mut right) = (vec![0.0; len], vec![0.0; len]);
+    let mut next = 0;
+    let mut pos = 0;
+    while pos < len {
+        let end = (pos + block).min(len);
+        let mut start = pos;
+        assert_no_alloc(|| {
+            if segmented {
+                e.begin_block();
+            }
+            while next < events.len() && events[next].0 < end {
+                let at = events[next].0.max(start);
+                if segmented {
+                    e.render_segment(&mut left[start..at], &mut right[start..at]);
+                } else {
+                    e.render(&mut left[start..at], &mut right[start..at]);
+                }
+                e.event(events[next].1);
+                start = at;
+                next += 1;
+            }
+            if segmented {
+                e.render_segment(&mut left[start..end], &mut right[start..end]);
+            } else {
+                e.render(&mut left[start..end], &mut right[start..end]);
+            }
+        });
+        pos = end;
+    }
+    [left, right]
+}
+
+fn render(e: &mut PianoEngine, len: usize, events: &[(usize, Event)]) -> Stereo {
+    render_with(e, 256, len, events, false)
+}
+
+fn peak(x: &Stereo) -> f32 {
+    x.iter().flatten().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+fn assert_finite(x: &Stereo, what: &str) {
+    assert!(
+        x.iter().flatten().all(|v| v.is_finite()),
+        "{what}: non-finite sample"
+    );
+}
+
+fn difference(a: &Stereo, b: &Stereo) -> Stereo {
+    [0, 1].map(|c| a[c].iter().zip(&b[c]).map(|(x, y)| x - y).collect())
+}
+
+fn rel_error(got: &Stereo, want: &Stereo) -> f32 {
+    assert_eq!(got[0].len(), want[0].len());
+    let pk = peak(want);
+    assert!(pk > 0.0, "reference is silent");
+    peak(&difference(got, want)) / pk
+}
+
+fn assert_close(got: &Stereo, want: &Stereo, tolerance: f32, what: &str) {
+    assert_finite(got, what);
+    let err = rel_error(got, want);
+    assert!(
+        err <= tolerance,
+        "{what}: relative error {err:e} > {tolerance:e}"
+    );
+}
+
+fn max_step(x: &Stereo) -> f32 {
+    x.iter()
+        .flat_map(|ch| ch.windows(2).map(|w| (w[1] - w[0]).abs()))
+        .fold(0.0, f32::max)
+}
+
+/// Every field of every string of every key at its extreme: the worst the inspector can do.
+fn extreme_string_edits() -> StringEdits {
+    let mut edits = StringEdits::default();
+    for midi in FIRST_MIDI..=108 {
+        for string in 0..MAX_STRINGS {
+            for field in StringField::ALL {
+                let value = if field == StringField::Detune {
+                    100.0
+                } else {
+                    4.0
+                };
+                assert!(edits.set(midi, string as u8, field, value));
+            }
+        }
+    }
+    edits
+}
+
+#[test]
+fn live_string_edits_apply_while_ringing() {
+    const BLOCK: usize = 96; // 2 ms
+    let start = |requests: &Arc<SettingsRequests>| {
+        let mut e = string_engine(RATE);
+        e.activate(RATE, requests.clone()).expect("activate");
+        render_with(
+            &mut e,
+            BLOCK,
+            4800,
+            &[(0, note_on(60, 90.0)), (0, note_on(64, 80.0))],
+            true,
+        );
+        e
+    };
+    let requests = Arc::new(SettingsRequests::default());
+    let mut e = start(&requests);
+    let mut reference = start(&Arc::new(SettingsRequests::default()));
+    let before = render_with(&mut e, BLOCK, 960, &[], true);
+    let same = render_with(&mut reference, BLOCK, 960, &[], true);
+    assert_close(&before, &same, 1e-4, "before the string edits");
+
+    let mut edits = StringEdits::default();
+    assert!(edits.set(60, 1, StringField::Detune, 30.0));
+    assert!(edits.set(64, 0, StringField::Sustain, 2.0));
+    requests.set_string_edits(&edits);
+
+    // the swap becomes audible within the worker's latency bound
+    let began = Instant::now();
+    let mut heard: Stereo = [before[0].clone(), before[1].clone()];
+    loop {
+        assert!(
+            began.elapsed() < Duration::from_secs(1),
+            "the string edits were never applied"
+        );
+        sleep(Duration::from_millis(2));
+        let got = render_with(&mut e, BLOCK, BLOCK, &[], true);
+        let old = render_with(&mut reference, BLOCK, BLOCK, &[], true);
+        for channel in 0..2 {
+            heard[channel].extend_from_slice(&got[channel]);
+        }
+        if peak(&difference(&got, &old)) > 1e-4 * peak(&before) {
+            break;
+        }
+    }
+    let after = render_with(&mut e, BLOCK, 2400, &[], true);
+    for channel in 0..2 {
+        heard[channel].extend_from_slice(&after[channel]);
+    }
+    assert_finite(&heard, "live string edits");
+    assert!(
+        max_step(&heard) <= 2.0 * max_step(&before),
+        "a click at the swap"
+    );
+    assert!(peak(&after) > 0.0, "the ringing chord was lost");
+}
+
+#[test]
+fn all_88_keys_with_extreme_string_edits_stay_bounded() {
+    let single = peak(&render(
+        &mut string_engine(RATE),
+        samples(RATE, 0.1),
+        &[(0, note_on(60, 127.0))],
+    ));
+    let mut forte = vec![(0, Event::Sustain(1.0))];
+    forte.extend((0..KEYS).map(|k| (0, note_on(FIRST_MIDI + k as u8, 127.0))));
+    for rate in [44_100.0, RATE] {
+        let mut e = configured(rate, |r| {
+            r.set_sustain(4.0);
+            r.set_release(4.0);
+            r.set_string_edits(&extreme_string_edits());
+        });
+        let out = render(&mut e, samples(rate, 0.8), &forte);
+        assert_finite(&out, "88 keys with extreme string edits");
+        assert!(peak(&out) > 0.0, "silent at {rate}");
+        assert!(
+            peak(&out) < 200.0 * single,
+            "{rate}: peak {} against a single note {single}",
+            peak(&out)
+        );
+    }
 }

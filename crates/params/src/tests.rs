@@ -1,5 +1,13 @@
 use super::*;
 
+pub(super) const EDIT_LIMITS: EditLimits = EditLimits {
+    first_note: 21,
+    last_note: 108,
+    strings_per_note: 3,
+    note_records: 88 * 16,
+    string_records: 88 * 3 * 16,
+};
+
 const GAIN: ParamDesc = ParamDesc {
     id: 1,
     name: "Gain",
@@ -351,11 +359,11 @@ fn state_is_keyed_and_legacy_loads_by_explicit_ids() {
         [-12.5f32, 2.0, 450.0].map(f32::to_le_bytes).concat(),
     ]
     .concat();
-    assert!(store.load_state(&v2, LEGACY));
+    assert!(store.load_state(EDIT_LIMITS, &v2, LEGACY));
     store.cell(0).unwrap().set_from_gui(-13.0);
     let v4 = store.save_state();
     assert_eq!(&v4[..3], &[4, 2, 0]);
-    assert!(reordered.load_state(&v4, LEGACY));
+    assert!(reordered.load_state(EDIT_LIMITS, &v4, LEGACY));
     let values = || {
         reordered
             .cells()
@@ -366,9 +374,9 @@ fn state_is_keyed_and_legacy_loads_by_explicit_ids() {
     assert_eq!(values(), [450.0, -13.0, 2.0]);
 
     let v1 = [vec![1], (-12.5f32).to_le_bytes().to_vec()].concat();
-    assert!(reordered.load_state(&v1, LEGACY));
+    assert!(reordered.load_state(EDIT_LIMITS, &v1, LEGACY));
     assert_eq!(values(), [440.0, -12.5, 1.0]);
-    assert!(reordered.load_state(&v2, LEGACY));
+    assert!(reordered.load_state(EDIT_LIMITS, &v2, LEGACY));
     assert_eq!(values(), [450.0, -12.5, 2.0]);
 
     let mut v3 = vec![3, 3, 0];
@@ -376,7 +384,7 @@ fn state_is_keyed_and_legacy_loads_by_explicit_ids() {
         v3.extend(id.to_le_bytes());
         v3.extend(value.to_le_bytes());
     }
-    assert!(reordered.load_state(&v3, LEGACY));
+    assert!(reordered.load_state(EDIT_LIMITS, &v3, LEGACY));
     assert_eq!(values(), [440.0, -60.0, 1.0]);
 
     let mut oversized = vec![3, 1, 4]; // 1025 records
@@ -392,7 +400,7 @@ fn state_is_keyed_and_legacy_loads_by_explicit_ids() {
         &[&v3[..], &[0]].concat(),
         &oversized,
     ] {
-        assert!(!reordered.load_state(invalid, LEGACY));
+        assert!(!reordered.load_state(EDIT_LIMITS, invalid, LEGACY));
         assert_eq!(values(), [440.0, -60.0, 1.0]);
     }
 }
@@ -426,14 +434,20 @@ fn sectioned(sections: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
 #[test]
 fn state_v4_round_trips_and_skips_unknown_sections() {
     let expected = snapshot();
-    let bytes = expected.to_state().unwrap();
+    let bytes = expected.to_state(EDIT_LIMITS).unwrap();
     assert_eq!(&bytes[..11], b"\x04\x03\x00PARM\x12\x00\x00\x00");
-    assert_eq!(Snapshot::from_state(&bytes, LEGACY), Some(expected.clone()));
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY),
+        Some(expected.clone())
+    );
 
     let mut with_unknown = sectioned(&[(b"TEST", b"future data")]);
     with_unknown[1] = 4;
     with_unknown.extend(&bytes[3..]);
-    assert_eq!(Snapshot::from_state(&with_unknown, LEGACY), Some(expected));
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, &with_unknown, LEGACY),
+        Some(expected)
+    );
 }
 
 #[test]
@@ -447,12 +461,15 @@ fn editor_theme_round_trips_and_unknown_or_legacy_states_use_system() {
             editor_size: None,
             ..snapshot()
         };
-        let bytes = expected.to_state().unwrap();
+        let bytes = expected.to_state(EDIT_LIMITS).unwrap();
         assert_eq!(
             &bytes[bytes.len() - 10..],
             &[b'E', b'D', b'I', b'T', 2, 0, 0, 0, 1, byte as u8]
         );
-        assert_eq!(Snapshot::from_state(&bytes, LEGACY), Some(expected));
+        assert_eq!(
+            Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY),
+            Some(expected)
+        );
     }
     let old_v4 = sectioned(&[(b"PARM", &[0, 0])]);
     let v1 = [vec![1], vec![0; 4]].concat();
@@ -460,14 +477,18 @@ fn editor_theme_round_trips_and_unknown_or_legacy_states_use_system() {
     let v3 = vec![3, 0, 0];
     for bytes in [&v1, &v2, &v3, &old_v4] {
         assert_eq!(
-            Snapshot::from_state(bytes, LEGACY).unwrap().theme,
+            Snapshot::from_state(EDIT_LIMITS, bytes, LEGACY)
+                .unwrap()
+                .theme,
             Theme::System
         );
     }
     for payload in [&[1, 255][..], &[2, 2], &[]] {
         let bytes = sectioned(&[(b"EDIT", payload), (b"PARM", &[0, 0])]);
         assert_eq!(
-            Snapshot::from_state(&bytes, LEGACY).unwrap().theme,
+            Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY)
+                .unwrap()
+                .theme,
             Theme::System
         );
     }
@@ -480,24 +501,27 @@ fn editor_size_round_trips_in_edit_v2_and_v1_has_none() {
         editor_size: Some([1100, 600]),
         ..snapshot()
     };
-    let bytes = expected.to_state().unwrap();
+    let bytes = expected.to_state(EDIT_LIMITS).unwrap();
     assert_eq!(
         &bytes[bytes.len() - 14..],
         &[
             b'E', b'D', b'I', b'T', 6, 0, 0, 0, 2, 2, 0x4c, 0x04, 0x58, 0x02
         ]
     );
-    assert_eq!(Snapshot::from_state(&bytes, LEGACY), Some(expected));
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY),
+        Some(expected)
+    );
 
     // Without a size the section stays v1, which older builds read.
     let v1 = sectioned(&[(b"EDIT", &[1, 1]), (b"PARM", &[0, 0])]);
-    let loaded = Snapshot::from_state(&v1, LEGACY).unwrap();
+    let loaded = Snapshot::from_state(EDIT_LIMITS, &v1, LEGACY).unwrap();
     assert_eq!((loaded.theme, loaded.editor_size), (Theme::Light, None));
 
     // A malformed v2 section is ignored as a whole, like an unknown v1 payload.
     for payload in [&[2, 1, 0, 4][..], &[2, 1, 0, 4, 0, 2, 0]] {
         let bytes = sectioned(&[(b"EDIT", payload), (b"PARM", &[0, 0])]);
-        let loaded = Snapshot::from_state(&bytes, LEGACY).unwrap();
+        let loaded = Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY).unwrap();
         assert_eq!((loaded.theme, loaded.editor_size), (Theme::System, None));
     }
 }
@@ -524,7 +548,7 @@ fn malformed_v4_preserves_pending_values_and_state() {
         sectioned(&[(b"PARM", &[0, 0]), (b"MODL", &[1, 0, 255, 0, 0])]),
     ];
     for bytes in invalid {
-        assert!(!store.load_state(&bytes, LEGACY));
+        assert!(!store.load_state(EDIT_LIMITS, &bytes, LEGACY));
         assert_eq!(store.save_state(), initial);
         assert!(store.needs_gui_flush());
         assert_eq!(store.cells()[0].applied_value(), GAIN.default);
@@ -553,18 +577,36 @@ fn preset_round_trips_metadata_identity_and_parameter_comments() {
         description: "Line 1\nLine 2".into(),
     };
     let text = expected
-        .to_preset(&meta, TABLE, ParamTable::new(&[]), ParamTable::new(&[]))
+        .to_preset(
+            EDIT_LIMITS,
+            &meta,
+            TABLE,
+            ParamTable::new(&[]),
+            ParamTable::new(&[]),
+        )
         .unwrap();
     assert!(text.contains("\"1\" = -6.0 # Gain"), "{text}");
     assert!(text.contains("\"3\" = 415.0 # A4"), "{text}");
     assert_eq!(
-        Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[])).unwrap(),
+        Snapshot::from_preset(
+            EDIT_LIMITS,
+            &text,
+            ParamTable::new(&[]),
+            ParamTable::new(&[])
+        )
+        .unwrap(),
         (expected.clone(), meta.clone())
     );
     expected.theme = Theme::Dark;
     assert_eq!(
         expected
-            .to_preset(&meta, TABLE, ParamTable::new(&[]), ParamTable::new(&[]))
+            .to_preset(
+                EDIT_LIMITS,
+                &meta,
+                TABLE,
+                ParamTable::new(&[]),
+                ParamTable::new(&[])
+            )
             .unwrap(),
         text
     );
@@ -575,8 +617,13 @@ fn preset_load_tolerates_unknown_ids_and_keys_and_defaults_non_finite_values() {
     let text = format!(
         "{PRESET_HEADER}\n[params]\n\"1\" = nan\n\"2\" = +inf\n\"3\" = -inf\n\"999\" = 4\nfuture = true"
     );
-    let (preset, _) =
-        Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[])).unwrap();
+    let (preset, _) = Snapshot::from_preset(
+        EDIT_LIMITS,
+        &text,
+        ParamTable::new(&[]),
+        ParamTable::new(&[]),
+    )
+    .unwrap();
     let store = ParamStore::new(TABLE);
     for (cell, value) in store.cells().iter().zip([-10.0, 2.0, 450.0]) {
         cell.set_from_gui(value);
@@ -591,14 +638,28 @@ fn preset_load_tolerates_unknown_ids_and_keys_and_defaults_non_finite_values() {
 #[test]
 fn preset_rejects_wrong_format_newer_version_and_excess_bytes() {
     let good = format!("{PRESET_HEADER}\n[params]\n\"1\" = -6.0");
-    assert!(Snapshot::from_preset(&good, ParamTable::new(&[]), ParamTable::new(&[])).is_ok());
+    assert!(
+        Snapshot::from_preset(
+            EDIT_LIMITS,
+            &good,
+            ParamTable::new(&[]),
+            ParamTable::new(&[])
+        )
+        .is_ok()
+    );
     for invalid in [
         good.replace("instruments-piano-preset", "other"),
         good.replace("format_version = 1", "format_version = 2"),
         format!("{good}\n#{}", "a".repeat(64 * 1024)),
     ] {
         assert!(
-            Snapshot::from_preset(&invalid, ParamTable::new(&[]), ParamTable::new(&[])).is_err()
+            Snapshot::from_preset(
+                EDIT_LIMITS,
+                &invalid,
+                ParamTable::new(&[]),
+                ParamTable::new(&[])
+            )
+            .is_err()
         );
     }
 }
@@ -610,9 +671,13 @@ fn preset_tolerates_non_numeric_values() {
         let text = format!(
             "{PRESET_HEADER}\n[params]\n\"999\" = {value}\n\"1\" = -6.0\n\"3\" = {value}\n"
         );
-        let (snapshot, _) =
-            Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[]))
-                .expect("non-numeric values are tolerated");
+        let (snapshot, _) = Snapshot::from_preset(
+            EDIT_LIMITS,
+            &text,
+            ParamTable::new(&[]),
+            ParamTable::new(&[]),
+        )
+        .expect("non-numeric values are tolerated");
         let store = ParamStore::new(TABLE);
         store.apply_snapshot(&snapshot);
         assert_eq!(store.cell(0).unwrap().value(), -6.0);
@@ -654,7 +719,7 @@ fn stepped_parameters_round_on_every_write() {
         notes: Vec::new(),
         strings: Vec::new(),
     };
-    assert!(store.load_state(&snapshot.to_state().unwrap(), &[]));
+    assert!(store.load_state(EDIT_LIMITS, &snapshot.to_state(EDIT_LIMITS).unwrap(), &[]));
     assert_eq!(cell.value(), 1.0);
 
     let preset = r#"
@@ -667,8 +732,13 @@ description = "Stepped input test."
 [params]
 "8" = 1.6
 "#;
-    let (snapshot, _) =
-        Snapshot::from_preset(preset, ParamTable::new(&[]), ParamTable::new(&[])).unwrap();
+    let (snapshot, _) = Snapshot::from_preset(
+        EDIT_LIMITS,
+        preset,
+        ParamTable::new(&[]),
+        ParamTable::new(&[]),
+    )
+    .unwrap();
     store.apply_snapshot(&snapshot);
     assert_eq!(cell.value(), 2.0);
 }
@@ -732,13 +802,23 @@ fn scala_tuning_round_trips_through_state_and_old_states_have_none() {
             tuning: Some(files),
             ..snapshot()
         };
-        let bytes = expected.to_state().unwrap();
-        assert_eq!(Snapshot::from_state(&bytes, LEGACY), Some(expected));
+        let bytes = expected.to_state(EDIT_LIMITS).unwrap();
+        assert_eq!(
+            Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY),
+            Some(expected)
+        );
     }
-    let without = snapshot().to_state().unwrap();
-    assert_eq!(Snapshot::from_state(&without, LEGACY).unwrap().tuning, None);
+    let without = snapshot().to_state(EDIT_LIMITS).unwrap();
     assert_eq!(
-        Snapshot::from_state(&[3, 0, 0], LEGACY).unwrap().tuning,
+        Snapshot::from_state(EDIT_LIMITS, &without, LEGACY)
+            .unwrap()
+            .tuning,
+        None
+    );
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, &[3, 0, 0], LEGACY)
+            .unwrap()
+            .tuning,
         None
     );
 }
@@ -756,7 +836,12 @@ fn malformed_or_oversized_scala_sections_are_refused() {
     };
     let good = body(1, [b"a.scl", b"x\n1\n2/1\n", b"", b""], b"");
     assert!(
-        Snapshot::from_state(&sectioned(&[(b"PARM", &[0, 0]), (b"SCAL", &good)]), LEGACY).is_some()
+        Snapshot::from_state(
+            EDIT_LIMITS,
+            &sectioned(&[(b"PARM", &[0, 0]), (b"SCAL", &good)]),
+            LEGACY
+        )
+        .is_some()
     );
     let big = vec![b'!'; TuningFiles::MAX_FILE_BYTES + 1];
     for bad in [
@@ -767,7 +852,7 @@ fn malformed_or_oversized_scala_sections_are_refused() {
         good[..good.len() - 1].to_vec(),                    // truncated
     ] {
         let bytes = sectioned(&[(b"PARM", &[0, 0]), (b"SCAL", &bad)]);
-        assert_eq!(Snapshot::from_state(&bytes, LEGACY), None);
+        assert_eq!(Snapshot::from_state(EDIT_LIMITS, &bytes, LEGACY), None);
     }
     let oversized = Snapshot {
         tuning: Some(TuningFiles {
@@ -776,7 +861,7 @@ fn malformed_or_oversized_scala_sections_are_refused() {
         }),
         ..snapshot()
     };
-    assert_eq!(oversized.to_state(), None);
+    assert_eq!(oversized.to_state(EDIT_LIMITS), None);
 }
 
 #[test]
@@ -791,11 +876,22 @@ fn presets_carry_the_scala_tuning() {
         ..snapshot()
     };
     let text = expected
-        .to_preset(&metadata, TABLE, ParamTable::new(&[]), ParamTable::new(&[]))
+        .to_preset(
+            EDIT_LIMITS,
+            &metadata,
+            TABLE,
+            ParamTable::new(&[]),
+            ParamTable::new(&[]),
+        )
         .unwrap();
     assert!(text.contains("[tuning]"), "{text}");
-    let (loaded, _) =
-        Snapshot::from_preset(&text, ParamTable::new(&[]), ParamTable::new(&[])).unwrap();
+    let (loaded, _) = Snapshot::from_preset(
+        EDIT_LIMITS,
+        &text,
+        ParamTable::new(&[]),
+        ParamTable::new(&[]),
+    )
+    .unwrap();
     assert_eq!(loaded.tuning, expected.tuning);
 
     let oversized = format!(
@@ -803,7 +899,12 @@ fn presets_carry_the_scala_tuning() {
         "!".repeat(TuningFiles::MAX_FILE_BYTES + 1)
     );
     assert!(matches!(
-        Snapshot::from_preset(&oversized, ParamTable::new(&[]), ParamTable::new(&[])),
+        Snapshot::from_preset(
+            EDIT_LIMITS,
+            &oversized,
+            ParamTable::new(&[]),
+            ParamTable::new(&[])
+        ),
         Err(PresetError::TuningTooLarge)
     ));
 }
@@ -865,11 +966,14 @@ fn noted() -> Snapshot {
 
 #[test]
 fn note_edits_round_trip_in_state_and_no_edits_write_no_section() {
-    let plain = snapshot().to_state().unwrap();
+    let plain = snapshot().to_state(EDIT_LIMITS).unwrap();
     assert!(!plain.windows(4).any(|w| w == b"NOTE"));
-    let bytes = noted().to_state().unwrap();
+    let bytes = noted().to_state(EDIT_LIMITS).unwrap();
     assert!(bytes.windows(4).any(|w| w == b"NOTE"));
-    assert_eq!(Snapshot::from_state(&bytes, &[]).unwrap(), noted());
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, &bytes, &[]).unwrap(),
+        noted()
+    );
 }
 
 fn note_section(payload: &[u8]) -> Vec<u8> {
@@ -891,7 +995,7 @@ fn malformed_note_sections_are_refused_and_later_versions_skipped() {
     one.push(60);
     one.extend(1u16.to_le_bytes());
     one.extend(3.0f32.to_le_bytes());
-    let loaded = Snapshot::from_state(&note_section(&one), &[]).unwrap();
+    let loaded = Snapshot::from_state(EDIT_LIMITS, &note_section(&one), &[]).unwrap();
     assert_eq!(
         loaded.notes,
         [NoteRecord {
@@ -901,19 +1005,19 @@ fn malformed_note_sections_are_refused_and_later_versions_skipped() {
         }]
     );
     // truncated record, count past the records, count over the cap
-    assert!(Snapshot::from_state(&note_section(&one[..one.len() - 1]), &[]).is_none());
+    assert!(Snapshot::from_state(EDIT_LIMITS, &note_section(&one[..one.len() - 1]), &[]).is_none());
     let mut long = one.clone();
     long[1..3].copy_from_slice(&2u16.to_le_bytes());
-    assert!(Snapshot::from_state(&note_section(&long), &[]).is_none());
+    assert!(Snapshot::from_state(EDIT_LIMITS, &note_section(&long), &[]).is_none());
     let mut over = vec![1];
     over.extend(((88 * 16 + 1) as u16).to_le_bytes());
     over.extend(vec![0; (88 * 16 + 1) * 7]);
-    assert!(Snapshot::from_state(&note_section(&over), &[]).is_none());
-    assert!(Snapshot::from_state(&note_section(&[]), &[]).is_none());
+    assert!(Snapshot::from_state(EDIT_LIMITS, &note_section(&over), &[]).is_none());
+    assert!(Snapshot::from_state(EDIT_LIMITS, &note_section(&[]), &[]).is_none());
     // a later version is skipped, the rest of the state loads
     let mut later = one.clone();
     later[0] = 2;
-    let loaded = Snapshot::from_state(&note_section(&later), &[]).unwrap();
+    let loaded = Snapshot::from_state(EDIT_LIMITS, &note_section(&later), &[]).unwrap();
     assert!(loaded.notes.is_empty());
     // too many records to write
     let many = Snapshot {
@@ -927,7 +1031,7 @@ fn malformed_note_sections_are_refused_and_later_versions_skipped() {
         ],
         ..snapshot()
     };
-    assert_eq!(many.to_state(), None);
+    assert_eq!(many.to_state(EDIT_LIMITS), None);
 }
 
 #[test]
@@ -938,7 +1042,7 @@ fn presets_carry_note_edits_by_name_and_number() {
         description: "".into(),
     };
     let text = noted()
-        .to_preset(&metadata, TABLE, FIELDS, ParamTable::new(&[]))
+        .to_preset(EDIT_LIMITS, &metadata, TABLE, FIELDS, ParamTable::new(&[]))
         .unwrap();
     assert!(
         text.contains("[notes.C4]\ntune = 3.5 # Tune (cents)\nhammer_contact = 1.25"),
@@ -946,7 +1050,8 @@ fn presets_carry_note_edits_by_name_and_number() {
     );
     assert!(text.contains("[notes.\"C#4\"]"), "{text}");
     assert!(text.contains("[notes.C8]\n\"9\" = 0.5"), "{text}");
-    let (loaded, _) = Snapshot::from_preset(&text, FIELDS, ParamTable::new(&[])).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(EDIT_LIMITS, &text, FIELDS, ParamTable::new(&[])).unwrap();
     assert_eq!(loaded.notes, noted().notes);
 
     let by_number = r#"
@@ -967,7 +1072,8 @@ loudness = 1.0
 tune = "x"
 [notes.B0]
 "#;
-    let (loaded, _) = Snapshot::from_preset(by_number, FIELDS, ParamTable::new(&[])).unwrap();
+    let (loaded, _) =
+        Snapshot::from_preset(EDIT_LIMITS, by_number, FIELDS, ParamTable::new(&[])).unwrap();
     let got: Vec<_> = loaded
         .notes
         .iter()
@@ -994,8 +1100,9 @@ tune = "x"
     );
     // a preset without [notes] has none
     let (plain, _) = Snapshot::from_preset(
+        EDIT_LIMITS,
         &snapshot()
-            .to_preset(&metadata, TABLE, FIELDS, ParamTable::new(&[]))
+            .to_preset(EDIT_LIMITS, &metadata, TABLE, FIELDS, ParamTable::new(&[]))
             .unwrap(),
         FIELDS,
         ParamTable::new(&[]),
@@ -1006,14 +1113,14 @@ tune = "x"
 
 #[test]
 fn note_names_and_numbers_parse_within_the_keyboard() {
-    assert_eq!(parse_note("C4"), Some(60));
-    assert_eq!(parse_note("c#4"), Some(61));
-    assert_eq!(parse_note("Db4"), Some(61));
-    assert_eq!(parse_note("A0"), Some(21));
-    assert_eq!(parse_note("C8"), Some(108));
-    assert_eq!(parse_note(" 64 "), Some(64));
+    assert_eq!(parse_note("C4", EDIT_LIMITS.notes()), Some(60));
+    assert_eq!(parse_note("c#4", EDIT_LIMITS.notes()), Some(61));
+    assert_eq!(parse_note("Db4", EDIT_LIMITS.notes()), Some(61));
+    assert_eq!(parse_note("A0", EDIT_LIMITS.notes()), Some(21));
+    assert_eq!(parse_note("C8", EDIT_LIMITS.notes()), Some(108));
+    assert_eq!(parse_note(" 64 ", EDIT_LIMITS.notes()), Some(64));
     for bad in ["", "H4", "C", "Ab0", "C#8", "20", "109", "C4x", "-1"] {
-        assert_eq!(parse_note(bad), None, "{bad}");
+        assert_eq!(parse_note(bad, EDIT_LIMITS.notes()), None, "{bad}");
     }
     assert_eq!(note_name(61), "C#4");
     assert_eq!(note_name(21), "A0");

@@ -1251,7 +1251,6 @@ version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
  "instruments-dsp",
- "instruments-model-format",
  "instruments-piano",
  "midly",
 ]
@@ -1261,10 +1260,7 @@ name = "instruments-dsp"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
- "instruments-model-format",
- "instruments-tuning",
  "pulp",
- "rtrb",
 ]
 
 [[package]]
@@ -1289,6 +1285,22 @@ name = "instruments-piano"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "instruments-dsp",
+ "instruments-model-format",
+ "instruments-params",
+ "instruments-tuning",
+ "pulp",
+ "rtrb",
+ "safetensors",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "instruments-plugin"
+version = "0.1.0"
+dependencies = [
+ "assert_no_alloc",
  "baseview",
  "clack-extensions",
  "clack-host",
@@ -1297,21 +1309,10 @@ dependencies = [
  "egui",
  "egui-baseview",
  "instruments-dsp",
- "instruments-model-format",
  "instruments-params",
- "instruments-piano-core",
+ "instruments-piano",
  "instruments-tuning",
  "x11rb",
-]
-
-[[package]]
-name = "instruments-piano-core"
-version = "0.1.0"
-dependencies = [
- "instruments-dsp",
- "instruments-model-format",
- "instruments-params",
- "instruments-tuning",
 ]
 
 [[package]]
@@ -1322,9 +1323,8 @@ dependencies = [
  "assert_no_alloc",
  "cpal",
  "instruments-dsp",
- "instruments-model-format",
  "instruments-params",
- "instruments-piano-core",
+ "instruments-piano",
  "instruments-tuning",
  "libc",
  "midir",

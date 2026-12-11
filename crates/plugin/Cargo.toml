@@ -1,0 +1,32 @@
+[package]
+name = "instruments-plugin"
+description = "Instruments Piano: CLAP plugin playing the modal piano engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+instruments-piano.workspace = true
+instruments-dsp = { workspace = true }
+instruments-params = { workspace = true }
+instruments-tuning = { workspace = true }
+clack-plugin = { workspace = true }
+clack-extensions = { workspace = true }
+egui-baseview = { workspace = true }
+egui = { workspace = true }
+baseview = { workspace = true }
+
+[dev-dependencies]
+assert_no_alloc = { workspace = true }
+clack-host = { workspace = true }
+clack-extensions = { workspace = true, features = ["clack-host"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = { workspace = true }
+
+[target.'cfg(not(all(unix, not(target_os = "macos"))))'.dependencies]
+dark-light = { workspace = true }

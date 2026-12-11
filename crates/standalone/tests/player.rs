@@ -1,6 +1,7 @@
 use assert_no_alloc::assert_no_alloc;
-use instruments_dsp::{Event, PianoEngine, Processor};
-use instruments_piano_core::{
+use instruments_dsp::{Event, Processor};
+use instruments_piano::PianoEngine;
+use instruments_piano::{
     model::model,
     params::{HARDEST_TOUCH, MTS, SharedParams, VELOCITY_CURVE},
 };

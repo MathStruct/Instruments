@@ -1,4 +1,4 @@
-//! Offline demo renders (T-040): MIDI files played through `instruments_dsp::PianoEngine` with
+//! Offline demo renders (T-040): MIDI files played through `instruments_piano::PianoEngine` with
 //! the model the plugin compiles in, as a host would (48 kHz, 64-sample blocks), written as WAV.
 //!
 //! * [`midi`] reads standard MIDI files into engine events at sample offsets;
