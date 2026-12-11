@@ -12,6 +12,8 @@ title: "Status — handover: what was last done and what comes next"
 
 **Maintainer:** D1–D7 on the task page were built without your confirmation; say if one is wrong. **The Pi is not measured**: run `pi_passage --sweep` there (command on the task page).
 
+**[[t-069-pipe-organ-series|T-069]] done** (docs only, maintainer's request): the pipe organ's explanatory series, [[pipe-organ-00-overview|Pipe organ 00]]–14 in `docs/pipe-organ/`; planning material for T-033 (questions for the organ spec on page 00, no organ data chosen, costs estimated). No follow-up until T-033 starts.
+
 ## Next task
 
 **T-026** (standalone app, `cpal`/`midir`; unlocks T-028's Pi audio and T-055 part B). Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`.
