@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+    branches: [release-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - if: github.ref_type == 'tag'
+        run: cargo xtask check-tag "$GITHUB_REF_NAME"
+      - run: cargo install cargo-about --version 0.9.0 --features cli --locked
+      - run: cargo about generate --workspace --locked --fail -c release/about.toml release/about.hbs -o THIRD-PARTY-LICENSES.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: licenses
+          path: THIRD-PARTY-LICENSES.txt
+          if-no-files-found: error
+
+  build:
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+          - platform: linux-aarch64
+            runner: ubuntu-22.04-arm
+          - platform: windows-x86_64
+            runner: windows-latest
+          - platform: macos-universal
+            runner: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: actions/download-artifact@v4
+        with:
+          name: licenses
+      - name: Package
+        env:
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: cargo xtask package --third-party THIRD-PARTY-LICENSES.txt
+      - name: Install clap-validator
+        working-directory: ${{ runner.temp }}
+        run: |
+          cargo +stable install --locked --git https://github.com/free-audio/clap-validator \
+            --rev 55f0ff0ec38a0e8f67e8c7958ed8552ccc32e878 --root validator \
+            --target-dir validator-build clap-validator
+      - name: Check extracted plugin and standalone
+        run: |
+          check=$(mktemp -d)
+          case "$RUNNER_OS" in
+            Linux) tar -xzf target/package/*.tar.gz -C "$check" ;;
+            macOS) ditto -x -k target/package/*.zip "$check" ;;
+            Windows) "$(cygpath -u -S)/tar.exe" -xf target/package/*.zip -C "$check" ;;
+          esac
+          cd "$check"/Instruments-*
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            for binary in instruments-standalone Instruments.clap/Contents/MacOS/Instruments; do
+              lipo -archs "$binary"
+              lipo -verify_arch x86_64 arm64 "$binary"
+            done
+            codesign --verify Instruments.clap
+            codesign --verify instruments-standalone
+          fi
+          "$RUNNER_TEMP/validator/bin/clap-validator" validate ./Instruments.clap
+          ./instruments-standalone --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.platform }}
+          path: |
+            target/package/*-${{ matrix.platform }}.tar.gz
+            target/package/*-${{ matrix.platform }}.zip
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: archives
+          merge-multiple: true
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: archives
+        run: |
+          sha256sum *.tar.gz *.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Instruments $GITHUB_REF_NAME" --notes-file ../release/NOTES.md \
+            *.tar.gz *.zip SHA256SUMS

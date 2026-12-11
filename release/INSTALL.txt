@@ -1,0 +1,24 @@
+Extract the archive before installing. Copy Instruments.clap to the directory
+for your system (create it if needed). Remove any old Instruments Piano.clap
+and rescan plugins in your CLAP host.
+
+Linux: ~/.clap
+Requires glibc 2.35 or newer. The plugin editor needs X11 (or XWayland)
+and OpenGL.
+
+macOS 11 or newer: ~/Library/Audio/Plug-Ins/CLAP
+Copy the whole Instruments.clap bundle. The plugin and standalone app are
+ad-hoc signed and are not notarised. If you trust the download, remove the
+quarantine attribute from both after copying them:
+  xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Instruments.clap
+  xattr -dr com.apple.quarantine /path/to/instruments-standalone
+
+Windows: %COMMONPROGRAMFILES%\CLAP
+The executable is unsigned. If SmartScreen warns and you trust the download,
+choose More info, then Run anyway.
+
+To use the standalone, open a terminal in the extracted directory.
+List audio and MIDI devices or show all options with:
+  ./instruments-standalone --list
+  ./instruments-standalone --help
+On Windows use .\instruments-standalone.exe instead.

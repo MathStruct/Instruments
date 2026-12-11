@@ -1,0 +1,14 @@
+Instruments
+Copyright (c) 2026 Daniel Boigk
+Distributed under the MIT License. See LICENSE.
+
+The compiled-in piano model was fitted from "Salamander Grand Piano V3"
+by Alexander Holm (CC BY 3.0, https://sfzinstruments.github.io/pianos/salamander).
+Fitting changed the source material into model parameters. The model files
+are licensed under CC BY 4.0. No recordings are included. See
+licenses/piano-model/ for the model license and attribution.
+
+The editor includes Liberation Serif and Noto Music under the SIL Open Font
+License. egui's default fonts include Hack, Noto Emoji, Ubuntu Light and
+glyphs from the emoji icon font. See licenses/fonts/ and
+THIRD-PARTY-LICENSES.txt for font notices and third-party software licenses.

@@ -21,6 +21,10 @@ With direnv: `direnv allow` once.
 just docs-serve      # preview the vault on http://localhost:8080
 ```
 
+## Installing from a release
+
+Download the archive for your system from [GitHub Releases](https://github.com/MathStruct/Instruments/releases). Extract it and follow `INSTALL.txt` to install the CLAP plugin or run the standalone app.
+
 ## Building the plugin
 
 ```bash
@@ -48,4 +52,4 @@ Demo renders of the current piano (a few MIDI pieces, refreshed by every task th
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). See [NOTICE](NOTICE) for model and font attributions.

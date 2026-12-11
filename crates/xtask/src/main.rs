@@ -7,6 +7,8 @@
 //!   of `instruments-demos` to `target/demos/` (WAV, Ogg Vorbis, `listing.md`); publish it with
 //!   `scripts/publish-demos.sh`.
 
+mod package;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -18,15 +20,18 @@ const BUNDLE_NAME: &str = "Instruments";
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        Some("bundle") => bundle(&args[1..]),
-        Some("render-demos") => render_demos(&args[1..]),
+        Some("check-tag") if args.len() == 2 => {
+            package::check_tag(&args[1], env!("CARGO_PKG_VERSION"))
+        }
+        Some("package") => package::package(&args[1..])
+            .map_err(|e| e.to_string())
+            .map(print_path),
+        Some("bundle") => bundle(&args[1..]).map(print_path),
+        Some("render-demos") => render_demos(&args[1..]).map(print_path),
         _ => Err(usage()),
     };
     match result {
-        Ok(path) => {
-            println!("{}", path.display());
-            ExitCode::SUCCESS
-        }
+        Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
             ExitCode::FAILURE
@@ -34,8 +39,12 @@ fn main() -> ExitCode {
     }
 }
 
+fn print_path(path: PathBuf) {
+    println!("{}", path.display());
+}
+
 fn usage() -> String {
-    "usage: cargo xtask bundle [--release]\n       cargo xtask render-demos [--out DIR] [--no-ogg]"
+    "usage: cargo xtask bundle [--release]\n       cargo xtask package [--third-party FILE]\n       cargo xtask check-tag TAG\n       cargo xtask render-demos [--out DIR] [--no-ogg]"
         .into()
 }
 
@@ -89,9 +98,7 @@ fn bundle(args: &[String]) -> Result<PathBuf, String> {
         return Err("cargo build failed".into());
     }
 
-    let target = env::var_os("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("target"));
+    let target = target_dir(&root);
     let profile = if release { "release" } else { "debug" };
     let library = target.join(profile).join(library_file(PLUGIN_PACKAGE));
     if !library.is_file() {
@@ -101,18 +108,27 @@ fn bundle(args: &[String]) -> Result<PathBuf, String> {
     let out_dir = target.join("bundled");
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let bundle = out_dir.join(format!("{BUNDLE_NAME}.clap"));
+    make_clap(&library, &bundle).map_err(|e| e.to_string())?;
+    Ok(bundle)
+}
+
+fn target_dir(root: &Path) -> PathBuf {
+    root.join(env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()))
+}
+
+fn make_clap(library: &Path, bundle: &Path) -> std::io::Result<()> {
     if bundle.is_dir() {
-        fs::remove_dir_all(&bundle).map_err(|e| e.to_string())?;
+        fs::remove_dir_all(bundle)?;
     } else if bundle.exists() {
-        fs::remove_file(&bundle).map_err(|e| e.to_string())?;
+        fs::remove_file(bundle)?;
     }
 
     if cfg!(target_os = "macos") {
-        make_macos_bundle(&library, &bundle)?;
+        make_macos_bundle(library, bundle)?;
     } else {
-        fs::copy(&library, &bundle).map_err(|e| e.to_string())?;
+        fs::copy(library, bundle)?;
     }
-    Ok(bundle)
+    Ok(())
 }
 
 fn workspace_root() -> PathBuf {
@@ -135,12 +151,12 @@ fn library_file(package: &str) -> String {
     }
 }
 
-fn make_macos_bundle(library: &Path, bundle: &Path) -> Result<(), String> {
+fn make_macos_bundle(library: &Path, bundle: &Path) -> std::io::Result<()> {
     let contents = bundle.join("Contents");
     let macos = contents.join("MacOS");
-    fs::create_dir_all(&macos).map_err(|e| e.to_string())?;
-    fs::copy(library, macos.join(BUNDLE_NAME)).map_err(|e| e.to_string())?;
-    fs::write(contents.join("PkgInfo"), "BNDL????").map_err(|e| e.to_string())?;
+    fs::create_dir_all(&macos)?;
+    fs::copy(library, macos.join(BUNDLE_NAME))?;
+    fs::write(contents.join("PkgInfo"), "BNDL????")?;
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -160,5 +176,5 @@ fn make_macos_bundle(library: &Path, bundle: &Path) -> Result<(), String> {
         name = BUNDLE_NAME,
         version = env!("CARGO_PKG_VERSION"),
     );
-    fs::write(contents.join("Info.plist"), plist).map_err(|e| e.to_string())
+    fs::write(contents.join("Info.plist"), plist)
 }
