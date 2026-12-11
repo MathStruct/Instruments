@@ -53,74 +53,138 @@
       minJulia = "1.13";
     in
     {
-      packages = forAllSystems (pkgs: {
-        clap-validator = pkgs.rustPlatform.buildRustPackage {
-          pname = "clap-validator";
-          version = "0.4.1-unstable-2026-11-29";
-          src = clap-validator;
-          # Its clack dependencies come from git; fetched at evaluation time at the revision
-          # pinned in its Cargo.lock (works where GitHub's API is blocked).
-          cargoLock = {
-            lockFile = "${clap-validator}/Cargo.lock";
-            allowBuiltinFetchGit = true;
+      packages = forAllSystems (
+        pkgs:
+        {
+          clap-validator = pkgs.rustPlatform.buildRustPackage {
+            pname = "clap-validator";
+            version = "0.4.1-unstable-2026-11-29";
+            src = clap-validator;
+            # Its clack dependencies come from git; fetched at evaluation time at the revision
+            # pinned in its Cargo.lock (works where GitHub's API is blocked).
+            cargoLock = {
+              lockFile = "${clap-validator}/Cargo.lock";
+              allowBuiltinFetchGit = true;
+            };
+            # Its tests load test plugins built separately.
+            doCheck = false;
+            meta = {
+              description = "Validator and automated test suite for CLAP plugins";
+              homepage = "https://github.com/free-audio/clap-validator";
+              license = pkgs.lib.licenses.mit;
+              mainProgram = "clap-validator";
+            };
           };
-          # Its tests load test plugins built separately.
-          doCheck = false;
-          meta = {
-            description = "Validator and automated test suite for CLAP plugins";
-            homepage = "https://github.com/free-audio/clap-validator";
-            license = pkgs.lib.licenses.mit;
-            mainProgram = "clap-validator";
-          };
-        };
 
-        graphicle = pkgs.rustPlatform.buildRustPackage {
-          pname = "graphicle";
-          version = "0.1.19";
-          src = graphicle;
-          # A workspace of path crates; the program and its Cargo.lock live here.
-          cargoRoot = "crates/graphicle";
-          buildAndTestSubdir = "crates/graphicle";
-          cargoLock.lockFile = "${graphicle}/crates/graphicle/Cargo.lock";
-          # tree-sitter-language-pack's build script downloads its grammar sources; the Nix
-          # sandbox has no network, so the bundle and its checksum sidecar are fetched here
-          # and handed over as a file:// URL. Bump both when Cargo.lock moves the crate.
-          TSLP_SOURCE_BUNDLE_URL =
+          graphicle = pkgs.rustPlatform.buildRustPackage {
+            pname = "graphicle";
+            version = "0.1.19";
+            src = graphicle;
+            # A workspace of path crates; the program and its Cargo.lock live here.
+            cargoRoot = "crates/graphicle";
+            buildAndTestSubdir = "crates/graphicle";
+            cargoLock.lockFile = "${graphicle}/crates/graphicle/Cargo.lock";
+            # tree-sitter-language-pack's build script downloads its grammar sources; the Nix
+            # sandbox has no network, so the bundle and its checksum sidecar are fetched here
+            # and handed over as a file:// URL. Bump both when Cargo.lock moves the crate.
+            TSLP_SOURCE_BUNDLE_URL =
+              let
+                version = "1.20.0";
+                sha256 = "381b9ed7a781f822e43d3b3c8c5d030e3335f19f9c8eb7015b6a6f35a930ea54";
+                name = "parser-sources-${version}.tar.zst";
+                bundle = pkgs.fetchurl {
+                  url = "https://github.com/xberg-io/tree-sitter-language-pack/releases/download/v${version}/${name}";
+                  inherit sha256;
+                };
+                dir = pkgs.runCommand "tslp-parser-sources-${version}" { } ''
+                  mkdir $out
+                  ln -s ${bundle} $out/${name}
+                  echo "${sha256}  ${name}" > $out/${name}.sha256
+                '';
+              in
+              "file://${dir}/${name}";
+            nativeBuildInputs = [ pkgs.pkg-config ];
+            buildInputs = [
+              pkgs.zstd
+              pkgs.sqlite
+            ];
+            # Its integration tests drive the program against Git repos and servers.
+            doCheck = false;
+            meta = {
+              description = "Code graph and project memory for coding agents (MCP)";
+              homepage = "https://github.com/Graphicle-AI/graphicle";
+              license = pkgs.lib.licenses.asl20;
+              mainProgram = "graphicle";
+            };
+          };
+
+          # Official Julia binaries, patched for Nix. Realised lazily by the default shell
+          # only when the system has no (recent enough) julia of its own.
+          julia = pkgs.julia-bin;
+          default = self.packages.${pkgs.stdenv.hostPlatform.system}.julia;
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          # The CLAP plugin ($out/lib/clap) and the standalone app ($out/bin), for Linux (ADR-0009).
+          instruments =
             let
-              version = "1.20.0";
-              sha256 = "381b9ed7a781f822e43d3b3c8c5d030e3335f19f9c8eb7015b6a6f35a930ea54";
-              name = "parser-sources-${version}.tar.zst";
-              bundle = pkgs.fetchurl {
-                url = "https://github.com/xberg-io/tree-sitter-language-pack/releases/download/v${version}/${name}";
-                inherit sha256;
-              };
-              dir = pkgs.runCommand "tslp-parser-sources-${version}" { } ''
-                mkdir $out
-                ln -s ${bundle} $out/${name}
-                echo "${sha256}  ${name}" > $out/${name}.sha256
-              '';
+              inherit (pkgs) lib;
+              rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+              # Loaded at run time by the editor, so not found by the linker.
+              runtimeLibs = with pkgs; [
+                libGL
+                libx11
+                libxcursor
+                libxrandr
+                libxi
+                libxcb
+                libxkbcommon
+              ];
             in
-            "file://${dir}/${name}";
-          nativeBuildInputs = [ pkgs.pkg-config ];
-          buildInputs = [
-            pkgs.zstd
-            pkgs.sqlite
-          ];
-          # Its integration tests drive the program against Git repos and servers.
-          doCheck = false;
-          meta = {
-            description = "Code graph and project memory for coding agents (MCP)";
-            homepage = "https://github.com/Graphicle-AI/graphicle";
-            license = pkgs.lib.licenses.asl20;
-            mainProgram = "graphicle";
-          };
-        };
-
-        # Official Julia binaries, patched for Nix. Realised lazily by the default shell
-        # only when the system has no (recent enough) julia of its own.
-        julia = pkgs.julia-bin;
-        default = self.packages.${pkgs.stdenv.hostPlatform.system}.julia;
-      });
+            (pkgs.makeRustPlatform {
+              cargo = rust;
+              rustc = rust;
+            }).buildRustPackage
+              {
+                pname = "instruments";
+                version = (lib.importTOML ./Cargo.toml).workspace.package.version;
+                src = lib.fileset.toSource {
+                  root = ./.;
+                  fileset = lib.fileset.unions [
+                    ./Cargo.toml
+                    ./Cargo.lock
+                    ./crates
+                    ./spikes
+                    ./models
+                  ];
+                };
+                cargoLock = {
+                  lockFile = ./Cargo.lock;
+                  allowBuiltinFetchGit = true;
+                };
+                cargoBuildFlags = [
+                  "--package=instruments-plugin"
+                  "--package=instruments-standalone"
+                ];
+                nativeBuildInputs = [ pkgs.pkg-config ];
+                buildInputs = runtimeLibs ++ [ pkgs.alsa-lib ];
+                # The gates run in the dev shell.
+                doCheck = false;
+                postInstall = ''
+                  mkdir -p $out/lib/clap
+                  mv $out/lib/libinstruments_plugin.so $out/lib/clap/Instruments.clap
+                  rm -f $out/lib/*.rlib
+                '';
+                postFixup = ''
+                  patchelf --add-rpath ${lib.makeLibraryPath runtimeLibs} $out/lib/clap/Instruments.clap
+                '';
+                meta = {
+                  description = "The Instruments CLAP plugin and standalone app";
+                  license = lib.licenses.mit;
+                  mainProgram = "instruments-standalone";
+                };
+              };
+        }
+      );
 
       devShells = forAllSystems (
         pkgs:
