@@ -18,10 +18,12 @@ pub const SAMPLE_RATE: u32 = 48_000;
 pub const TAIL_S: f64 = 4.0;
 /// The last part of the tail fades to silence (keys without dampers ring on).
 pub const FADE_S: f64 = 1.5;
-/// The fixed output gain of every demo, in dB: the same for all pieces and all refreshes, so
-/// a change of loudness between two refreshes stays audible. Lowered only if a render would clip.
+/// The fixed output gain of every demo, in dB, before each piece's own [`Piece::boost_db`]: the
+/// same for all refreshes, so a change of loudness between two refreshes stays audible. Lowered
+/// for a piece only if its render would clip.
 pub const GAIN_DB: f32 = -6.0;
-/// The highest peak allowed after [`GAIN_DB`]; above it every piece is lowered by the same amount.
+/// The highest peak allowed after [`GAIN_DB`] and [`Piece::boost_db`]; a piece above it is lowered
+/// to it (that piece alone).
 pub const CEILING_DBFS: f32 = -1.0;
 
 /// Licence line of the renders made from a MAESTRO performance (ADR-0007 point 5).
@@ -41,6 +43,9 @@ pub struct Piece {
     /// Licence of the render and where its MIDI comes from (the piano's own attribution is
     /// added once for the whole listing).
     pub licence: &'static str,
+    /// Fixed extra gain of this piece in dB on top of [`GAIN_DB`], the same for every refresh:
+    /// lifts the quiet pieces to a peak near −2 dBFS (set from the 2026-12-11 renders).
+    pub boost_db: f32,
 }
 
 /// The demo set, in the order it is listed.
@@ -50,48 +55,56 @@ pub const SET: &[Piece] = &[
         title: "F. Schubert: Impromptu in G-flat major, Op. 90 No. 3, D. 899",
         cut_s: Some(90.0),
         licence: MAESTRO,
+        boost_db: 7.0,
     },
     Piece {
         name: "chopin-nocturne-op27-2",
         title: "F. Chopin: Nocturne in D-flat major, Op. 27 No. 2",
         cut_s: Some(90.0),
         licence: MAESTRO,
+        boost_db: 3.0,
     },
     Piece {
         name: "debussy-reflets-dans-leau",
         title: "C. Debussy: Reflets dans l'eau (Images, Book I)",
         cut_s: Some(90.0),
         licence: MAESTRO,
+        boost_db: 1.0,
     },
     Piece {
         name: "bach-wtc1-prelude-fugue-a-bwv864",
         title: "J. S. Bach: Prelude and Fugue in A major, BWV 864 (WTC I)",
         cut_s: Some(90.0),
         licence: MAESTRO,
+        boost_db: 3.0,
     },
     Piece {
         name: "chopin-etude-op10-4",
         title: "F. Chopin: Étude in C-sharp minor, Op. 10 No. 4",
         cut_s: Some(60.0),
         licence: MAESTRO,
+        boost_db: 0.0,
     },
     Piece {
         name: "boogie",
         title: "Boogie in C (written for the demos)",
         cut_s: None,
         licence: OWN,
+        boost_db: 0.0,
     },
     Piece {
         name: "ballad",
         title: "Ballad and jazz voicings (written for the demos)",
         cut_s: None,
         licence: OWN,
+        boost_db: 5.0,
     },
     Piece {
         name: "test-velocity-register",
         title: "Test: velocity ladder, register A0–C8, repeated notes, pedal",
         cut_s: None,
         licence: OWN,
+        boost_db: 0.0,
     },
 ];
 

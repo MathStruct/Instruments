@@ -106,23 +106,23 @@ fn render_all(args: &[String]) -> Result<(), String> {
     }
     let render_s = start.elapsed().as_secs_f64();
 
-    // the fixed gain, lowered for all pieces alike only if one would clip
-    let gain = db_to_gain(GAIN_DB);
-    let loudest = renders
-        .iter()
-        .map(|(_, l, r)| render::peak(l, r))
-        .fold(0.0f32, f32::max);
+    // each piece's fixed gain, lowered for that piece only if it would clip
     let ceiling = db_to_gain(CEILING_DBFS);
-    let gain = if loudest * gain > ceiling {
-        let g = ceiling / loudest;
-        eprintln!(
-            "render-demos: the loudest peak would be {:.1} dBFS; all pieces lowered to {:.1} dB",
-            db(loudest * gain),
-            db(g)
-        );
-        g
-    } else {
-        gain
+    let gain_of = |piece: &instruments_demos::Piece, l: &[f32], r: &[f32]| {
+        let fixed = db_to_gain(GAIN_DB + piece.boost_db);
+        let peak = render::peak(l, r);
+        if peak * fixed > ceiling {
+            let g = ceiling / peak;
+            eprintln!(
+                "render-demos: {} would peak at {:.1} dBFS; lowered to {:.1} dB",
+                piece.name,
+                db(peak * fixed),
+                db(g)
+            );
+            g
+        } else {
+            fixed
+        }
     };
 
     let wav_dir = out.join("wav");
@@ -131,10 +131,11 @@ fn render_all(args: &[String]) -> Result<(), String> {
     let mut listing = String::new();
     writeln!(
         listing,
-        "| Piece | File | Length | Peak | Licence |\n| --- | --- | --- | --- | --- |"
+        "| Piece | File | Length | Gain | Peak | Licence |\n| --- | --- | --- | --- | --- | --- |"
     )
     .unwrap();
     for (piece, l, r) in &renders {
+        let gain = gain_of(piece, l, r);
         let wav_path = wav_dir.join(format!("{}.wav", piece.name));
         fs::write(&wav_path, wav::wav24(SAMPLE_RATE, l, r, gain))
             .map_err(|e| format!("{}: {e}", wav_path.display()))?;
@@ -146,10 +147,11 @@ fn render_all(args: &[String]) -> Result<(), String> {
         );
         writeln!(
             listing,
-            "| {} | [{name}.ogg]({name}.ogg) | {}:{:02} | {:.1} dBFS | {} |",
+            "| {} | [{name}.ogg]({name}.ogg) | {}:{:02} | {:.1} dB | {:.1} dBFS | {} |",
             piece.title,
             seconds as u32 / 60,
             seconds as u32 % 60,
+            db(gain),
             peak_db,
             piece.licence,
             name = piece.name
@@ -158,8 +160,7 @@ fn render_all(args: &[String]) -> Result<(), String> {
     }
     writeln!(
         listing,
-        "\nGain {:.1} dB; {} Hz, rendered in 64-sample blocks with `{}`.",
-        db(gain),
+        "\n{} Hz, rendered in 64-sample blocks with `{}`.",
         SAMPLE_RATE,
         instruments_piano::model::attribution(&model)
     )
