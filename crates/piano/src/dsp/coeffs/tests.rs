@@ -319,3 +319,31 @@ fn sympathetic_layout_is_compact_and_tuning_invariant() {
         assert!((revised.alpha_base[i] / plain.alpha_base[i] - 0.5_f32.sqrt()).abs() < 1e-6);
     }
 }
+
+#[test]
+fn downward_cutoff_matches_in_band_control() {
+    let mut model = salamander();
+    let key = &mut model.keys[K];
+    key.excite_db = key
+        .excite_db
+        .chunks_exact(key.modes.len())
+        .map(|layer| layer[0])
+        .collect();
+    key.modes.truncate(1);
+    model.keys[K].partial.truncate(1);
+    let fs = 48_000.0;
+    let mut settings = Settings::default();
+    settings.quality.level = crate::dsp::QualityLevel::Low;
+    let cap = settings.quality.resolve(false).cutoff(fs / 2.0);
+    model.keys[K].modes[0].freq = cap * 0.99;
+    let control = CoeffSet::new(&model, fs, &settings);
+    model.keys[K].modes[0].freq = cap * 1.01;
+    let lowered = Settings {
+        a4_hz: (440.0 * 0.99 / 1.01) as f32,
+        ..settings
+    };
+    let tuned = CoeffSet::new(&model, fs, &lowered);
+    let audible = |set: &CoeffSet| set.key_modes(K).filter(|&i| !set.muted[i]).count();
+    assert_eq!(audible(&control), 1);
+    assert_eq!(audible(&tuned), audible(&control));
+}

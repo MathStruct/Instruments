@@ -93,12 +93,19 @@ impl Default for Settings {
 }
 
 const SYMP_DEFAULT_ETA: f64 = 0.25;
-fn packed_modes(key: &KeyModel, quality: QualityProfile, cap: f64) -> (Vec<usize>, Vec<usize>) {
+fn packed_modes(
+    key: &KeyModel,
+    quality: QualityProfile,
+    cap: f64,
+    ratio: f64,
+) -> (Vec<usize>, Vec<usize>) {
     let mut primary = std::collections::BTreeMap::new();
     let partial = |i: usize| key.partial.get(i).copied().unwrap_or(1);
     let pol = |i: usize| key.polarisation.get(i).copied().unwrap_or(0);
     let eligible = |i: usize| {
-        key.modes[i].freq < cap && (pol(i) == 0 || quality.both_polarisations(partial(i)))
+        (key.modes[i].freq * ratio < cap
+            || (quality.separate(partial(i)) && key.modes[i].freq < cap))
+            && (pol(i) == 0 || quality.both_polarisations(partial(i)))
     };
     for i in (0..key.modes.len()).filter(|&i| eligible(i) && !quality.separate(partial(i))) {
         let s = key.component.get(i).copied().unwrap_or(0);
@@ -113,9 +120,13 @@ fn packed_modes(key: &KeyModel, quality: QualityProfile, cap: f64) -> (Vec<usize
                     .is_none_or(|&(_, j)| j == i)
         })
         .partition(|&i| {
+            // Keep the existing sympathetic layout for retained lanes. A newly
+            // admitted lane takes the same route as an in-band source.
+            let raw = key.modes[i].freq;
+            let route_hz = if raw >= cap { raw * ratio } else { raw };
             key.modes[i].bridge_decay > 0.
                 && partial(i) <= quality.sympathetic_partials
-                && key.modes[i].freq < f64::from(quality.sympathetic_fmax_hz)
+                && route_hz < f64::from(quality.sympathetic_fmax_hz)
         });
     rest.sort_by(|&a, &b| key.modes[a].decay.total_cmp(&key.modes[b].decay));
     (symp, rest)
@@ -168,6 +179,8 @@ pub struct CoeffSet {
     #[cfg(test)]
     pub settings: Settings,
     #[cfg(test)]
+    ratios: Vec<f64>,
+    #[cfg(test)]
     pub drop_probe: Option<super::exchange::DropProbe>,
 }
 
@@ -200,6 +213,8 @@ impl Default for CoeffSet {
             level_db: Vec::new(),
             #[cfg(test)]
             settings: Settings::default(),
+            #[cfg(test)]
+            ratios: Vec::new(),
             #[cfg(test)]
             drop_probe: None,
         }
@@ -236,14 +251,15 @@ impl Clone for CoeffSet {
             #[cfg(test)]
             settings: self.settings,
             #[cfg(test)]
+            ratios: self.ratios.clone(),
+            #[cfg(test)]
             drop_probe: None,
         }
     }
 }
 
 impl CoeffSet {
-    /// Builds for `fs` and `settings`. Untuned frequencies determine the layout, as in the Julia
-    /// reference. Tuning can mute modes in that layout. Allocates.
+    /// Builds for `fs` and `settings`. Downward tuning can admit additional modes. Upward tuning mutes lanes in place. Allocates.
     #[cfg(test)]
     pub fn new(model: &PianoModel, fs: f64, settings: &Settings) -> Self {
         Self::with_targets(model, fs, settings, None)
@@ -283,11 +299,31 @@ impl CoeffSet {
         let tuning = f64::from(settings.a4_hz) / f64::from(Settings::A4_DEFAULT);
         let target = key_cents(model, settings);
         let sustain = f64::from(settings.sustain);
+        let ratios: Vec<_> = (0..model.keys.len())
+            .map(|k| {
+                let shift = target[k] - recorded_cents(model, k);
+                let external = targets.and_then(|t| t.key_hz(k, f64::from(settings.a4_hz)));
+                let tuning = if let Some(hz) = external {
+                    hz / recorded_hz(model, k)
+                } else if shift == 0.0 {
+                    // Retain the legacy A4 multiplier when there is no per-key adjustment.
+                    tuning
+                } else {
+                    (shift / 1200.0).exp2() * tuning
+                };
+                let cents = f64::from(edit(k, NoteField::Tune));
+                if cents == 0.0 {
+                    tuning
+                } else {
+                    tuning * (cents / 1200.0).exp2()
+                }
+            })
+            .collect();
         let mut symp_count = 0;
         let mut symp_ranges = Vec::with_capacity(model.keys.len());
         let mut kept = Vec::with_capacity(model.keys.len());
-        for key in &model.keys {
-            let (symp, rest) = packed_modes(key, quality, cap);
+        for (key, &ratio) in model.keys.iter().zip(&ratios) {
+            let (symp, rest) = packed_modes(key, quality, cap, ratio);
             symp.hash(&mut hash);
             rest.hash(&mut hash);
             symp_ranges.push(symp_count..symp_count + symp.len());
@@ -328,22 +364,7 @@ impl CoeffSet {
         let mut contact = Vec::with_capacity(kept.len());
         let mut levels = Vec::with_capacity(kept.len());
         for (k, (key, (symp, rest))) in model.keys.iter().zip(&kept).enumerate() {
-            let shift = target[k] - recorded_cents(model, k);
-            let external = targets.and_then(|t| t.key_hz(k, f64::from(settings.a4_hz)));
-            let tuning = if let Some(hz) = external {
-                hz / recorded_hz(model, k)
-            } else if shift == 0.0 {
-                // Retain the legacy A4 multiplier when there is no per-key adjustment.
-                tuning
-            } else {
-                (shift / 1200.0).exp2() * tuning
-            };
-            let cents = f64::from(edit(k, NoteField::Tune));
-            let tuning = if cents == 0.0 {
-                tuning
-            } else {
-                tuning * (cents / 1200.0).exp2()
-            };
+            let tuning = ratios[k];
             let sustain = sustain * f64::from(edit(k, NoteField::Sustain));
             let release = f64::from(
                 NoteField::Release.compose(settings.release, edit(k, NoteField::Release)),
@@ -359,7 +380,7 @@ impl CoeffSet {
             // Sum each merged component group once per layer, in linear excitation power.
             let mut merged = std::collections::BTreeMap::new();
             for (i, &partial) in key.partial.iter().enumerate() {
-                if quality.separate(partial) || key.modes[i].freq >= cap {
+                if quality.separate(partial) || key.modes[i].freq * tuning >= cap {
                     continue;
                 }
                 let pol = key.polarisation.get(i).copied().unwrap_or(0);
@@ -474,6 +495,8 @@ impl CoeffSet {
             #[cfg(test)]
             settings: *settings,
             #[cfg(test)]
+            ratios,
+            #[cfg(test)]
             drop_probe: None,
         };
         set.level_db = set.levels(model);
@@ -496,7 +519,12 @@ impl CoeffSet {
         key: &KeyModel,
         fs: f64,
     ) -> impl Iterator<Item = (usize, usize)> {
-        let (symp, rest) = packed_modes(key, self.quality, self.quality.cutoff(fs / 2.));
+        let (symp, rest) = packed_modes(
+            key,
+            self.quality,
+            self.quality.cutoff(fs / 2.),
+            self.ratios[k],
+        );
         let start = self.rest_spans[k].start;
         self.symp_ranges[k]
             .clone()

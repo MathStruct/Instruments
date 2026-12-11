@@ -49,3 +49,5 @@ C8 is about **36 cents flat against this recording** on the default model. Its f
 3. **Forward simulation from geometry.** Use measured lengths, wire gauges, material properties and tension to predict stiff-string partials. Couple the strings to a measured bridge admittance or an offline finite-element board and drive them with measured hammer motion. Compare predicted frequencies, impulses and decays against an independent instrument capture before reducing the model for real-time use. This requires geometry and boundary conditions absent from a stereo recording.
 
 Start with [[t-075-treble-diagnosis|T-075]] before changing defaults. [[t-076-room-response|T-076]] and [[t-077-microphone-model|T-077]] provide independent tests for the recording chain.
+
+[[t075-treble|T-075 upper-register diagnosis]] reproduces the isolated-strike table, tests the cutoff defect and provides the blinded listening trials.

@@ -3,9 +3,8 @@
 //! no scalar tails), the hammer and una corda parameters, and the soundboard's coupled (scalar
 //! `f64`) and feed-forward (SIMD `f32`) banks. Built off the audio thread.
 //!
-//! Layout invariance: a mode belongs to the bank when its **untuned** frequency is below
-//! `0.49 f_s`; tuning that moves a mode's tuned frequency to or above `0.49 f_s` mutes it in
-//! place (zero coefficients, its state cleared at the swap), exactly one layout for a rate.
+//! Modes tuned above the cutoff mute in place. Downward tuning can add a lane, which
+//! changes the layout hash and uses the existing layout-swap path.
 
 use super::super::attack::AttackBank;
 use super::super::quality::QualityProfile;
@@ -326,8 +325,7 @@ impl Default for PhysicalCoeffSet {
 }
 
 impl PhysicalCoeffSet {
-    /// Builds for `fs` and `settings`. Untuned frequencies decide the layout; tuning mutes in
-    /// it. With neutral settings every value equals the raw model's. Allocates.
+    /// Builds for `fs` and `settings`. Modes tuned down into band can extend the layout. With neutral settings every value equals the raw model's. Allocates.
     pub fn build(
         model: &PhysicalModelData,
         fs: f64,
@@ -350,7 +348,7 @@ impl PhysicalCoeffSet {
         let target = key_cents_from(model.log10_b.as_ref(), &recorded, settings);
         let a4 = f64::from(settings.a4_hz) / f64::from(Settings::A4_DEFAULT);
 
-        // The layout: untuned membership, spans padded to PAD.
+        // Keep existing lanes for upward tuning and admit sources tuned down into band.
         let mut spans = Vec::with_capacity(KEYS);
         let mut n_modes = Vec::with_capacity(KEYS);
         let mut total = 0usize;
@@ -360,13 +358,60 @@ impl PhysicalCoeffSet {
         let packed: Vec<Vec<Vec<PhysicalMode>>> = model
             .keys
             .iter()
-            .map(|key| {
+            .enumerate()
+            .map(|(k, key)| {
+                // The tuning: the target's cents on the recorded fundamental, the external target's
+                // ratio, and the note's tune edit — the same law as the measured model's.
+                let shift = target[k] - recorded[k];
+                let external = targets.and_then(|t| t.key_hz(k, f64::from(settings.a4_hz)));
+                let mut ratio = if let Some(hz) = external {
+                    hz / recorded_hz_from(&model.keys, k)
+                } else if shift == 0.0 {
+                    a4
+                } else {
+                    (shift / 1200.0).exp2() * a4
+                };
+                let cents = f64::from(edit(k, NoteField::Tune));
+                if cents != 0.0 {
+                    ratio *= (cents / 1200.0).exp2();
+                }
+                let mut stiffness = [None; MAX_STRINGS];
                 let mut modes: Vec<Vec<PhysicalMode>> = Vec::new();
-                for &m in &key.modes {
-                    if m.freq_hz >= cap || (m.pol_idx > 0 && !quality.both_polarisations(m.partial))
-                    {
+                for mut m in key.modes.iter().copied() {
+                    if m.pol_idx > 0 && !quality.both_polarisations(m.partial) {
                         continue;
                     }
+                    let s = usize::from(m.string_idx);
+                    let local = |field: StringField| {
+                        f64::from(
+                            string_edits
+                                .map_or(field.neutral(), |edits| edits.key_value(k, s, field)),
+                        )
+                    };
+                    let mut tuned = m.freq_hz * ratio;
+                    let detune = local(StringField::Detune);
+                    if detune != 0.0 {
+                        tuned *= (detune / 1200.0).exp2();
+                    }
+                    let inharm = local(StringField::Inharmonicity).max(0.0);
+                    if inharm != 1.0 && m.partial > 1 {
+                        let b = *stiffness[s].get_or_insert_with(|| {
+                            model.log10_b.as_ref().map_or_else(
+                                || estimated_b(&key.modes, m.string_idx),
+                                |log| 10f64.powf(log[k]),
+                            )
+                        });
+                        if b > 0.0 {
+                            let n2 = f64::from(m.partial).powi(2);
+                            tuned *= (((1.0 + b * inharm * n2) / (1.0 + b * n2))
+                                * ((1.0 + b) / (1.0 + b * inharm)))
+                                .sqrt();
+                        }
+                    }
+                    if tuned >= cap && (m.freq_hz >= cap || !quality.separate(m.partial)) {
+                        continue;
+                    }
+                    m.freq_hz = tuned;
                     (m.partial, m.pol_idx, m.string_idx).hash(&mut hash);
                     if !quality.separate(m.partial)
                         && let Some(group) = modes.last_mut()
@@ -476,21 +521,6 @@ impl PhysicalCoeffSet {
         let mut simd_w: Vec<f32> = Vec::new();
 
         for (k, key) in model.keys.iter().enumerate() {
-            // The tuning: the target's cents on the recorded fundamental, the external target's
-            // ratio, and the note's tune edit — the same law as the measured model's.
-            let shift = target[k] - recorded[k];
-            let external = targets.and_then(|t| t.key_hz(k, f64::from(settings.a4_hz)));
-            let mut ratio = if let Some(hz) = external {
-                hz / recorded_hz_from(&model.keys, k)
-            } else if shift == 0.0 {
-                a4
-            } else {
-                (shift / 1200.0).exp2() * a4
-            };
-            let cents = f64::from(edit(k, NoteField::Tune));
-            if cents != 0.0 {
-                ratio *= (cents / 1200.0).exp2();
-            }
             // The voicing (T-067 D4 a): neutral values keep the raw model exact.
             let sustain_k = f64::from(
                 NoteField::Sustain.compose(settings.sustain, edit(k, NoteField::Sustain)),
@@ -517,8 +547,6 @@ impl PhysicalCoeffSet {
             set.level_db[k] = level;
             set.level_scale[k] = 10f64.powf(level / 20.0);
 
-            // A missing fit is inferred from this string's vertical partials once per build.
-            let mut stiffness = [None; MAX_STRINGS];
             // T-060: this key's entries in the compact slope table (only when it carries
             // kept longitudinal resonators).
             let slope = phantom_n[k] > 0;
@@ -571,26 +599,7 @@ impl PhysicalCoeffSet {
                                 .map_or(field.neutral(), |edits| edits.key_value(k, s, field)),
                         )
                     };
-                    let mut tuned = src.freq_hz * ratio;
-                    let detune = local(StringField::Detune);
-                    if detune != 0.0 {
-                        tuned *= (detune / 1200.0).exp2();
-                    }
-                    let inharm = local(StringField::Inharmonicity).max(0.0);
-                    if inharm != 1.0 && src.partial > 1 {
-                        let b = *stiffness[s].get_or_insert_with(|| {
-                            model.log10_b.as_ref().map_or_else(
-                                || estimated_b(&key.modes, src.string_idx),
-                                |log| 10f64.powf(log[k]),
-                            )
-                        });
-                        if b > 0.0 {
-                            let n2 = f64::from(src.partial).powi(2);
-                            tuned *= (((1.0 + b * inharm * n2) / (1.0 + b * n2))
-                                * ((1.0 + b) / (1.0 + b * inharm)))
-                                .sqrt();
-                        }
-                    }
+                    let tuned = src.freq_hz;
                     let sustain_s = (sustain_k * local(StringField::Sustain)).max(1e-6);
                     let release_s = (release_k * local(StringField::Release)).max(1e-6);
                     let sigma_int = src.sigma_int / sustain_s;
@@ -740,7 +749,7 @@ impl PhysicalCoeffSet {
     }
 }
 
-/// The untuned frequency of a group of merged modes: its sources' mean.
+/// The tuned frequency of a group of merged modes: its sources' mean.
 fn group_hz(group: &[PhysicalMode]) -> f64 {
     group.iter().map(|m| m.freq_hz).sum::<f64>() / group.len() as f64
 }
@@ -954,6 +963,37 @@ mod tests {
         PhysicalModelData::new(&crate::model_file::PianoModelV8::load(&dir).unwrap()).unwrap()
     }
 
+    #[test]
+    fn downward_cutoff_matches_in_band_control() {
+        let mut m = model();
+        let k = 39;
+        m.keys[k].modes.truncate(1);
+        let fs = 48_000.0;
+        let mut settings = Settings::default();
+        settings.quality.level = crate::dsp::QualityLevel::Low;
+        let cap = settings.quality.resolve(false).cutoff(0.49 * fs);
+        m.keys[k].modes[0].freq_hz = cap * 0.99;
+        let control = PhysicalCoeffSet::build(&m, fs, &settings, None, None, None);
+        m.keys[k].modes[0].freq_hz = cap * 1.01;
+        let lowered = Settings {
+            a4_hz: (440.0 * 0.99 / 1.01) as f32,
+            ..settings
+        };
+        let tuned = PhysicalCoeffSet::build(&m, fs, &lowered, None, None, None);
+        let audible = |set: &PhysicalCoeffSet| {
+            let start = set.spans[k].start;
+            set.muted[start..start + set.n_modes[k]]
+                .iter()
+                .filter(|&&m| !m)
+                .count()
+        };
+        assert_eq!(audible(&control), 1);
+        assert_eq!(audible(&tuned), audible(&control));
+        let actual = tuned.theta[tuned.spans[k].start];
+        let expected = control.theta[control.spans[k].start];
+        assert!((actual / expected - 1.0).abs() < 1e-6);
+    }
+
     /// At neutral settings the coefficients equal the raw model's values exactly, and no mode
     /// is muted: the tuned frequency is the recorded one.
     #[test]
@@ -1008,10 +1048,9 @@ mod tests {
         }
     }
 
-    /// Tuning above the layout's Nyquist mutes modes without changing the layout; membership
-    /// is decided on the untuned frequency.
+    /// Upward tuning at Ultra mutes separate lanes in place.
     #[test]
-    fn tuning_mutes_but_never_reshuffles() {
+    fn upward_tuning_mutes_separate_lanes_in_place() {
         let m = model();
         let plain = PhysicalCoeffSet::build(&m, 44_100.0, &Settings::default(), None, None, None);
         let sharp = PhysicalCoeffSet::build(

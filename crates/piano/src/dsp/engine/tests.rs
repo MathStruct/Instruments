@@ -167,12 +167,21 @@ fn tuning_moves_a_partial_and_silences_modes_above_nyquist() {
     incoming.push(set(&engine, Settings::default())).unwrap();
     assert!(block(&mut engine).iter().flatten().all(|&s| s == 0.0));
 
-    let culled = partial(22_500.0);
+    let mut culled = partial(22_500.0);
     let lower = Settings {
         a4_hz: 415.0,
         ..Settings::default()
     };
-    assert_eq!(set(&culled, lower).bank.len(), 0);
+    let (audio, mut incoming, _retired) = AudioExchange::new();
+    culled.exchange = Some(audio);
+    incoming.push(set(&culled, lower)).unwrap();
+    assert_no_alloc(|| culled.begin_block());
+    let mut control = partial(22_500.0 * 415.0 / 440.0);
+    culled.event(STRIKE);
+    control.event(STRIKE);
+    let expected = block(&mut control);
+    assert!(expected.iter().flatten().any(|&s| s != 0.0));
+    assert_eq!(block(&mut culled), expected);
 }
 
 #[test]
