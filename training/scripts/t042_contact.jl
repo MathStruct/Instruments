@@ -10,7 +10,7 @@
 
 include(joinpath(@__DIR__, "t007_reference_piano.jl"))
 
-using InstrumentsTraining.ReferencePiano: hann_rise, f0_of
+using InstrumentsTraining.Piano.ReferencePiano: hann_rise, f0_of
 
 const RISE_CSV = joinpath(T006, "t042_rise.csv")
 const CHECK_CSV = joinpath(T006, "t042_check.csv")

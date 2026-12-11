@@ -2,13 +2,13 @@
 module T058
 
 using InstrumentsTraining: read_model
-using InstrumentsTraining.PianoModelFile: write_piano_model, validate_piano_model
-using InstrumentsTraining.PhysicalPiano
-import InstrumentsTraining.PhysicalPiano as PP
-import InstrumentsTraining.ReferencePiano as RP
-import InstrumentsTraining.Soundboard as SB
-import InstrumentsTraining.Attack as Attack
-using InstrumentsTraining.ReleaseFit: DamperLaw, damper_rate, interp
+using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model
+using InstrumentsTraining.Piano.PhysicalPiano
+import InstrumentsTraining.Piano.PhysicalPiano as PP
+import InstrumentsTraining.Piano.ReferencePiano as RP
+import InstrumentsTraining.Piano.Soundboard as SB
+import InstrumentsTraining.Piano.Attack as Attack
+using InstrumentsTraining.Piano.ReleaseFit: DamperLaw, damper_rate, interp
 using InstrumentsTraining.NoteAnalysis: find_onset, partial_envelopes, median
 using InstrumentsTraining.Wav: read_wav, write_wav
 using FFTW: rfft

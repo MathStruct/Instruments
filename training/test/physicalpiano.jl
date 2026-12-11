@@ -1,8 +1,8 @@
-# Tests of the T-058 code (InstrumentsTraining.PhysicalPiano): constructors and validation,
+# Tests of the T-058 code (InstrumentsTraining.Piano.PhysicalPiano): constructors and validation,
 # the hammer-force Newton solver, exact passivity of the delta-form trapezoidal integrator,
 # Weinreich two-stage decay, una corda, coupled hammer physics, soundboard resonance (P-007),
 # pedals and sympathetic resonance, edge cases, and synthetic hammer-parameter recovery.
-using InstrumentsTraining.PhysicalPiano
+using InstrumentsTraining.Piano.PhysicalPiano
 
 @testset "PhysicalPiano" begin
 

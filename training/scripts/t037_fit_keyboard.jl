@@ -20,9 +20,9 @@
 include(joinpath(@__DIR__, "t036_fit_real_note.jl"))       # T-006 tables, start_values (PairFit)
 
 using InstrumentsTraining.NoteAnalysis: median, decay_model_db, decay_law, fit_piecewise, eval_piecewise, et_frequency, partial_envelopes
-using InstrumentsTraining.KeyboardFit
-using InstrumentsTraining.KeyboardFit: KeyboardFit, coef_index, NCURVE
-using InstrumentsTraining.TailFit: fade_start
+using InstrumentsTraining.Piano.KeyboardFit
+using InstrumentsTraining.Piano.KeyboardFit: KeyboardFit, coef_index, NCURVE
+using InstrumentsTraining.Piano.TailFit: fade_start
 using TOML: TOML
 
 const NAMES37 = [n * string(o) for o in 0:8 for n in ("C", "D#", "F#", "A")

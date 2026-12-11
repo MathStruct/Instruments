@@ -28,7 +28,7 @@ key is fitted at a rate set by its highest partial.
 module KeyboardFit
 
 using Enzyme: Enzyme, Reverse, Const, Duplicated, autodiff
-using ..NoteFit: NoteFit, STFTLoss, stft_loss, stft_loss_grad!, freq_loss
+using ...NoteFit: NoteFit, STFTLoss, stft_loss, stft_loss_grad!, freq_loss
 
 export JointConfig, nglobal, nper, joint_index, render_joint!, render_joint_closed!, decimate,
        NoteProblem, channel_losses, CurveProblem, curve_laws, note_view, law_mask_joint, NCURVE,

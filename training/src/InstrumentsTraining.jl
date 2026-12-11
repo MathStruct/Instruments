@@ -154,22 +154,16 @@ function read_model(dir::AbstractString)
     return (; tensors, manifest, golden)
 end
 
-include("PianoModelFile.jl")
+# Shared by all instruments; none of these uses an instrument's module (ADR-0009).
 include("NoteFit.jl")
 include("PairFit.jl")
-include("KeyboardFit.jl")
 include("Wav.jl")
 include("NoteAnalysis.jl")
-include("TailFit.jl")
-include("Attack.jl")
-include("ReferencePiano.jl")
-include("ReleaseFit.jl")
 include("Datasets.jl")
-include("VelocityFit.jl")
-include("Soundboard.jl")
-include("PhysicalPiano.jl")
 include("PerformanceError.jl")
 include("EvalProtocol.jl")
-include("PhysicalFit.jl")
+
+# One submodule per instrument.
+include("piano/Piano.jl")
 
 end # module

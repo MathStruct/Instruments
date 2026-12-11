@@ -20,9 +20,9 @@
 
 include(joinpath(@__DIR__, "t037_fit_keyboard.jl"))
 
-using InstrumentsTraining.TailFit
+using InstrumentsTraining.Piano.TailFit
 using InstrumentsTraining.NoteAnalysis: track_partials, fit_decay, quantile
-using InstrumentsTraining.KeyboardFit: dev_index, dev_indices, curve_devs, ndevcoef, Penalised
+using InstrumentsTraining.Piano.KeyboardFit: dev_index, dev_indices, curve_devs, ndevcoef, Penalised
 using FFTW: FFTW
 
 const OUT38 = joinpath(ROOT, "data", "t038")

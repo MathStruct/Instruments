@@ -12,9 +12,9 @@
 include(joinpath(@__DIR__, "t007_reference_piano.jl"))
 
 using FFTW: rfft
-using InstrumentsTraining.Attack
-using InstrumentsTraining.ReferencePiano: npart_of, nchannels
-using InstrumentsTraining.Soundboard: third_octaves, band_envelopes, envelope_error
+using InstrumentsTraining.Piano.Attack
+using InstrumentsTraining.Piano.ReferencePiano: npart_of, nchannels
+using InstrumentsTraining.Piano.Soundboard: third_octaves, band_envelopes, envelope_error
 using InstrumentsTraining.Wav: read_wav, write_wav
 using InstrumentsTraining: write_model, read_model
 

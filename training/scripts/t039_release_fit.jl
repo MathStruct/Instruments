@@ -11,8 +11,8 @@
 
 include(joinpath(@__DIR__, "t007_reference_piano.jl"))
 
-using InstrumentsTraining.ReleaseFit
-using InstrumentsTraining.ReleaseFit: huber_line
+using InstrumentsTraining.Piano.ReleaseFit
+using InstrumentsTraining.Piano.ReleaseFit: huber_line
 
 const OUT39 = joinpath(ROOT, "data", "t039")
 const HARM_NOTES = [n * string(o) for o in 0:6 for n in ("C", "D#", "F#", "A")

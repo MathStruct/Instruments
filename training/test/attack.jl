@@ -1,7 +1,7 @@
-# Tests of the T-063 code (InstrumentsTraining.Attack): the noise source, the band filters and
+# Tests of the T-063 code (InstrumentsTraining.Piano.Attack): the noise source, the band filters and
 # the envelope fit.
-using InstrumentsTraining.Attack
-using InstrumentsTraining.Soundboard: band_envelopes, third_octaves
+using InstrumentsTraining.Piano.Attack
+using InstrumentsTraining.Piano.Soundboard: band_envelopes, third_octaves
 
 @testset "Attack" begin
     fs = 48000.0

@@ -13,11 +13,11 @@
 include(joinpath(@__DIR__, "t038_slow_tail.jl"))
 
 using InstrumentsTraining: write_model, read_model
-using InstrumentsTraining.PianoModelFile: write_piano_model, validate_piano_model
-using InstrumentsTraining.ReferencePiano
-using InstrumentsTraining.ReferencePiano: Curves, PianoTables, onset_s, NCOMP, FAST, FAST_PARTIALS, FIRST_KEY, ncomp
+using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model
+using InstrumentsTraining.Piano.ReferencePiano
+using InstrumentsTraining.Piano.ReferencePiano: Curves, PianoTables, onset_s, NCOMP, FAST, FAST_PARTIALS, FIRST_KEY, ncomp
 using InstrumentsTraining.Wav: write_wav
-using InstrumentsTraining.ReleaseFit: ReleaseFit, DamperLaw, damper_rate
+using InstrumentsTraining.Piano.ReleaseFit: ReleaseFit, DamperLaw, damper_rate
 using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")

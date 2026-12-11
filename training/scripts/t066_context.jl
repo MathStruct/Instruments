@@ -10,7 +10,7 @@
 # (MAESTRO-derived: never committed); the table to training/results/maestro/ (CC BY-NC-SA 4.0).
 
 using InstrumentsTraining, InstrumentsTraining.PerformanceError
-using InstrumentsTraining.Soundboard: band_envelopes, third_octaves
+using InstrumentsTraining.Piano.Soundboard: band_envelopes, third_octaves
 using InstrumentsTraining.Wav: read_wav, write_wav
 using FFTW: rfft, irfft
 const median = InstrumentsTraining.PerformanceError.median66

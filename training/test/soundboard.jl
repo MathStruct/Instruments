@@ -1,7 +1,7 @@
-# Tests of the T-012 code (InstrumentsTraining.Soundboard): alignment, the best-case mode refit,
+# Tests of the T-012 code (InstrumentsTraining.Piano.Soundboard): alignment, the best-case mode refit,
 # span and band levels.
-using InstrumentsTraining.Soundboard
-using InstrumentsTraining.ReferencePiano: hann_rise
+using InstrumentsTraining.Piano.Soundboard
+using InstrumentsTraining.Piano.ReferencePiano: hann_rise
 using Random: Xoshiro
 
 @testset "Soundboard" begin

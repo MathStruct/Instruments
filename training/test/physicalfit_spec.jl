@@ -1,4 +1,4 @@
-# Spec-driven tests of T-061 (InstrumentsTraining.PhysicalFit), written from the module
+# Spec-driven tests of T-061 (InstrumentsTraining.Piano.PhysicalFit), written from the module
 # specification before the implementation exists: this file has not been run against a
 # passing implementation. It covers the frozen leakage-free split and its guard, the exact
 # single-key forward (`render_single_note_trace` against `render_physical`) and the discrete
@@ -7,8 +7,8 @@
 # its gradient, the smooth keyboard parameterisation (PhysicalCurveParam: format-v8 box,
 # passivity, pack/unpack, pullback, regularisation) and synthetic single-note refinement.
 using Test
-using InstrumentsTraining.PhysicalPiano
-using InstrumentsTraining.PhysicalFit
+using InstrumentsTraining.Piano.PhysicalPiano
+using InstrumentsTraining.Piano.PhysicalFit
 using InstrumentsTraining.NoteFit
 using InstrumentsTraining.EvalProtocol
 using Random

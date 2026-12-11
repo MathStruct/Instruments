@@ -1,6 +1,6 @@
-# Tests of the T-048 code (InstrumentsTraining.VelocityFit): the SMF reader, isolated onsets,
+# Tests of the T-048 code (InstrumentsTraining.Piano.VelocityFit): the SMF reader, isolated onsets,
 # how long notes ring, the band-power feature and the γ fit.
-using InstrumentsTraining.VelocityFit
+using InstrumentsTraining.Piano.VelocityFit
 using Random: Xoshiro
 
 vlq(n) = (b = UInt8[n & 0x7f]; n >>= 7; while n > 0; pushfirst!(b, 0x80 | (n & 0x7f)); n >>= 7; end; b)

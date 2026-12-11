@@ -1,6 +1,6 @@
-# Tests of the v8 piano model file (T-015, T-042, T-050, T-035, T-063, T-057, T-060, InstrumentsTraining.PianoModelFile): a small valid
+# Tests of the v8 piano model file (T-015, T-042, T-050, T-035, T-063, T-057, T-060, InstrumentsTraining.Piano.PianoModelFile): a small valid
 # model round-trips; every validation rule refuses one broken fixture and writes nothing.
-using InstrumentsTraining.PianoModelFile
+using InstrumentsTraining.Piano.PianoModelFile
 using InstrumentsTraining: write_model, read_model
 using TOML: TOML
 

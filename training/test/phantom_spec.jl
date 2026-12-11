@@ -1,13 +1,13 @@
 # Spec-driven tests of T-060 (phantom partials in the bass, format v8), written from the
 # specification before the implementation exists: this file has not been run against a
 # passing implementation. It covers the KeyPhantom / PhantomConfig constructors and
-# set_phantom_amount!, the longitudinal-mode physics of InstrumentsTraining.PhysicalPiano
+# set_phantom_amount!, the longitudinal-mode physics of InstrumentsTraining.Piano.PhysicalPiano
 # (parity separation, quadratic drive, the DC blocker, alias freedom, passivity, per-string
 # independence, neutral-phantom bit-identity), and the format-v8 [phantom] manifest/tensor
-# validation of InstrumentsTraining.PianoModelFile.
+# validation of InstrumentsTraining.Piano.PianoModelFile.
 using Test
-using InstrumentsTraining.PhysicalPiano
-using InstrumentsTraining.PianoModelFile
+using InstrumentsTraining.Piano.PhysicalPiano
+using InstrumentsTraining.Piano.PianoModelFile
 
 @testset "T-060 phantom partials (format v8)" begin
 
