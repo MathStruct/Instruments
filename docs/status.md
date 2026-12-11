@@ -20,6 +20,8 @@ title: "Status — handover: what was last done and what comes next"
 
 Also open: **[[t-070-model-variants-and-selector|T-070]]** (spike, written 2026-12-11 at the maintainer's request): the turned-down model alternatives as selectable variants, scored; **D1–D6 wait for the maintainer** before any code. T-017's backlog row now says T-058 no longer needs it.
 
+**[[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]] accepted** (2026-12-11, maintainer): one plugin and one standalone app for all instruments, shared crates and Julia modules. The split is **[[t-071-one-plugin-for-all-instruments|T-071]]** (D1–D5 proposed), which should come **before T-026** so the standalone app is built on the new layout.
+
 - **Read for that (T-026):** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]], [[t-024-multithreading-across-keys|T-024]] (*Result*: worker priority), [[t-028-raspberry-pi-3|T-028]].
 
 ## Hints for the next session

@@ -27,7 +27,7 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 | `crates/params` | The parameter description shared by every front end: id (stable forever), name, range, unit, default, group, smoothing/recompute class, text formatting. Also the state format. No UI, no CLAP. |
 | `crates/dsp` | Unchanged: the engine, driven by events ([[adr-0002-dsp-core-independent-of-the-plugin-framework\|ADR-0002]]). |
 | `crates/piano` | The CLAP plugin; its params extension and egui editor read `crates/params`. |
-| `crates/standalone` | Binary: audio via `cpal`, MIDI via `midir`, the engine on the audio callback, a small web server (e.g. axum) serving the UI and a WebSocket. Headless; settings in a file. |
+| `crates/standalone` | Binary for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]): audio via `cpal`, MIDI via `midir`, the engine on the audio callback, a small web server (e.g. axum) serving the UI and a WebSocket. Headless; settings in a file. |
 | `web/` (or `crates/remote-ui`) | Dioxus web app, built to WebAssembly and embedded in the standalone binary. |
 
 ## Control protocol (sketch)

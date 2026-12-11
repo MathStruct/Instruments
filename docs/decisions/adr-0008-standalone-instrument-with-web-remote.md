@@ -19,4 +19,6 @@ title: "ADR-0008 — A standalone instrument for PC and Raspberry Pi, controlled
 
 **Rejected alternative:** Dioxus for the in-DAW editor (web view embedding in host windows, event-loop ownership; same failure mode as Rune). A native mobile app (latency variance, two more platforms to build and ship). Settings over a custom Bluetooth GATT protocol (needs an app on the phone; the web UI needs none). egui compiled to WebAssembly for the phone (possible, but touch, text input and accessibility are weaker than HTML).
 
+**Note (2026-12-11):** [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]] makes the standalone app one for all instruments.
+
 **Consequences:** Two UIs to maintain, kept cheap by `crates/params`. The standalone app adds a small web server and a control protocol to secure (local network only, no remote exposure; a pairing code before changes are accepted). The Raspberry Pi has far less CPU than a desktop: the piano needs **quality levels** (fewer partials, fewer sympathetic strings) and likely all four cores ([[problem-log|P-004]]). See [[standalone-and-remote-control|Standalone and remote control]].

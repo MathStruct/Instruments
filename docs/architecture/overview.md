@@ -40,4 +40,6 @@ Julia  training/  ──export──▶  models/<instrument>/<version>/
 | `docs/` | This vault | Markdown |
 | `site/` | Builds the vault with Quartz | shell / TS |
 
+**One plugin and one standalone app for all instruments** ([[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]]): the table above is the layout before [[t-071-one-plugin-for-all-instruments|T-071]], which splits `crates/piano` into an instrument-free plugin crate and the piano, and keeps shared code in crates usable on their own.
+
 Two seams keep the parts replaceable: the **DSP core** knows nothing about plugin formats ([[adr-0002-dsp-core-independent-of-the-plugin-framework|ADR-0002]]), and Rust and Julia share only the **model file** ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]).

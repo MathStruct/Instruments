@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-071**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-072**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -14,6 +14,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 ## [[backlog-platform|Platform (shared by all instruments)]]
 
 - **T-017** Zero-latency partitioned convolution (T-058 chose a modal board, so no task needs it yet; wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
+- **T-071** One plugin and one app for all instruments (ADR-0009): split `crates/piano` into an instrument-free plugin crate and a piano crate, shared crates, one bundle — after T-009, T-025; before T-023, T-026
 - **T-021** CI: remaining gates (`clap-validator`, `cargo deny`, benchmarks, Nix) — after T-003, T-004 (*in progress*)
 - **T-023** Packaging and releases — after T-009
 - **T-026** Standalone app (`cpal`, `midir`) — after T-025, T-008
