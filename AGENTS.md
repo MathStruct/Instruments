@@ -14,7 +14,7 @@ Rules:
 - `proposed` ADRs (`docs/decisions/decisions.md`) are planning material: ask before building on them.
 - The toolchain comes from `nix develop`; do not install tools globally. Rust version: `rust-toolchain.toml`. **In a cloud session** (GitHub's API blocked, `git clone` works) use `scripts/nix-develop-git.sh` instead of `nix develop` (same arguments, e.g. `scripts/nix-develop-git.sh -c cargo test`).
 - Gates before every commit: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo nextest run`; Julia: `julia --project=training -e 'using Pkg; Pkg.test()'`. When plugin code changed also `cargo xtask bundle --release` + `clap-validator validate target/bundled/Instruments.clap`, and when GUI code changed `scripts/gui-smoke-test.sh` in the `.#gui-test` shell. Run them quietly (`-q`, read only the tail or the errors).
-- Git: commit to `main` and push when the gates are green (single maintainer; GitHub Actions runs the Rust and Julia gates on every push, `.github/workflows/ci.yml`, but the plugin and GUI gates stay local); one commit per task or per coherent step, message saying what and why.
+- Git: commit to `main` and push when the gates are green (single maintainer; GitHub Actions runs all gates on every push, `.github/workflows/ci.yml`); one commit per task or per coherent step, message saying what and why.
 - No plugin-framework API from memory: check the real crate docs or source (`~/.cargo/registry/src/`).
 - The audio thread never allocates, locks, or does I/O (`docs/architecture/plugin-formats.md`).
 - Conventions for pages, ADRs and tasks: `docs/templates/conventions.md`.

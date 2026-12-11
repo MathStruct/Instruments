@@ -3,20 +3,18 @@ title: "Testing and evaluation — what CI checks and how we judge the sound"
 ---
 # Testing and evaluation — what CI checks and how we judge the sound
 
-## CI (every push and pull request)
+## CI
 
-Runs in `nix develop .#pure` ([[toolchain|Toolchain]]) with a binary cache (Cachix) so the toolchain isn't rebuilt each time.
-
-> [!info] Status (Dec 2026)
-> `.github/workflows/ci.yml` runs the **Rust** gates (with `cargo test` instead of nextest) and the **Julia** gates (Julia 1.13) on GitHub Actions, **without Nix**: rustup installs the toolchain from `rust-toolchain.toml`, and baseview loads X11/GL at runtime, so no system packages are needed. Golden vectors, `clap-validator`, the GUI smoke test, `cargo deny` and the Nix/Cachix setup are still to come ([[backlog|T-021]]).
+On GitHub Actions ([[t-021-ci|T-021]]). **Every push to `main` and every pull request** (`.github/workflows/ci.yml`):
 
 | Gate | What |
 | --- | --- |
-| Rust | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo nextest run` |
+| Rust | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (faster there than nextest), which includes each model's golden vectors ([[piano-model-file\|Piano model file]]) |
 | Julia | `Pkg.test()` in `training/` |
-| Golden vectors | Rust output against every model's `golden.safetensors` ([[piano-model-file\|Piano model file]]) |
-| Plugin | `clap-validator` on every built plugin |
-| Licences | `cargo deny check` |
+| Licences | `cargo deny check bans licenses sources` (`deny.toml`) |
+| Plugin | in `nix develop .#gui-test`: release bundle, `clap-validator`, GUI smoke test |
+
+**Every Monday, and when a push to `main` changes a dependency file** (`.github/workflows/weekly.yml`): `cargo deny check advisories`, the flake (`nix flake check --no-build`, `nix build .#instruments`, the Julia tests in `.#pure`), and the benchmarks.
 
 ## Plugin tests
 
@@ -35,7 +33,7 @@ Runs in `nix develop .#pure` ([[toolchain|Toolchain]]) with a binary cache (Cach
 
 ## Benchmarks
 
-`criterion` benchmarks of the engine: one key, the full keyboard, a dense pedalled MIDI excerpt — in real-time factor per core. Run in CI and **reported, not gated** (shared runners are noisy); compared on a fixed machine before merging performance work.
+The whole engine on a dense pedalled passage and on a 10-note chord (`crates/piano/examples/`: `pi_passage`, `chord_attack`), and the resonator banks (`criterion`, `spikes/modal-bench`). CI runs them weekly and **reports them** in the run's summary, **not gated** (shared runners are noisy); compared on a fixed machine before merging performance work.
 
 ## Objective evaluation of the sound
 

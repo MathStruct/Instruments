@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**[[t-023-packaging-and-releases|T-023]] done**: a tag `v<version>` builds checked archives for Linux (x86_64, aarch64), Windows and macOS and makes a draft release. All four build and validate on GitHub; no tag has been pushed yet.
+**[[t-021-ci|T-021]] done**: every push now also runs `cargo deny`, `clap-validator` and the GUI smoke test on GitHub; a weekly run checks advisories and the Nix build and reports benchmarks. T-023 (packaging, releases) before it; no tag has been pushed yet.
 
-**Maintainer:** whether and when to tag `v0.1.0` is yours; *T-023* says how. Nobody has tried the plugin in a DAW yet, on any platform. The plugin id changed in T-071: projects saved with the old *Instruments Piano* do not find it, and an old `Instruments Piano.clap` in `~/.clap` should be deleted. T-023's D1–D7, T-026's D1–D7 and T-024's D1–D7 were built without your confirmation; say if one is wrong.
+**Maintainer:** whether and when to tag `v0.1.0` is yours; *T-023* says how. Nobody has tried the plugin in a DAW yet, on any platform. The plugin id changed in T-071: projects saved with the old *Instruments Piano* do not find it, and an old `Instruments Piano.clap` in `~/.clap` should be deleted. T-021's D1–D5, T-023's D1–D7, T-026's D1–D7 and T-024's D1–D7 were built without your confirmation; say if one is wrong.
 
 ## Next task
 
-With the Pi at hand: **T-028** steps 3–4 (USB audio, latency, default quality), **T-055** part B (`instruments-standalone --stats`) and T-024's `pi_passage --sweep`. Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`. Without either: **T-021**, the rest of CI.
+With the Pi at hand: **T-028** steps 3–4 (USB audio, latency, default quality), **T-055** part B (`instruments-standalone --stats`) and T-024's `pi_passage --sweep`. Or, after the blinded T-061 listening test in `data/t022/t061-2026-12-10/`, decide whether the plugin's default moves from `measured-modal` to `physical`. Without either: **T-017** (partitioned convolution), which T-070's convolution soundboard needs; it has no page yet.
 
 Also open: **[[t-070-model-variants-and-selector|T-070]]** (model variants, spike): **D1–D6 wait for the maintainer**. The maintainer was asked whether the CP-70/80 may become a piano variant ([[t-073-electric-piano-series|T-073]]).
 

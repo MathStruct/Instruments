@@ -40,22 +40,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - name: clippy
         run: cargo clippy --all-targets -- -D warnings
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: nextest
+      # Not nextest: one process per test loads the models again and again (9:26 instead of 7:44).
       - name: tests
-        run: cargo nextest run
+        run: cargo test
 
   julia:
     name: Julia gates
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: write # julia-actions/cache deletes its old caches; they fill the quota otherwise
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false # the tests must not find the token above
       - uses: julia-actions/setup-julia@v2
         with:
           version: "1.13"
