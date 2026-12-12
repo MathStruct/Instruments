@@ -26,6 +26,14 @@ The editor serves two jobs: **playing** the instrument while watching its respon
 - The wordmark's sources (Liberation Serif, Noto Music: both SIL OFL 1.1) ship with their licence notices, shown in the model/details panel with the model's attribution.
 - Musical state is readable through geometry, marks and labels, never colour alone.
 
+### Control text
+
+The editor shows a short label on each control and reveals its description after the usual hover delay or while the control has keyboard focus. The description explains the effect, the available values, and any CPU cost. The shared GUI helper also sets the description on the egui accessibility node where one is available.
+
+Parameter and inspector text lives in `ParamDesc`. Its `name` stays the host-visible parameter name. Each editor crate keeps its other control text in its `texts` module, using the shared `UiText` type. English in those tables is the source and fallback.
+
+Instrument parameters use `param.<key>.short` and `param.<key>.description`. Note and string fields use the same suffixes under `note.<key>` and `string.<key>`. Other controls use `ui.<crate>.<key>.short` and `ui.<crate>.<key>.description`. Keys are stable lowercase slugs using letters, digits and underscores. Each crate exposes its English key and text pairs. A description that includes live data is a complete template with named placeholders.
+
 ## Window
 
 | Region | Contents |
@@ -73,7 +81,7 @@ The inspector follows **Instrument → Note → String** and names its target ex
 
 ## egui and audio
 
-- Native widgets for editable controls; custom painting for keyboard and meters. Interactive regions get labels and focus behaviour. egui-baseview 0.9 has no AccessKit bridge, so screen-reader names wait for one upstream; the labels are written now anyway.
+- Native widgets for editable controls; custom painting for keyboard and meters. Interactive regions get labels and focus behaviour. egui-baseview 0.9 does not forward the egui AccessKit tree to the operating system.
 - Inspector in a `ScrollArea`; the note list (88 rows) virtualised if needed. Scroll regions have stable ids.
 - Meters, pedals and keys from a bounded telemetry snapshot (T-020's `EngineView`); edits through the existing real-time-safe store. No formatting, I/O, allocation-heavy work or model rebuild on the audio thread; continuous slider updates coalesced; rebuilds validated and prepared on a worker and published through T-016's swap. Changes to sounding notes follow the engine's policy, and the editor shows when a change takes effect where that matters.
 - **Repaint:** ~30 fps while meters or key states move, a slow poll (~4 Hz) when idle, so no wake-up path from the audio thread is needed (refines T-020 D3).

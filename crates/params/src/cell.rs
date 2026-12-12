@@ -34,7 +34,6 @@ pub enum GuiEvent {
 #[derive(Debug)]
 pub struct ParamCell {
     desc: &'static ParamDesc,
-    help: Option<&'static str>,
     applied: AtomicU64,
     pending: AtomicU64,
     gui_gesture: AtomicBool,
@@ -45,21 +44,11 @@ impl ParamCell {
     pub(crate) fn new(desc: &'static ParamDesc) -> Self {
         Self {
             desc,
-            help: None,
             applied: AtomicU64::new(u64::from(desc.default.to_bits())),
             pending: AtomicU64::new(u64::from(NO_GUI_VALUE)),
             gui_gesture: AtomicBool::new(false),
             gesture_reported: AtomicBool::new(false),
         }
-    }
-
-    pub(crate) fn with_help(mut self, help: Option<&'static str>) -> Self {
-        self.help = help;
-        self
-    }
-
-    pub fn help(&self) -> Option<&'static str> {
-        self.help
     }
 
     pub fn desc(&self) -> &'static ParamDesc {

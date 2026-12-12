@@ -18,7 +18,10 @@ use clack_plugin::prelude::*;
 use egui_baseview::baseview::dpi::LogicalSize;
 use egui_baseview::{EguiWindow, EguiWindowSettings, RepaintNotifier};
 
+use crate::texts;
 use egui::{RichText, Ui};
+use instruments_gui::describe;
+use instruments_gui::texts::describe_scrollbars;
 use instruments_gui::{
     EditorHost, FRAME_INTERVAL, Frame, InstrumentEditor, Tab, configure, eyebrow, finish_gestures,
     meter::{Meter, OutputPeaks},
@@ -266,8 +269,9 @@ impl Grip {
             .interact(rect, ui.scope_id().with("resize_grip"), egui::Sense::drag())
             .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, "Resize the editor")
+            egui::WidgetInfo::labeled(egui::Role::Button, true, texts::RESIZE.short)
         });
+        let response = describe(response, &texts::RESIZE);
         let pointer = ui.input(|input| input.pointer.interact_pos());
         if response.drag_started()
             && let Some(pointer) = pointer
@@ -469,9 +473,9 @@ impl<I: Editor> EditorApp<I> {
             let old_tab = self.tab;
             let details_were_open = self.details_open;
             let presets_were_open = self.presets_open;
-            for (tab, label) in [(Tab::Play, "Play"), (Tab::Edit, "Edit")] {
+            for (tab, label) in [(Tab::Play, &texts::PLAY), (Tab::Edit, &texts::EDIT)] {
                 let selected = self.tab == tab && !self.details_open && !self.presets_open;
-                if pill(ui, label, selected, palette).clicked() {
+                if describe(pill(ui, label.short, selected, palette), label).clicked() {
                     self.tab = tab;
                     self.details_open = false;
                     self.presets_open = false;
@@ -490,11 +494,21 @@ impl<I: Editor> EditorApp<I> {
                     self.host.mark_dirty();
                     ui.ctx().request_repaint();
                 }
-                if pill(ui, "Details", self.details_open, palette).clicked() {
+                if describe(
+                    pill(ui, texts::DETAILS.short, self.details_open, palette),
+                    &texts::DETAILS,
+                )
+                .clicked()
+                {
                     self.details_open = !self.details_open;
                     self.presets_open = false;
                 }
-                if pill(ui, "Presets", self.presets_open, palette).clicked() {
+                if describe(
+                    pill(ui, texts::PRESETS.short, self.presets_open, palette),
+                    &texts::PRESETS,
+                )
+                .clicked()
+                {
                     self.presets_open = !self.presets_open;
                     self.details_open = false;
                 }
@@ -514,7 +528,7 @@ impl<I: Editor> EditorApp<I> {
     }
 
     fn details(&self, ui: &mut Ui, palette: Palette) {
-        egui::ScrollArea::vertical()
+        let area = egui::ScrollArea::vertical()
             .id_salt("details")
             .show(ui, |ui| {
                 ui.label(eyebrow("Model", palette));
@@ -522,16 +536,18 @@ impl<I: Editor> EditorApp<I> {
                 ui.separator();
                 for (credit, licence) in CREDITS {
                     ui.label(credit);
-                    egui::CollapsingHeader::new(
-                        RichText::new("SIL OFL 1.1").color(palette.secondary),
+                    let header = egui::CollapsingHeader::new(
+                        RichText::new(texts::FONT_LICENCE.short).color(palette.secondary),
                     )
                     .id_salt(credit)
                     .show(ui, |ui| {
                         ui.label(licence);
                     });
+                    describe(header.header_response, &texts::FONT_LICENCE);
                     ui.add_space(6.0);
                 }
             });
+        describe_scrollbars(ui, &area);
     }
 
     /// The Presets overlay (T-030 D3): factory and user presets, file import and export, with

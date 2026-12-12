@@ -3,6 +3,9 @@
 #![deny(unsafe_code)]
 
 mod controls;
+pub mod texts;
+
+pub use texts::{UiText, describe, describe_param, describe_template};
 pub mod meter;
 mod outline;
 pub mod palette;
@@ -75,3 +78,6 @@ pub fn repaint_interval(
         IDLE_INTERVAL
     }
 }
+
+#[cfg(test)]
+mod texts_tests;

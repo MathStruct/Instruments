@@ -591,15 +591,15 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
     let ctx = egui::Context::default();
     configure(&ctx);
     let names: Vec<&str> = play_sections(editor.params.store.cells())
-        .flat_map(|(_, controls)| controls.map(|cell| cell.desc().name))
+        .flat_map(|(_, controls)| controls.map(|cell| cell.desc().short))
         .collect();
     // The resonance controls are on Edit, and on Play only when wide.
     let resonance_names: Vec<&str> =
         control_sections(editor.params.store.cells(), &["Resonance & noises"])
-            .flat_map(|(_, controls)| controls.map(|cell| cell.desc().name))
+            .flat_map(|(_, controls)| controls.map(|cell| cell.desc().short))
             .collect();
     assert_eq!(resonance_names.len(), 6);
-    for name in ["Sympathetic resonance", "Key release noise", "Pedal noise"] {
+    for name in ["Resonance", "Release noise", "Pedal noise"] {
         assert!(resonance_names.contains(&name));
     }
     // Tall windows, so nothing is scrolled out of view (the middle region scrolls on its own).
@@ -1423,7 +1423,7 @@ fn string_drafts_compose_with_note_and_instrument_and_reset_independently() {
     assert_eq!(h.editor.params.recompute.string_edits().count(60, 0), 1);
     click_label(&mut h, "Reset string");
     assert_eq!(h.editor.params.recompute.string_edits().count_note(60), 1);
-    click_label(&mut h, "Reset note's strings");
+    click_label(&mut h, "Reset all on key");
     assert_eq!(h.editor.params.recompute.string_edits().count_note(60), 0);
     click_label(&mut h, "Reset all strings");
     click_label(&mut h, "No");

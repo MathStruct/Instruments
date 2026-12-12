@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
-use super::Palette;
+use super::{Palette, describe, texts};
 
 const MIN_DB: f32 = -60.0;
 const MAX_DB: f32 = 6.0;
@@ -54,11 +54,16 @@ impl Meter {
     }
 
     pub fn show(&mut self, ui: &mut Ui, channel: &str, palette: Palette) {
+        let (meter, clip) = if channel == texts::LEFT_METER.short {
+            (&texts::LEFT_METER, &texts::LEFT_CLIP)
+        } else {
+            (&texts::RIGHT_METER, &texts::RIGHT_CLIP)
+        };
         ui.horizontal(|ui| {
             let clip_width = 42.0;
             let width = ui.available_width() - clip_width - ui.spacing().item_spacing.x;
             let (response, painter) = ui.allocate_painter(vec2(width, 28.0), Sense::hover());
-            let rect = response.rect;
+            let rect = describe(response, meter).rect;
             let bar = Rect::from_min_max(
                 rect.left_top() + vec2(21.0, 5.0),
                 rect.right_top() + vec2(-7.0, 14.0),
@@ -68,7 +73,7 @@ impl Meter {
             painter.text(
                 rect.left_top() + vec2(0.0, 9.5),
                 Align2::LEFT_CENTER,
-                channel,
+                meter.short,
                 FontId::monospace(12.0),
                 palette.ink,
             );
@@ -108,13 +113,14 @@ impl Meter {
             } else {
                 palette.secondary
             };
-            let response = ui
-                .add_sized(
+            let response = describe(
+                ui.add_sized(
                     [clip_width, 19.0],
-                    egui::Button::new(egui::RichText::new("CLIP").size(11.0).color(color))
+                    egui::Button::new(egui::RichText::new(clip.short).size(11.0).color(color))
                         .selected(self.clipped),
-                )
-                .on_hover_text(format!("Clear {channel} clip indicator"));
+                ),
+                clip,
+            );
             if response.clicked() {
                 self.reset_clip();
             }

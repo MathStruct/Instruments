@@ -8,6 +8,7 @@ mod instruments;
 mod notes;
 mod params;
 mod presets;
+pub mod texts;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;

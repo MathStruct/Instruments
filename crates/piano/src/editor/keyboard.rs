@@ -11,8 +11,9 @@ use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, 
 use super::view::KeySnapshot;
 use instruments_instrument::editor_notes::EditorNotes;
 
-use super::Palette;
-use instruments_gui::{EditorHost, Tab, pill};
+use super::{Palette, texts};
+use instruments_gui::texts::describe_scrollbars;
+use instruments_gui::{EditorHost, Tab, UiText, describe, pill};
 
 const KEY_HEIGHT: f32 = 66.0;
 /// The dock's height with its margins: pedals, keys, labels, the row of note controls.
@@ -189,11 +190,11 @@ impl Zoom {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn text(self) -> &'static UiText {
         match self {
-            Self::All => "88",
-            Self::FourOctaves => "4 oct",
-            Self::TwoOctaves => "2 oct",
+            Self::All => &texts::ZOOM_ALL,
+            Self::FourOctaves => &texts::ZOOM_FOUR,
+            Self::TwoOctaves => &texts::ZOOM_TWO,
         }
     }
 }
@@ -433,7 +434,7 @@ impl Dock {
         let strip = vec2(view_width, KEY_HEIGHT + 4.0 + 12.0);
         ui.allocate_ui_with_layout(strip, egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.set_min_size(strip);
-            egui::ScrollArea::horizontal()
+            let area = egui::ScrollArea::horizontal()
                 .id_salt("keyboard")
                 .show(ui, |ui| {
                     let origin = ui.cursor().min;
@@ -443,9 +444,14 @@ impl Dock {
                         vec2(geometry.width(), KEY_HEIGHT),
                         Sense::click_and_drag(),
                     );
+                    let text = match tab {
+                        Tab::Play => &texts::KEYBOARD_PLAY,
+                        Tab::Edit => &texts::KEYBOARD_EDIT,
+                    };
                     response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Slider, true, "Piano keyboard")
+                        egui::WidgetInfo::labeled(egui::Role::Slider, true, text.short)
                     });
+                    let response = describe(response, text);
                     let pointer = ui.input(|input| input.pointer.interact_pos());
                     let hit = pointer.and_then(|pos| geometry.hit(pos));
                     match tab {
@@ -479,6 +485,7 @@ impl Dock {
                         ui.scroll_to_rect(rect, Some(egui::Align::Center));
                     }
                 });
+            describe_scrollbars(ui, &area);
         });
         ui.horizontal(|ui| {
             if !narrow {
@@ -487,8 +494,15 @@ impl Dock {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if tab == Tab::Edit {
-                    let audition = pill(ui, "Audition", self.player.holds_audition(), palette)
-                        .on_hover_text("Plays the selected note while pressed");
+                    let audition = describe(
+                        pill(
+                            ui,
+                            texts::AUDITION.short,
+                            self.player.holds_audition(),
+                            palette,
+                        ),
+                        &texts::AUDITION,
+                    );
                     let held = focused
                         && (audition.is_pointer_button_down_on()
                             || audition.has_focus()
@@ -510,8 +524,14 @@ impl Dock {
                         .desired_width(44.0)
                         .hint_text("C4"),
                 );
-                let field = field
-                    .on_hover_text("A note name (C4, F#2, Bb5) or a MIDI number (21-108); Enter");
+                let field = describe(
+                    field,
+                    if self.picker_invalid {
+                        &texts::INVALID_NOTE
+                    } else {
+                        &texts::NOTE_PICKER
+                    },
+                );
                 if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                     match parse_note(&self.picker) {
                         Some(note) => {
@@ -526,14 +546,14 @@ impl Dock {
                     }
                 }
                 let label = if self.picker_invalid {
-                    "Not a key:"
+                    texts::INVALID_NOTE.short
                 } else {
-                    "Note"
+                    texts::NOTE_PICKER.short
                 };
                 ui.label(RichText::new(label).size(12.0).color(palette.secondary));
                 ui.add_space(6.0);
                 for zoom in Zoom::ALL.into_iter().rev() {
-                    if small_pill(ui, zoom.label(), self.zoom == zoom, palette).clicked() {
+                    if small_pill(ui, zoom.text(), self.zoom == zoom, palette).clicked() {
                         self.set_zoom(zoom);
                     }
                 }
@@ -542,20 +562,22 @@ impl Dock {
     }
 }
 
-fn small_pill(ui: &mut Ui, label: &str, selected: bool, palette: Palette) -> egui::Response {
+fn small_pill(ui: &mut Ui, label: &UiText, selected: bool, palette: Palette) -> egui::Response {
     let (fill, text, stroke) = if selected {
         (palette.ink, palette.surface, palette.ink)
     } else {
         (egui::Color32::TRANSPARENT, palette.ink, palette.strong)
     };
-    ui.add(
-        egui::Button::new(RichText::new(label).size(12.0).color(text))
-            .fill(fill)
-            .stroke(Stroke::new(1.0, stroke))
-            .corner_radius(instruments_gui::palette::PILL)
-            .min_size(vec2(36.0, 20.0)),
+    describe(
+        ui.add(
+            egui::Button::new(RichText::new(label.short).size(12.0).color(text))
+                .fill(fill)
+                .stroke(Stroke::new(1.0, stroke))
+                .corner_radius(instruments_gui::palette::PILL)
+                .min_size(vec2(36.0, 20.0)),
+        ),
+        label,
     )
-    .on_hover_text("Keyboard zoom")
 }
 
 fn paint_keys(

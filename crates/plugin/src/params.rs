@@ -229,9 +229,6 @@ mod tests {
     /// T-018); names, units and labels stay within Latin-1, which they cover.
     #[test]
     fn parameter_text_uses_characters_the_editor_font_has() {
-        for help in NOTE_HELP.into_iter().chain(STRING_HELP) {
-            assert!(help.chars().all(|c| u32::from(c) <= 255));
-        }
         for desc in PARAMETERS
             .entries()
             .iter()

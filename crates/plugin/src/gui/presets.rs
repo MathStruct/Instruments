@@ -9,7 +9,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::texts;
 use egui::{RichText, Ui};
+use instruments_gui::texts::describe_scrollbars;
+use instruments_gui::{UiText, describe, describe_template, texts::describe_template_fields};
 use instruments_params::{PresetMetadata, Snapshot};
 
 use crate::{ImportFeedback, PendingImport, PresetOrigin};
@@ -100,7 +103,7 @@ impl<I: Instrument> PresetsPanel<I> {
         // The feedback line sits above the scroll area: errors and warnings stay visible even
         // when the lists are scrolled down (480 x 360, 720 x 400).
         self.notice_line(ui, frame.palette);
-        egui::ScrollArea::vertical()
+        let area = egui::ScrollArea::vertical()
             .id_salt("presets")
             .show(ui, |ui| {
                 if class == WidthClass::Narrow {
@@ -133,6 +136,7 @@ impl<I: Instrument> PresetsPanel<I> {
                     });
                 }
             });
+        describe_scrollbars(ui, &area);
     }
 
     /// The Presets view closed: a pending overwrite confirmation is void.
@@ -159,15 +163,14 @@ impl<I: Instrument> PresetsPanel<I> {
         ui.label(eyebrow("Factory presets", frame.palette));
         let mut clicked = None;
         for preset in &self.factory {
-            let hover = if preset.creator.is_empty() {
-                preset.description.clone()
-            } else {
-                format!("{} - {}", preset.creator, preset.description)
-            };
-            if ui
-                .button(label_text(&preset.name))
-                .on_hover_text(latin1(&hover))
-                .clicked()
+            let button = ui.button(label_text(&preset.name));
+            if describe_preset(
+                button,
+                &texts::FACTORY_PRESET,
+                &preset.creator,
+                &preset.description,
+            )
+            .clicked()
             {
                 clicked = Some((preset.key, preset.text));
             }
@@ -190,7 +193,7 @@ impl<I: Instrument> PresetsPanel<I> {
     fn user_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
         ui.horizontal(|ui| {
             ui.label(eyebrow("User presets", frame.palette));
-            if ui.button("Rescan").clicked() {
+            if describe(ui.button(texts::RESCAN.short), &texts::RESCAN).clicked() {
                 self.rescan();
             }
         });
@@ -236,17 +239,18 @@ impl<I: Instrument> PresetsPanel<I> {
         for entry in &self.user.entries {
             // The full path is the identity: duplicate names must not collide in egui.
             ui.push_id(&entry.path, |ui| {
-                if ui
-                    .button(label_text(if entry.name.trim().is_empty() {
-                        &entry.file_name
-                    } else {
-                        &entry.name
-                    }))
-                    .on_hover_text(latin1(&format!(
-                        "{} - {}",
-                        entry.creator, entry.description
-                    )))
-                    .clicked()
+                let button = ui.button(label_text(if entry.name.trim().is_empty() {
+                    &entry.file_name
+                } else {
+                    &entry.name
+                }));
+                if describe_preset(
+                    button,
+                    &texts::USER_PRESET,
+                    &entry.creator,
+                    &entry.description,
+                )
+                .clicked()
                 {
                     clicked = Some(entry.path.clone());
                 }
@@ -269,12 +273,13 @@ impl<I: Instrument> PresetsPanel<I> {
     fn import_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
         ui.label(eyebrow("Import from file", frame.palette));
         ui.horizontal(|ui| {
-            ui.add(
+            let path = ui.add(
                 egui::TextEdit::singleline(&mut self.import_path)
-                    .hint_text(format!("Path to a .{} file", I::INFO.preset_extension))
+                    .hint_text(texts::IMPORT_PATH.short)
                     .desired_width(FIELD_WIDTH),
             );
-            if ui.button("Import").clicked() {
+            describe(path, &texts::IMPORT_PATH);
+            if describe(ui.button(texts::IMPORT.short), &texts::IMPORT).clicked() {
                 self.import_from_file(frame);
             }
         });
@@ -283,14 +288,14 @@ impl<I: Instrument> PresetsPanel<I> {
     /// Metadata, export path and the *Export* button, with the overwrite confirmation.
     fn export_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
         ui.label(eyebrow("Export to file", frame.palette));
-        field_row(ui, "Name", &mut self.export_name);
-        field_row(ui, "Creator", &mut self.export_creator);
-        field_row(ui, "Description", &mut self.export_description);
+        field_row(ui, &texts::EXPORT_NAME, &mut self.export_name);
+        field_row(ui, &texts::EXPORT_CREATOR, &mut self.export_creator);
+        field_row(ui, &texts::EXPORT_DESCRIPTION, &mut self.export_description);
         if !self.export_path_edited {
             self.export_path = self.auto_path();
         }
         let before = self.export_path.clone();
-        field_row(ui, "File", &mut self.export_path);
+        field_row(ui, &texts::EXPORT_PATH, &mut self.export_path);
         if !self.export_path_edited && self.export_path != before {
             self.export_path_edited = true;
         }
@@ -312,18 +317,18 @@ impl<I: Instrument> PresetsPanel<I> {
                 .unwrap_or_default();
             ui.label(latin1(&format!("File {name} exists. Overwrite?")));
             ui.horizontal(|ui| {
-                if ui.button("Overwrite").clicked() {
+                if describe(ui.button(texts::OVERWRITE.short), &texts::OVERWRITE).clicked() {
                     self.overwrite = None;
                     self.write(frame, &target);
                 }
-                if ui.button("Cancel").clicked() {
+                if describe(ui.button(texts::CANCEL.short), &texts::CANCEL).clicked() {
                     self.overwrite = None;
                 }
             });
             return;
         }
         self.overwrite = None;
-        if ui.button("Export").clicked() {
+        if describe(ui.button(texts::EXPORT.short), &texts::EXPORT).clicked() {
             self.start_export(frame);
         }
     }
@@ -508,16 +513,39 @@ fn label_text(text: &str) -> String {
 }
 
 /// A labelled single-line text field with a fixed label column so rows align cleanly.
-fn field_row(ui: &mut Ui, label: &str, text: &mut String) {
+fn field_row(ui: &mut Ui, label: &UiText, text: &mut String) {
     ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(
+        let caption = ui.allocate_ui_with_layout(
             egui::vec2(78.0, 18.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_width(78.0);
-                ui.label(label);
+                ui.label(label.short)
             },
         );
-        ui.add(egui::TextEdit::singleline(text).desired_width(FIELD_WIDTH));
+        let field = ui
+            .add(egui::TextEdit::singleline(text).desired_width(FIELD_WIDTH))
+            .labelled_by(caption.inner.id);
+        describe(field, label);
     });
+}
+
+fn describe_preset(
+    response: egui::Response,
+    text: &UiText,
+    creator: &str,
+    description: &str,
+) -> egui::Response {
+    let creator = latin1(creator.trim());
+    let description = latin1(description.trim().trim_end_matches('.'));
+    match (creator.is_empty(), description.is_empty()) {
+        (true, true) => describe(response, text),
+        (false, true) => describe_template(response, &texts::PRESET_CREATOR, &creator),
+        (true, false) => describe_template(response, &texts::PRESET_DETAILS, &description),
+        (false, false) => describe_template_fields(
+            response,
+            &texts::PRESET_FULL,
+            &[("name", &creator), ("description", &description)],
+        ),
+    }
 }

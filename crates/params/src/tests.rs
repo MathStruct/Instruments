@@ -11,6 +11,9 @@ pub(super) const EDIT_LIMITS: EditLimits = EditLimits {
 const GAIN: ParamDesc = ParamDesc {
     id: 1,
     name: "Gain",
+    key: "gain",
+    short: "Gain",
+    description: "Test setting for gain.",
     group: "",
     unit: "dB",
     labels: &[],
@@ -26,6 +29,9 @@ const GAIN: ParamDesc = ParamDesc {
 const A4: ParamDesc = ParamDesc {
     id: 3,
     name: "A4",
+    key: "a4",
+    short: "A4",
+    description: "Test setting for a4.",
     group: "",
     unit: "Hz",
     labels: &[],
@@ -41,6 +47,9 @@ const A4: ParamDesc = ParamDesc {
 const SUSTAIN: ParamDesc = ParamDesc {
     id: 2,
     name: "Sustain",
+    key: "sustain",
+    short: "Sustain",
+    description: "Test setting for sustain.",
     unit: "×",
     labels: &[],
     min: 0.25,
@@ -925,6 +934,9 @@ fn presets_carry_the_scala_tuning() {
 const TUNE: ParamDesc = ParamDesc {
     id: 1,
     name: "Tune",
+    key: "tune",
+    short: "Tune",
+    description: "Test setting for tune.",
     group: "Note",
     unit: "cents",
     labels: &[],
@@ -939,6 +951,9 @@ const TUNE: ParamDesc = ParamDesc {
 const CONTACT: ParamDesc = ParamDesc {
     id: 6,
     name: "Hammer contact",
+    key: "hammer_contact",
+    short: "Hammer contact",
+    description: "Test setting for hammer contact.",
     unit: "x",
     min: 0.5,
     max: 2.0,
@@ -1172,6 +1187,9 @@ fn integer_scale_parse_rounds_like_clamp() {
     const PARTIALS: ParamDesc = ParamDesc {
         id: 40,
         name: "Partials",
+        key: "partials",
+        short: "Partials",
+        description: "Test setting for partials.",
         group: "",
         unit: "",
         labels: &[],

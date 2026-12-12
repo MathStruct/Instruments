@@ -38,7 +38,11 @@ pub enum Class {
 #[derive(Clone, Copy, Debug)]
 pub struct ParamDesc {
     pub id: u32,
+    /// The stable host name used by CLAP and automation lanes.
     pub name: &'static str,
+    pub key: &'static str,
+    pub short: &'static str,
+    pub description: &'static str,
     pub group: &'static str,
     pub unit: &'static str,
     /// Labels indexed by plain value. An empty slice describes a continuous control.
@@ -53,6 +57,15 @@ pub struct ParamDesc {
 }
 
 impl ParamDesc {
+    /// Editor catalogue entries in the given namespace.
+    pub fn text_pairs(&self, namespace: &str) -> [(String, &'static str); 2] {
+        let key = self.key;
+        [
+            (format!("{namespace}.{key}.short"), self.short),
+            (format!("{namespace}.{key}.description"), self.description),
+        ]
+    }
+
     pub fn clamp(&self, value: f32) -> f32 {
         if value.is_nan() {
             self.default
@@ -109,7 +122,6 @@ impl ParamDesc {
 #[derive(Clone, Copy, Debug)]
 pub struct ParamTable {
     entries: &'static [ParamDesc],
-    help: &'static [(u32, &'static str)],
 }
 
 impl ParamTable {
@@ -144,13 +156,7 @@ impl ParamTable {
             }
             i += 1;
         }
-        Self { entries, help: &[] }
-    }
-
-    /// Optional editor help, keyed by parameter id.
-    pub const fn with_help(mut self, help: &'static [(u32, &'static str)]) -> Self {
-        self.help = help;
-        self
+        Self { entries }
     }
 
     pub const fn entries(self) -> &'static [ParamDesc] {
@@ -173,18 +179,7 @@ impl ParamStore {
     pub fn new(table: ParamTable) -> Self {
         Self {
             table,
-            cells: table
-                .entries()
-                .iter()
-                .map(|desc| {
-                    let help = table
-                        .help
-                        .iter()
-                        .find(|(id, _)| *id == desc.id)
-                        .map(|(_, text)| *text);
-                    ParamCell::new(desc).with_help(help)
-                })
-                .collect(),
+            cells: table.entries().iter().map(ParamCell::new).collect(),
         }
     }
 

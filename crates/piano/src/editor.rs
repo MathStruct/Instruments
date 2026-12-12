@@ -2,12 +2,14 @@
 
 mod inspector;
 mod keyboard;
+mod texts;
 mod tunings;
 mod view;
 
 use std::sync::{Arc, atomic::AtomicU8};
 
 use egui::{RichText, Ui};
+use instruments_gui::texts::describe_scrollbars;
 use instruments_gui::{
     EditorHost, Frame, InstrumentEditor, control_section, control_sections, eyebrow, meter::Meter,
     palette::Palette, size::WidthClass,
@@ -171,7 +173,7 @@ impl InstrumentEditor for PianoEditor {
             meters,
             ..
         } = frame;
-        egui::ScrollArea::vertical().id_salt("play").show(ui, |ui| {
+        let area = egui::ScrollArea::vertical().id_salt("play").show(ui, |ui| {
             let standard = class == WidthClass::Standard;
             if standard {
                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -266,6 +268,7 @@ impl InstrumentEditor for PianoEditor {
                 }
             }
         });
+        describe_scrollbars(ui, &area);
     }
 
     /// The Edit tab: the inspector (T-047), then microtuning (T-049), which a wide window also
@@ -281,7 +284,7 @@ impl InstrumentEditor for PianoEditor {
         // The note list scrolls on its own: about as tall as the rows beside it, less in a low
         // window.
         let list_height = (ui.available_height() - 64.0).clamp(120.0, 300.0);
-        egui::ScrollArea::vertical().id_salt("edit").show(ui, |ui| {
+        let area = egui::ScrollArea::vertical().id_salt("edit").show(ui, |ui| {
             let frame = inspector::Frame {
                 string_counts: self.string_counts.as_ref(),
                 selected_string: &self.state.selected_string,
@@ -303,6 +306,7 @@ impl InstrumentEditor for PianoEditor {
                 }
             }
         });
+        describe_scrollbars(ui, &area);
     }
 }
 
@@ -336,3 +340,8 @@ fn show_meter_pair(ui: &mut Ui, meters: &mut [Meter; 2], palette: Palette) {
 
 #[cfg(test)]
 mod tests;
+
+/// English catalogue for the piano parameters and editor controls.
+pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
+    crate::params::text_pairs().chain(texts::text_pairs())
+}

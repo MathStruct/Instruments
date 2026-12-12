@@ -88,6 +88,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: GAIN_ID,
         name: "Gain",
+        key: "gain",
+        short: "Gain",
+        description: "Sets the output level from -60 to +6 dB.",
         group: "Output",
         unit: "dB",
         labels: &[],
@@ -102,6 +105,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: SUSTAIN_ID,
         name: "String sustain",
+        key: "sustain",
+        short: "String sustain",
+        description: "Scales how long the strings ring with their dampers lifted, from a quarter to four times the modelled decay time.",
         group: "Strings",
         unit: "×",
         labels: &[],
@@ -116,6 +122,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: A4_ID,
         name: "A4",
+        key: "a4",
+        short: "A4",
+        description: "Sets the reference pitch of A above middle C from 415 to 466 Hz. An active MTS-ESP master or a Scala keyboard mapping supplies its own reference.",
         group: "Tuning",
         unit: "Hz",
         labels: &[],
@@ -130,6 +139,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: VELOCITY_CURVE_ID,
         name: "Velocity curve",
+        key: "velocity_curve",
+        short: "Velocity curve",
+        description: "Shapes how strongly the hammer strikes for each MIDI velocity. Negative values soften the strike and positive values harden it, from -100 to +100 percent.",
         group: "Hammer",
         unit: "%",
         labels: &[],
@@ -144,6 +156,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: TUNING_ID,
         name: "Tuning",
+        key: "tuning",
+        short: "Tuning",
+        description: "Choose the model's recorded tuning, a stretch calculated from string stiffness, or a Scala scale.",
         group: "Tuning",
         unit: "",
         // T-049 D4: *Scala* appended, so saved indices keep their meaning.
@@ -159,6 +174,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: STRETCH_ID,
         name: "Stretch",
+        key: "stretch",
+        short: "Stretch",
+        description: "Sets the amount of stiffness-based tuning stretch from zero to twice the calculated stretch. It applies in Stretched from B mode when the model includes a stiffness curve.",
         group: "Tuning",
         unit: "%",
         labels: &[],
@@ -173,6 +191,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: TEMPERAMENT_ID,
         name: "Temperament",
+        key: "temperament",
+        short: "Temperament",
+        description: "Adds the intervals of equal temperament or one of six historical temperaments to the piano tuning.",
         group: "Tuning",
         unit: "",
         labels: &[
@@ -195,6 +216,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: ROOT_ID,
         name: "Root",
+        key: "root",
+        short: "Root",
+        description: "Sets the starting pitch class of the temperament to any of the twelve chromatic notes.",
         group: "Tuning",
         unit: "",
         labels: &[
@@ -214,6 +238,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: HARDEST_TOUCH_ID,
         name: "Hardest touch",
+        key: "hardest_touch",
+        short: "Hardest touch",
+        description: "Sets the MIDI velocity that first reaches the strongest strike, from 64 to 127. Velocities above it strike at full strength.",
         group: "Hammer",
         unit: "",
         labels: &[],
@@ -230,6 +257,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: MTS_ID,
         name: "MTS-ESP",
+        key: "mts_esp",
+        short: "MTS-ESP",
+        description: "Turn external tuning on or off. With MTS-ESP on, a connected master supplies the note pitches and can filter notes.",
         group: "Microtuning",
         unit: "",
         labels: &["Off", "On"],
@@ -246,6 +276,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: BRIGHTNESS_ID,
         name: "Brightness",
+        key: "brightness",
+        short: "Brightness",
+        description: "Adjusts strike brightness from -6 to +6 dB. The measured model tilts the spectrum per octave of partial number, and the physical model changes hammer felt stiffness.",
         group: "Voicing",
         unit: "dB/oct",
         labels: &[],
@@ -260,6 +293,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: RELEASE_ID,
         name: "Release",
+        key: "release",
+        short: "Release",
+        description: "Scales the decay time when the damper is down, from a quarter to four times the modelled time. It cannot exceed the undamped decay time.",
         group: "Voicing",
         unit: "×",
         labels: &[],
@@ -276,6 +312,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: CONTACT_ID,
         name: "Hammer contact",
+        key: "hammer_contact",
+        short: "Hammer contact",
+        description: "Scales hammer contact from half to twice the modelled setting. The measured model changes contact time directly, and the physical model changes felt stiffness. Shorter contact brightens the strike.",
         group: "Voicing",
         unit: "×",
         labels: &[],
@@ -293,6 +332,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: HALF_PEDAL_START_ID,
         name: "Half-pedal start",
+        key: "half_pedal_start",
+        short: "Half-pedal start",
+        description: "Sets one boundary of the sustain pedal's half-pedal zone, from zero to full travel. The lower boundary is where the dampers start to lift.",
         group: "Resonance & noises",
         unit: "%",
         labels: &[],
@@ -307,6 +349,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: HALF_PEDAL_END_ID,
         name: "Half-pedal end",
+        key: "half_pedal_end",
+        short: "Half-pedal end",
+        description: "Sets one boundary of the sustain pedal's half-pedal zone, from zero to full travel. The higher boundary is where the dampers fully lift.",
         group: "Resonance & noises",
         unit: "%",
         labels: &[],
@@ -323,6 +368,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: SOFT_DEPTH_ID,
         name: "Soft pedal depth",
+        key: "soft_pedal_depth",
+        short: "Soft pedal",
+        description: "Sets how much the fully pressed soft pedal reduces the strike, from 0 to 12 dB.",
         group: "Resonance & noises",
         unit: "dB",
         labels: &[],
@@ -337,6 +385,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: SYMPATHETIC_ID,
         name: "Sympathetic resonance",
+        key: "sympathetic_resonance",
+        short: "Resonance",
+        description: "Controls how strongly vibrating strings excite other undamped strings, from off at zero to twice the standard coupling at 200 percent. Active coupling adds CPU work.",
         group: "Resonance & noises",
         unit: "%",
         labels: &[],
@@ -351,6 +402,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: RELEASE_NOISE_ID,
         name: "Key release noise",
+        key: "key_release_noise",
+        short: "Release noise",
+        description: "Sets the level of the mechanical sound when a key is released, from silent at zero to twice the standard amplitude at 200 percent.",
         group: "Resonance & noises",
         unit: "%",
         labels: &[],
@@ -365,6 +419,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: PEDAL_NOISE_ID,
         name: "Pedal noise",
+        key: "pedal_noise",
+        short: "Pedal noise",
+        description: "Sets the level of the mechanical sustain pedal sounds, from silent at zero to twice the standard amplitude at 200 percent.",
         group: "Resonance & noises",
         unit: "%",
         labels: &[],
@@ -379,6 +436,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 20,
         name: "Quality",
+        key: "quality",
+        short: "Quality",
+        description: "Choose Ultra, High, Medium, Low, or Custom. Lower presets reduce CPU use with fewer or cheaper resonators, and Custom exposes the individual cost settings.",
         group: "Quality",
         unit: "",
         labels: &["Ultra", "High", "Medium", "Low", "Custom"],
@@ -393,6 +453,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 21,
         name: "Partial cap",
+        key: "partial_cap",
+        short: "Partial cap",
+        description: "Limits resonator frequencies to a ceiling from 2 to 20 kHz. A lower ceiling saves CPU by omitting high partials.",
         group: "Quality",
         unit: "Hz",
         labels: &[],
@@ -407,6 +470,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 22,
         name: "Cull threshold",
+        key: "cull_threshold",
+        short: "Cull threshold",
+        description: "Stops processing quiet trailing groups of resonators below a threshold from -100 to -60 dB relative to the note's peak. Raising the threshold saves CPU sooner in the decay.",
         group: "Quality",
         unit: "dB",
         labels: &[],
@@ -421,6 +487,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 23,
         name: "Separate strings",
+        key: "separate_strings",
+        short: "Separate strings",
+        description: "Keeps individual strings separate through partial 0 to 64, with zero folding them all and 64 keeping them all separate. More separate strings use more CPU.",
         group: "Quality",
         unit: "",
         labels: &[],
@@ -435,6 +504,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 24,
         name: "Second polarisation",
+        key: "second_polarisation",
+        short: "2nd polarisation",
+        description: "Keeps a second vibration direction through partial 0 to 64, with zero using one direction throughout and 64 preserving both where modelled. Keeping more partials separate uses more CPU.",
         group: "Quality",
         unit: "",
         labels: &[],
@@ -449,6 +521,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 25,
         name: "Sympathetic partials",
+        key: "sympathetic_partials",
+        short: "Coupled partials",
+        description: "Lets the lowest 0 to 16 partials participate in sympathetic resonance. More participating partials use more CPU.",
         group: "Quality",
         unit: "",
         labels: &[],
@@ -463,6 +538,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 26,
         name: "Sympathetic cap",
+        key: "sympathetic_cap",
+        short: "Resonance cap",
+        description: "Sets the highest frequency eligible for sympathetic coupling, from 500 Hz to 4 kHz. A lower cap reduces coupling work.",
         group: "Quality",
         unit: "Hz",
         labels: &[],
@@ -477,6 +555,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 27,
         name: "Sympathetic rate",
+        key: "sympathetic_rate",
+        short: "Resonance rate",
+        description: "Runs sympathetic modes in the measured model at the full engine rate or, when the frequency cap is low enough, at one quarter of it to save CPU.",
         group: "Quality",
         unit: "",
         labels: &["Full", "¼ rate"],
@@ -491,6 +572,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 28,
         name: "Phantom max key",
+        key: "phantom_max_key",
+        short: "Phantom limit",
+        description: "Turns off phantom partials in the physical model or enables them through A1, C3, or C4. Enabling them on more keys can use more CPU.",
         group: "Quality",
         unit: "",
         labels: &["Off", "A1", "C3", "C4"],
@@ -505,6 +589,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 29,
         name: "Engine rate cap",
+        key: "engine_rate_cap",
+        short: "Rate cap",
+        description: "Choose Off to use the host sample rate, or choose 96 or 48 kHz to ask the engine to reduce higher host rates. Rendering at a reduced rate can save CPU.",
         group: "Quality",
         unit: "",
         labels: &["Off", "96 kHz", "48 kHz"],
@@ -519,6 +606,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 30,
         name: "Adaptive quality",
+        key: "adaptive_quality",
+        short: "Adaptive quality",
+        description: "Turns automatic load-based culling on or off. When enabled, it skips quiet resonators sooner under high CPU load and restores the normal threshold as load falls.",
         group: "Quality",
         unit: "",
         labels: &["Off", "On"],
@@ -533,6 +623,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: ROOM_ID,
         name: "Room",
+        key: "room",
+        short: "Room",
+        description: "Turn the modelled room on or off. The Salamander piano already carries the colour of the hall where it was recorded, and this adds a second room. Turning it on adds convolution work to the audio processing.",
         group: "Room",
         unit: "",
         labels: &["Off", "On"],
@@ -547,6 +640,9 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: ROOM_LEVEL_ID,
         name: "Room level",
+        key: "room_level",
+        short: "Room level",
+        description: "Sets the level of the modelled room return from -24 to +12 dB.",
         group: "Room",
         unit: "dB",
         labels: &[],
@@ -559,9 +655,7 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         automatable: true,
     },
 ];
-const ROOM_HELP: &str = "Adds a modelled room. The piano model already carries the colour of the hall it was recorded in (Salamander); the room adds a second one.";
-pub const PARAMETERS: ParamTable =
-    ParamTable::new(&DESCRIPTIONS).with_help(&[(ROOM_ID, ROOM_HELP)]);
+pub const PARAMETERS: ParamTable = ParamTable::new(&DESCRIPTIONS);
 
 /// T-047 D1: the per-note fields, offsets on top of the fit that compose with the instrument
 /// value (D2). Ids are stable forever (state `NOTE`, presets `[notes]`): id = the
@@ -570,6 +664,9 @@ pub const NOTE_FIELD_DESCRIPTIONS: [ParamDesc; NoteField::COUNT] = [
     ParamDesc {
         id: 1,
         name: "Tune",
+        key: "tune",
+        short: "Tune",
+        description: "Shifts all partials of this note by -100 to +100 cents on top of the instrument tuning. The change can be heard while the note rings.",
         group: "Note",
         unit: "cents",
         labels: &[],
@@ -584,6 +681,9 @@ pub const NOTE_FIELD_DESCRIPTIONS: [ParamDesc; NoteField::COUNT] = [
     ParamDesc {
         id: 2,
         name: "Level",
+        key: "level",
+        short: "Level",
+        description: "Changes this note's strike level at every velocity by -24 to +12 dB. It takes effect on the next strike.",
         group: "Note",
         unit: "dB",
         labels: &[],
@@ -598,6 +698,9 @@ pub const NOTE_FIELD_DESCRIPTIONS: [ParamDesc; NoteField::COUNT] = [
     ParamDesc {
         id: 3,
         name: "Brightness",
+        key: "brightness",
+        short: "Brightness",
+        description: "Adds -6 to +6 dB to this note's strike brightness. The measured model tilts the spectrum and the physical model changes hammer felt stiffness on the next strike.",
         group: "Note",
         unit: "dB/oct",
         labels: &[],
@@ -612,6 +715,9 @@ pub const NOTE_FIELD_DESCRIPTIONS: [ParamDesc; NoteField::COUNT] = [
     ParamDesc {
         id: 4,
         name: "Sustain",
+        key: "sustain",
+        short: "Sustain",
+        description: "Scales this note's undamped decay time from a quarter to four times the inherited value. The change can be heard while the note rings.",
         group: "Note",
         unit: "×",
         labels: &[],
@@ -626,6 +732,9 @@ pub const NOTE_FIELD_DESCRIPTIONS: [ParamDesc; NoteField::COUNT] = [
     ParamDesc {
         id: 5,
         name: "Release",
+        key: "release",
+        short: "Release",
+        description: "Scales this note's damped decay time from a quarter to four times the inherited value. The change can be heard while the note rings.",
         group: "Note",
         unit: "×",
         labels: &[],
@@ -640,6 +749,9 @@ pub const NOTE_FIELD_DESCRIPTIONS: [ParamDesc; NoteField::COUNT] = [
     ParamDesc {
         id: 6,
         name: "Hammer contact",
+        key: "hammer_contact",
+        short: "Hammer contact",
+        description: "Scales this note's hammer contact time from half to twice the inherited value. Shorter contact brightens the next strike.",
         group: "Note",
         unit: "×",
         labels: &[],
@@ -653,17 +765,6 @@ pub const NOTE_FIELD_DESCRIPTIONS: [ParamDesc; NoteField::COUNT] = [
     },
 ];
 pub const NOTE_FIELDS: ParamTable = ParamTable::new(&NOTE_FIELD_DESCRIPTIONS);
-
-/// What each note field does and when it is heard, for the inspector's rows (Spec 003: each
-/// row with the model's exact meaning).
-pub const NOTE_HELP: [&str; NoteField::COUNT] = [
-    "Moves every partial of the note by the same interval, on top of the tuning. Heard at once.",
-    "Adds to the strike's level at every velocity. Heard from the next strike.",
-    "Adds this many dB per octave of partial number to the strike (the fundamental keeps its level). Heard from the next strike.",
-    "Multiplies how long the partials ring while the key is held or the pedal is down. Heard at once.",
-    "Multiplies how long the partials ring once the damper is down. Heard at once.",
-    "Multiplies the hammer's contact time: shorter is brighter. Heard from the next strike.",
-];
 
 /// The description of a note field.
 pub fn note_desc(field: NoteField) -> &'static ParamDesc {
@@ -717,49 +818,59 @@ pub const STRING_FIELD_DESCRIPTIONS: [ParamDesc; StringField::COUNT] = [
     ParamDesc {
         id: 1,
         name: "Detune",
+        key: "detune",
+        short: "Detune",
+        description: "Shifts every mode of this string by -100 to +100 cents. The change can be heard while the string rings.",
         group: "Tuning & unison",
         ..NOTE_FIELD_DESCRIPTIONS[NoteField::Tune as usize]
     },
     ParamDesc {
         id: 2,
         name: "Sustain",
+        key: "sustain",
+        short: "Sustain",
+        description: "Scales this string's undamped decay time from a quarter to four times the inherited value.",
         group: "Losses & decay",
         ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
     },
     ParamDesc {
         id: 3,
         name: "Release",
+        key: "release",
+        short: "Release",
+        description: "Scales this string's damped decay time from a quarter to four times the inherited value, limited to its undamped decay time.",
         group: "Losses & decay",
         ..NOTE_FIELD_DESCRIPTIONS[NoteField::Release as usize]
     },
     ParamDesc {
         id: 4,
         name: "Inharmonicity",
+        key: "inharmonicity",
+        short: "Inharmonicity",
+        description: "Scales this string's fitted stiffness from a quarter to four times the fitted value. It shifts the upper partials while leaving the fundamental fixed.",
         group: "Dispersion",
         ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
     },
     ParamDesc {
         id: 5,
         name: "Bridge coupling",
+        key: "bridge_coupling",
+        short: "Bridge coupling",
+        description: "Scales the bridge coupling of this string in both vibration directions from a quarter to four times the fitted value. This changes energy transfer while the string rings.",
         group: "Coupling",
         ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
     },
     ParamDesc {
         id: 6,
         name: "Polarisation coupling",
+        key: "polarisation_coupling",
+        short: "Polarisation",
+        description: "Scales the horizontal bridge coupling of this string relative to the vertical coupling, from a quarter to four times the fitted ratio. This changes the sound as the string rings.",
         group: "Coupling",
         ..NOTE_FIELD_DESCRIPTIONS[NoteField::Sustain as usize]
     },
 ];
 pub const STRING_FIELDS: ParamTable = ParamTable::new(&STRING_FIELD_DESCRIPTIONS);
-pub const STRING_HELP: [&str; StringField::COUNT] = [
-    "Shifts every mode of this string by the same number of cents. Heard while the string rings.",
-    "Scales the free decay time of this string while the damper is lifted.",
-    "Scales the damped decay time after release, limited to the free decay time.",
-    "Scales the fitted stiffness, shifting upper partials while keeping the fundamental fixed. Heard while ringing.",
-    "Scales bridge coupling for both polarisations, changing energy transfer while the string rings.",
-    "Scales horizontal bridge coupling relative to vertical, changing the aftersound while the string rings.",
-];
 pub fn string_desc(field: StringField) -> &'static ParamDesc {
     &STRING_FIELD_DESCRIPTIONS[field as usize]
 }
@@ -991,5 +1102,88 @@ impl SharedParams {
         }
         cells[TUNING].applied_value() as usize == Settings::TUNING_SCALA
             && self.scala.is_unmapped(key)
+    }
+}
+
+/// English editor text for instrument parameters, note fields and string fields.
+pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
+    [
+        ("param", &DESCRIPTIONS[..]),
+        ("note", &NOTE_FIELD_DESCRIPTIONS[..]),
+        ("string", &STRING_FIELD_DESCRIPTIONS[..]),
+    ]
+    .into_iter()
+    .flat_map(|(namespace, table)| {
+        table
+            .iter()
+            .flat_map(move |desc| desc.text_pairs(namespace))
+    })
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+
+    #[test]
+    fn host_names_are_stable() {
+        assert_eq!(
+            DESCRIPTIONS.map(|desc| desc.name),
+            [
+                "Gain",
+                "String sustain",
+                "A4",
+                "Velocity curve",
+                "Tuning",
+                "Stretch",
+                "Temperament",
+                "Root",
+                "Hardest touch",
+                "MTS-ESP",
+                "Brightness",
+                "Release",
+                "Hammer contact",
+                "Half-pedal start",
+                "Half-pedal end",
+                "Soft pedal depth",
+                "Sympathetic resonance",
+                "Key release noise",
+                "Pedal noise",
+                "Quality",
+                "Partial cap",
+                "Cull threshold",
+                "Separate strings",
+                "Second polarisation",
+                "Sympathetic partials",
+                "Sympathetic cap",
+                "Sympathetic rate",
+                "Phantom max key",
+                "Engine rate cap",
+                "Adaptive quality",
+                "Room",
+                "Room level",
+            ]
+        );
+    }
+
+    #[test]
+    fn descriptor_texts_are_valid() {
+        for table in [
+            &DESCRIPTIONS[..],
+            &NOTE_FIELD_DESCRIPTIONS,
+            &STRING_FIELD_DESCRIPTIONS,
+        ] {
+            for desc in table {
+                assert!(!desc.key.is_empty());
+                assert!(desc.key.bytes().all(|byte| byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || byte == b'_'));
+                assert!(
+                    (1..=18).contains(&desc.short.chars().count()),
+                    "{}",
+                    desc.short
+                );
+                assert!(desc.description.ends_with('.') && !desc.description.contains('{'));
+            }
+        }
     }
 }

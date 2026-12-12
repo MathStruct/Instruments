@@ -6,6 +6,9 @@ use super::*;
 const GAIN: ParamDesc = ParamDesc {
     id: 1,
     name: "Gain",
+    key: "gain",
+    short: "Gain",
+    description: "Test setting for gain.",
     group: "",
     unit: "dB",
     labels: &[],
@@ -21,6 +24,9 @@ const GAIN: ParamDesc = ParamDesc {
 const SUSTAIN: ParamDesc = ParamDesc {
     id: 2,
     name: "Sustain",
+    key: "sustain",
+    short: "Sustain",
+    description: "Test setting for sustain.",
     group: "",
     unit: "×",
     labels: &[],
@@ -36,6 +42,9 @@ const SUSTAIN: ParamDesc = ParamDesc {
 const A4: ParamDesc = ParamDesc {
     id: 3,
     name: "A4",
+    key: "a4",
+    short: "A4",
+    description: "Test setting for a4.",
     group: "",
     unit: "Hz",
     labels: &[],

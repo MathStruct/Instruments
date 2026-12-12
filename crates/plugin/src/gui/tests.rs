@@ -2,7 +2,11 @@ use super::*;
 use instruments_piano::{Piano, params::EDIT_LIMITS};
 
 fn test_editor<I: Editor>(tab: Tab) -> EditorApp<I> {
-    let shared = InstrumentShared::new(I::new_for_plugin().unwrap());
+    test_editor_with(I::new_for_plugin().unwrap(), tab)
+}
+
+fn test_editor_with<I: Editor>(instrument: I, tab: Tab) -> EditorApp<I> {
+    let shared = InstrumentShared::new(instrument);
     let host = Arc::new(ClapEditorHost {
         handle: Mutex::new(None),
         state_dirty: Arc::clone(&shared.state_dirty),
@@ -132,7 +136,10 @@ struct ShellHarness {
 
 impl ShellHarness {
     fn new(tab: Tab) -> Self {
-        let editor = test_editor(tab);
+        Self::with_editor(test_editor(tab))
+    }
+
+    fn with_editor(editor: EditorApp<Piano>) -> Self {
         let ctx = egui::Context::default();
         configure(&ctx);
         let mut harness = Self {
@@ -160,6 +167,28 @@ impl ShellHarness {
             },
             |ui| editor.draw(ui),
         );
+        if let Some(tree) = &output.platform_output.accesskit_update {
+            use egui::{Role, accesskit::Action};
+
+            // Egui does not expose the pass's WidgetRects. Check the controls from
+            // its independent AccessKit tree, including custom widgets with WidgetInfo.
+            let mut controls = 0;
+            for (id, node) in &tree.nodes {
+                if node.role() != Role::Label
+                    && (node.supports_action(Action::Focus) || node.supports_action(Action::Click))
+                {
+                    assert!(
+                        node.description().is_some_and(|text| !text.is_empty()),
+                        "missing description for {id:?}: {node:?}",
+                    );
+                    controls += 1;
+                }
+            }
+            assert!(
+                controls >= 5,
+                "unexpectedly empty editor accessibility tree"
+            );
+        }
         output.textures_delta.clear();
     }
 
@@ -1027,4 +1056,153 @@ fn the_second_instruments_play_tab_draws_in_the_shell() {
     assert!(texts.iter().any(|(text, _)| text == "SINE"));
     assert!(texts.iter().any(|(text, _)| text == "Play"));
     assert!(texts.iter().any(|(text, _)| text == "Touch"));
+}
+
+#[test]
+fn editor_controls_are_described_across_views_and_overlays() {
+    use instruments_piano::{
+        dsp::{NoteField, StringField},
+        params,
+    };
+    let dir = PresetDir::new("editor-descriptions");
+    let existing = dir.join("my-piano.inpiano");
+    write_user_preset(&dir, "my-piano.inpiano", "My Piano", 440.0);
+    assert!(existing.is_file());
+    let model = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical/2026-12-10");
+    let instrument = Piano::with_model_directory(&model).unwrap();
+    let mut h = ShellHarness::with_editor(test_editor_with(instrument, Tab::Play));
+    h.size = egui::vec2(1100.0, 1300.0);
+    h.ctx.enable_accesskit();
+    h.frame(vec![]);
+    click_label(&mut h, "4 oct");
+    click_label(&mut h, "2 oct");
+    click_label(&mut h, "88");
+    type_into(&mut h, "440.00 Hz", "440", egui::Key::Enter);
+    click_label(&mut h, "C");
+    // Root has twelve options, so its popup also exercises the nested scrollbar.
+    h.frame(vec![]);
+    h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+
+    click_label(&mut h, "Edit");
+    click_label(&mut h, "Ultra");
+    click_label(&mut h, "Custom");
+    assert_eq!(
+        h.editor.instrument.store().cells()[params::QUALITY_LEVEL].value(),
+        4.0
+    );
+    click_label(&mut h, "None");
+    h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+    click_label(&mut h, "Default");
+    h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+
+    let changes = &h.editor.instrument.params().recompute;
+    let mut notes = changes.note_edits();
+    notes.set(60, NoteField::Tune, 1.0);
+    changes.set_note_edits(&notes);
+    let mut strings = changes.string_edits();
+    strings.set(60, 0, StringField::Detune, 1.0);
+    changes.set_string_edits(&strings);
+    click_label(&mut h, "Note");
+    click_label(&mut h, "Reset all notes");
+    click_label(&mut h, "No");
+    click_label(&mut h, "String");
+    click_label(&mut h, "Reset all strings");
+    click_label(&mut h, "No");
+    click_label(&mut h, "Modified");
+    type_into(&mut h, "Search...", "tune", egui::Key::Enter);
+    click_label(&mut h, "×");
+    click_label(&mut h, "Instrument");
+
+    click_label(&mut h, "Details");
+    click_label(&mut h, "Presets");
+    click_label(&mut h, "Export");
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|text| text == "File my-piano.inpiano exists. Overwrite?")
+    );
+    click_label(&mut h, "Cancel");
+}
+
+#[test]
+fn editor_catalogues_have_unique_keys_and_valid_text() {
+    use std::collections::BTreeMap;
+
+    let placeholders = [
+        ("ui.piano.string_pick.description", "{name}"),
+        ("ui.piano.note_row.description", "{name}"),
+        ("ui.piano.scale_file.description", "{name}"),
+        ("ui.piano.mapping_file.description", "{name}"),
+        ("ui.piano.rescan.description", "{name}"),
+        ("ui.plugin.preset_creator.description", "{name}"),
+        ("ui.plugin.preset_details.description", "{name}"),
+        ("ui.plugin.preset_full.description", "{name}"),
+        ("ui.plugin.preset_full.description", "{description}"),
+    ];
+    let mut catalogue = BTreeMap::new();
+    for (key, text) in instruments_gui::texts::text_pairs()
+        .chain(instruments_piano::editor::text_pairs())
+        .chain(texts::text_pairs())
+    {
+        assert!(catalogue.insert(key.clone(), text).is_none(), "{key}");
+        let mut parts = key.split('.');
+        let mut slug = parts.next().unwrap();
+        if slug == "ui" {
+            assert!(matches!(parts.next(), Some("gui" | "piano" | "plugin")));
+        } else {
+            assert!(matches!(slug, "param" | "note" | "string"));
+        }
+        slug = parts.next().unwrap();
+        assert!(
+            !slug.is_empty()
+                && slug
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
+            "{key}"
+        );
+        assert!(!text.trim().is_empty(), "{key}");
+        // The editor's default egui fonts cover Latin-1, not symbols such as ♯ or − (T-018).
+        assert!(
+            text.chars().all(|c| u32::from(c) <= 0xFF),
+            "{key}: {text:?} has a character outside Latin-1"
+        );
+        match parts.next() {
+            Some("short") => assert!(text.chars().count() <= 18, "{key}: {text}"),
+            Some("description") => {
+                assert!(text.ends_with('.'), "{key}: {text}");
+                let mut remainder = text.to_owned();
+                for (_, placeholder) in placeholders.iter().filter(|(entry, _)| *entry == key) {
+                    assert_eq!(remainder.matches(placeholder).count(), 1, "{key}");
+                    remainder = remainder.replace(placeholder, "");
+                }
+                assert!(!remainder.contains(['{', '}']), "{key}: {remainder}");
+            }
+            _ => panic!("missing text type in {key}"),
+        }
+        assert!(parts.next().is_none(), "{key}");
+    }
+    for (key, _) in placeholders {
+        assert!(catalogue.contains_key(key), "{key}");
+    }
+
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        for (key, label) in &catalogue {
+            if key.ends_with(".short") {
+                let width = ui
+                    .painter()
+                    .layout_no_wrap(
+                        (*label).to_owned(),
+                        egui::TextStyle::Body.resolve(ui.style()),
+                        egui::Color32::WHITE,
+                    )
+                    .size()
+                    .x;
+                assert!(width <= 106.0, "{key}: {label:?} is {width} points wide");
+            }
+        }
+    });
+    output.textures_delta.clear();
 }

@@ -10,12 +10,15 @@ use crate::dsp::{NoteEdits, NoteField, StringEdits, StringField};
 use egui::{RichText, Ui, vec2};
 use instruments_params::{ParamCell, ParamDesc, note_name};
 
-use crate::params::{
-    NOTE_HELP, STRING_HELP, SharedParams, instrument_index, note_desc, string_desc,
-};
+use super::texts;
+use crate::params::{SharedParams, instrument_index, note_desc, string_desc};
 use instruments_gui::palette::Palette;
 use instruments_gui::size::WidthClass;
-use instruments_gui::{EditorHost, control_section, control_sections, eyebrow, pill, slider};
+use instruments_gui::texts::describe_scrollbars;
+use instruments_gui::{
+    EditorHost, control_section, control_sections, describe, describe_param, describe_template,
+    eyebrow, pill, slider,
+};
 
 /// The parameter groups of the Instrument scope (D3).
 pub(super) const INSTRUMENT_GROUPS: [&str; 2] = ["Strings", "Voicing"];
@@ -124,11 +127,11 @@ impl Inspector {
             ui.label(eyebrow("Inspector", palette));
             ui.add_space(4.0);
             for (scope, label) in [
-                (Scope::Instrument, "Instrument"),
-                (Scope::Note, "Note"),
-                (Scope::String, "String"),
+                (Scope::Instrument, &texts::INSTRUMENT),
+                (Scope::Note, &texts::NOTE),
+                (Scope::String, &texts::STRING),
             ] {
-                if pill(ui, label, self.scope == scope, palette).clicked() {
+                if describe(pill(ui, label.short, self.scope == scope, palette), label).clicked() {
                     if self.scope != scope {
                         self.confirm_reset_all = false;
                         self.listed = None;
@@ -137,18 +140,29 @@ impl Inspector {
                 }
             }
             ui.add_space(8.0);
-            if pill(ui, "Modified", self.modified_only, palette)
-                .on_hover_text("Show only edited values (and, in Note and String, edited notes)")
-                .clicked()
+            if describe(
+                pill(ui, texts::MODIFIED.short, self.modified_only, palette),
+                &texts::MODIFIED,
+            )
+            .clicked()
             {
                 self.modified_only = !self.modified_only;
             }
-            ui.add(
-                egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Search...")
-                    .desired_width(110.0),
+            describe(
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .hint_text(texts::SEARCH.short)
+                        .desired_width(110.0),
+                ),
+                &texts::SEARCH,
             );
-            if !self.search.is_empty() && ui.small_button("×").clicked() {
+            if !self.search.is_empty()
+                && describe(
+                    ui.small_button(texts::CLEAR_SEARCH.short),
+                    &texts::CLEAR_SEARCH,
+                )
+                .clicked()
+            {
                 self.search.clear();
             }
         });
@@ -165,7 +179,7 @@ impl Inspector {
 
     fn matches(&self, desc: &ParamDesc) -> bool {
         let term = self.search.to_lowercase();
-        [desc.name, desc.group]
+        [desc.short, desc.name, desc.group]
             .iter()
             .any(|text| text.to_lowercase().contains(&term))
     }
@@ -274,7 +288,12 @@ impl Inspector {
                         string + 1
                     ));
                     for s in 0..n {
-                        let response = pill(ui, &(s + 1).to_string(), s == string, frame.palette);
+                        let number = (s + 1).to_string();
+                        let response = describe_template(
+                            pill(ui, &number, s == string, frame.palette),
+                            &texts::STRING_PICK,
+                            &number,
+                        );
                         if edits.count(note, s) > 0 {
                             ui.painter().circle_filled(
                                 response.rect.right_top() + vec2(-3.0, 3.0),
@@ -289,14 +308,15 @@ impl Inspector {
                 });
                 frame.selected_string.store(string, Ordering::Relaxed);
                 ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(
+                    if describe(
+                        ui.add_enabled(
                             edits.count(note, string) > 0,
-                            egui::Button::new("Reset string")
+                            egui::Button::new(texts::RESET_STRING.short)
                                 .corner_radius(instruments_gui::palette::PILL),
-                        )
-                        .on_hover_text("Remove every edit of this string")
-                        .clicked()
+                        ),
+                        &texts::RESET_STRING,
+                    )
+                    .clicked()
                     {
                         edits.clear_string(note, string);
                         inspector
@@ -304,36 +324,45 @@ impl Inspector {
                             .retain(|&(m, s, _), _| (m, s) != (note, string));
                     }
                     if n > 1
-                        && ui
-                            .add_enabled(
+                        && describe(
+                            ui.add_enabled(
                                 edits.count_note(note) > 0,
-                                egui::Button::new("Reset note's strings")
+                                egui::Button::new(texts::RESET_NOTE_STRINGS.short)
                                     .corner_radius(instruments_gui::palette::PILL),
-                            )
-                            .on_hover_text("Remove the string edits of every string on this note")
-                            .clicked()
+                            ),
+                            &texts::RESET_NOTE_STRINGS,
+                        )
+                        .clicked()
                     {
                         edits.clear_note(note);
                         inspector.string_drafts.retain(|&(m, _, _), _| m != note);
                     }
                     if inspector.confirm_reset_all {
                         ui.label("Reset all strings?");
-                        if ui.button("Yes").clicked() {
+                        if describe(
+                            ui.button(texts::CONFIRM_STRINGS.short),
+                            &texts::CONFIRM_STRINGS,
+                        )
+                        .clicked()
+                        {
                             edits = StringEdits::default();
                             inspector.string_drafts.clear();
                             inspector.confirm_reset_all = false;
                         }
-                        if ui.button("No").clicked() {
+                        if describe(ui.button(texts::CANCEL_RESET.short), &texts::CANCEL_RESET)
+                            .clicked()
+                        {
                             inspector.confirm_reset_all = false;
                         }
-                    } else if ui
-                        .add_enabled(
+                    } else if describe(
+                        ui.add_enabled(
                             !edits.is_empty(),
-                            egui::Button::new("Reset all strings")
+                            egui::Button::new(texts::RESET_ALL_STRINGS.short)
                                 .corner_radius(instruments_gui::palette::PILL),
-                        )
-                        .on_hover_text("Remove the string edits of every note (asks first)")
-                        .clicked()
+                        ),
+                        &texts::RESET_ALL_STRINGS,
+                    )
+                    .clicked()
                     {
                         inspector.confirm_reset_all = true;
                     }
@@ -354,7 +383,6 @@ impl Inspector {
                             ui,
                             frame.palette,
                             desc,
-                            STRING_HELP[field as usize],
                             &mut inspector.string_drafts,
                             (note, string, field),
                             &mut value,
@@ -401,9 +429,11 @@ impl Inspector {
         let at = notes.iter().position(|&n| n == selected).unwrap_or(0);
         let mut picked = None;
         ui.horizontal(|ui| {
-            if pill(ui, "«", false, frame.palette)
-                .on_hover_text("Previous note")
-                .clicked()
+            if describe(
+                pill(ui, texts::PREVIOUS_NOTE.short, false, frame.palette),
+                &texts::PREVIOUS_NOTE,
+            )
+            .clicked()
                 && at > 0
             {
                 picked = Some(notes[at - 1]);
@@ -412,9 +442,11 @@ impl Inspector {
             if self.scope == Scope::String {
                 ui.label(edit_count(count(selected)));
             }
-            if pill(ui, "»", false, frame.palette)
-                .on_hover_text("Next note")
-                .clicked()
+            if describe(
+                pill(ui, texts::NEXT_NOTE.short, false, frame.palette),
+                &texts::NEXT_NOTE,
+            )
+            .clicked()
                 && at + 1 < notes.len()
             {
                 picked = Some(notes[at + 1]);
@@ -456,7 +488,7 @@ impl Inspector {
             }
         }
         let mut picked = None;
-        area.show_rows(ui, ROW_HEIGHT, notes.len(), |ui, range| {
+        let area = area.show_rows(ui, ROW_HEIGHT, notes.len(), |ui, range| {
             for &note in &notes[range] {
                 let count = count(note);
                 let edited = edit_count(count);
@@ -472,14 +504,18 @@ impl Inspector {
                         .fill(fill)
                         .stroke(egui::Stroke::NONE)
                         .corner_radius(instruments_gui::palette::PILL);
-                if ui
-                    .add_sized(vec2(LIST_WIDTH - 12.0, ROW_HEIGHT), button)
-                    .clicked()
+                if describe_template(
+                    ui.add_sized(vec2(LIST_WIDTH - 12.0, ROW_HEIGHT), button),
+                    &texts::NOTE_ROW,
+                    &note_name(note),
+                )
+                .clicked()
                 {
                     picked = Some(note);
                 }
             }
         });
+        describe_scrollbars(ui, &area);
         picked
     }
 
@@ -499,35 +535,39 @@ impl Inspector {
                 ui.add_space(8.0);
             }
             let count = edits.count(selected);
-            if ui
-                .add_enabled(
+            if describe(
+                ui.add_enabled(
                     count > 0,
-                    egui::Button::new("Reset note").corner_radius(instruments_gui::palette::PILL),
-                )
-                .on_hover_text("Remove every edit of this note")
-                .clicked()
+                    egui::Button::new(texts::RESET_NOTE.short)
+                        .corner_radius(instruments_gui::palette::PILL),
+                ),
+                &texts::RESET_NOTE,
+            )
+            .clicked()
             {
                 edits.clear_note(selected);
                 self.drafts.retain(|(note, _), _| *note != selected);
             }
             if self.confirm_reset_all {
                 ui.label("Reset all notes?");
-                if ui.button("Yes").clicked() {
+                if describe(ui.button(texts::CONFIRM_NOTES.short), &texts::CONFIRM_NOTES).clicked()
+                {
                     *edits = NoteEdits::default();
                     self.drafts.clear();
                     self.confirm_reset_all = false;
                 }
-                if ui.button("No").clicked() {
+                if describe(ui.button(texts::CANCEL_RESET.short), &texts::CANCEL_RESET).clicked() {
                     self.confirm_reset_all = false;
                 }
-            } else if ui
-                .add_enabled(
+            } else if describe(
+                ui.add_enabled(
                     !edits.is_empty(),
-                    egui::Button::new("Reset all notes")
+                    egui::Button::new(texts::RESET_ALL_NOTES.short)
                         .corner_radius(instruments_gui::palette::PILL),
-                )
-                .on_hover_text("Remove the edits of every note (asks first)")
-                .clicked()
+                ),
+                &texts::RESET_ALL_NOTES,
+            )
+            .clicked()
             {
                 self.confirm_reset_all = true;
             }
@@ -574,15 +614,7 @@ impl Inspector {
         let desc = note_desc(field);
         let key = (note, field);
         let mut current = edits.get(note, field);
-        field_controls(
-            ui,
-            palette,
-            desc,
-            NOTE_HELP[field as usize],
-            &mut self.drafts,
-            key,
-            &mut current,
-        );
+        field_controls(ui, palette, desc, &mut self.drafts, key, &mut current);
         match current {
             Some(v) => {
                 edits.set(note, field, v);
@@ -646,7 +678,6 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
     ui: &mut Ui,
     palette: Palette,
     desc: &ParamDesc,
-    help: &str,
     drafts: &mut HashMap<K, Draft>,
     key: K,
     current: &mut Option<f32>,
@@ -664,11 +695,11 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.set_min_width(LABEL_WIDTH);
-                    ui.label(desc.name)
+                    ui.label(desc.short)
                 },
             )
-            .inner
-            .on_hover_text(help);
+            .inner;
+        let label = describe_param(label, desc);
         let mut value = current.unwrap_or(desc.default);
         let rail = slider::show(
             ui,
@@ -678,6 +709,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
             palette,
         )
         .labelled_by(label.id);
+        let rail = describe_param(rail, desc);
         if rail.changed() {
             *current = Some(desc.clamp(value));
             drafts.remove(&key);
@@ -692,6 +724,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
                 egui::TextEdit::singleline(&mut text).id_salt("value"),
             )
             .labelled_by(label.id);
+        let response = describe_param(response, desc);
         if response.changed() {
             drafts.insert(
                 key,
@@ -715,10 +748,14 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
             }
         }
         if overridden
-            && ui
-                .add(egui::Button::new("Reset").corner_radius(instruments_gui::palette::PILL))
-                .on_hover_text("Remove this edit; inherit again")
-                .clicked()
+            && describe(
+                ui.add(
+                    egui::Button::new(texts::RESET_FIELD.short)
+                        .corner_radius(instruments_gui::palette::PILL),
+                ),
+                &texts::RESET_FIELD,
+            )
+            .clicked()
         {
             *current = None;
             drafts.remove(&key);

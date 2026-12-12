@@ -35,6 +35,9 @@ impl Instrument for Sine {
         ParamDesc {
             id: 21,
             name: "Touch",
+            key: "touch",
+            short: "Touch",
+            description: "Test setting for touch.",
             group: "",
             unit: "",
             labels: &[],
@@ -49,6 +52,9 @@ impl Instrument for Sine {
         ParamDesc {
             id: 42,
             name: "Gain",
+            key: "gain",
+            short: "Gain",
+            description: "Test setting for gain.",
             group: "",
             unit: "dB",
             labels: &[],

@@ -1,9 +1,9 @@
 use egui::{Color32, RichText, Ui};
 use instruments_params::{ParamCell, Scale, Theme};
 
-use crate::EditorHost;
 use crate::palette::{PILL, Palette};
 use crate::slider;
+use crate::{EditorHost, describe, describe_param, texts};
 
 pub(crate) const SLIDER_WIDTH: f32 = 125.0;
 const VALUE_WIDTH: f32 = 80.0;
@@ -69,25 +69,22 @@ pub fn control(ui: &mut Ui, param: &ParamCell, host: &dyn EditorHost, palette: P
                     egui::Layout::left_to_right(egui::Align::Center),
                     |ui| {
                         ui.set_min_width(106.0);
-                        ui.label(desc.name)
+                        ui.label(desc.short)
                     },
                 )
                 .inner;
-            if let Some(help) = param.help() {
-                label.clone().on_hover_text(help);
-            }
+            let label = describe_param(label, desc);
             if !desc.labels.is_empty() {
                 let mut selected = original as usize;
-                egui::ComboBox::from_id_salt(desc.id)
+                let combo = egui::ComboBox::from_id_salt(desc.id)
                     .width(165.0)
-                    .selected_text(desc.labels[selected])
-                    .show_ui(ui, |ui| {
-                        for (index, label) in desc.labels.iter().enumerate() {
-                            ui.selectable_value(&mut selected, index, *label);
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
+                    .selected_text(desc.labels[selected]);
+                let combo = texts::show_combo(ui, combo, |ui| {
+                    for (index, label) in desc.labels.iter().enumerate() {
+                        describe_param(ui.selectable_value(&mut selected, index, *label), desc);
+                    }
+                });
+                describe_param(combo.response.labelled_by(label.id), desc);
                 value = selected as f32;
                 return false;
             }
@@ -100,6 +97,7 @@ pub fn control(ui: &mut Ui, param: &ParamCell, host: &dyn EditorHost, palette: P
                 palette,
             )
             .labelled_by(label.id);
+            let rail = describe_param(rail, desc);
             // The rail has drag sense. Check the pointer's double-click over this rail, leaving
             // the numeric field free for text entry.
             let reset = rail.contains_pointer()
@@ -125,6 +123,7 @@ pub fn control(ui: &mut Ui, param: &ParamCell, host: &dyn EditorHost, palette: P
                         .custom_parser(|text| desc.parse(text)),
                 )
                 .labelled_by(label.id);
+            let field = describe_param(field, desc);
             if reset {
                 value = desc.default;
             }
@@ -168,14 +167,9 @@ pub fn pill(ui: &mut Ui, label: &str, selected: bool, palette: Palette) -> egui:
 /// The website's theme switch: a round button with a sun (light) or a moon (dark).
 pub fn theme_toggle(ui: &mut Ui, shown: Theme, palette: Palette) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Button,
-            true,
-            "Switch between light and dark theme",
-        )
-    });
-    let response = response.on_hover_text("Switch between light and dark theme");
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, texts::THEME.short));
+    let response = describe(response, &texts::THEME);
     let painter = ui.painter_at(rect.expand(2.0));
     let border = if response.hovered() || response.has_focus() {
         palette.ink

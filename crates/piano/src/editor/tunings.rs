@@ -6,13 +6,15 @@ use crate::dsp::Settings;
 use egui::{RichText, Ui};
 use instruments_params::TuningFiles;
 
+use super::texts;
 use crate::params::{SharedParams, TUNING};
 use crate::tuning::{self, ScalaView};
-use instruments_gui::EditorHost;
 use instruments_gui::palette::Palette;
+use instruments_gui::texts::show_combo;
+use instruments_gui::{EditorHost, UiText, describe, describe_template};
 
-const NONE: &str = "None";
-const DEFAULT_MAPPING: &str = "Default";
+const NONE: &str = texts::NO_SCALE.short;
+const DEFAULT_MAPPING: &str = texts::DEFAULT_MAPPING.short;
 
 /// The listing of the user tunings directory and the last error, kept between frames.
 #[derive(Default)]
@@ -51,38 +53,51 @@ impl TuningsPanel {
             .map_or(DEFAULT_MAPPING, |f| f.kbm_name.as_str());
         let mut chosen_scl = None;
         let mut chosen_kbm = None;
-        row(ui, "Scala scale", |ui| {
-            egui::ComboBox::from_id_salt("scala-scale")
+        row(ui, &texts::SCALA_SCALE, |ui| {
+            let combo = egui::ComboBox::from_id_salt("scala-scale")
                 .width(165.0)
-                .selected_text(scl_name)
-                .show_ui(ui, |ui| {
-                    for name in std::iter::once(NONE).chain(self.scl.iter().map(String::as_str)) {
-                        if ui.selectable_label(name == scl_name, name).clicked() {
-                            chosen_scl = Some(name.to_owned());
-                        }
+                .selected_text(scl_name);
+            let combo = show_combo(ui, combo, |ui| {
+                for name in std::iter::once(NONE).chain(self.scl.iter().map(String::as_str)) {
+                    let option = ui.selectable_label(name == scl_name, name);
+                    let option = if name == NONE {
+                        describe(option, &texts::NO_SCALE)
+                    } else {
+                        describe_template(option, &texts::SCALE_FILE, name)
+                    };
+                    if option.clicked() {
+                        chosen_scl = Some(name.to_owned());
                     }
-                });
+                }
+            });
+            describe(combo.response, &texts::SCALA_SCALE);
         });
-        row(ui, "Scala mapping", |ui| {
-            egui::ComboBox::from_id_salt("scala-mapping")
+        row(ui, &texts::SCALA_MAPPING, |ui| {
+            let combo = egui::ComboBox::from_id_salt("scala-mapping")
                 .width(165.0)
-                .selected_text(kbm_name)
-                .show_ui(ui, |ui| {
-                    for name in
-                        std::iter::once(DEFAULT_MAPPING).chain(self.kbm.iter().map(String::as_str))
-                    {
-                        if ui.selectable_label(name == kbm_name, name).clicked() {
-                            chosen_kbm = Some(name.to_owned());
-                        }
+                .selected_text(kbm_name);
+            let combo = show_combo(ui, combo, |ui| {
+                for name in
+                    std::iter::once(DEFAULT_MAPPING).chain(self.kbm.iter().map(String::as_str))
+                {
+                    let option = ui.selectable_label(name == kbm_name, name);
+                    let option = if name == DEFAULT_MAPPING {
+                        describe(option, &texts::DEFAULT_MAPPING)
+                    } else {
+                        describe_template(option, &texts::MAPPING_FILE, name)
+                    };
+                    if option.clicked() {
+                        chosen_kbm = Some(name.to_owned());
                     }
-                });
-            let rescan = ui.button("Rescan");
+                }
+            });
+            describe(combo.response, &texts::SCALA_MAPPING);
+            let rescan = ui.button(texts::RESCAN.short);
             let rescan = match &self.directory {
-                Some(directory) => rescan.on_hover_text(format!(
-                    "Lists the .scl and .kbm files in {}",
-                    directory.display()
-                )),
-                None => rescan.on_hover_text("No user data directory"),
+                Some(directory) => {
+                    describe_template(rescan, &texts::RESCAN, &directory.to_string_lossy())
+                }
+                None => describe(rescan, &texts::RESCAN_NO_DIRECTORY),
             };
             if rescan.clicked() {
                 *self = Self::scan(self.directory.take());
@@ -168,14 +183,14 @@ fn keep_mapping(view: &ScalaView) -> TuningFiles {
         .unwrap_or_default()
 }
 
-fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+fn row(ui: &mut Ui, text: &UiText, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.allocate_ui_with_layout(
             egui::vec2(106.0, 18.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_width(106.0);
-                ui.label(label)
+                describe(ui.label(text.short), text)
             },
         );
         add(ui);

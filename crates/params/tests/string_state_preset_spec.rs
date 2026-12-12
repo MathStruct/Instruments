@@ -22,6 +22,9 @@ const EDIT_LIMITS: EditLimits = EditLimits {
 const GAIN: ParamDesc = ParamDesc {
     id: 1,
     name: "Gain",
+    key: "gain",
+    short: "Gain",
+    description: "Test setting for gain.",
     group: "",
     unit: "dB",
     labels: &[],
@@ -40,6 +43,9 @@ const TABLE: ParamTable = ParamTable::new(&[GAIN]);
 const TUNE: ParamDesc = ParamDesc {
     id: 1,
     name: "Tune",
+    key: "tune",
+    short: "Tune",
+    description: "Test setting for tune.",
     group: "Note",
     unit: "cents",
     labels: &[],
@@ -57,6 +63,9 @@ const NOTE_FIELDS: ParamTable = ParamTable::new(&[TUNE]);
 const DETUNE: ParamDesc = ParamDesc {
     id: 1,
     name: "Detune",
+    key: "detune",
+    short: "Detune",
+    description: "Test setting for detune.",
     group: "String",
     unit: "cents",
     labels: &[],
@@ -72,6 +81,9 @@ const DETUNE: ParamDesc = ParamDesc {
 const SUSTAIN: ParamDesc = ParamDesc {
     id: 2,
     name: "Sustain",
+    key: "sustain",
+    short: "Sustain",
+    description: "Test setting for sustain.",
     group: "String",
     unit: "×",
     labels: &[],
@@ -87,6 +99,9 @@ const SUSTAIN: ParamDesc = ParamDesc {
 const RELEASE: ParamDesc = ParamDesc {
     id: 3,
     name: "Release",
+    key: "release",
+    short: "Release",
+    description: "Test setting for release.",
     group: "String",
     unit: "×",
     labels: &[],
@@ -102,6 +117,9 @@ const RELEASE: ParamDesc = ParamDesc {
 const INHARMONICITY: ParamDesc = ParamDesc {
     id: 4,
     name: "Inharmonicity",
+    key: "inharmonicity",
+    short: "Inharmonicity",
+    description: "Test setting for inharmonicity.",
     group: "String",
     unit: "×",
     labels: &[],
@@ -117,6 +135,9 @@ const INHARMONICITY: ParamDesc = ParamDesc {
 const BRIDGE_COUPLING: ParamDesc = ParamDesc {
     id: 5,
     name: "Bridge coupling",
+    key: "bridge_coupling",
+    short: "Bridge coupling",
+    description: "Test setting for bridge coupling.",
     group: "String",
     unit: "×",
     labels: &[],
@@ -132,6 +153,9 @@ const BRIDGE_COUPLING: ParamDesc = ParamDesc {
 const POLARISATION_COUPLING: ParamDesc = ParamDesc {
     id: 6,
     name: "Polarisation coupling",
+    key: "polarisation_coupling",
+    short: "Polarisation",
+    description: "Test setting for polarisation coupling.",
     group: "String",
     unit: "×",
     labels: &[],
