@@ -2,7 +2,7 @@
 //!
 //! * `bundle [--release]` — build the plugin and package it as `target/bundled/Instruments.clap`.
 //!   On Linux and Windows this is a shared library, on macOS a bundle directory with
-//!   `Contents/{Info.plist,PkgInfo,MacOS/Instruments}`.
+//!   `Contents/{Info.plist,PkgInfo,MacOS/Instruments,Resources/Instruments.icns}`.
 //! * `render-demos [--out DIR] [--no-ogg]` — render the dry and room demo set with the release build
 //!   of `instruments-demos` to `target/demos/` (WAV, Ogg Vorbis, `listing.md`); publish it with
 //!   `scripts/publish-demos.sh`.
@@ -157,6 +157,13 @@ fn make_macos_bundle(library: &Path, bundle: &Path) -> std::io::Result<()> {
     fs::create_dir_all(&macos)?;
     fs::copy(library, macos.join(BUNDLE_NAME))?;
     fs::write(contents.join("PkgInfo"), "BNDL????")?;
+    // the 𝄞 icon Finder shows for the bundle (release/icon/, made by its build.sh)
+    let resources = contents.join("Resources");
+    fs::create_dir_all(&resources)?;
+    fs::copy(
+        workspace_root().join("release/icon/Instruments.icns"),
+        resources.join(format!("{BUNDLE_NAME}.icns")),
+    )?;
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -164,6 +171,7 @@ fn make_macos_bundle(library: &Path, bundle: &Path) -> std::io::Result<()> {
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>English</string>
   <key>CFBundleExecutable</key><string>{name}</string>
+  <key>CFBundleIconFile</key><string>{name}.icns</string>
   <key>CFBundleIdentifier</key><string>org.mathstruct.instruments</string>
   <key>CFBundleName</key><string>{name}</string>
   <key>CFBundlePackageType</key><string>BNDL</string>

@@ -12,7 +12,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTENT="$HERE/../docs"
-QUARTZ_REF="${QUARTZ_REF:-126af5d51b06dc06901ef9411b829ab481759c87}"
+QUARTZ_REF="${QUARTZ_REF:-c4b2e5edcc746153a8720bef3d7dee6f6f960a7d}"
 
 ENGINE="${QUARTZ_DIR:-$HERE/.quartz}"
 if [[ -z "${QUARTZ_DIR:-}" ]]; then

@@ -22,6 +22,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | [[t-077-microphone-model\|T-077]] | Differentiable microphone model: geometry, fractional delay, first-order directivity, reflections, bounded capsule colour; Julia (Enzyme) with a synthetic calibration and Rust `instruments_dsp::mic` with golden parity; not wired into the piano | julia, rust, dsp | T-074 | done |
 | [[t-076-room-response\|T-076]] | Differentiable stereo room: T-077 early part with up to third-order images and octave walls, energy-normalised octave-band noise tail (1 m wet gauge); Julia (Enzyme) fitted to an independent shoebox (selection on B+C; fresh holdout E 30/48, C50 does not transfer), Rust `instruments_dsp::room` with golden parity, direct form (real time: T-017) | julia, rust, dsp | T-074 | done |
 | [[t-021-ci\|T-021]] | CI runs every gate: `cargo deny`, `clap-validator` and the GUI smoke test on every push; advisories, the Nix build and reported benchmarks weekly | ci | T-003, T-004 | done |
+| [[t-088-clef-icon\|T-088]] | The 𝄞 as icon of the plugin bundle (macOS), the standalone exe (Windows), the vault site and the Astro Instruments pages; math𝄞struct wordmark on the vault linking to mathstruct.org/instruments/ | release, web | T-023 | done |
 
 ## Piano
 
