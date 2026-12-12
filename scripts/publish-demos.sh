@@ -38,6 +38,7 @@ fi
   [[ -d demos/current ]] && mv demos/current demos/previous
   mkdir demos/current
   cp "$OLDPWD/$src"/ogg/*.ogg "$OLDPWD/$src/listing.md" demos/current/
+  cp -R "$OLDPWD/$src/ogg/room" demos/current/room
   {
     echo "# Demo renders"
     echo
@@ -45,7 +46,7 @@ fi
     echo
     echo "## Current"
     echo
-    sed 's/](\([^)]*\.ogg\))/](current\/\1)/' demos/current/listing.md
+    sed -e 's/^## /### /' -e 's/](\([^)]*\.ogg\))/](current\/\1)/' demos/current/listing.md
     echo
     echo "What changed in the sound (the latest lines of \`demos/CHANGES.md\`):"
     echo
@@ -56,7 +57,7 @@ fi
     if [[ -f demos/previous/listing.md ]]; then
       echo "The renders before this refresh, for an A/B comparison:"
       echo
-      sed 's/](\([^)]*\.ogg\))/](previous\/\1)/' demos/previous/listing.md
+      sed -e 's/^## /### /' -e 's/](\([^)]*\.ogg\))/](previous\/\1)/' demos/previous/listing.md
     else
       echo "None yet: this is the first refresh."
     fi

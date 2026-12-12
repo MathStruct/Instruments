@@ -4,6 +4,10 @@
 use crate::mic::{ImageSource, LATENCY, MIN_DISTANCE, MicCoeffs, MicError, MicScene, MicStage};
 use std::{error::Error, f64::consts::PI, fmt};
 
+mod setup;
+
+pub use setup::RoomSetup;
+
 const CROSSOVERS: [f64; 7] = [88., 177., 354., 707., 1414., 2828., 5657.];
 const FADE_SECONDS: f64 = 0.01;
 const MIN_FADE_SECONDS: f64 = 0.002;
@@ -26,6 +30,8 @@ pub struct LateParams {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoomError {
     InvalidParameter,
+    /// A missing or invalid field in a T-076 setup export.
+    InvalidSetup(&'static str),
     RateMismatch,
     LateResponseTooLong,
     Capacity,
@@ -36,6 +42,7 @@ impl fmt::Display for RoomError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidParameter => f.write_str("invalid room parameter or sample rate"),
+            Self::InvalidSetup(field) => write!(f, "invalid room setup: {field}"),
             Self::RateMismatch => f.write_str("late response uses a different sample rate"),
             Self::LateResponseTooLong => {
                 f.write_str("convolution response exceeds the prepared capacity")
@@ -302,6 +309,7 @@ impl OctaveReflections {
         })
     }
 
+    /// Stereo reflection taps in the microphone's 24-sample gauge, excluding the direct path.
     pub fn samples(&self) -> &[[f64; 2]] {
         &self.samples
     }

@@ -3,6 +3,7 @@
 //!
 //! * [`midi`] reads standard MIDI files into engine events at sample offsets;
 //! * [`render`] plays them block by block without allocating;
+//! * [`room`] adds the fitted T-076 room to the demo renders;
 //! * [`wav`] writes stereo PCM and IEEE float WAV;
 //! * [`compose`] writes the demo pieces that are the project's own;
 //! * [`SET`] is the demo set in `demos/midi/` (sources and licences in `demos/README.md`).
@@ -10,6 +11,7 @@
 pub mod compose;
 pub mod midi;
 pub mod render;
+pub mod room;
 pub mod wav;
 
 /// The rate the demos are rendered at.
@@ -115,6 +117,17 @@ pub fn render_score<P: instruments_dsp::Processor>(
     score: &midi::Score,
     cut_s: Option<f64>,
 ) -> (Vec<f32>, Vec<f32>) {
+    let (mut left, mut right) = render_score_unfaded(processor, score, cut_s);
+    render::fade_out(&mut left, &mut right, fade_samples());
+    (left, right)
+}
+
+/// Renders the score and release tail so the caller can place the fade after room processing.
+pub fn render_score_unfaded<P: instruments_dsp::Processor>(
+    processor: &mut P,
+    score: &midi::Score,
+    cut_s: Option<f64>,
+) -> (Vec<f32>, Vec<f32>) {
     let rate = f64::from(SAMPLE_RATE);
     let (events, stop) = midi::arrange(score, cut_s, rate);
     let len = stop as usize + (TAIL_S * rate) as usize;
@@ -122,6 +135,10 @@ pub fn render_score<P: instruments_dsp::Processor>(
     let mut right = vec![0.0f32; len];
     processor.reset();
     render::render_into(processor, &events, &mut left, &mut right);
-    render::fade_out(&mut left, &mut right, (FADE_S * rate) as usize);
     (left, right)
+}
+
+/// Number of frames in the terminal demo fade.
+pub fn fade_samples() -> usize {
+    (FADE_S * f64::from(SAMPLE_RATE)) as usize
 }

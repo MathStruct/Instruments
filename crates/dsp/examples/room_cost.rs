@@ -1,10 +1,7 @@
 //! Run with cargo run --release -p instruments-dsp --example room_cost.
 
 use instruments_dsp::mic::{Capsule, ImageSource, MicCoeffs, MicScene};
-use instruments_dsp::room::{LateParams, LateResponse, OctaveReflections, RoomStage};
-#[path = "../tests/support/room_setup.rs"]
-mod room_setup;
-use room_setup::RoomSetup;
+use instruments_dsp::room::{LateParams, LateResponse, OctaveReflections, RoomSetup, RoomStage};
 use std::{
     hint::black_box,
     time::{Duration, Instant},
@@ -76,9 +73,8 @@ fn measure_stage(
 
 fn measure_setup(file: &str) -> Result<(), Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(file)?;
-    let mut tokens = text.split_whitespace();
-    let setup = RoomSetup::read(&mut tokens);
-    let r0 = tokens.next().map(str::parse).transpose()?.unwrap_or(1.0);
+    let setup = RoomSetup::parse(&text)?;
+    let r0 = setup.scene.r0.unwrap_or(1.0);
     let rate = setup.rate;
     let late = LateResponse::compute_at_distance(&setup.late, rate, r0)?;
     println!("Wet reference distance {r0:.6} m");

@@ -8,17 +8,18 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-076-room-response|T-076]] is done: the differentiable stereo room (T-077's microphone model with up to third-order wall images and octave-dependent walls, plus an energy-normalised octave-band noise tail; wet gain gauged at 1 m), fitted to an independent shoebox and chosen on two placements. The fresh holdout E meets 30 of 48 limits: decay times and curves transfer, the early-to-late balance (C50) does not (*Conclusion* on its page). Rust `instruments_dsp::room` has golden parity but streams in direct form (8.9 ms peak per 128-frame block). New: [[t-078-room-in-the-products|T-078]] and [[t-079-ssm-reverb|T-079]].
+[[t-078-room-in-the-products|T-078 part A]] is done: each demo piece has a full-tail, RMS-matched room version (T-076 selected room, FFT overlap-add) beside the unchanged dry render, published on `listening` in `demos/current/room/`. Parts B and C depend on T-017.
 
 ## Next task
 
-[[t-078-room-in-the-products|T-078]] part A: room versions of the demo renders at best quality (offline), beside the dry ones. Parts B (plugin, reverb off by default) and C (standalone, latency/quality compromise as default) wait for T-017, which comes next after part A.
+T-017, zero-latency partitioned convolution for the real-time room and other convolution responses. Start with its task page in `backlog/core-engine/`.
 
-**Read for that:** [[t-078-room-in-the-products|T-078]], [[t-076-room-response|T-076]] (*Design*, *Conclusion*), [[t-040-demo-renders|T-040]].
+**Read for that:** [[backlog-core-engine|Core engine backlog]] (T-017), [[t-076-room-response|T-076]] (*Design* and *Conclusion*), [[t-078-room-in-the-products|T-078]], [[plugin-formats|Plugin formats]].
 
 ## Hints for the next session
 
-- T-076's selected room: `training/results/t076/parameters.csv` (A fit, third order, octave walls, 10 ms fade); `t076_room.jl rust-setup` writes it for Rust (`crates/dsp/tests/support/room_setup.rs` reads it).
+- `RoomSetup::parse` reads the Julia `rust-setup` export. The demo embeds placement A at 48 kHz in `crates/demos/data/room-t076.txt`. The offline renderer uses FFT overlap-add.
+- T-076's fresh holdout E meets 30 of 48 limits. Decay times and curves transfer, with the largest errors in the early-to-late balance. See its *Conclusion*.
 - Use Enzyme forward mode for microphone and room calibration. Evaluate room Jacobians serially.
-- The demo uses the selected fit and lives locally in `data/t076/`. The T-075 trial clips stay on the `listening` branch under `t075/`. The decode table is only in `data/t075/decode.csv`.
+- The T-075 trial clips are on the `listening` branch under `t075/`. The decode table lives in `data/t075/decode.csv`.
 - The T-022/T-061 blinded scorecards and the T-070 model-selection decisions still need their own listening (*Left over* in [[backlog|Backlog]]).

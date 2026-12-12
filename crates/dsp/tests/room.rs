@@ -5,7 +5,7 @@ use instruments_dsp::mic::{Capsule, ImageSource, MicCoeffs, MicError, MicScene};
 use instruments_dsp::room::{LateParams, LateResponse, OctaveReflections, RoomError, RoomStage};
 #[path = "support/room_setup.rs"]
 mod room_setup;
-use room_setup::{RoomSetup, read};
+use room_setup::{read, read_embedded_setup};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -253,24 +253,27 @@ fn negative_infinite_raw_parameters_select_their_bounds() {
 
 #[test]
 fn octave_reflections_and_fitted_fade_match_julia() {
-    let mut tokens = include_str!("data/t076_room_extensions_golden.txt").split_whitespace();
-    assert_eq!(tokens.next(), Some("t076-room-extensions-v1"));
-    assert_eq!(read::<usize>(&mut tokens), 3);
+    let mut lines = include_str!("data/t076_room_extensions_golden.txt").lines();
+    assert_eq!(lines.next(), Some("t076-room-extensions-v1 3"));
     let mut worst = 0.0_f64;
     for rate in [44_100., 48_000., 96_000.] {
-        let setup = RoomSetup::read(&mut tokens);
+        let setup = read_embedded_setup(&mut lines);
         assert_eq!(setup.rate, rate);
         let images = setup.octave_images.unwrap();
         assert_eq!(images.len(), 62);
         assert!(setup.late.u_f.is_some());
         let early = OctaveReflections::compute(&setup.scene, &images, rate).unwrap();
         let late = LateResponse::compute(&setup.late, rate).unwrap();
-        assert_eq!(early.samples().len(), read::<usize>(&mut tokens));
-        assert_eq!(late.len(), read::<usize>(&mut tokens));
+        let mut sizes = lines.next().unwrap().split_whitespace();
+        assert_eq!(early.samples().len(), read::<usize>(&mut sizes));
+        assert_eq!(late.len(), read::<usize>(&mut sizes));
         let n = early.samples().len().max(late.len());
-        let rows: usize = read(&mut tokens);
-        let expected: Vec<(usize, [f64; 2], [f64; 2])> = (0..rows)
-            .map(|_| {
+        let rows: usize = read(&mut sizes);
+        let expected: Vec<(usize, [f64; 2], [f64; 2])> = lines
+            .by_ref()
+            .take(rows)
+            .map(|line| {
+                let mut tokens = line.split_whitespace();
                 (
                     read(&mut tokens),
                     [read(&mut tokens), read(&mut tokens)],
@@ -278,6 +281,7 @@ fn octave_reflections_and_fitted_fade_match_julia() {
                 )
             })
             .collect();
+        assert_eq!(expected.len(), rows);
         for &(i, _, want) in &expected {
             let actual = early.samples().get(i).copied().unwrap_or([0.0; 2]);
             for c in 0..2 {
@@ -325,7 +329,7 @@ fn octave_reflections_and_fitted_fade_match_julia() {
             )
         });
     }
-    assert!(tokens.next().is_none());
+    assert!(lines.next().is_none());
     println!("Maximum extension golden error {worst:.3e}");
 }
 

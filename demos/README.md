@@ -5,11 +5,15 @@ A few pieces rendered offline with the current piano: the plugin's engine (`inst
 Every task that changes the sound (model, engine, plugin DSP) refreshes them and adds a line to [CHANGES.md](CHANGES.md):
 
 ```bash
-cargo xtask render-demos      # → target/demos/{wav,ogg}/, listing.md (needs oggenc: nix shell)
+cargo xtask render-demos      # → target/demos/{wav,ogg}/ with room/ and listing.md (Ogg needs oggenc)
 scripts/publish-demos.sh      # after the task's commit: force-pushes `listening` (current + previous)
 ```
 
 Every piece gets a fixed gain, the same in every refresh, so a change in loudness between two refreshes is audible: −6 dB (`GAIN_DB` in `crates/demos/src/lib.rs`) plus the piece's own `boost_db` in `SET`, which lifts the quiet pieces to a peak near −2 dBFS. A piece whose peak would pass −1 dBFS is lowered to it (that piece alone; the listing gives each piece's gain). Long pieces are cut (the keys and the pedal are let go there), and each render ends with 4 s of release, the last 1.5 s faded out. The five classical pieces are **performances by pianists**, recorded as MIDI on a Yamaha Disklavier at the International Piano-e-Competition and published in the MAESTRO dataset: their timing, dynamics and pedalling are human. The three pieces written in the repo are sequenced and exact.
+
+## Room versions
+
+Each piece has a stereo room version in `room/` alongside its dry render. The added [T-076 room](../docs/backlog/core-engine/t-076-room-response.md) uses the fitted placement A, third-order reflections with octave-dependent walls, and the full late tail. The Salamander recordings already include their original microphones and room. Room versions are matched to the dry render's whole-piece stereo RMS before applying the −1 dBFS peak cap. Use the dry renders to compare changes to the piano model.
 
 ## The pieces
 

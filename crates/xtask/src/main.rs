@@ -3,7 +3,7 @@
 //! * `bundle [--release]` — build the plugin and package it as `target/bundled/Instruments.clap`.
 //!   On Linux and Windows this is a shared library, on macOS a bundle directory with
 //!   `Contents/{Info.plist,PkgInfo,MacOS/Instruments}`.
-//! * `render-demos [--out DIR] [--no-ogg]` — render the demo set (T-040) with the release build
+//! * `render-demos [--out DIR] [--no-ogg]` — render the dry and room demo set with the release build
 //!   of `instruments-demos` to `target/demos/` (WAV, Ogg Vorbis, `listing.md`); publish it with
 //!   `scripts/publish-demos.sh`.
 

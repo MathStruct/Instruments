@@ -2,7 +2,8 @@
 //!
 //! * `render-demos render [--out DIR] [--no-ogg]` — every piece of `instruments_demos::SET` from
 //!   `demos/midi/` to `DIR/wav/<name>.wav` and, with `oggenc` (Ogg Vorbis q 6), to
-//!   `DIR/ogg/<name>.ogg`; writes `DIR/listing.md` (the table the `listening` branch shows).
+//!   `DIR/ogg/<name>.ogg`. Room versions go in the corresponding `room/` directories.
+//!   Writes `DIR/listing.md` (the tables the `listening` branch shows).
 //!   `DIR` defaults to `target/demos`.
 //! * `render-demos compose` — writes the pieces written in the repository to `demos/midi/`.
 //! * `render-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR]` — one MIDI
@@ -26,7 +27,8 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use instruments_demos::{
-    CEILING_DBFS, GAIN_DB, SAMPLE_RATE, SET, compose, midi, render, render_score, wav,
+    CEILING_DBFS, GAIN_DB, Piece, SAMPLE_RATE, SET, compose, fade_samples, midi, render,
+    render_score, render_score_unfaded, room, wav,
 };
 use instruments_dsp::{Event, Processor, db_to_gain};
 use instruments_piano::PianoEngine;
@@ -90,71 +92,100 @@ fn render_all(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown argument {other}")),
         }
     }
+    if ogg {
+        match Command::new("oggenc").arg("--version").output() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("render-demos: oggenc unavailable; writing WAVs only");
+                ogg = false;
+            }
+            Err(error) => return Err(format!("running oggenc: {error}")),
+            Ok(_) => {}
+        }
+    }
+
     let start = Instant::now();
     let model = load_model(model_dir.as_deref())?;
     let mut engine = PianoEngine::new(&model).map_err(|e| format!("engine: {e:?}"))?;
     engine.prepare(f64::from(SAMPLE_RATE), render::BLOCK);
-
-    let rate = f64::from(SAMPLE_RATE);
-    let mut renders = Vec::new();
-    for piece in SET {
-        let path = root().join(format!("demos/midi/{}.mid", piece.name));
-        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let score = midi::read(&bytes, rate).map_err(|e| format!("{}: {e}", path.display()))?;
-        let (l, r) = render_score(&mut engine, &score, piece.cut_s);
-        renders.push((piece, l, r));
-    }
-    let render_s = start.elapsed().as_secs_f64();
-
-    // each piece's fixed gain, lowered for that piece only if it would clip
-    let ceiling = db_to_gain(CEILING_DBFS);
-    let gain_of = |piece: &instruments_demos::Piece, l: &[f32], r: &[f32]| {
-        let fixed = db_to_gain(GAIN_DB + piece.boost_db);
-        let peak = render::peak(l, r);
-        if peak * fixed > ceiling {
-            let g = ceiling / peak;
-            eprintln!(
-                "render-demos: {} would peak at {:.1} dBFS; lowered to {:.1} dB",
-                piece.name,
-                db(peak * fixed),
-                db(g)
-            );
-            g
-        } else {
-            fixed
-        }
-    };
+    let room = room::DemoRoom::selected()?;
 
     let wav_dir = out.join("wav");
     let ogg_dir = out.join("ogg");
-    fs::create_dir_all(&wav_dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(wav_dir.join("room")).map_err(|e| e.to_string())?;
     let mut listing = String::new();
     writeln!(
         listing,
         "| Piece | File | Length | Gain | Peak | Licence |\n| --- | --- | --- | --- | --- | --- |"
     )
     .unwrap();
-    for (piece, l, r) in &renders {
-        let gain = gain_of(piece, l, r);
-        let wav_path = wav_dir.join(format!("{}.wav", piece.name));
-        fs::write(&wav_path, wav::wav24(SAMPLE_RATE, l, r, gain))
-            .map_err(|e| format!("{}: {e}", wav_path.display()))?;
+    let mut room_listing = format!(
+        "\n## Room versions\n\nThe T-076 placement A room adds third-order images with octave-dependent walls \
+         and the full late tail with its 10 ms onset fade. The wet multiplier is {:.1} (the fitted level). \
+         The Salamander recordings already include their original microphones and room. \
+         Each room version is RMS-matched to its dry render over the whole piece, including the \
+         release tail. The −1 dBFS peak cap is applied after matching.\n\n\
+         | Piece | File | Length | RMS adjustment | Gain | Peak | Licence |\n\
+         | --- | --- | --- | --- | --- | --- | --- |\n",
+        room::WET_GAIN
+    );
+    let rate = f64::from(SAMPLE_RATE);
+    let ceiling = db_to_gain(CEILING_DBFS);
+    for piece in SET {
+        let path = root().join(format!("demos/midi/{}.mid", piece.name));
+        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let score = midi::read(&bytes, rate).map_err(|e| format!("{}: {e}", path.display()))?;
+        let (mut l, mut r) = render_score_unfaded(&mut engine, &score, piece.cut_s);
+        let [room_l, room_r] = room
+            .render(&l, &r)
+            .map_err(|e| format!("{}: {e}", piece.name))?;
+        render::fade_out(&mut l, &mut r, fade_samples());
+
+        // Each piece's fixed gain, lowered for that piece only if it would clip.
+        let dry_peak = render::peak(&l, &r);
+        let fixed = db_to_gain(GAIN_DB + piece.boost_db);
+        let gain = cap_gain(piece.name, dry_peak, fixed, ceiling);
+        let peak_db = db(dry_peak * gain);
+        let name = piece.name;
+        write_wav(&wav_dir, name, &l, &r, gain)?;
         let seconds = l.len() as f64 / rate;
-        let peak_db = db(render::peak(l, r) * gain);
-        println!(
-            "{:<26} {:>5.1} s  peak {:>5.1} dBFS",
-            piece.name, seconds, peak_db
-        );
+        println!("{name:<26} {seconds:>5.1} s  peak {peak_db:>5.1} dBFS");
+        let file = demo_link(name, ogg);
         writeln!(
             listing,
-            "| {} | [{name}.ogg]({name}.ogg) | {}:{:02} | {:.1} dB | {:.1} dBFS | {} |",
+            "| {} | {file} | {}:{:02} | {:.1} dB | {peak_db:.1} dBFS | {} |",
             piece.title,
             seconds as u32 / 60,
             seconds as u32 % 60,
             db(gain),
-            peak_db,
             piece.licence,
-            name = piece.name
+        )
+        .unwrap();
+
+        let room_rms = room::rms(&room_l, &room_r);
+        let rms_match = if room_rms > 0.0 {
+            (room::rms(&l, &r) / room_rms) as f32
+        } else {
+            1.0
+        };
+        let room_peak = render::peak(&room_l, &room_r);
+        let room_name = format!("room/{name}");
+        let room_gain = cap_gain(&room_name, room_peak, gain * rms_match, ceiling);
+        write_wav(&wav_dir, &room_name, &room_l, &room_r, room_gain)?;
+        let seconds = room_l.len() as f64 / rate;
+        let peak_db = db(room_peak * room_gain);
+        let gain_db = db(room_gain);
+        let match_db = db(rms_match);
+        println!(
+            "{room_name:<26} {seconds:>5.1} s  RMS {match_db:+.2} dB  gain {gain_db:+.2} dB  peak {peak_db:>5.2} dBFS"
+        );
+        let file = demo_link(&room_name, ogg);
+        writeln!(
+            room_listing,
+            "| {} | {file} | {}:{:02} | {match_db:+.2} dB | {gain_db:+.2} dB | {peak_db:.2} dBFS | {} |",
+            piece.title,
+            seconds as u32 / 60,
+            seconds as u32 % 60,
+            piece.licence,
         )
         .unwrap();
     }
@@ -165,31 +196,68 @@ fn render_all(args: &[String]) -> Result<(), String> {
         instruments_piano::model::attribution(&model)
     )
     .unwrap();
+    listing.push_str(&room_listing);
     fs::write(out.join("listing.md"), listing).map_err(|e| e.to_string())?;
     println!(
-        "rendered {} pieces in {render_s:.1} s → {}",
-        renders.len(),
+        "rendered {} pieces in dry and room versions in {:.1} s → {}",
+        SET.len(),
+        start.elapsed().as_secs_f64(),
         wav_dir.display()
     );
 
     if ogg {
-        fs::create_dir_all(&ogg_dir).map_err(|e| e.to_string())?;
-        for (piece, ..) in &renders {
-            let src = wav_dir.join(format!("{}.wav", piece.name));
-            let dst = ogg_dir.join(format!("{}.ogg", piece.name));
-            let status = Command::new("oggenc")
-                .args(["--quiet", "--quality", "6", "--title"])
-                .arg(piece.title)
-                .args(["--artist", "Instruments piano (demo render)", "--output"])
-                .arg(&dst)
-                .arg(&src)
-                .status()
-                .map_err(|e| format!("running oggenc (in the nix shell): {e}"))?;
-            if !status.success() {
-                return Err(format!("oggenc failed on {}", src.display()));
-            }
+        fs::create_dir_all(ogg_dir.join("room")).map_err(|e| e.to_string())?;
+        for piece in SET {
+            encode_ogg(&wav_dir, &ogg_dir, piece, piece.name)?;
+            encode_ogg(&wav_dir, &ogg_dir, piece, &format!("room/{}", piece.name))?;
         }
         println!("encoded → {}", ogg_dir.display());
+    }
+    Ok(())
+}
+
+fn cap_gain(name: &str, peak: f32, gain: f32, ceiling: f32) -> f32 {
+    if peak * gain > ceiling {
+        let capped = ceiling / peak;
+        eprintln!(
+            "render-demos: {name} would peak at {:.1} dBFS; lowered to {:.1} dB",
+            db(peak * gain),
+            db(capped)
+        );
+        capped
+    } else {
+        gain
+    }
+}
+
+fn demo_link(name: &str, ogg: bool) -> String {
+    let stem = name.rsplit('/').next().unwrap();
+    if ogg {
+        format!("[{stem}.ogg]({name}.ogg)")
+    } else {
+        format!("[{stem}.wav](wav/{name}.wav)")
+    }
+}
+
+fn write_wav(dir: &Path, name: &str, left: &[f32], right: &[f32], gain: f32) -> Result<(), String> {
+    let path = dir.join(format!("{name}.wav"));
+    fs::write(&path, wav::wav24(SAMPLE_RATE, left, right, gain))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn encode_ogg(wav_dir: &Path, ogg_dir: &Path, piece: &Piece, name: &str) -> Result<(), String> {
+    let src = wav_dir.join(format!("{name}.wav"));
+    let dst = ogg_dir.join(format!("{name}.ogg"));
+    let status = Command::new("oggenc")
+        .args(["--quiet", "--quality", "6", "--title"])
+        .arg(piece.title)
+        .args(["--artist", "Instruments piano (demo render)", "--output"])
+        .arg(&dst)
+        .arg(&src)
+        .status()
+        .map_err(|e| format!("running oggenc (in the nix shell): {e}"))?;
+    if !status.success() {
+        return Err(format!("oggenc failed on {}", src.display()));
     }
     Ok(())
 }
