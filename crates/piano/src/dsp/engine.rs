@@ -24,7 +24,7 @@ use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
 use super::room::Room;
 use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
-use instruments_dsp::{DenormalGuard, Event, Processor};
+use instruments_dsp::{DenormalGuard, Event, Processor, room::RoomTail};
 
 /// A key stops being computed when an upper bound of its output, $\sum \lvert G\rvert\,
 /// (\lvert z_r\rvert + \lvert z_i\rvert + \lvert u_r\rvert + \lvert u_i\rvert)$ over its
@@ -211,6 +211,7 @@ pub struct PianoEngine {
     gain_target: f32,
     gain_coef: f32,
     room: Option<Box<Room>>,
+    room_tail: RoomTail,
     since_check: usize,
     /// Shared filterbank for the modeled attack and mechanical noises.
     noise_bank: Option<Box<AttackBank>>,
@@ -261,6 +262,7 @@ impl Clone for PianoEngine {
             gain_target: self.gain_target,
             gain_coef: self.gain_coef,
             room: self.room.clone(),
+            room_tail: self.room_tail,
             since_check: self.since_check,
             noise_bank: self.noise_bank.clone(),
             physical: self.physical.clone(),
@@ -338,6 +340,7 @@ impl PianoEngine {
             gain_target: 1.0,
             gain_coef: 0.0,
             room: None,
+            room_tail: RoomTail::Full,
             since_check: 0,
             noise_bank: None,
         };
@@ -374,7 +377,7 @@ impl PianoEngine {
             Some(&edits),
             Some(&string_edits),
         );
-        self.room = match Room::selected(sample_rate) {
+        self.room = match Room::selected(sample_rate, self.room_tail) {
             Ok(room) => Some(Box::new(room)),
             Err(error) => {
                 static WARN: Once = Once::new();
@@ -921,6 +924,17 @@ impl PianoEngine {
         if let Some(room) = &mut self.room {
             room.set(enabled, level_db);
         }
+    }
+
+    /// Select the room tail for the next activation.
+    pub fn set_room_tail(&mut self, tail: RoomTail) {
+        self.room_tail = tail;
+    }
+
+    /// Return the current room switch and shifted kernel length, if the room was built.
+    #[doc(hidden)]
+    pub fn room_configuration(&self) -> Option<(bool, usize)> {
+        self.room.as_deref().map(Room::configuration)
     }
 
     /// Starts at the room settings loaded before activation, without a switch ramp.

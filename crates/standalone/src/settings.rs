@@ -1,3 +1,4 @@
+use instruments_dsp::room::RoomTail;
 use instruments_instrument::{InstrumentInfo, presets::factory_key};
 
 use crate::InstrumentChoice;
@@ -15,6 +16,7 @@ pub struct Settings {
     pub preset: Option<String>,
     pub model: Option<PathBuf>,
     pub quality: Option<Quality>,
+    pub room: Room,
     pub audio: Audio,
     pub midi: Midi,
 }
@@ -25,6 +27,7 @@ impl Default for Settings {
             preset: None,
             model: None,
             quality: None,
+            room: Room::default(),
             audio: Audio::default(),
             midi: Midi::default(),
         }
@@ -38,6 +41,39 @@ pub enum Quality {
     High,
     Medium,
     Low,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Room {
+    pub enabled: Option<bool>,
+    #[serde(deserialize_with = "deserialize_room_tail")]
+    pub tail: Option<RoomTail>,
+}
+
+impl Room {
+    pub fn effective_tail(&self) -> RoomTail {
+        self.tail.unwrap_or_else(default_room_tail)
+    }
+}
+
+fn default_room_tail() -> RoomTail {
+    // The aarch64 choice is provisional until the Pi 3 measurement (T-078 part C).
+    if cfg!(target_arch = "aarch64") {
+        RoomTail::Cut40
+    } else {
+        RoomTail::Full
+    }
+}
+
+fn deserialize_room_tail<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<RoomTail>, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    value
+        .parse()
+        .map(Some)
+        .map_err(|error| serde::de::Error::custom(format!("invalid room tail {value}: {error}")))
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,7 +191,7 @@ impl Cli {
                 }
                 "--instrument" | "--config" | "--stats" | "--device" | "--rate" | "--buffer"
                 | "--threads" | "--rt-priority" | "--model" | "--preset" | "--quality"
-                | "--midi" => {
+                | "--midi" | "--room" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -214,6 +250,15 @@ impl Cli {
                         "low" => Quality::Low,
                         _ => return Err(format!("invalid quality: {v}")),
                     })
+                }
+                "--room" => {
+                    // `on` and `off` set only the switch; a tail also switches the room on.
+                    if let name @ ("off" | "on") = v.as_str() {
+                        s.room.enabled = Some(name == "on");
+                    } else {
+                        s.room.tail = Some(v.parse().map_err(|_| format!("invalid --room: {v}"))?);
+                        s.room.enabled = Some(true);
+                    }
                 }
                 "--rate" => s.audio.rate = Some(v.parse().map_err(|_| number())?),
                 "--buffer" => s.audio.buffer = v.parse().map_err(|_| number())?,

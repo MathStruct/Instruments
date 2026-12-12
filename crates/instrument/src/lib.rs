@@ -2,7 +2,7 @@
 
 use std::{ffi::CStr, io, path::Path, time::Duration};
 
-use instruments_dsp::{Processor, parallel::ExternalPoolHandle};
+use instruments_dsp::{Processor, parallel::ExternalPoolHandle, room::RoomTail};
 use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snapshot};
 
 pub mod editor_notes;
@@ -39,6 +39,8 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     const LEGACY_STATE: &'static [&'static [u32]] = &[];
     const BARE_STATE: bool = false;
     const QUALITY: Option<usize> = None;
+    /// Index of the room on/off parameter, when present.
+    const ROOM: Option<usize> = None;
 
     type Engine: Engine<Instrument = Self>;
 
@@ -54,6 +56,10 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// Apply a snapshot on the main thread. An error leaves the instrument unchanged.
     fn apply(&self, snapshot: &Snapshot) -> Result<(presets::ApplyReport, Vec<String>), String>;
     fn set_offline(&self, offline: bool, wait: Duration);
+    /// Select the room tail for the next activation.
+    fn set_room_tail(&self, _tail: RoomTail) -> Result<(), String> {
+        Err(format!("{} has no room", Self::INFO.name))
+    }
     fn notice(&self) -> Option<&'static str> {
         None
     }

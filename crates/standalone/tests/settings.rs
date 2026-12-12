@@ -212,3 +212,64 @@ fn instrument_can_be_selected_in_settings_or_on_the_command_line() {
         "piano"
     );
 }
+
+#[test]
+fn room_defaults_and_config() {
+    use instruments_dsp::room::RoomTail;
+
+    let config = Config::new("room");
+    let default = config.load(&cli(&[])).unwrap().room;
+    assert_eq!(default.enabled, None);
+    assert_eq!(
+        default.effective_tail(),
+        if cfg!(target_arch = "aarch64") {
+            RoomTail::Cut40
+        } else {
+            RoomTail::Full
+        }
+    );
+    for (name, expected) in [
+        ("full", RoomTail::Full),
+        ("60db", RoomTail::Cut60),
+        ("40db", RoomTail::Cut40),
+    ] {
+        config.write(&format!("[room]\nenabled=false\ntail='{name}'"));
+        let room = config.load(&cli(&[])).unwrap().room;
+        assert_eq!(room.enabled, Some(false));
+        assert_eq!(room.tail, Some(expected));
+        assert_eq!(room.effective_tail(), expected);
+    }
+    for (text, key) in [
+        ("[room]\nunknown=true", "unknown"),
+        ("[room]\ntail='50db'", "50db"),
+    ] {
+        config.write(text);
+        assert!(config.load(&cli(&[])).unwrap_err().contains(key));
+    }
+}
+
+#[test]
+fn room_cli_values_and_precedence() {
+    use instruments_dsp::room::RoomTail;
+
+    let config = Config::new("room-cli");
+    config.write("[room]\nenabled=false\ntail='60db'");
+    for (name, enabled, tail) in [
+        ("off", false, Some(RoomTail::Cut40)),
+        ("on", true, Some(RoomTail::Cut40)),
+        ("full", true, Some(RoomTail::Full)),
+        ("60db", true, Some(RoomTail::Cut60)),
+        ("40db", true, Some(RoomTail::Cut40)),
+    ] {
+        let settings = config.load(&cli(&["--room=40db", "--room", name])).unwrap();
+        assert_eq!(settings.room.enabled, Some(enabled));
+        assert_eq!(settings.room.tail, tail);
+    }
+    // `on` and `off` keep the config file's tail.
+    for (name, enabled) in [("on", true), ("off", false)] {
+        let settings = config.load(&cli(&["--room", name])).unwrap();
+        assert_eq!(settings.room.enabled, Some(enabled));
+        assert_eq!(settings.room.tail, Some(RoomTail::Cut60));
+    }
+    assert!(Cli::parse(["--room=50db".into()]).is_err());
+}

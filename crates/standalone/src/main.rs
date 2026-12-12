@@ -22,7 +22,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str =
     "Usage: instruments-standalone [--instrument piano] [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--preset KEY|FILE] [--model DIR]
-       [--quality ultra|high|medium|low] [--stats SECONDS] [--list] [--help] [--version]";
+       [--quality ultra|high|medium|low] [--room off|on|full|60db|40db] [--stats SECONDS]
+       [--list] [--help] [--version]";
 fn main() -> ExitCode {
     let cli = match Cli::parse(env::args().skip(1)) {
         Ok(c) => c,
@@ -130,12 +131,16 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
     result
 }
 fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> {
+    let room_cell = I::ROOM.map(|index| &instrument.store().cells()[index]);
+    let mut preset_has_room = false;
     if let Some(preset) = &settings.preset {
         let (snapshot, _) = if let Some(key) = factory_key(&I::INFO, preset) {
             read_factory_preset::<I>(key)?
         } else {
             read_preset_file::<I>(preset.as_ref()).map_err(|e| format!("{preset}: {e}"))?
         };
+        preset_has_room = room_cell
+            .is_some_and(|cell| snapshot.params.iter().any(|&(id, _)| id == cell.desc().id));
         for warning in instrument.apply(&snapshot)?.1 {
             eprintln!("{warning}");
         }
@@ -143,6 +148,16 @@ fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> 
     if let Some(quality) = settings.quality {
         let index = I::QUALITY.ok_or_else(|| format!("{} has no quality setting", I::INFO.name))?;
         instrument.store().cells()[index].set_from_host(quality as u8 as f32);
+    }
+    if let Some(cell) = room_cell {
+        let enabled = settings
+            .room
+            .enabled
+            .unwrap_or_else(|| !preset_has_room || cell.applied_value() >= 0.5);
+        cell.set_from_host(f32::from(u8::from(enabled)));
+        instrument.set_room_tail(settings.room.effective_tail())?;
+    } else if settings.room.enabled.is_some() || settings.room.tail.is_some() {
+        return Err(format!("{} has no room", I::INFO.name).into());
     }
     Ok(())
 }
@@ -166,5 +181,73 @@ mod tests {
             params.recompute.settings().quality.level,
             instruments_piano::dsp::QualityLevel::Low
         );
+    }
+    #[test]
+    fn room_switch_precedence_for_presets() {
+        use instruments_instrument::presets::write_preset_file;
+        use instruments_params::PresetMetadata;
+
+        let dir = env::temp_dir();
+        let index = Piano::ROOM.unwrap();
+        let id = Piano::PARAMETERS.entries()[index].id;
+        let mut snapshot = Piano::new().unwrap().snapshot();
+        let metadata = PresetMetadata {
+            name: "Room test".into(),
+            creator: String::new(),
+            description: String::new(),
+        };
+        for (label, record) in [("with-room", Some((id, 0.))), ("without-room", None)] {
+            snapshot.params.retain(|(param_id, _)| *param_id != id);
+            snapshot.params.extend(record);
+            let path = dir.join(format!(
+                "instruments-t078c-{}-{label}.inpiano",
+                std::process::id()
+            ));
+            write_preset_file::<Piano>(&path, &snapshot, &metadata).unwrap();
+            for enabled in [None, Some(true), Some(false)] {
+                let mut settings = Cli::parse(["--preset".into(), path.to_str().unwrap().into()])
+                    .unwrap()
+                    .load(None, &dir)
+                    .unwrap();
+                settings.room.enabled = enabled;
+                let piano = Piano::new().unwrap();
+                parameters(&settings, &piano).unwrap();
+                assert_eq!(
+                    piano.store().cells()[index].value(),
+                    f32::from(u8::from(enabled.unwrap_or(record.is_none())))
+                );
+            }
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn standalone_enables_room_and_builds_selected_tail() {
+        use instruments_dsp::{
+            mic::LATENCY,
+            room::{RoomSetup, RoomTail, SELECTED_SETUP},
+        };
+        use instruments_instrument::Engine;
+
+        const RATE: f64 = 48_000.;
+        for (args, tail) in [
+            (vec![], Settings::default().room.effective_tail()),
+            (vec!["--room=60db".into()], RoomTail::Cut60),
+        ] {
+            let settings = Cli::parse(args).unwrap().load(None, ".".as_ref()).unwrap();
+            let piano = Piano::new().unwrap();
+            parameters(&settings, &piano).unwrap();
+            piano.sync_params();
+            let mut engine = piano.engine().unwrap();
+            Engine::activate(&mut engine, &piano, RATE, 128).unwrap();
+            let kernel = RoomSetup::parse(SELECTED_SETUP)
+                .unwrap()
+                .octave_wet_kernel_with_tail(RATE, tail)
+                .unwrap();
+            assert_eq!(
+                engine.room_configuration(),
+                Some((true, kernel.len() - LATENCY))
+            );
+        }
     }
 }

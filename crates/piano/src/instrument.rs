@@ -1,6 +1,14 @@
-use std::{io, path::Path, sync::Arc, time::Duration};
+use std::{
+    io,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering::Relaxed},
+    },
+    time::Duration,
+};
 
-use instruments_dsp::parallel::ExternalPoolHandle;
+use instruments_dsp::{parallel::ExternalPoolHandle, room::RoomTail};
 use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyReport};
 use instruments_params::{EditLimits, ParamStore, ParamTable, Snapshot};
 use instruments_tuning::MtsClient;
@@ -12,6 +20,7 @@ use crate::{
 pub struct Piano {
     model: Model,
     params: Arc<SharedParams>,
+    room_tail: AtomicU8,
 }
 
 enum Model {
@@ -44,6 +53,7 @@ impl Piano {
         Self {
             model,
             params: Arc::new(params),
+            room_tail: AtomicU8::new(RoomTail::Full as u8),
         }
     }
 
@@ -75,6 +85,7 @@ impl Instrument for Piano {
     const LEGACY_STATE: &'static [&'static [u32]] = LEGACY_STATE;
     const BARE_STATE: bool = true;
     const QUALITY: Option<usize> = Some(QUALITY_LEVEL);
+    const ROOM: Option<usize> = Some(ROOM);
 
     type Engine = PianoEngine;
 
@@ -113,6 +124,11 @@ impl Instrument for Piano {
 
     fn set_offline(&self, offline: bool, wait: Duration) {
         self.params.recompute.set_offline_sync(offline, wait);
+    }
+
+    fn set_room_tail(&self, tail: RoomTail) -> Result<(), String> {
+        self.room_tail.store(tail as u8, Relaxed);
+        Ok(())
     }
 
     fn notice(&self) -> Option<&'static str> {
@@ -159,6 +175,12 @@ impl Engine for PianoEngine {
         sample_rate: f64,
         _max_block: usize,
     ) -> Result<(), String> {
+        let tail = match piano.room_tail.load(Relaxed) {
+            value if value == RoomTail::Cut60 as u8 => RoomTail::Cut60,
+            value if value == RoomTail::Cut40 as u8 => RoomTail::Cut40,
+            _ => RoomTail::Full,
+        };
+        self.set_room_tail(tail);
         self.activate(sample_rate, piano.params.recompute.clone())
             .map_err(|error| error.to_string())?;
         let (enabled, db) = piano.params.room_settings();

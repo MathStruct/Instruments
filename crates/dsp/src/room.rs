@@ -3,7 +3,7 @@
 
 use crate::mic::{ImageSource, LATENCY, MIN_DISTANCE, MicCoeffs, MicError, MicScene, MicStage};
 use instruments_convolution::{Convolver, Partitioning};
-use std::{error::Error, f64::consts::PI, fmt};
+use std::{error::Error, f64::consts::PI, fmt, str::FromStr};
 
 mod setup;
 
@@ -16,6 +16,46 @@ const CROSSOVERS: [f64; 7] = [88., 177., 354., 707., 1414., 2828., 5657.];
 const FADE_SECONDS: f64 = 0.01;
 const MIN_FADE_SECONDS: f64 = 0.002;
 const REFLECTION_SETTLING_SECONDS: f64 = 0.25;
+
+/// How much of the diffuse tail to keep when building an octave wet kernel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoomTail {
+    #[default]
+    Full,
+    Cut60,
+    Cut40,
+}
+
+impl RoomTail {
+    pub fn cut_db(self) -> Option<f64> {
+        match self {
+            Self::Full => None,
+            Self::Cut60 => Some(60.),
+            Self::Cut40 => Some(40.),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Cut60 => "60db",
+            Self::Cut40 => "40db",
+        }
+    }
+}
+
+impl FromStr for RoomTail {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "full" => Ok(Self::Full),
+            "60db" => Ok(Self::Cut60),
+            "40db" => Ok(Self::Cut40),
+            _ => Err("expected full, 60db or 40db"),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct LateParams {

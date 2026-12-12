@@ -3,7 +3,7 @@ title: "T-078 — The room reverb in the demos, the plugin and the standalone ap
 ---
 # T-078 — The room reverb in the demos, the plugin and the standalone app
 
-**Status:** in progress (parts A and B done; C open) · **Scope:** rust, dsp, plugin, standalone · **Depends on:** [[t-076-room-response|T-076]]; parts B and C on [[t-017-partitioned-convolution|T-017]]
+**Status:** in progress (parts A and B done; C implemented, waiting for the Pi 3 measurement) · **Scope:** rust, dsp, plugin, standalone · **Depends on:** [[t-076-room-response|T-076]]; parts B and C on [[t-017-partitioned-convolution|T-017]]
 
 **Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*), [[t-029-quality-levels-and-cost-settings|T-029]] (quality levels), [[t-040-demo-renders|T-040]], [[t-026-standalone-app|T-026]], [[plugin-formats|Plugin formats]].
 
@@ -47,7 +47,7 @@ Gates: fmt, clippy, `cargo nextest run` (738 passed, 3 skipped), Julia tests (22
 
 **Review (GLM-5.3).** No defects. Three probes: a fuzz of 400 switching scenarios against an independent reference, the room at rates from 4 to 384 kHz, and the real kernel end to end. F1, the room is silently unavailable at host rates ≤ 11.3 kHz: right, accepted as designed (D1). F2, `Processor::prepare` and `prepare_with_settings` leave the room absent until the next `activate`: right, latent. No production path calls them; both the plugin and the standalone activate. F3, the failure is logged once per process: kept. F4, the engine sleeps when the off ramp ends rather than a kernel length later: right, intended; D7 now says so. F5, the cost measurement is an ignored test: kept as a manual measurement.
 
-## Part C plan (2026-12-12, for review)
+## Part C plan (2026-12-12)
 
 **What decides the cost.** The room runs through T-017's partitioned convolver, whose cost depends on the kernel's **length** and its partitioning, not on what the kernel contains. A second-order early part instead of the third-order one saves nothing per callback; it only shortens the kernel build at activation (65 ms at 44.1 kHz, main thread). The full kernel is 113,251 frames at 48 kHz (≈ 2.36 s), almost all of it late tail. So the candidate presets differ in **where the late tail is cut**, and the early part stays the selected one (third order, octave walls) unless the listening says otherwise.
 
@@ -68,11 +68,33 @@ Gates: fmt, clippy, `cargo nextest run` (738 passed, 3 skipped), Julia tests (22
 
 **Standalone default.** The plugin's *Room* default stays Off. The standalone app gets the room on through its settings (`crates/standalone/src/settings.rs`): a `room` entry (on/off, preset) in the settings file, default on with the chosen preset, overridable by `--room off`. A preset given with `--preset` that sets *Room* wins over the default.
 
-**Prerequisites (maintainer).**
-1. ssh to the Pi from the desktop with a key and a host alias `pi` in `~/.ssh/config` (`HostName`, `User`, `IdentityFile`); check with `ssh pi true`.
-2. The aarch64 cross-build working on the desktop: `aarch64-unknown-linux-gnu` in `rust-toolchain.toml`'s `targets` and a cross linker in the dev shell (T-028 D1 (a)). This is the first implementation step and may take some Nix work.
+**Prerequisites.**
+1. (Maintainer) ssh to the Pi from the desktop with a key and a host alias `pi` in `~/.ssh/config` (`HostName`, `User`, `IdentityFile`); check with `ssh pi true`.
+2. The aarch64 cross-build on the desktop. **Done (2026-12-12):** `cargo-zigbuild` and `zig` are in the dev shell and the target is in `rust-toolchain.toml`. The cross-build is `cargo-zigbuild test --release --no-run --target aarch64-unknown-linux-gnu.2.36 -p instruments-piano --lib`. It replaces the `cargo test … --target` line above, because plain cargo has no cross linker. See [[t-028-raspberry-pi-3|T-028]] *Outcome*.
 
-**Open decisions.**
-- **C1.** Truncation levels to try: −60 and −40 dB as above, or others?
-- **C2.** One preset for all machines, or the standalone choosing per machine (full on the desktop, reduced on the Pi)? Proposed: one default per build target (`aarch64` reduced, others full), since the standalone has no runtime benchmark yet.
-- **C3.** Should the reduced presets also be selectable in the plugin (per quality level, part B D8), or stay standalone-only for now? Proposed: standalone only; the plugin keeps the full room.
+**Decisions (maintainer, 2026-12-12).**
+- **C1.** The truncation levels are −60 and −40 dB, plus the full tail.
+- **C2.** The default is chosen per build target: a reduced tail on `aarch64`, the full one elsewhere. The standalone has no runtime benchmark yet.
+- **C3.** The reduced tails are standalone-only. The plugin keeps the full room.
+
+## Part C implementation (2026-12-12)
+
+- `instruments_dsp::room::RoomTail` (`Full`, `Cut60`, `Cut40`; `full`, `60db`, `40db`) and `RoomSetup::octave_wet_kernel_with_tail`. `octave_wet_kernel` is the `Full` case, and a test checks it bit for bit against the previous builder. Only the late response is cut. Its envelope is a **trailing** 10 ms average of $(l^2+r^2)/2$, so the first 10 ms average only the samples so far. The cut falls one past the last sample at or above peak·10^(−X/10). A raised-cosine fade covers the last 10 ms, and the last sample is exactly 0.
+- `Instrument::ROOM`, the room switch's index, and `Instrument::set_room_tail`, which applies at the next activation. `Piano` keeps the tail in an atomic, and `Engine::activate` hands it to `PianoEngine::set_room_tail`. Nothing else calls it, so the plugin always builds `Full`.
+- The standalone has a `[room]` table (`enabled`, `tail`) and `--room off|on|full|60db|40db`. `on` and `off` set only the switch, and a tail also switches the room on. For the switch, an explicit setting wins over a `--preset` that contains *Room*, and that wins over the default, which is on. The per-target default tail is `default_room_tail()` in `crates/standalone/src/settings.rs`: `Cut40` on `aarch64`, which is provisional, and `Full` elsewhere. Setting the room for an instrument without one is an error. The usage is in [[t-026-standalone-app|T-026]] *Using it*.
+- `room_cost` now loops over the tails. For each it prints the room alone and the whole engine at Medium playing T-055's passage (40 keys over C2..C6, sustain down, 10 s), with a room-off baseline. The model and the setup are embedded, so the test binary is self-contained.
+
+**Desktop measurement** (release, Ryzen 7 7800X3D, 48 kHz, 128 frames, budget 2.67 ms, one run):
+
+| Tail | Kernel frames | Room mean | Room peak | Engine (Medium, passage) p99.9 / peak |
+|---|---|---|---|---|
+| off | — | — | — | 0.456 / 0.570 ms |
+| Full | 113,251 | 112.6 ns/sample | 0.060 ms | 0.437 / 0.611 ms |
+| −60 dB | 71,590 | 104.4 ns/sample | 0.060 ms | 0.433 / 0.586 ms |
+| −40 dB | 39,820 | 97.3 ns/sample | 0.056 ms | 0.435 / 0.602 ms |
+
+On the desktop the tail length barely matters. The convolver's per-sample cost is set by the short head partitions, and cutting the tail saves at most 14 % of the room's mean. The room adds about 0.03–0.04 ms to the engine's peak, which is within run-to-run noise. Whether the cut matters on the Pi 3 is what its measurement decides.
+
+**Review (GLM-5.3).** No defects. It made six probes: the gates, the suite, the room_cost run and reading against the requirements. Notes: the `aarch64` default cannot run on the x86 host, which is accepted because it is provisional. The `--room` error message omits the list of allowed values, which is kept. The envelope's head uses a partial window, which is self-consistent with the cut rule and is kept. Opus changed one thing before the review: Codex's `--room on|off` dropped a tail set in the config file, and it now sets only the switch, with a test.
+
+**Left for part C:** the Pi 3 run (prerequisite 1, then the measurement steps above with the zigbuild command), the choice by the rule above, `default_room_tail()` set to the chosen `aarch64` tail, and a *Part C result* section.

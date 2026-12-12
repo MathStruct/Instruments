@@ -45,6 +45,10 @@ Settings file `~/.config/instruments/standalone.toml` (every key is optional; th
 preset = "werckmeister-iii"       # a factory preset's key, or a path to an .inpiano file
 model = "/path/to/a/model"        # default: the built-in model
 quality = "high"                  # ultra, high, medium, low; overrides the preset's Quality
+[room]                            # T-078 part C: the room is on by default in the standalone
+enabled = true                    # false = off; a --preset that sets Room wins over the default
+tail = "full"                     # full, 60db, 40db (late tail cut at −60/−40 dB); default:
+                                  # full, 40db on aarch64 (provisional until the Pi 3 measurement)
 [audio]
 device = "pipewire"               # part of a name or id in --list; default: the system's output
 rate = 48000
@@ -54,6 +58,8 @@ rt_priority = 70                  # 0 = off
 [midi]
 input = "keys"                    # part of a port's name; default: every input
 ```
+
+`--room off|on|full|60db|40db` overrides `[room]`: `on` and `off` set only the switch, a tail also switches the room on. The plugin's *Room* stays off by default and always uses the full tail.
 
 Real-time priority needs the right to it, as on the Pi ([[t-028-raspberry-pi-3|T-028]], *Pi setup*: `@audio - rtprio 95`); without it the app says so once and runs at normal priority.
 

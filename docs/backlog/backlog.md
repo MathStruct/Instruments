@@ -13,7 +13,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — parts A (room demo versions) and B (plugin room, off by default) done, C open
+- [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — parts A (room demo versions) and B (plugin room, off by default) done, C implemented (standalone room on, tail presets, cross-build) and waiting for the Pi 3 measurement
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
 - [[t-080-short-labels-and-hover-descriptions|T-080]] Short labels on the controls, the longer description on hover (proposed)
 - [[t-081-localisation|T-081]] Localisation: English, German, Chinese — after T-080 (proposed)

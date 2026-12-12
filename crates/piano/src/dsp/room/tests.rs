@@ -117,76 +117,137 @@ fn level_uses_a_twenty_millisecond_one_pole() {
 #[test]
 #[ignore = "release callback timing"]
 fn room_cost() {
+    use crate::{
+        PianoEngine,
+        dsp::{QualityLevel, QualityProfile, SettingsRequests},
+    };
+    use instruments_dsp::{Event, Processor};
     use std::{
         hint::black_box,
+        sync::Arc,
         time::{Duration, Instant},
     };
+
     const BLOCK: usize = 128;
     const WARMUP: usize = 1024;
     const TIMED: usize = 2048;
+    const PASSAGE_BLOCKS: usize = (10. * RATE) as usize / BLOCK;
+    const PASSAGE_KEYS: usize = 40;
 
-    let mut room = Room::selected(RATE).unwrap();
-    room.initialize(true, 0.);
-    let input = std::array::from_fn::<_, BLOCK, _>(|i| (i as f32 * 0.13).sin());
-    let mut sum = Duration::ZERO;
-    let mut peak = Duration::ZERO;
-    for block in 0..WARMUP + TIMED {
-        let (mut l, mut r) = (input, input);
-        let start = Instant::now();
-        room.process(&mut l, &mut r);
-        let elapsed = start.elapsed();
-        black_box((l, r));
-        if block >= WARMUP {
-            sum += elapsed;
-            peak = peak.max(elapsed);
-        }
+    fn ms(time: Duration) -> f64 {
+        time.as_secs_f64() * 1e3
     }
 
-    let mut reset_peak = Duration::ZERO;
-    for _ in 0..64 {
-        room.set(false, 0.);
-        for _ in 0..RAMP.div_ceil(BLOCK) {
+    fn callback_stats(times: &mut [Duration]) -> (f64, f64) {
+        times.sort_unstable();
+        let rank = (times.len() * 999).div_ceil(1000);
+        (ms(times[rank - 1]), ms(times[times.len() - 1]))
+    }
+
+    fn dense_passage(tail: Option<RoomTail>) -> (f64, f64, f32) {
+        let mut engine = PianoEngine::new(crate::model::model().unwrap()).unwrap();
+        let requests = Arc::new(SettingsRequests::default());
+        requests.set_quality_level(QualityLevel::Medium as usize);
+        engine.set_room_tail(tail.unwrap_or_default());
+        engine.activate(RATE, requests).unwrap();
+        assert_eq!(engine.effective_quality(), QualityProfile::MEDIUM);
+        engine.initialize_room(tail.is_some(), 0.);
+
+        engine.event(Event::Sustain(1.));
+        for i in 0..PASSAGE_KEYS {
+            let key =
+                (36. + i as f64 * (84. - 36.) / (PASSAGE_KEYS - 1) as f64).round_ties_even() as u8;
+            engine.event(Event::NoteOn { key, velocity: 0.8 });
+        }
+        let (mut l, mut r) = ([0.; BLOCK], [0.; BLOCK]);
+        let mut times = Vec::with_capacity(PASSAGE_BLOCKS);
+        let mut max_boost = 0_f32;
+        for _ in 0..PASSAGE_BLOCKS {
+            let start = Instant::now();
+            engine.render(&mut l, &mut r);
+            times.push(start.elapsed());
+            max_boost = max_boost.max(engine.adaptive_boost_db());
+            black_box((&l, &r));
+        }
+        let (p999, peak) = callback_stats(&mut times);
+        (p999, peak, max_boost)
+    }
+
+    fn engine_switch_peak(tail: RoomTail) -> Duration {
+        let mut engine = PianoEngine::new(crate::model::model().unwrap()).unwrap();
+        engine.set_room_tail(tail);
+        engine
+            .activate(RATE, Arc::new(SettingsRequests::default()))
+            .unwrap();
+        let (mut l, mut r) = ([0.; BLOCK], [0.; BLOCK]);
+        let mut peak = Duration::ZERO;
+        for _ in 0..64 {
+            engine.event(Event::NoteOn {
+                key: 60,
+                velocity: 0.8,
+            });
+            engine.set_room(false, 0.);
+            for _ in 0..RAMP.div_ceil(BLOCK) {
+                engine.render(&mut l, &mut r);
+            }
+            let start = Instant::now();
+            engine.set_room(true, 0.);
+            engine.render(&mut l, &mut r);
+            peak = peak.max(start.elapsed());
+            black_box((&l, &r));
+        }
+        peak
+    }
+
+    println!("Room @ 48 kHz / 128 frames, single-thread engine, 40 keys with sustain for 10 s");
+    let (p999, peak, boost) = dense_passage(None);
+    println!(
+        "off: engine (Medium) p99.9 {p999:.3} ms, peak {peak:.3} ms, max adaptive boost {boost:.1} dB"
+    );
+    let input = std::array::from_fn::<_, BLOCK, _>(|i| (i as f32 * 0.13).sin());
+    for tail in [RoomTail::Full, RoomTail::Cut60, RoomTail::Cut40] {
+        let mut room = Room::selected(RATE, tail).unwrap();
+        room.initialize(true, 0.);
+        let mut times = Vec::with_capacity(TIMED);
+        for block in 0..WARMUP + TIMED {
             let (mut l, mut r) = (input, input);
+            let start = Instant::now();
             room.process(&mut l, &mut r);
+            let elapsed = start.elapsed();
+            black_box((l, r));
+            if block >= WARMUP {
+                times.push(elapsed);
+            }
+        }
+        let sum: Duration = times.iter().sum();
+        let mean = sum.as_secs_f64() * 1e9 / (TIMED * BLOCK) as f64;
+        let (room_p999, room_peak) = callback_stats(&mut times);
+
+        let mut reset_peak = Duration::ZERO;
+        for _ in 0..64 {
+            room.set(false, 0.);
+            for _ in 0..RAMP.div_ceil(BLOCK) {
+                let (mut l, mut r) = (input, input);
+                room.process(&mut l, &mut r);
+                black_box((l, r));
+            }
+            let (mut l, mut r) = (input, input);
+            let start = Instant::now();
+            room.set(true, 0.);
+            room.process(&mut l, &mut r);
+            reset_peak = reset_peak.max(start.elapsed());
             black_box((l, r));
         }
-        let (mut l, mut r) = (input, input);
-        let start = Instant::now();
-        room.set(true, 0.);
-        room.process(&mut l, &mut r);
-        reset_peak = reset_peak.max(start.elapsed());
-        black_box((l, r));
-    }
-    use crate::{PianoEngine, dsp::SettingsRequests};
-    use instruments_dsp::{Event, Processor};
-    use std::sync::Arc;
 
-    let mut engine = PianoEngine::new(crate::model::model().unwrap()).unwrap();
-    engine
-        .activate(RATE, Arc::new(SettingsRequests::default()))
-        .unwrap();
-    let (mut l, mut r) = ([0.; BLOCK], [0.; BLOCK]);
-    let mut callback_peak = Duration::ZERO;
-    for _ in 0..64 {
-        engine.event(Event::NoteOn {
-            key: 60,
-            velocity: 0.8,
-        });
-        engine.set_room(false, 0.);
-        for _ in 0..RAMP.div_ceil(BLOCK) {
-            engine.render(&mut l, &mut r);
-        }
-        let start = Instant::now();
-        engine.set_room(true, 0.);
-        engine.render(&mut l, &mut r);
-        callback_peak = callback_peak.max(start.elapsed());
-        black_box((l, r));
+        let switch_peak = engine_switch_peak(tail);
+        let (engine_p999, engine_peak, boost) = dense_passage(Some(tail));
+        println!(
+            "{}: {} kernel frames ({} shifted), room mean {mean:.1} ns/sample, p99.9 {room_p999:.3} ms, peak {room_peak:.3} ms, engine (Medium) p99.9 {engine_p999:.3} ms, peak {engine_peak:.3} ms, max adaptive boost {boost:.1} dB, peak switch-on (room incl. reset / engine) {:.3} / {:.3} ms",
+            tail.as_str(),
+            room.kernel_len + LATENCY,
+            room.kernel_len,
+            ms(reset_peak),
+            ms(switch_peak),
+        );
     }
-    println!(
-        "Room @ 48 kHz / 128 frames: {:.1} ns/sample mean, {:.3} ms peak, {:.3} ms peak switch-on (room including reset), {:.3} ms peak switch-on (whole piano callback)",
-        sum.as_secs_f64() * 1e9 / (TIMED * BLOCK) as f64,
-        peak.as_secs_f64() * 1e3,
-        reset_peak.as_secs_f64() * 1e3,
-        callback_peak.as_secs_f64() * 1e3
-    );
 }

@@ -6,7 +6,7 @@ use instruments_convolution::{Convolver, Partitioning};
 use instruments_dsp::{
     db_to_gain,
     mic::LATENCY,
-    room::{RoomError, RoomSetup, SELECTED_SETUP},
+    room::{RoomError, RoomSetup, RoomTail, SELECTED_SETUP},
 };
 
 use super::{engine::GAIN_SMOOTH_S, resonator::MAX_BLOCK};
@@ -57,9 +57,9 @@ fn shift_kernel(kernel: &[[f64; 2]]) -> Result<&[[f64; 2]], RoomError> {
 }
 
 impl Room {
-    pub(super) fn selected(rate: f64) -> Result<Self, Box<dyn Error>> {
+    pub(super) fn selected(rate: f64, tail: RoomTail) -> Result<Self, Box<dyn Error>> {
         let setup = RoomSetup::parse(SELECTED_SETUP)?;
-        Self::new(rate, &setup.octave_wet_kernel(rate)?)
+        Self::new(rate, &setup.octave_wet_kernel_with_tail(rate, tail)?)
     }
 
     pub(super) fn new(rate: f64, kernel: &[[f64; 2]]) -> Result<Self, Box<dyn Error>> {
@@ -111,6 +111,10 @@ impl Room {
 
     pub(super) fn is_active(&self) -> bool {
         self.tail > 0
+    }
+
+    pub(super) fn configuration(&self) -> (bool, usize) {
+        (self.enabled, self.kernel_len)
     }
 
     pub(super) fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
