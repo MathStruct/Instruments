@@ -15,7 +15,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — parts A (room demo versions) and B (plugin room, off by default) done, C implemented (standalone room on, tail presets, cross-build) and waiting for the Pi 3 measurement
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
-- [[t-080-short-labels-and-hover-descriptions|T-080]] Short labels on the controls, the longer description on hover (decided)
 - [[t-081-localisation|T-081]] Localisation: English, German, Chinese — after T-080 (decided)
 - [[t-082-midi-mapping-per-control|T-082]] MIDI mapping per control: right click to learn, forget, invert, limit (decided)
 - [[t-083-transpose-and-octave|T-083]] Transpose and octave buttons (decided)
@@ -50,6 +49,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## Left over from done tasks
 
+- Maintainer: hover and Tab through the editor in a DAW ([[t-080-short-labels-and-hover-descriptions|T-080]]): every control shows its short label, and its description on hover and after Tab; read the labels for wording.
 - Maintainer: play the editor's keyboard in a DAW ([[t-046-keys-from-the-editor|T-046]]): click and glide in Play, Audition and selection in Edit, zoom, the note picker; a host note and a mouse note on one key.
 - Maintainer: edit a note in the inspector in a DAW ([[t-047-editor-inspector|T-047]]): hear *Tune*, *Level*, *Brightness*, *Sustain*, *Release*, *Hammer contact* on one note; the project's dirty mark; save and reopen; a preset with `[notes]`.
 - Maintainer: listen to T-066's MAESTRO excerpts in `data/t066/excerpts/*_pair.wav` ([[t-066-performance-error-measure|T-066]]): `onset`, `after_release`, `pedal_down`, `notes_8plus`, `soft_pedal` (recording → 0.6 s silence → render), and confirm whether T-065's refreshed demos click.

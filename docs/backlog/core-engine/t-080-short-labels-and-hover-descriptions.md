@@ -3,9 +3,9 @@ title: "T-080 — Short labels on the controls, a longer description on hover"
 ---
 # T-080 — Short labels on the controls, a longer description on hover
 
-**Status:** open (D1–D3 decided by the maintainer 2026-12-12, as proposed) · **Area:** rust, gui, plugin · **Depends on:** — ; before [[t-081-localisation|T-081]]
+**Status:** done 2026-12-12 (D1–D3 decided by the maintainer, as proposed; the hover check in a DAW is left to the maintainer) · **Area:** rust, gui, plugin · **Depends on:** — ; before [[t-081-localisation|T-081]]
 
-**Read for that:** [[adr-0006-gui-with-egui|ADR-0006]], [[spec-003-piano-editor|Spec 003]], `crates/params/src/lib.rs` (`ParamDesc`), `crates/gui/src/slider.rs`, `crates/gui/src/controls.rs`, `crates/piano/src/params.rs` (46 parameters).
+**Read for that:** [[adr-0006-gui-with-egui|ADR-0006]], [[spec-003-piano-editor|Spec 003]], `crates/params/src/lib.rs` (`ParamDesc`), `crates/gui/src/slider.rs`, `crates/gui/src/controls.rs`, `crates/piano/src/params.rs` (32 host parameters, 6 note and 6 string fields).
 
 **Why:** the maintainer wants the editor to show a short name on each control and the full explanation only on hover (2026-12-12). Today `ParamDesc` has one `name`, which is both the label and the host's parameter name, and only a handful of controls carry an `on_hover_text` (the note picker, the zoom, *Rescan*).
 
@@ -29,3 +29,12 @@ title: "T-080 — Short labels on the controls, a longer description on hover"
 - A test fails for any parameter or editor control without a short label and a description.
 - In the editor (GUI smoke test screenshot plus a hover in a DAW), each control shows its short label and its description on hover and on focus.
 - [[spec-003-piano-editor|Spec 003]] says the rule.
+
+## Outcome (2026-12-12)
+
+- `ParamDesc` has `key`, `short` and `description`; `name` is unchanged and still the host's name (a test pins all 32). The old help table (`ParamTable::with_help`, `ParamCell::help`, `ROOM_HELP`, `NOTE_HELP`, `STRING_HELP`) is gone.
+- The other controls take their texts from `texts` tables in `crates/gui`, `crates/piano` (editor) and `crates/plugin`, declared with `instruments_gui::ui_texts!` (type `UiText`). The standalone app draws no egui controls. Catalogues: `instruments_gui::texts::text_pairs()`, `instruments_piano::editor::text_pairs()`, `instruments_plugin::texts::text_pairs()`; 107 short labels, each with a description. A run-time value enters only as a `{name}` placeholder in a whole sentence (`describe_template`).
+- `describe` / `describe_param` show the description on hover after egui's delay, and on keyboard focus **after Tab** (a field focused by a click does not keep its tooltip open; egui shows one tooltip per layer, so a stuck one hid hovers elsewhere). They also set the AccessKit description; egui-baseview 0.9 does not forward the tree to the OS.
+- Tests: catalogue keys, uniqueness, placeholders, Latin-1 only (T-018: the default fonts have no `−`), labels at most 18 characters and 106 points wide; host names; focus and pointer-focus tooltips; an AccessKit sweep through Play, Edit, every inspector scope, Scala, Details and Presets that fails for any undescribed control. egui's own scrollbars are described through egui 0.37's id convention (`texts::describe_scrollbars`, `show_combo`); if egui changes it, the sweep fails.
+- Gates: fmt, clippy, nextest 753 passed, bundle, clap-validator 38 passed / 6 skipped, GUI smoke test passed.
+- Implemented by Codex; a GLM review (stopped at its turn limit) raised the Latin-1 and focus-tooltip points, both confirmed by failing tests and fixed.

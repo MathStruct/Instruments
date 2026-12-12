@@ -26,6 +26,12 @@ title: "T-081 — Localisation: the editor and the standalone app in English, Ge
 | **D4** | CJK font | (a) **Noto Sans SC (OFL), subset at build time to the glyphs the zh catalogue uses plus common hanzi (GB 2312 level 1, ~3 800), about 1–2 MB**; (b) the full font, ~10 MB per binary; (c) the system's CJK font at run time | **(a)**: works on every platform without depending on what is installed; user-typed Chinese preset names outside the subset show as boxes (documented). (c) as a later fallback for those |
 | **D5** | Who translates | (a) **a helper model drafts, the maintainer checks German; Chinese reviewed by a second model and, where possible, a native speaker before release**; (b) machine translation only | **(a)**: the descriptions use piano terms (una corda, sostenuto, hammer contact) a literal translation gets wrong |
 
+## Notes from T-080
+
+- The catalogues to translate: `text_pairs()` in `instruments_gui::texts`, `instruments_piano::editor` and `instruments_plugin::texts` (see [[t-080-short-labels-and-hover-descriptions|T-080]] *Outcome*).
+- `crates/gui/src/meter.rs` `Meter::show` picks its text by comparing the channel argument with `LEFT_METER.short` (`"L"`); pass the channel as an enum before the short labels are translated.
+- T-080's test keeps all texts within Latin-1 for the default egui fonts; German stays within Latin-1, but Chinese needs the CJK font (D4) and a per-language rule in that test.
+
 ## Done when
 
 - A test fails if any key is missing in a language or a placeholder differs.
