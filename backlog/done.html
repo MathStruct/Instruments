@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><title>Done — finished tasks</title><meta charset="utf-8"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com"/><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter Tight:wght@400;500;600&amp;family=Inter:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;family=JetBrains Mono:wght@400;500&amp;display=swap"/><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin="anonymous"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="og:site_name" content="Instruments"/><meta property="og:title" content="Done — finished tasks"/><meta property="og:type" content="website"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="Done — finished tasks"/><meta name="twitter:description" content="Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog."/><meta property="og:description" content="Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog."/><meta property="og:image:alt" content="Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog."/><meta property="og:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:url" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta name="twitter:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:type" content="image/.png"/><meta property="twitter:domain" content="danielboigk.github.io/Instruments"/><meta property="og:url" content="https://danielboigk.github.io/Instruments/backlog/done"/><meta property="twitter:url" content="https://danielboigk.github.io/Instruments/backlog/done"/><link rel="icon" href="../static/icon.png"/><meta name="description" content="Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog."/><meta name="generator" content="Quartz"/><link href="../index.css" rel="stylesheet" type="text/css" data-persist="true"/><link href="https://cdn.jsdelivr.net/npm/node-tikzjax@1.0.5/css/fonts.css" rel="stylesheet" type="text/css" data-persist="true"/><style>.expand-button {
+  position: absolute;
+  display: flex;
+  float: right;
+  padding: 0.4rem;
+  margin: 0.3rem;
+  right: 0;
+  color: var(--gray);
+  border-color: var(--dark);
+  background-color: var(--light);
+  border: 1px solid;
+  border-radius: 5px;
+  opacity: 0;
+  transition: 0.2s;
+}
+.expand-button > svg {
+  fill: var(--light);
+  filter: contrast(0.3);
+}
+.expand-button:hover {
+  cursor: pointer;
+  border-color: var(--secondary);
+}
+.expand-button:focus {
+  outline: 0;
+}
+
+pre:hover > .expand-button {
+  opacity: 1;
+  transition: 0.2s;
+}
+
+#mermaid-container {
+  position: fixed;
+  contain: layout;
+  z-index: 999;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: none;
+  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.5);
+}
+#mermaid-container.active {
+  display: inline-block;
+}
+#mermaid-container > #mermaid-space {
+  border: 1px solid var(--lightgray);
+  background-color: var(--light);
+  border-radius: 5px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: 80vh;
+  width: 80vw;
+  overflow: hidden;
+}
+#mermaid-container > #mermaid-space > .mermaid-content {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 0.1s ease;
+  overflow: visible;
+  min-height: 200px;
+  min-width: 200px;
+}
+#mermaid-container > #mermaid-space > .mermaid-content pre {
+  margin: 0;
+  border: none;
+}
+#mermaid-container > #mermaid-space > .mermaid-content svg {
+  max-width: none;
+  height: auto;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--light);
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 2;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--lightgray);
+  background: var(--light);
+  color: var(--dark);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  font-family: var(--bodyFont);
+  transition: all 0.2s ease;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:hover {
+  background: var(--lightgray);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:active {
+  transform: translateY(1px);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:nth-child(2) {
+  width: auto;
+  padding: 0 12px;
+  font-size: 14px;
+}
+/*# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VSb290IjoiL2hvbWUvcnVubmVyL3dvcmsvSW5zdHJ1bWVudHMvSW5zdHJ1bWVudHMvc2l0ZS8ucXVhcnR6L3F1YXJ0ei9jb21wb25lbnRzL3N0eWxlcyIsInNvdXJjZXMiOlsibWVybWFpZC5pbmxpbmUuc2NzcyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUFBQTtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBR0Y7RUFDRTs7O0FBS0Y7RUFDRTtFQUNBOzs7QUFJSjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7O0FBRUE7RUFDRTs7QUFHRjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBSUo7RUFDRTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTs7QUFFQTtFQUNFOztBQUdGO0VBQ0U7O0FBSUY7RUFDRTtFQUNBO0VBQ0EiLCJzb3VyY2VzQ29udGVudCI6WyIuZXhwYW5kLWJ1dHRvbiB7XG4gIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgZGlzcGxheTogZmxleDtcbiAgZmxvYXQ6IHJpZ2h0O1xuICBwYWRkaW5nOiAwLjRyZW07XG4gIG1hcmdpbjogMC4zcmVtO1xuICByaWdodDogMDsgLy8gTk9URTogcmlnaHQgd2lsbCBiZSBzZXQgaW4gbWVybWFpZC5pbmxpbmUudHNcbiAgY29sb3I6IHZhcigtLWdyYXkpO1xuICBib3JkZXItY29sb3I6IHZhcigtLWRhcmspO1xuICBiYWNrZ3JvdW5kLWNvbG9yOiB2YXIoLS1saWdodCk7XG4gIGJvcmRlcjogMXB4IHNvbGlkO1xuICBib3JkZXItcmFkaXVzOiA1cHg7XG4gIG9wYWNpdHk6IDA7XG4gIHRyYW5zaXRpb246IDAuMnM7XG5cbiAgJiA+IHN2ZyB7XG4gICAgZmlsbDogdmFyKC0tbGlnaHQpO1xuICAgIGZpbHRlcjogY29udHJhc3QoMC4zKTtcbiAgfVxuXG4gICY6aG92ZXIge1xuICAgIGN1cnNvcjogcG9pbnRlcjtcbiAgICBib3JkZXItY29sb3I6IHZhcigtLXNlY29uZGFyeSk7XG4gIH1cblxuICAmOmZvY3VzIHtcbiAgICBvdXRsaW5lOiAwO1xuICB9XG59XG5cbnByZSB7XG4gICY6aG92ZXIgPiAuZXhwYW5kLWJ1dHRvbiB7XG4gICAgb3BhY2l0eTogMTtcbiAgICB0cmFuc2l0aW9uOiAwLjJzO1xuICB9XG59XG5cbiNtZXJtYWlkLWNvbnRhaW5lciB7XG4gIHBvc2l0aW9uOiBmaXhlZDtcbiAgY29udGFpbjogbGF5b3V0O1xuICB6LWluZGV4OiA5OTk7XG4gIGxlZnQ6IDA7XG4gIHRvcDogMDtcbiAgd2lkdGg6IDEwMHZ3O1xuICBoZWlnaHQ6IDEwMHZoO1xuICBvdmVyZmxvdzogaGlkZGVuO1xuICBkaXNwbGF5OiBub25lO1xuICBiYWNrZHJvcC1maWx0ZXI6IGJsdXIoNHB4KTtcbiAgYmFja2dyb3VuZDogcmdiYSgwLCAwLCAwLCAwLjUpO1xuXG4gICYuYWN0aXZlIHtcbiAgICBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7XG4gIH1cblxuICAmID4gI21lcm1haWQtc3BhY2Uge1xuICAgIGJvcmRlcjogMXB4IHNvbGlkIHZhcigtLWxpZ2h0Z3JheSk7XG4gICAgYmFja2dyb3VuZC1jb2xvcjogdmFyKC0tbGlnaHQpO1xuICAgIGJvcmRlci1yYWRpdXM6IDVweDtcbiAgICBwb3NpdGlvbjogZml4ZWQ7XG4gICAgdG9wOiA1MCU7XG4gICAgbGVmdDogNTAlO1xuICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlKC01MCUsIC01MCUpO1xuICAgIGhlaWdodDogODB2aDtcbiAgICB3aWR0aDogODB2dztcbiAgICBvdmVyZmxvdzogaGlkZGVuO1xuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRlbnQge1xuICAgICAgcG9zaXRpb246IHJlbGF0aXZlO1xuICAgICAgdHJhbnNmb3JtLW9yaWdpbjogMCAwO1xuICAgICAgdHJhbnNpdGlvbjogdHJhbnNmb3JtIDAuMXMgZWFzZTtcbiAgICAgIG92ZXJmbG93OiB2aXNpYmxlO1xuICAgICAgbWluLWhlaWdodDogMjAwcHg7XG4gICAgICBtaW4td2lkdGg6IDIwMHB4O1xuXG4gICAgICBwcmUge1xuICAgICAgICBtYXJnaW46IDA7XG4gICAgICAgIGJvcmRlcjogbm9uZTtcbiAgICAgIH1cblxuICAgICAgc3ZnIHtcbiAgICAgICAgbWF4LXdpZHRoOiBub25lO1xuICAgICAgICBoZWlnaHQ6IGF1dG87XG4gICAgICB9XG4gICAgfVxuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRyb2xzIHtcbiAgICAgIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgICAgIGJvdHRvbTogMjBweDtcbiAgICAgIHJpZ2h0OiAyMHB4O1xuICAgICAgZGlzcGxheTogZmxleDtcbiAgICAgIGdhcDogOHB4O1xuICAgICAgcGFkZGluZzogOHB4O1xuICAgICAgYmFja2dyb3VuZDogdmFyKC0tbGlnaHQpO1xuICAgICAgYm9yZGVyOiAxcHggc29saWQgdmFyKC0tbGlnaHRncmF5KTtcbiAgICAgIGJvcmRlci1yYWRpdXM6IDZweDtcbiAgICAgIGJveC1zaGFkb3c6IDAgMnB4IDRweCByZ2JhKDAsIDAsIDAsIDAuMSk7XG4gICAgICB6LWluZGV4OiAyO1xuXG4gICAgICAubWVybWFpZC1jb250cm9sLWJ1dHRvbiB7XG4gICAgICAgIGRpc3BsYXk6IGZsZXg7XG4gICAgICAgIGFsaWduLWl0ZW1zOiBjZW50ZXI7XG4gICAgICAgIGp1c3RpZnktY29udGVudDogY2VudGVyO1xuICAgICAgICB3aWR0aDogMzJweDtcbiAgICAgICAgaGVpZ2h0OiAzMnB4O1xuICAgICAgICBwYWRkaW5nOiAwO1xuICAgICAgICBib3JkZXI6IDFweCBzb2xpZCB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodCk7XG4gICAgICAgIGNvbG9yOiB2YXIoLS1kYXJrKTtcbiAgICAgICAgYm9yZGVyLXJhZGl1czogNHB4O1xuICAgICAgICBjdXJzb3I6IHBvaW50ZXI7XG4gICAgICAgIGZvbnQtc2l6ZTogMTZweDtcbiAgICAgICAgZm9udC1mYW1pbHk6IHZhcigtLWJvZHlGb250KTtcbiAgICAgICAgdHJhbnNpdGlvbjogYWxsIDAuMnMgZWFzZTtcblxuICAgICAgICAmOmhvdmVyIHtcbiAgICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICB9XG5cbiAgICAgICAgJjphY3RpdmUge1xuICAgICAgICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlWSgxcHgpO1xuICAgICAgICB9XG5cbiAgICAgICAgLy8gU3R5bGUgdGhlIHJlc2V0IGJ1dHRvbiBkaWZmZXJlbnRseVxuICAgICAgICAmOm50aC1jaGlsZCgyKSB7XG4gICAgICAgICAgd2lkdGg6IGF1dG87XG4gICAgICAgICAgcGFkZGluZzogMCAxMnB4O1xuICAgICAgICAgIGZvbnQtc2l6ZTogMTRweDtcbiAgICAgICAgfVxuICAgICAgfVxuICAgIH1cbiAgfVxufVxuIl19 */</style><link href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" rel="stylesheet" type="text/css" data-persist="true"/><script src="../prescript.js" type="application/javascript" data-persist="true"></script><script type="application/javascript" data-persist="true">const fetchData = fetch("../static/contentIndex.json").then(data => data.json())</script><link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://danielboigk.github.io/Instruments/index.xml"/></head><body data-slug="backlog/done"><div id="quartz-root" class="page"><div id="quartz-body"><div class="left sidebar"><div class="page-title-block"><a class="page-title-org" href="https://mathstruct.org/" aria-label="MathStruct"><svg class="ms-wordmark" viewBox="0 0 407.9 98.2" width="71" height="17" role="img" aria-label="MathStruct"><path fill="currentColor" d="M13.8 29.2Q17.5 27.1 21.6 25.7Q25.7 24.3 28.8 24.3Q32.2 24.3 35 25.5Q37.9 26.8 39.3 29.6Q43.1 27.5 48.1 25.9Q53.2 24.3 56.5 24.3Q68.2 24.3 68.2 37.8V68L74.1 69.2V71.4H53.3V69.2L60.1 68V38.7Q60.1 30.3 52.3 30.3Q51 30.3 49.3 30.5Q47.7 30.7 46 30.9Q44.3 31.2 42.7 31.5Q41.2 31.8 40.2 32Q41 34.6 41 37.8V68L47.9 69.2V71.4H26.1V69.2L32.9 68V38.7Q32.9 34.6 30.8 32.4Q28.8 30.3 24.6 30.3Q20.3 30.3 13.9 31.7V68L20.8 69.2V71.4H0V69.2L5.8 68V28.9L0 27.7V25.5H13.4ZM98.4 24.5Q105.9 24.5 109.4 27.5Q113 30.6 113 37V68L118.7 69.2V71.4H106.1L105.2 66.8Q99.6 72.4 91 72.4Q79.2 72.4 79.2 58.7Q79.2 54.1 81 51.1Q82.8 48.1 86.7 46.5Q90.6 44.9 98 44.8L104.9 44.6V37.4Q104.9 32.7 103.1 30.4Q101.4 28.2 97.8 28.2Q92.9 28.2 88.9 30.5L87.2 36.2H84.5V26.2Q92.4 24.5 98.4 24.5ZM104.9 48 98.5 48.2Q91.9 48.4 89.6 50.7Q87.3 53 87.3 58.4Q87.3 67 94.3 67Q97.6 67 100 66.2Q102.4 65.5 104.9 64.3ZM136.4 72.4Q131.7 72.4 129.4 69.6Q127.1 66.8 127.1 61.8V29.6H121V27.4L127.1 25.5L132.1 15.1H135.2V25.5H145.7V29.6H135.2V60.9Q135.2 64.1 136.6 65.7Q138 67.3 140.4 67.3Q143.2 67.3 147.3 66.5V69.7Q145.6 70.8 142.3 71.6Q139.1 72.4 136.4 72.4ZM163.8 21.9Q163.8 27 163.4 29.2Q166.9 27.2 171.4 25.7Q175.9 24.3 179 24.3Q184.9 24.3 187.9 27.7Q191 31.2 191 37.8V68L196.5 69.2V71.4H176.8V69.2L182.9 68V38.4Q182.9 30 174.8 30Q170.2 30 163.8 31.4V68L170 69.2V71.4H149.9V69.2L155.7 68V5.4L148.8 4.2V2H163.8ZM198.6 98.2Q197.2 98.2 195.2 97.6Q193.2 97.1 192.6 96.6V96.2Q192.8 95.6 193.3 93.2Q193.8 90.9 194 89.8H195Q198.4 93.2 201.2 93.2Q203.8 93.2 205.5 89.3Q207.2 85.5 207.2 79.5L206.9 46.7Q206.9 33.6 207.6 20.3Q208 15.1 210.4 10.5Q212.8 5.9 216.7 2.9Q220.6 0 224 0Q225.2 0 227.4 0.5Q229.6 1 230.3 1.6V2L229.4 5.2L228.7 8.4H227.6Q224.2 5 221.4 5Q218.8 5 217.1 8.8Q215.4 12.6 215.4 18.7L215.6 45Q215.6 48.5 215.5 56.4Q215.3 64.3 214.8 78.1Q214.6 83.4 212.1 88Q209.6 92.6 205.8 95.4Q202.1 98.2 198.6 98.2ZM241.6 72.4Q236.9 72.4 234.5 69.6Q232.2 66.8 232.2 61.8V29.6H226.2V27.4L232.3 25.5L237.3 15.1H240.3V25.5H250.8V29.6H240.3V60.9Q240.3 64.1 241.8 65.7Q243.2 67.3 245.6 67.3Q248.4 67.3 252.4 66.5V69.7Q250.7 70.8 247.5 71.6Q244.3 72.4 241.6 72.4ZM285.4 24.3V36.7H283.3L280.5 31.3Q278.1 31.3 274.7 32Q271.4 32.6 268.9 33.7V68L276.8 69.2V71.4H255V69.2L260.8 68V28.9L255 27.7V25.5H268.4L268.8 31.2Q271.8 28.8 276.8 26.5Q281.8 24.3 284.7 24.3ZM301.6 58.3Q301.6 66.7 309.4 66.7Q315.5 66.7 320.8 65.2V28.9L313.8 27.7V25.5H328.8V68L334.6 69.2V71.4H321.2L320.8 67.7Q317.4 69.6 312.8 71Q308.3 72.4 305.2 72.4Q293.5 72.4 293.5 58.9V28.9L287.6 27.7V25.5H301.6ZM377.6 68.6Q375.2 70.4 371 71.4Q366.8 72.4 362.5 72.4Q340.1 72.4 340.1 48.1Q340.1 36.6 345.8 30.4Q351.5 24.3 362.1 24.3Q368.7 24.3 376.5 25.8V38.6H373.8L371.7 30.5Q367.7 28.2 362 28.2Q348.9 28.2 348.9 48.1Q348.9 58.4 352.9 62.9Q356.9 67.3 365.2 67.3Q372.4 67.3 377.6 65.7ZM397 72.4Q392.3 72.4 390 69.6Q387.7 66.8 387.7 61.8V29.6H381.7V27.4L387.8 25.5L392.7 15.1H395.8V25.5H406.3V29.6H395.8V60.9Q395.8 64.1 397.2 65.7Q398.7 67.3 401 67.3Q403.9 67.3 407.9 66.5V69.7Q406.2 70.8 403 71.6Q399.8 72.4 397 72.4Z"></path></svg></a><h2 class="page-title"><a href="..">Instruments</a></h2></div><div class="spacer mobile-only"></div><div class="flex-component" style="flex-direction: row; flex-wrap: nowrap; gap: 1rem;"><div style="flex-grow: 1; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><div class="search"><button class="search-button"><svg role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19.9 19.7"><title>Search</title><g class="search-path" fill="none"><path stroke-linecap="square" d="M18.5 18.3l-5.4-5.4"></path><circle cx="8" cy="8" r="7"></circle></g></svg><p>Search</p></button><div class="search-container"><div class="search-space"><input autocomplete="off" class="search-bar" name="search" type="text" aria-label="Search for something" placeholder="Search for something"/><div class="search-layout" data-preview="true" data-sites="[]"></div></div></div></div></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="darkmode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="dayIcon" x="0px" y="0px" viewBox="0 0 35 35" style="enable-background:new 0 0 35 35" xml:space="preserve" aria-label="Dark mode"><title>Dark mode</title><path d="M6,17.5C6,16.672,5.328,16,4.5,16h-3C0.672,16,0,16.672,0,17.5    S0.672,19,1.5,19h3C5.328,19,6,18.328,6,17.5z M7.5,26c-0.414,0-0.789,0.168-1.061,0.439l-2,2C4.168,28.711,4,29.086,4,29.5    C4,30.328,4.671,31,5.5,31c0.414,0,0.789-0.168,1.06-0.44l2-2C8.832,28.289,9,27.914,9,27.5C9,26.672,8.329,26,7.5,26z M17.5,6    C18.329,6,19,5.328,19,4.5v-3C19,0.672,18.329,0,17.5,0S16,0.672,16,1.5v3C16,5.328,16.671,6,17.5,6z M27.5,9    c0.414,0,0.789-0.168,1.06-0.439l2-2C30.832,6.289,31,5.914,31,5.5C31,4.672,30.329,4,29.5,4c-0.414,0-0.789,0.168-1.061,0.44    l-2,2C26.168,6.711,26,7.086,26,7.5C26,8.328,26.671,9,27.5,9z M6.439,8.561C6.711,8.832,7.086,9,7.5,9C8.328,9,9,8.328,9,7.5    c0-0.414-0.168-0.789-0.439-1.061l-2-2C6.289,4.168,5.914,4,5.5,4C4.672,4,4,4.672,4,5.5c0,0.414,0.168,0.789,0.439,1.06    L6.439,8.561z M33.5,16h-3c-0.828,0-1.5,0.672-1.5,1.5s0.672,1.5,1.5,1.5h3c0.828,0,1.5-0.672,1.5-1.5S34.328,16,33.5,16z     M28.561,26.439C28.289,26.168,27.914,26,27.5,26c-0.828,0-1.5,0.672-1.5,1.5c0,0.414,0.168,0.789,0.439,1.06l2,2    C28.711,30.832,29.086,31,29.5,31c0.828,0,1.5-0.672,1.5-1.5c0-0.414-0.168-0.789-0.439-1.061L28.561,26.439z M17.5,29    c-0.829,0-1.5,0.672-1.5,1.5v3c0,0.828,0.671,1.5,1.5,1.5s1.5-0.672,1.5-1.5v-3C19,29.672,18.329,29,17.5,29z M17.5,7    C11.71,7,7,11.71,7,17.5S11.71,28,17.5,28S28,23.29,28,17.5S23.29,7,17.5,7z M17.5,25c-4.136,0-7.5-3.364-7.5-7.5    c0-4.136,3.364-7.5,7.5-7.5c4.136,0,7.5,3.364,7.5,7.5C25,21.636,21.636,25,17.5,25z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="nightIcon" x="0px" y="0px" viewBox="0 0 100 100" style="enable-background:new 0 0 100 100" xml:space="preserve" aria-label="Light mode"><title>Light mode</title><path d="M96.76,66.458c-0.853-0.852-2.15-1.064-3.23-0.534c-6.063,2.991-12.858,4.571-19.655,4.571  C62.022,70.495,50.88,65.88,42.5,57.5C29.043,44.043,25.658,23.536,34.076,6.47c0.532-1.08,0.318-2.379-0.534-3.23  c-0.851-0.852-2.15-1.064-3.23-0.534c-4.918,2.427-9.375,5.619-13.246,9.491c-9.447,9.447-14.65,22.008-14.65,35.369  c0,13.36,5.203,25.921,14.65,35.368s22.008,14.65,35.368,14.65c13.361,0,25.921-5.203,35.369-14.65  c3.872-3.871,7.064-8.328,9.491-13.246C97.826,68.608,97.611,67.309,96.76,66.458z"></path></svg></button></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="readermode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="readerIcon" fill="currentColor" stroke="currentColor" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round" width="64px" height="64px" viewBox="0 0 24 24" aria-label="Reader mode"><title>Reader mode</title><g transform="translate(-1.8, -1.8) scale(1.15, 1.2)"><path d="M8.9891247,2.5 C10.1384702,2.5 11.2209868,2.96705384 12.0049645,3.76669482 C12.7883914,2.96705384 13.8709081,2.5 15.0202536,2.5 L18.7549359,2.5 C19.1691495,2.5 19.5049359,2.83578644 19.5049359,3.25 L19.5046891,4.004 L21.2546891,4.00457396 C21.6343849,4.00457396 21.9481801,4.28672784 21.9978425,4.6528034 L22.0046891,4.75457396 L22.0046891,20.25 C22.0046891,20.6296958 21.7225353,20.943491 21.3564597,20.9931534 L21.2546891,21 L2.75468914,21 C2.37499337,21 2.06119817,20.7178461 2.01153575,20.3517706 L2.00468914,20.25 L2.00468914,4.75457396 C2.00468914,4.37487819 2.28684302,4.061083 2.65291858,4.01142057 L2.75468914,4.00457396 L4.50368914,4.004 L4.50444233,3.25 C4.50444233,2.87030423 4.78659621,2.55650904 5.15267177,2.50684662 L5.25444233,2.5 L8.9891247,2.5 Z M4.50368914,5.504 L3.50468914,5.504 L3.50468914,19.5 L10.9478955,19.4998273 C10.4513189,18.9207296 9.73864328,18.5588115 8.96709342,18.5065584 L8.77307039,18.5 L5.25444233,18.5 C4.87474657,18.5 4.56095137,18.2178461 4.51128895,17.8517706 L4.50444233,17.75 L4.50368914,5.504 Z M19.5049359,17.75 C19.5049359,18.1642136 19.1691495,18.5 18.7549359,18.5 L15.2363079,18.5 C14.3910149,18.5 13.5994408,18.8724714 13.0614828,19.4998273 L20.5046891,19.5 L20.5046891,5.504 L19.5046891,5.504 L19.5049359,17.75 Z M18.0059359,3.999 L15.0202536,4 L14.8259077,4.00692283 C13.9889509,4.06666544 13.2254227,4.50975805 12.7549359,5.212 L12.7549359,17.777 L12.7782651,17.7601316 C13.4923805,17.2719483 14.3447024,17 15.2363079,17 L18.0059359,16.999 L18.0056891,4.798 L18.0033792,4.75457396 L18.0056891,4.71 L18.0059359,3.999 Z M8.9891247,4 L6.00368914,3.999 L6.00599909,4.75457396 L6.00599909,4.75457396 L6.00368914,4.783 L6.00368914,16.999 L8.77307039,17 C9.57551536,17 10.3461406,17.2202781 11.0128313,17.6202194 L11.2536891,17.776 L11.2536891,5.211 C10.8200889,4.56369974 10.1361548,4.13636104 9.37521067,4.02745763 L9.18347055,4.00692283 L8.9891247,4 Z"></path></g></svg></button></div></div><div class="explorer" data-behavior="link" data-collapsed="collapsed" data-savestate="true" data-data-fns="{&quot;order&quot;:[&quot;filter&quot;,&quot;map&quot;,&quot;sort&quot;],&quot;sortFn&quot;:&quot;(a,b)=>!a.isFolder&amp;&amp;!b.isFolder||a.isFolder&amp;&amp;b.isFolder?a.displayName.localeCompare(b.displayName,void 0,{numeric:!0,sensitivity:\&quot;base\&quot;}):!a.isFolder&amp;&amp;b.isFolder?1:-1&quot;,&quot;filterFn&quot;:&quot;node=>node.slugSegment!==\&quot;tags\&quot;&quot;,&quot;mapFn&quot;:&quot;node=>node&quot;}"><button type="button" class="explorer-toggle mobile-explorer hide-until-loaded" data-mobile="true" aria-controls="explorer-43"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-menu"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></button><button type="button" class="title-button explorer-toggle desktop-explorer" data-mobile="false" aria-expanded="true"><h2>Explorer</h2><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><div id="explorer-43" class="explorer-content" aria-expanded="false" role="group"><ul class="explorer-ul overflow" id="list-0"><li class="overflow-end"></li></ul></div><template id="template-file"><li><a href="#"></a></li></template><template id="template-folder"><li><div class="folder-container"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="folder-icon"><polyline points="6 9 12 15 18 9"></polyline></svg><div><button class="folder-button"><span class="folder-title"></span></button></div></div><div class="folder-outer"><ul class="content"></ul></div></li></template></div></div><div class="center"><div class="page-header"><div class="popover-hint"><nav class="breadcrumb-container" aria-label="breadcrumbs"><div class="breadcrumb-element"><a href="../">Home</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../backlog/">backlog</a><p> ❯ </p></div><div class="breadcrumb-element"><a href>Done — finished tasks</a></div></nav><h1 class="article-title">Done — finished tasks</h1><p show-comma="true" class="content-meta"><time datetime="2026-12-12T12:54:06.000Z">Dec 12, 2026</time><span>16 min read</span></p></div></div><article class="popover-hint"><h1 id="done--finished-tasks">Done — finished tasks<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#done--finished-tasks" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h1>
+<p>History only; nothing here needs reading to start a task. Open tasks: <a href="../backlog/backlog" class="internal alias" data-slug="backlog/backlog">Backlog</a>.</p>
+<h2 id="core-engine-shared-by-all-instruments">Core engine (shared by all instruments)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#core-engine-shared-by-all-instruments" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Task</th><th>What</th><th>Area</th><th>Depends on</th><th>Status</th></tr></thead><tbody><tr><td>T-002</td><td>Decide ADR-0002 and 0003</td><td>decisions</td><td>—</td><td>done</td></tr><tr><td><a href="../t-003-cargo-workspace-and-first-clap-plugin" class="internal alias" data-slug="t-003-cargo-workspace-and-first-clap-plugin">T-003</a></td><td>Cargo workspace, <code>crates/dsp</code>, a first CLAP plugin on clack with an egui GUI, <code>xtask bundle</code>, <code>clap-validator</code> in the flake</td><td>rust</td><td>—</td><td>done</td></tr><tr><td><a href="../t-004-julia-project-and-model-file-export" class="internal alias" data-slug="t-004-julia-project-and-model-file-export">T-004</a></td><td>Julia project in <code>training/</code> with the generic model-file export (safetensors + manifest + golden vectors)</td><td>julia</td><td>—</td><td>done</td></tr><tr><td>T-005</td><td>Golden-vector test in Rust: covered by <a href="../backlog/piano/t-008-rust-engine-stage-1" class="internal alias" data-slug="backlog/piano/t-008-rust-engine-stage-1">T-008</a> (<code>crates/dsp/tests/piano.rs</code> plays the committed model’s golden vectors at block sizes 1, 64, 513; Julia writes and checks them in <code>training/test/pianomodelfile.jl</code>). The optional <code>ccall</code> parity test was dropped: the shared vectors already tie Julia and Rust together (maintainer, 2026-12-06)</td><td>rust, julia</td><td>T-003, T-004</td><td>done</td></tr><tr><td><a href="../t-014-dataset-download-scripts" class="internal alias" data-slug="t-014-dataset-download-scripts">T-014</a></td><td>Data: download scripts with checksums (Salamander, MAPS, a MAESTRO subset) into gitignored <code>data/</code> (<a href="../decisions/adr-0007-licences-of-data-and-fitted-parameters" class="internal alias" data-slug="decisions/adr-0007-licences-of-data-and-fitted-parameters">ADR-0007</a>)</td><td>julia</td><td>T-004</td><td>done</td></tr><tr><td><a href="../backlog/core-engine/t-017-partitioned-convolution" class="internal alias" data-slug="backlog/core-engine/t-017-partitioned-convolution">T-017</a></td><td>Zero-latency non-uniform partitioned convolution and stereo room integration with Julia/Rust parity</td><td>rust, dsp</td><td>T-003</td><td>done</td></tr><tr><td><a href="../t-025-crates-params" class="internal alias" data-slug="t-025-crates-params">T-025</a></td><td><code>crates/params</code>: one parameter description (ids, ranges, units, groups, recompute class, formatting, state format) used by the plugin, the editor and later the standalone app (<a href="../decisions/adr-0008-standalone-instrument-with-web-remote" class="internal alias" data-slug="decisions/adr-0008-standalone-instrument-with-web-remote">ADR-0008</a>)</td><td>rust</td><td>T-003</td><td>done</td></tr><tr><td><a href="../t-026-standalone-app" class="internal alias" data-slug="t-026-standalone-app">T-026</a></td><td>Standalone app <code>piano-standalone</code> (<code>crates/standalone</code>): <code>cpal</code> audio, <code>midir</code> MIDI, settings file, callback statistics; <code>crates/piano-core</code> shared with the plugin</td><td>rust</td><td>T-025, T-008</td><td>done</td></tr><tr><td><a href="../t-071-one-plugin-for-all-instruments" class="internal alias" data-slug="t-071-one-plugin-for-all-instruments">T-071</a></td><td>One plugin and one standalone app for all instruments (<a href="../decisions/adr-0009-one-plugin-and-one-app-for-all-instruments" class="internal alias" data-slug="decisions/adr-0009-one-plugin-and-one-app-for-all-instruments">ADR-0009</a>): <code>crates/plugin</code>, <code>crates/instrument</code>, <code>crates/gui</code>, the piano in <code>crates/piano</code>; state envelope; <code>Instruments.clap</code>; Julia modules sorted</td><td>rust, julia, docs</td><td>T-009, T-025, T-026</td><td>done</td></tr><tr><td><a href="../t-023-packaging-and-releases" class="internal alias" data-slug="t-023-packaging-and-releases">T-023</a></td><td>Packaging and releases: <code>cargo xtask package</code>, a release workflow for Linux (x86_64, aarch64), Windows and macOS (universal) that validates each archive and makes a draft release, <code>NOTICE</code> and third-party licences</td><td>ci, rust</td><td>T-009, T-071</td><td>done</td></tr><tr><td><a href="../backlog/core-engine/t-077-microphone-model" class="internal alias" data-slug="backlog/core-engine/t-077-microphone-model">T-077</a></td><td>Differentiable microphone model: geometry, fractional delay, first-order directivity, reflections, bounded capsule colour; Julia (Enzyme) with a synthetic calibration and Rust <code>instruments_dsp::mic</code> with golden parity; not wired into the piano</td><td>julia, rust, dsp</td><td>T-074</td><td>done</td></tr><tr><td><a href="../backlog/core-engine/t-076-room-response" class="internal alias" data-slug="backlog/core-engine/t-076-room-response">T-076</a></td><td>Differentiable stereo room: T-077 early part with up to third-order images and octave walls, energy-normalised octave-band noise tail (1 m wet gauge); Julia (Enzyme) fitted to an independent shoebox (selection on B+C; fresh holdout E 30/48, C50 does not transfer), Rust <code>instruments_dsp::room</code> with golden parity, direct form (real time: T-017)</td><td>julia, rust, dsp</td><td>T-074</td><td>done</td></tr><tr><td><a href="../t-021-ci" class="internal alias" data-slug="t-021-ci">T-021</a></td><td>CI runs every gate: <code>cargo deny</code>, <code>clap-validator</code> and the GUI smoke test on every push; advisories, the Nix build and reported benchmarks weekly</td><td>ci</td><td>T-003, T-004</td><td>done</td></tr></tbody></table></div>
+<h2 id="piano">Piano<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#piano" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Task</th><th>What</th><th>Area</th><th>Depends on</th><th>Status</th></tr></thead><tbody><tr><td><a href="../backlog/piano/t-074-piano-review" class="internal alias" data-slug="backlog/piano/t-074-piano-review">T-074</a></td><td>Treble measurements, fidelity and performance review, amendment plans</td><td>docs, piano</td><td>T-061</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-075-treble-diagnosis" class="internal alias" data-slug="backlog/piano/t-075-treble-diagnosis">T-075</a></td><td>Diagnose and correct the upper register: downward tuning across the renderer cutoff fixed in both engines; blinded trials showed no preference, so none of the experimental model edits was adopted</td><td>piano, julia, rust</td><td>T-074</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-006-per-note-analysis-of-salamander" class="internal alias" data-slug="backlog/piano/t-006-per-note-analysis-of-salamander">T-006</a></td><td>Piano M1: per-note analysis of Salamander in Julia: onset, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span>, two-slope decays with beat rates per partial, both mics; smoothed over the keyboard (<a href="../piano/piano-12-fitting-to-recordings" class="internal alias" data-slug="piano/piano-12-fitting-to-recordings">Piano 12</a> step 1 items 1–3, step 2); results committed (CC BY 4.0)</td><td>julia, piano</td><td>T-004, T-014</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-007-modal-reference-piano" class="internal alias" data-slug="backlog/piano/t-007-modal-reference-piano">T-007</a></td><td>Piano M2: modal reference piano in Julia (offline render), golden vectors</td><td>julia, piano</td><td>T-037, T-038</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-008-rust-engine-stage-1" class="internal alias" data-slug="backlog/piano/t-008-rust-engine-stage-1">T-008</a></td><td>Piano M3: Rust engine stage 1 in <code>crates/dsp</code> for model format v1 (measured modal): 88 key states, delta-form complex one-poles (pulp SIMD), impulse excitation, complex mic gains, dampers and pedal, activity tracking; golden-vector tests. Hammer pulses, soundboard convolution and tuning controls come with format v2, T-017 and T-018 (<a href="../piano/piano-13-real-time-implementation" class="internal alias" data-slug="piano/piano-13-real-time-implementation">Piano 13</a>)</td><td>rust, piano</td><td>T-003, T-007, T-011, T-015</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-009-piano-clap-plugin" class="internal alias" data-slug="backlog/piano/t-009-piano-clap-plugin">T-009</a></td><td>Piano M3: the piano CLAP plugin plays the v1 engine with the committed Salamander model compiled in; sustain pedal (CC 64); GUI content is T-020</td><td>rust, piano</td><td>T-008</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings" class="internal alias" data-slug="backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings">T-011</a></td><td>Spike (P-004): CPU benchmark of complex one-pole banks on 88 key states — <code>f32</code> vs <code>f64</code> in the bass, auto-vectorised vs <code>wide</code> vs <code>pulp</code>; precision test at 27.5 Hz; desktop <strong>and Raspberry Pi 3</strong></td><td>rust, piano</td><td>T-003</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-013-spike-differentiable-fit-of-one-note" class="internal alias" data-slug="backlog/piano/t-013-spike-differentiable-fit-of-one-note">T-013</a></td><td>Spike (P-006): Julia stack (DSP.jl, FFTW.jl, Optimisers.jl, Enzyme.jl) and an end-to-end differentiable fit of one note; recurrence vs closed form</td><td>julia, piano</td><td>T-004</td><td>done (Salamander C4 pending T-014)</td></tr><tr><td><a href="../backlog/piano/t-015-piano-model-file-v1" class="internal alias" data-slug="backlog/piano/t-015-piano-model-file-v1">T-015</a></td><td>Piano model file v1: Julia writer and Rust reader with full validation (<a href="../architecture/piano-model-file" class="internal alias" data-slug="architecture/piano-model-file">Piano model file</a>)</td><td>julia, rust</td><td>T-003, T-004</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-016-parameter-changes-and-coefficient-swap" class="internal alias" data-slug="backlog/piano/t-016-parameter-changes-and-coefficient-swap">T-016</a></td><td>Parameter changes while playing: state split from coefficients, recompute on a worker thread, wait-free swap that never frees on the audio thread; first controls <em>Sustain</em> and <em>A4</em> (<a href="../piano/piano-13-real-time-implementation" class="internal alias" data-slug="piano/piano-13-real-time-implementation">Piano 13</a>)</td><td>rust, piano</td><td>T-008, T-009</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-018-velocity-and-tuning" class="internal alias" data-slug="backlog/piano/t-018-velocity-and-tuning">T-018</a></td><td>Velocity curve and tuning (Recorded or stretched from <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span>, Stretch, temperaments with root), a stepped parameter kind, built on T-016’s recompute path (A4 is done there); MAESTRO calibration → T-048, MTS-ESP → T-049</td><td>rust</td><td>T-008, T-016, T-025</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-019-state-and-presets" class="internal alias" data-slug="backlog/piano/t-019-state-and-presets">T-019</a></td><td>Plugin state and presets: sectioned state v4 with model identity, TOML preset format, factory and user presets via CLAP preset discovery and preset-load</td><td>rust</td><td>T-009, T-025</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-020-piano-editor" class="internal alias" data-slug="backlog/piano/t-020-piano-editor">T-020</a></td><td>GUI content in egui: controls of Spec 001, keyboard, meters</td><td>rust</td><td>T-009, T-025</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-036-differentiable-fit-on-real-notes" class="internal alias" data-slug="backlog/piano/t-036-differentiable-fit-on-real-notes">T-036</a></td><td>Piano: the <a href="../backlog/piano/t-013-spike-differentiable-fit-of-one-note" class="internal alias" data-slug="backlog/piano/t-013-spike-differentiable-fit-of-one-note">T-013</a> differentiable fit on real notes (Salamander C4 first), started from T-006; adds mode pairs (beating), onset, noise floor (<a href="../piano/piano-12-fitting-to-recordings" class="internal alias" data-slug="piano/piano-12-fitting-to-recordings">Piano 12</a> step 3)</td><td>julia, piano</td><td>T-006</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-037-keyboard-wide-differentiable-fit" class="internal alias" data-slug="backlog/piano/t-037-keyboard-wide-differentiable-fit">T-037</a></td><td>Piano: the keyboard-wide differentiable fit over curves (Piano 12 step 3): decay laws, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.05017em;">B</span></span></span></span> as curves over the keys; both mics jointly with shared frequencies and rates; laws started from each sample’s T-006 rates (<a href="../backlog/piano/t-036-differentiable-fit-on-real-notes" class="internal alias" data-slug="backlog/piano/t-036-differentiable-fit-on-real-notes">T-036</a> results)</td><td>julia, piano</td><td>T-036</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-038-slow-tail-beyond-six-seconds" class="internal alias" data-slug="backlog/piano/t-038-slow-tail-beyond-six-seconds">T-038</a></td><td>Piano: the slow tail beyond 6 s: fit longer windows (bass and middle have 12–25 s before the fade) to reconcile T-037’s slow T60 (~20 s at A0–C3, ~17 s at C4) with T-006’s (30–45 s); decide which the curves carry (<a href="../backlog/piano/t-037-keyboard-wide-differentiable-fit" class="internal alias" data-slug="backlog/piano/t-037-keyboard-wide-differentiable-fit">T-037</a> results)</td><td>julia, piano</td><td>T-037</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-039-release-fit" class="internal alias" data-slug="backlog/piano/t-039-release-fit">T-039</a></td><td>Piano: release fit from Salamander’s 69 string-release samples (<code>harmL/S/V3</code>, 23 keys A0–D#6, 3 layers; <code>rel1–88</code> are key noises, for T-010): damped decay rates per partial as a law over the keys; replaces T-007’s placeholder (T60 0.3 s) in the reference and the model file (<a href="../piano/piano-12-fitting-to-recordings" class="internal alias" data-slug="piano/piano-12-fitting-to-recordings">Piano 12</a> step 1 item 6, <a href="../backlog/piano/t-007-modal-reference-piano" class="internal alias" data-slug="backlog/piano/t-007-modal-reference-piano">T-007</a> H5)</td><td>julia, piano</td><td>T-007</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-040-demo-renders" class="internal alias" data-slug="backlog/piano/t-040-demo-renders">T-040</a></td><td>Demo renders: 5–6 MIDI pieces in different styles (public-domain repertoire + pieces written in the repo) rendered offline with the plugin’s engine and model, Ogg Vorbis on the <code>listening</code> branch (current + previous), refreshed by every task that changes the sound</td><td>rust, piano, docs</td><td>T-009</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-041-piano-review-fixes" class="internal alias" data-slug="backlog/piano/t-041-piano-review-fixes">T-041</a></td><td>Fix piano host integration and real-time clone behavior</td><td>rust</td><td>T-008, T-009</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-042-hammer-contact-onset" class="internal alias" data-slug="backlog/piano/t-042-hammer-contact-onset">T-042</a></td><td>Piano: hammer contact at the onset: each strike spread over a measured contact time (Hann, 1–5 ms) as a per-mode rise to the fitted amplitude, instead of v1’s impulse that clicks; model format v2 (<code>key.contact_s</code>), reference, golden vectors, engine</td><td>julia, rust, piano</td><td>T-007, T-008, T-009</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-043-piano-gain-and-note-ownership" class="internal alias" data-slug="backlog/piano/t-043-piano-gain-and-note-ownership">T-043</a></td><td>Preserve pending Gain edits and overlapping piano note ownership</td><td>rust</td><td>T-041</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-044-editor-play-shell" class="internal alias" data-slug="backlog/piano/t-044-editor-play-shell">T-044</a></td><td>Editor Play shell (<a href="../specifications/spec-003-piano-editor" class="internal alias" data-slug="specifications/spec-003-piano-editor">Spec 003</a>): light/dark theme (system default, kept in state), <code>math𝄞truct</code> wordmark in a corner, monochrome marks, Play/Edit tabs, dock with Sustain/Sostenuto/Soft slots, <em>String sustain</em> label, model details with font notices, idle repaint; fixed 720 × 400</td><td>rust</td><td>T-020</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-048-maestro-velocity-calibration" class="internal alias" data-slug="backlog/piano/t-048-maestro-velocity-calibration">T-048</a></td><td>Velocity curve calibrated on MAESTRO: Disklavier MIDI velocity → loudness per key, fitted to the model’s layers; result as a CC BY-NC-SA user preset outside the plugin (ADR-0007)</td><td>julia</td><td>T-018</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-050-shaped-velocity-response" class="internal alias" data-slug="backlog/piano/t-050-shaped-velocity-response">T-050</a></td><td>Shaped velocity response: MAESTRO’s measured curve is S-shaped, which one exponent cannot follow (T-048 <em>Outcome</em>); built as both: the model’s level below its first layer fitted on Salamander v1–v3 (format v3, 0.36 dB per velocity step) and a <em>Hardest touch</em> parameter beside the exponent; MAESTRO preset γ 2.38, H 85</td><td>julia, rust</td><td>T-048</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-035-velocity-timbre" class="internal alias" data-slug="backlog/piano/t-035-velocity-timbre">T-035</a></td><td>Velocity dependence of the timbre: the four layers already carried it above MIDI 40; below, notes now darken as Salamander’s v1–v3 do (format v4: a tilt of s(key)·(log2 p − 0.244) dB per velocity step, s a curve over the keys, 0.12–0.32, 0 from F#6 up); felt exponent and strike position fitted as an analysis (p ≈ 3 and β ≈ 0.12 in the bass, not determined above); MAESTRO preset refit (γ 1.96)</td><td>julia, rust, piano</td><td>T-006</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-052-piano-v4-excitation-overflow" class="internal alias" data-slug="backlog/piano/t-052-piano-v4-excitation-overflow">T-052</a></td><td>Reject piano models with overflowing excitation</td><td>rust, julia</td><td>T-035</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-049-mts-esp-and-scala" class="internal alias" data-slug="backlog/piano/t-049-mts-esp-and-scala">T-049</a></td><td>MTS-ESP and Scala: the piano follows an MTS-ESP master while it plays (a Rust port of ODDSound’s client in the new <code>crates/tuning</code>, polled by the coefficient worker every 5 ms, note filtering; parameter <em>MTS-ESP</em>, default On) and plays Scala <code>.scl</code>/<code>.kbm</code> files from the user tunings directory (text kept in state <code>SCAL</code> and presets); both move each key by one ratio; controls on the editor’s Edit tab</td><td>rust</td><td>T-018</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-053-scala-negative-degrees" class="internal alias" data-slug="backlog/piano/t-053-scala-negative-degrees">T-053</a></td><td>Accept negative Scala mapping degrees</td><td>rust</td><td>T-049</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-045-resizable-editor" class="internal alias" data-slug="backlog/piano/t-045-resizable-editor">T-045</a></td><td>Resizable editor: CLAP resize (hints, <code>adjust_size</code>, <code>set_size</code>) and a corner grip through the host’s <code>request_resize</code>; size 480 × 360 to 2560 × 1600, kept per project in <code>EDIT</code> v2, not in presets; Play reflows in three width classes (narrow one column, standard as before, wide with meters at the right and Microtuning on Play); the keyboard spans the width</td><td>rust</td><td>T-044</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-054-clap-exact-editor-size" class="internal alias" data-slug="backlog/piano/t-054-clap-exact-editor-size">T-054</a></td><td>Preserve exact CLAP editor dimensions</td><td>rust</td><td>T-045</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-046-keys-from-the-editor" class="internal alias" data-slug="backlog/piano/t-046-keys-from-the-editor">T-046</a></td><td>Keys from the editor: the keyboard plays in Play (velocity from where the key is hit, glides across keys) and selects in Edit, Audition, a note picker (name or MIDI number), three zoom steps; editor notes reach the audio thread through per-key atomics and own a slot of their own beside the host’s addresses</td><td>rust</td><td>T-044, T-043</td><td>done (DAW check pending)</td></tr><tr><td><a href="../backlog/piano/t-047-editor-inspector" class="internal alias" data-slug="backlog/piano/t-047-editor-inspector">T-047</a></td><td>Editor inspector, Instrument and Note scopes: six per-note fields (Tune, Level, Brightness, Sustain, Release, Hammer contact) as offsets on the fit composed with the instrument value, applied per key by the coefficient worker; <em>Voicing</em> parameters 11–13; state section <code>NOTE</code> and a preset <code>[notes]</code> table, kept across a model change; note list beside the rows, resets, <em>Modified</em> filter, drafts with Enter/Escape</td><td>rust</td><td>T-044, T-019</td><td>done (DAW check pending)</td></tr><tr><td><a href="../backlog/piano/t-010-pedals" class="internal alias" data-slug="backlog/piano/t-010-pedals">T-010</a></td><td>Pedals: CC 64 as travel with a half-pedal zone (blended free/damped decay per key and chunk), sostenuto (CC 66 catches held keys), soft pedal on the measured model (strikes at the velocity whose level is <em>Soft pedal depth</em> lower), CC 121; parameters 14–16 on Edit; the dock shows Up / Down / Half n %. Split the rest of M4/M5 into T-056–T-061</td><td>rust, piano</td><td>T-009</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-012-spike-soundboard-radiation-responses" class="internal alias" data-slug="backlog/piano/t-012-spike-soundboard-radiation-responses">T-012</a></td><td>Spike (P-005): soundboard radiation responses from Salamander’s two mics (residual method) vs a designed modal response: the board is in the per-mic gains already; follow-ups T-062 (fast component, P-007) and T-063 (parametric attack); T-058 gets the modal design</td><td>julia, piano</td><td>T-006</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-062-fast-fourth-component" class="internal alias" data-slug="backlog/piano/t-062-fast-fourth-component">T-062</a></td><td>A fast fourth component for partials 1–2 (P-007): per-sample fits with the model’s rates and beat held, the fast rate smoothed over the keys, kept per key where the tables render better (A2–A3 for partial 1, D#1–F#4 for partial 2); C3’s first half second 9.5 → 1.6 dB; model 2026-12-07, S = 4</td><td>julia, piano</td><td>T-012</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-063-parametric-attack" class="internal alias" data-slug="backlog/piano/t-063-parametric-attack">T-063</a></td><td>Parametric attack (P-005): the knock and ring as noise in 28 third-octave bands, power envelopes per sampled key, layer and mic over 0.5 s from the residual; treble 0–0.3 s error 9.3 → 4.2 dB (recorded sample 5.2); format v5, model 2026-12-07-r2, engine <code>AttackBank</code></td><td>julia, rust, piano</td><td>T-012, T-062</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-051-soft-layers-refit-experiment" class="internal alias" data-slug="backlog/piano/t-051-soft-layers-refit-experiment">T-051</a></td><td>Experiment: Salamander v1 and v2 fitted as excitation layers of their own (rates held), six-layer model against T-035’s tilt law: the six layers reach the fitted layers’ accuracy at v1/v2, the tilt law is 3–7 dB worse per partial from A2 to F#5; +37 % model size, no engine change. Maintainer: ship (T-064)</td><td>julia, piano</td><td>T-035</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-064-ship-six-layers" class="internal alias" data-slug="backlog/piano/t-064-ship-six-layers">T-064</a></td><td>Ship T-051’s six layers: Salamander v1 and v2 as excitation layers at MIDI 13.5 and 30.5 in the shipped model (<code>2026-12-07-r3</code>, format v5 unchanged, +37 %); soft-pedal test on the modes alone (the attack’s soft slope now falls faster than the modes)</td><td>julia, rust, piano</td><td>T-051</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-065-attack-rises-with-the-contact" class="internal alias" data-slug="backlog/piano/t-065-attack-rises-with-the-contact">T-065</a></td><td>The click at each note’s start was back: T-063’s attack noise started at full level from the strike, before the modes. Each attack voice now rises with the hammer contact (<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">C</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mord">/</span><span class="mord mathnormal">L</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span> on its power), engine and reference; model <code>2026-12-07-r4</code> (r3’s tables, new golden output); the no-click test covers the attack again</td><td>julia, rust, piano</td><td>T-042, T-063</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-066-performance-error-measure" class="internal alias" data-slug="backlog/piano/t-066-performance-error-measure">T-066</a></td><td>Measured the current model (<code>2026-12-07-r4</code>) on all 50 MAESTRO subset pieces (<code>render-demos measure</code>, <code>PerformanceError.jl</code>, <code>t066_context.jl</code>): pooled regression with per-piece intercepts, frequency-band and on/off-partial splits, and listening excerpts in <code>data/t066/excerpts/</code>. Sustain pedal (−1.11 dB) is purely on-partial (−1.12 vs −0.19 dB → T-056); polyphony (−1.27…−1.59 dB) is mostly off-partial room reverb; releases (+2.02 dB) show T-039 dampers too slow; soft pedal (−0.94 dB) → T-058/T-064</td><td>julia, piano</td><td>T-014, T-048</td><td>done (listening check pending)</td></tr><tr><td><a href="../backlog/piano/t-056-sympathetic-resonance" class="internal alias" data-slug="backlog/piano/t-056-sympathetic-resonance">T-056</a></td><td>Sympathetic resonance on the measured model: sample-by-sample passive resistive bridge in-place on <code>ModeState</code> (<code>sympathetic.rs</code>, compact contiguous prefix <code>0..848</code> for prompt partials 1–16 &lt; 4 kHz, derived from Salamander’s fitted <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">σ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">prompt</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">σ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">slow</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>, <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">η</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.25</span></span></span></span>, self-term subtracted, unconditionally passive); CLAP parameter id 17 (<em>Sympathetic resonance</em>, 0–200 %, default 100 %); 50-piece MAESTRO validation (<code>pedal_down</code> −1.11 → −1.00 dB, <code>onset</code> +2.62 → +2.36 dB, <code>after_release</code> +2.02 → +1.79 dB); demos refreshed</td><td>rust, piano</td><td>T-010</td><td>done (listening check pending)</td></tr><tr><td><a href="../backlog/piano/t-057-mechanical-noises" class="internal alias" data-slug="backlog/piano/t-057-mechanical-noises">T-057</a></td><td>Mechanical noises (format v6, model <code>2026-12-08</code>, 3.45 MB): parametric third-octave key-release (<code>rel1–88</code>, 30 keys, 4.71 dB error) and sustain pedal-down/pedal-up thumps (<code>pedalD1–2</code>/<code>pedalU1–2</code>, 6.10 / 5.35 dB) sharing <code>AttackBank</code>’s 28-band RBJ filterbank, plus physical pedal-down string breath (146 damped bass partials over 30 ms Hann rise, 4.22 dB tail error) without lighting up editor keys; continuous CC 64 hysteresis/debounce/speed scaling; CLAP parameters id 18 (<em>Key release noise</em>) and id 19 (<em>Pedal noise</em>, 0–200 %, default 100 %); golden parity 3.62e-5; demos refreshed</td><td>julia, rust, piano</td><td>T-010, T-063</td><td>done (listening check pending)</td></tr><tr><td>T-059</td><td>Coupled nonlinear hammer: folded into <a href="../backlog/piano/t-058-physical-strings" class="internal alias" data-slug="backlog/piano/t-058-physical-strings">T-058</a> (Julia) and T-067 (Rust) per T-058 D3 (a) so format v7 stays 100 % sample-rate independent without precomputed <code>hammer.pulse</code> resampling/warping</td><td>rust, julia, piano</td><td>T-058</td><td>done (folded)</td></tr><tr><td><a href="../backlog/piano/t-058-physical-strings" class="internal alias" data-slug="backlog/piano/t-058-physical-strings">T-058</a></td><td>Physical strings (Julia model, fit &amp; evaluation; D0–D5 accepted): unconditionally passive delta-form trapezoidal coupled modal strings (1–3 strings × V/H polarisations) + passive modal soundboard (334 modes from T-012, 11 low modes <code>&lt; 400 Hz</code> two-way coupled) + coupled nonlinear hammer (safeguarded Newton, Chaigne–Askenfelt + Hunt–Crossley) + real una corda (<code>PhysicalPiano.jl</code>, 9,983 assertions, 0-byte <code>step_sample!</code>); fitted to Salamander’s 6 velocity layers (<code>t058_physical.jl</code>, CC BY 4.0); velocity tilt 1.21 dB/oct (beats v6 1.26), <code>A3–F#5</code> level 2.37 dB (beats v6 2.49), attack w/ refitted knock 4.59 dB; listening clips in <code>data/t058/</code>; split Rust engine/v7 (T-067) and editor String scope (T-068)</td><td>julia, piano</td><td>T-035, T-012</td><td>done (listening check pending)</td></tr><tr><td><a href="../backlog/piano/t-067-rust-physical-engine" class="internal alias" data-slug="backlog/piano/t-067-rust-physical-engine">T-067</a></td><td>Format v7 (<code>PianoModelV7</code> supporting <code>measured-modal</code> + <code>physical</code>, extended golden kinds 1–7), exported <code>models/piano/salamander-c5-physical/2026-12-08/</code> (CC BY 4.0, D5 knock + T-057 noises, 2.8 MB; shipped plugin stays on v7 <code>measured-modal</code> <code>salamander-c5</code>), and Rust real-time physical engine (<code>crates/dsp/src/piano/physical/</code>, internal dispatch inside <code>PianoEngine</code>, single-dispatch <code>pulp</code> SIMD <code>f32</code> strings/FF board + <code>f64</code> coupled bridge/Hunt–Crossley Newton hammer, real una corda, 0-alloc, 24.9 % of 1 desktop core = 4.0× real-time); 45/45 spec tests &amp; golden parity <code>&lt; 1e-4</code> at 1/64/513; 50-piece T-066 MAESTRO A/B (<code>restrike</code> −0.37→−0.02 dB, <code>soft_pedal</code> <code>|dB|</code> +0.36→−0.15 dB, <code>notes_8plus</code> on-prt −1.15→−0.07 dB, overall 6.05 vs 3.74 dB confirming T-061 refinement needed); Claude Opus + Mistral Large 4.0 independent reviews triaged</td><td>rust, julia, piano</td><td>T-058</td><td>done (listening check pending)</td></tr><tr><td><a href="../backlog/piano/t-068-editor-string-scope" class="internal alias" data-slug="backlog/piano/t-068-editor-string-scope">T-068</a></td><td>Editor inspector <em>String</em> scope (<code>Instrument → Note → String</code>, <a href="../specifications/spec-003-piano-editor" class="internal alias" data-slug="specifications/spec-003-piano-editor">Spec 003</a>, D1–D6 accepted): six per-string fields across the four physical groups (Detune, Sustain, Release, Inharmonicity, Bridge coupling, Polarisation coupling) in <code>StringEdits</code> / <code>PhysicalCoeffSet::build</code> (passive, neutral-bit-identical, <code>MeasuredCore</code> untouched and unwoken); state section <code>STRG</code> v1 and preset <code>[strings.&lt;note>.&quot;&lt;1..=3>&quot;]</code> with incompatible-target drop + warning; inspector <em>String</em> scope with variable 1–3 string pills, override dots, <code>selected_string</code> persistence/clamping, read-only explanation on <code>measured-modal</code>, and label search across all three scopes; 30 spec tests + 5 GUI frame tests + 6 X11 captures on <code>salamander-c5-physical</code>; GLM-5.3 independent review triaged</td><td>rust, piano</td><td>T-067, T-047</td><td>done</td></tr><tr><td><a href="../backlog/piano/t-060-phantom-partials" class="internal alias" data-slug="backlog/piano/t-060-phantom-partials">T-060</a></td><td>Phantom partials in the bass (D1–D6 accepted; format v8 <code>PianoModelV8</code>, optional <code>[phantom]</code> + <code>phantom.*</code> on <code>physical</code> only; models <code>2026-12-09/</code>): Bank–Sujbert parity-split longitudinal resonators (<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1194em;vertical-align:-0.3053em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-2.453em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">+</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3053em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1194em;vertical-align:-0.3053em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-2.453em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">−</span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3053em;"><span></span></span></span></span></span></span></span></span></span> DC-blocked even + <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8917em;vertical-align:-0.2083em;"></span><span class="mord">2</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2583em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">+</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2583em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">−</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span></span></span></span> odd, alias-free cap <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">cut</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0.24</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">s</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>, feed-forward radiation preserving exact transverse passivity) in Julia (<code>PhysicalPiano.jl</code>) and Rust (<code>crates/dsp/src/piano/physical/</code>, contiguous SIMD <code>f32</code> FMA slope accumulator + <code>f64</code> resonators, <code>set_phantom_amount</code>, +1.3 % desktop core overhead at 26.2 % / 3.8× real-time); 4 longitudinal modes/key fitted across <code>A0–G#2</code> on Salamander (even phantom MAE 39.2 → 16.8 dB, odd 38.0 → 16.2 dB, transverse 8.05 dB unchanged; listening clips in <code>data/t060/</code>); Mistral Large 4.0 spec tests (262 Julia + 23 Rust) &amp; live-probe review (0 high/0 med) all green</td><td>julia, rust, piano</td><td>T-067</td><td>done (listening check pending)</td></tr></tbody></table></div>
+<p>| <a href="../backlog/piano/t-022-evaluation-protocol" class="internal alias" data-slug="backlog/piano/t-022-evaluation-protocol">T-022</a> | Evaluation protocol &amp; blinded listening tests (D1–D5 accepted): frozen Salamander held-out velocity/key splits (<code>{v3, v6, v10, v14}</code> × 29 keys = 116 notes, frozen 5-key T-061 slice, 16-layer centroid curve) + 10-piece MAESTRO test slice; Rust <code>wav::wav32f</code> + <code>render-demos eval-notes</code>; Julia <code>InstrumentsTraining.EvalProtocol</code> (zero new deps: MRSTFT, partial freq/decay, centroid vs velocity, ITU-R BS.1770-4 K-weighting &amp; peak-safe loudness matching, harmonic low anchor, RFC 8259 JSON, seeded blinding, exact binomial/Clopper–Pearson/Wilcoxon, <code>t022_eval.jl</code>); zero-dep local <code>127.0.0.1</code> Web Audio ABX/MUSHRA server (<code>scripts/listening-test.py</code>); v8 <code>measured-modal</code> vs <code>physical</code> baseline committed (<a href="../evaluation/t022-baseline" class="internal alias" data-slug="evaluation/t022-baseline">T-022 baseline</a>, separated CC BY / CC BY-NC-SA tables) + blinded pack in <code>data/t022/baseline-2026-12-10/</code>; GLM-5.3 + Mistral Large 4.0 spec tests &amp; Mistral Large 4.0 live-probe review (0 high/0 med, 3 low/minor + 413 fix backed by regression tests) | julia, rust, piano, docs | T-007 | done (listening check pending) |
+| <a href="../backlog/piano/t-061-fit-and-validate" class="internal alias" data-slug="backlog/piano/t-061-fit-and-validate">T-061</a> | Fit and validate, M5 (D1–D6 accepted; format v8 unchanged, shipped plugin stays on <code>measured-modal</code> pending listening): exact chunk-checkpointed discrete reverse-mode adjoint + Implicit Function Theorem Newton hammer (<code>InstrumentsTraining.PhysicalFit</code>, <code>4.99e-8</code> worst FD across 22 fields) and leakage-free 3-stage Salamander refinement (<code>t061_refine.jl</code>, 24 training keys × 6 layers, strictly holding out T-022’s 5 frozen keys &amp; 4 layers, CC BY 4.0 only); refitted 7-key bass <code>[phantom]</code> + 24-key D5 <code>[attack]</code> + 27-event golden exported to <code>models/piano/salamander-c5-physical/2026-12-10/</code>; Salamander held-out MRSTFT 7.52 → <strong>6.20 dB</strong> (5-key unseen 7.63 → <strong>6.41 dB</strong>, Spearman <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">r</span></span></span></span> <strong>0.980</strong>), partial envelopes 7.91/9.09 → <strong>5.66/6.50 dB</strong>, centroid MAE 376 → <strong>164 cents</strong> (<code>A0–B1</code> <strong>63.2</strong>); MAESTRO 10-piece MRSTFT 7.75 → <strong>6.60 dB</strong> &amp; 50-piece band MAE 6.05 → <strong>5.02 dB</strong> (<code>pedal_down</code> −2.46 → <strong>−1.25 dB</strong>, <code>soft_pedal</code> <strong>−0.22 dB</strong>, <code>restrike</code> <strong>+0.01 dB</strong>, <code>notes_8plus</code> <strong>−1.17 dB</strong>); <a href="../evaluation/t061-validation" class="internal alias" data-slug="evaluation/t061-validation">T-061 validation</a> &amp; 3-way blinded pack in <code>data/t022/t061-2026-12-10/</code>; DeepSeek V4.1 Flash spec tests (295 assertions), Codex impl, GLM-5.3 + DeepSeek live-probe reviews (0 high/0 med, 1 low L1 noise-floor fix + regression test) all green | julia, piano | T-067, T-060, T-022 | done (listening check pending) |
+| <a href="../backlog/piano/t-030-settings-export-import" class="internal alias" data-slug="backlog/piano/t-030-settings-export-import">T-030</a> | Piano settings export/import from the GUI (D1–D6 accepted, D2 = (b); zero new deps): reuses <code>.inpiano</code> TOML format v1 round-tripping all 19 params, <code>[model]</code>, embedded Scala <code>[tuning]</code>, <code>[notes]</code>, <code>[strings]</code>, and <code>[preset]</code> metadata; header <strong>Presets</strong> overlay (<code>crates/piano/src/gui/presets.rs</code>) with lazy user-dir scan, Factory/User lists, <em>Rescan</em>, Import/Export by editable path (<code>~/</code> expansion, relative → user dir, Windows reserved-name safe slugs), atomic temp-file writes refusing symlinks/non-regular targets, named overwrite confirmation, pinned Latin-1 feedback banner, main-thread <code>apply_snapshot</code> hop (<code>HostParams::rescan</code>, <code>HostState::mark_dirty</code>, <code>HostPresetLoad::loaded</code>, superseded by host <code>state.load</code>/<code>preset-load</code>), and zero audio-thread allocation (<code>no_alloc</code> measured + physical); Claude Sonnet spec tests (28 + 2 <code>no_alloc</code>), Codex + GLM-5.3 impl, Claude Opus review (17 confirmed findings fixed with regression tests), 6 X11 captures, all gates green (569 nextest, 174 piano single-process, 14,368 Julia, 38 clap-validator) | rust, piano | T-019, T-020 | done (DAW check pending) |
+| <a href="../backlog/piano/t-029-quality-levels-and-cost-settings" class="internal alias" data-slug="backlog/piano/t-029-quality-levels-and-cost-settings">T-029</a> | Quality levels and cost settings in the engine &amp; CLAP plugin (D1–D8; zero new deps; default Ultra sound unchanged): <code>QualityLevel</code> (<code>Ultra</code>/<code>High</code>/<code>Medium</code>/<code>Low</code>/<code>Custom</code>) + <code>QualityProfile</code> across both <code>measured-modal</code> and <code>physical</code> cores (<code>quality.rs</code>), trailing <code>PAD</code>-chunk culling (<code>cull_db</code>), <span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord text mtight"><span class="mord mtight">max</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> cap, separate-string &amp; second-polarisation folding (preserving <code>StringEdits</code> &amp; RMS una corda weight), sympathetic cost caps &amp; 16-tap Kaiser ¼-rate multirate, <code>phantom_max_key</code>, 32-tap Kaiser polyphase <code>EngineRateCap</code> (<code>resample.rs</code>, > 70 dB rejection), per-block <code>AdaptiveController</code> (<code>end_block()</code>), T-016 D6 layout/rate swaps (immediate when silent/offline; 20 ms fade preserving pedals/held keys &amp; replaying strikes during fade), CLAP <code>PluginRender</code> offline Ultra override, and parameters IDs <code>20..=30</code> (<code>Quality</code> group in <code>EDIT_GROUPS</code>, <code>Scale::Integer</code>); release 40-key dense passage speeds up 1.6× (measured) / 5.7× (physical) at Low; Claude Sonnet spec tests, Codex impl, Claude Opus review (14 findings + cull weights fixed with regression tests), GLM-5.3 second review (0 defects), all gates green (628 nextest, 182 piano single-process, 14,368 Julia, 38 clap-validator, 2 X11 smoke) | rust, piano | T-008, T-025 | done (DAW check pending) |
+| <a href="../backlog/piano/t-024-multithreading-across-keys" class="internal alias" data-slug="backlog/piano/t-024-multithreading-across-keys">T-024</a> | Multithreading across keys: CLAP <code>thread-pool</code> in the plugin (<code>measured-modal</code> only), <code>RealTimePool</code> for standalone/CLI (both cores), LPT partition per chunk, deterministic. On four desktop threads the dense passage runs 1.5× (measured) / 1.8× (physical) faster; not yet measured on the Pi | rust, piano | T-011, T-008 | done |</p>
+<h2 id="electric-piano">Electric piano<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#electric-piano" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Task</th><th>What</th><th>Area</th><th>Depends on</th><th>Status</th></tr></thead><tbody><tr><td><a href="../backlog/electric-piano/t-073-electric-piano-series" class="internal alias" data-slug="backlog/electric-piano/t-073-electric-piano-series">T-073</a></td><td>The electric piano’s explanatory series, pages 00–14 in <code>docs/electric-piano/</code> (Rhodes and Wurlitzer: bars, hammers, nonlinear pickups, circuits, fitting, real time, quality levels; the CP-70/80 placed as a piano variant), written ahead of T-031; planning material, questions for the spec on page 00</td><td>docs, epiano</td><td>—</td><td>done</td></tr></tbody></table></div>
+<h2 id="hammond-organ">Hammond organ<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#hammond-organ" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Task</th><th>What</th><th>Area</th><th>Depends on</th><th>Status</th></tr></thead><tbody><tr><td><a href="../backlog/hammond-organ/t-072-hammond-organ-series" class="internal alias" data-slug="backlog/hammond-organ/t-072-hammond-organ-series">T-072</a></td><td>The Hammond organ’s explanatory series, pages 00–14 in <code>docs/hammond-organ/</code> (tonewheel generator to quality levels, Leslie included), written ahead of T-032; planning material, questions for the Hammond spec on page 00</td><td>docs, organ</td><td>—</td><td>done</td></tr></tbody></table></div>
+<h2 id="organ-pipes-pipe-organ">Organ pipes (pipe organ)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#organ-pipes-pipe-organ" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Task</th><th>What</th><th>Area</th><th>Depends on</th><th>Status</th></tr></thead><tbody><tr><td><a href="../t-069-pipe-organ-series" class="internal alias" data-slug="t-069-pipe-organ-series">T-069</a></td><td>The pipe organ’s explanatory series, pages 00–14 in <code>docs/pipe-organ/</code> (air column to quality levels), written ahead of T-033; planning material, questions for the organ spec on page 00</td><td>docs, organ</td><td>—</td><td>done</td></tr></tbody></table></div></article><hr/><div class="page-footer"></div></div><div class="right sidebar"><div class="graph"><h3>Graph View</h3><div class="graph-outer"><div class="graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:1,&quot;scale&quot;:1.1,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.3,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:false,&quot;enableRadial&quot;:false}"></div><button class="global-graph-icon" aria-label="Global Graph"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 55 55" fill="currentColor" xml:space="preserve"><path d="M49,0c-3.309,0-6,2.691-6,6c0,1.035,0.263,2.009,0.726,2.86l-9.829,9.829C32.542,17.634,30.846,17,29,17
+                s-3.542,0.634-4.898,1.688l-7.669-7.669C16.785,10.424,17,9.74,17,9c0-2.206-1.794-4-4-4S9,6.794,9,9s1.794,4,4,4
+                c0.74,0,1.424-0.215,2.019-0.567l7.669,7.669C21.634,21.458,21,23.154,21,25s0.634,3.542,1.688,4.897L10.024,42.562
+                C8.958,41.595,7.549,41,6,41c-3.309,0-6,2.691-6,6s2.691,6,6,6s6-2.691,6-6c0-1.035-0.263-2.009-0.726-2.86l12.829-12.829
+                c1.106,0.86,2.44,1.436,3.898,1.619v10.16c-2.833,0.478-5,2.942-5,5.91c0,3.309,2.691,6,6,6s6-2.691,6-6c0-2.967-2.167-5.431-5-5.91
+                v-10.16c1.458-0.183,2.792-0.759,3.898-1.619l7.669,7.669C41.215,39.576,41,40.26,41,41c0,2.206,1.794,4,4,4s4-1.794,4-4
+                s-1.794-4-4-4c-0.74,0-1.424,0.215-2.019,0.567l-7.669-7.669C36.366,28.542,37,26.846,37,25s-0.634-3.542-1.688-4.897l9.665-9.665
+                C46.042,11.405,47.451,12,49,12c3.309,0,6-2.691,6-6S52.309,0,49,0z M11,9c0-1.103,0.897-2,2-2s2,0.897,2,2s-0.897,2-2,2
+                S11,10.103,11,9z M6,51c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S8.206,51,6,51z M33,49c0,2.206-1.794,4-4,4s-4-1.794-4-4
+                s1.794-4,4-4S33,46.794,33,49z M29,31c-3.309,0-6-2.691-6-6s2.691-6,6-6s6,2.691,6,6S32.309,31,29,31z M47,41c0,1.103-0.897,2-2,2
+                s-2-0.897-2-2s0.897-2,2-2S47,39.897,47,41z M49,10c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S51.206,10,49,10z"></path></svg></button></div><div class="global-graph-outer"><div class="global-graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:-1,&quot;scale&quot;:0.9,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.2,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:true,&quot;enableRadial&quot;:true}"></div></div></div><div class="toc desktop-only"><button type="button" class="toc-header" aria-controls="toc-22" aria-expanded="true"><h3>Table of Contents</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><ul id="list-1" class="toc-content overflow"><li class="depth-0"><a href="#done--finished-tasks" data-for="done--finished-tasks">Done — finished tasks</a></li><li class="depth-1"><a href="#core-engine-shared-by-all-instruments" data-for="core-engine-shared-by-all-instruments">Core engine (shared by all instruments)</a></li><li class="depth-1"><a href="#piano" data-for="piano">Piano</a></li><li class="depth-1"><a href="#electric-piano" data-for="electric-piano">Electric piano</a></li><li class="depth-1"><a href="#hammond-organ" data-for="hammond-organ">Hammond organ</a></li><li class="depth-1"><a href="#organ-pipes-pipe-organ" data-for="organ-pipes-pipe-organ">Organ pipes (pipe organ)</a></li><li class="overflow-end"></li></ul></div><div class="backlinks"><h3>Backlinks</h3><ul id="list-2" class="overflow"><li><a href="../backlog/backlog" class="internal">Backlog — the open tasks, and the flow per task</a></li><li><a href="../backlog/core-engine/backlog-core-engine" class="internal">Core engine (shared by all instruments) — open tasks</a></li><li><a href="../backlog/electric-piano/backlog-electric-piano" class="internal">Electric piano — open tasks</a></li><li><a href="../backlog/hammond-organ/backlog-hammond-organ" class="internal">Hammond organ — open tasks</a></li><li><a href="../backlog/organ-pipes/backlog-organ-pipes" class="internal">Organ pipes (pipe organ) — open tasks</a></li><li><a href="../backlog/piano/backlog-piano" class="internal">Piano — open tasks</a></li><li><a href="../backlog/piano/t-022-evaluation-protocol" class="internal">T-022 — Evaluation protocol: held-out set, objective metrics, ABX and MUSHRA-style listening tests</a></li><li><a href="../backlog/piano/t-030-settings-export-import" class="internal">T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread</a></li><li><a href="../backlog/piano/t-056-sympathetic-resonance" class="internal">T-056 — Sympathetic resonance: bridge-coupled low partials on the measured model</a></li><li><a href="../backlog/piano/t-057-mechanical-noises" class="internal">T-057 — Mechanical noises: parametric key-release and pedal noises (format v6)</a></li><li><a href="../backlog/piano/t-060-phantom-partials" class="internal">T-060 — Phantom partials in the bass: Bank–Sujbert longitudinal resonators, Salamander fit, format v8 and Rust engine</a></li><li><a href="../backlog/piano/t-061-fit-and-validate" class="internal">T-061 — Fit and validate (M5): differentiable refinement of the physical model and MAESTRO validation</a></li><li><a href="../backlog/piano/t-067-rust-physical-engine" class="internal">T-067 — Format v7, Rust physical engine with coupled nonlinear hammer and real una corda</a></li><li><a href="../backlog/piano/t-068-editor-string-scope" class="internal">T-068 — Editor inspector String scope: Instrument → Note → String, per-string edits on physical models, variable string counts, STRG state and [strings] presets</a></li><li><a href="../backlog/synthesizer/backlog-synthesizer" class="internal">Synthesizer — open tasks</a></li><li><a href="../" class="internal">Instruments</a></li><li><a href="../templates/conventions" class="internal">Conventions — how pages, ADRs and P-entries are written</a></li><li class="overflow-end"></li></ul></div></div><footer class><p>Created with <a href="https://quartz.jzhao.xyz/">Quartz v4.5.2</a> © 2026</p><ul><li><a href="https://github.com/DanielBoigk/Instruments">GitHub</a></li></ul></footer></div></div></body><script type="application/javascript" data-persist="true">document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".obsidian-tabs .tab-button"); if (!btn) return;
+  const root = btn.closest(".obsidian-tabs"); const id = btn.dataset.tab;
+  root.querySelectorAll(":scope > .tab-nav > .tab-button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  root.querySelectorAll(":scope > .tab-panel").forEach(p => p.classList.toggle("active", p.dataset.tab === id));
+});</script><script type="application/javascript" data-persist="true">function n(){let t=this.parentElement;t.classList.toggle("is-collapsed");let e=t.getElementsByClassName("callout-content")[0];if(!e)return;let l=t.classList.contains("is-collapsed");e.style.gridTemplateRows=l?"0fr":"1fr"}function c(){let t=document.getElementsByClassName("callout is-collapsible");for(let e of t){let l=e.getElementsByClassName("callout-title")[0],s=e.getElementsByClassName("callout-content")[0];if(!l||!s)continue;l.addEventListener("click",n),window.addCleanup(()=>l.removeEventListener("click",n));let o=e.classList.contains("is-collapsed");s.style.gridTemplateRows=o?"0fr":"1fr"}}document.addEventListener("nav",c);
+</script><script type="module" data-persist="true">function E(a,e){if(!a)return;function t(o){o.target===this&&(o.preventDefault(),o.stopPropagation(),e())}function n(o){o.key.startsWith("Esc")&&(o.preventDefault(),e())}a?.addEventListener("click",t),window.addCleanup(()=>a?.removeEventListener("click",t)),document.addEventListener("keydown",n),window.addCleanup(()=>document.removeEventListener("keydown",n))}function f(a){for(;a.firstChild;)a.removeChild(a.firstChild)}var m=class{constructor(e,t){this.container=e;this.content=t;this.setupEventListeners(),this.setupNavigationControls(),this.resetTransform()}isDragging=!1;startPan={x:0,y:0};currentPan={x:0,y:0};scale=1;MIN_SCALE=.5;MAX_SCALE=3;cleanups=[];setupEventListeners(){let e=this.onMouseDown.bind(this),t=this.onMouseMove.bind(this),n=this.onMouseUp.bind(this),o=this.onTouchStart.bind(this),r=this.onTouchMove.bind(this),i=this.onTouchEnd.bind(this),s=this.resetTransform.bind(this);this.container.addEventListener("mousedown",e),document.addEventListener("mousemove",t),document.addEventListener("mouseup",n),this.container.addEventListener("touchstart",o,{passive:!1}),document.addEventListener("touchmove",r,{passive:!1}),document.addEventListener("touchend",i),window.addEventListener("resize",s),this.cleanups.push(()=>this.container.removeEventListener("mousedown",e),()=>document.removeEventListener("mousemove",t),()=>document.removeEventListener("mouseup",n),()=>this.container.removeEventListener("touchstart",o),()=>document.removeEventListener("touchmove",r),()=>document.removeEventListener("touchend",i),()=>window.removeEventListener("resize",s))}cleanup(){for(let e of this.cleanups)e()}setupNavigationControls(){let e=document.createElement("div");e.className="mermaid-controls";let t=this.createButton("+",()=>this.zoom(.1)),n=this.createButton("-",()=>this.zoom(-.1)),o=this.createButton("Reset",()=>this.resetTransform());e.appendChild(n),e.appendChild(o),e.appendChild(t),this.container.appendChild(e)}createButton(e,t){let n=document.createElement("button");return n.textContent=e,n.className="mermaid-control-button",n.addEventListener("click",t),window.addCleanup(()=>n.removeEventListener("click",t)),n}onMouseDown(e){e.button===0&&(this.isDragging=!0,this.startPan={x:e.clientX-this.currentPan.x,y:e.clientY-this.currentPan.y},this.container.style.cursor="grabbing")}onMouseMove(e){this.isDragging&&(e.preventDefault(),this.currentPan={x:e.clientX-this.startPan.x,y:e.clientY-this.startPan.y},this.updateTransform())}onMouseUp(){this.isDragging=!1,this.container.style.cursor="grab"}onTouchStart(e){if(e.touches.length!==1)return;this.isDragging=!0;let t=e.touches[0];this.startPan={x:t.clientX-this.currentPan.x,y:t.clientY-this.currentPan.y}}onTouchMove(e){if(!this.isDragging||e.touches.length!==1)return;e.preventDefault();let t=e.touches[0];this.currentPan={x:t.clientX-this.startPan.x,y:t.clientY-this.startPan.y},this.updateTransform()}onTouchEnd(){this.isDragging=!1}zoom(e){let t=Math.min(Math.max(this.scale+e,this.MIN_SCALE),this.MAX_SCALE),n=this.content.getBoundingClientRect(),o=n.width/2,r=n.height/2,i=t-this.scale;this.currentPan.x-=o*i,this.currentPan.y-=r*i,this.scale=t,this.updateTransform()}updateTransform(){this.content.style.transform=`translate(${this.currentPan.x}px, ${this.currentPan.y}px) scale(${this.scale})`}resetTransform(){let t=this.content.querySelector("svg").getBoundingClientRect(),n=t.width/this.scale,o=t.height/this.scale;this.scale=1,this.currentPan={x:(this.container.clientWidth-n)/2,y:(this.container.clientHeight-o)/2},this.updateTransform()}},T=["--secondary","--tertiary","--gray","--light","--lightgray","--highlight","--dark","--darkgray","--codeFont"],y;document.addEventListener("nav",async()=>{let e=document.querySelector(".center").querySelectorAll("code.mermaid");if(e.length===0)return;y||=await import("https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.esm.min.mjs");let t=y.default,n=new WeakMap;for(let r of e)n.set(r,r.innerText);async function o(){for(let s of e){s.removeAttribute("data-processed");let c=n.get(s);c&&(s.textContent=c)}let r=T.reduce((s,c)=>(s[c]=window.getComputedStyle(document.documentElement).getPropertyValue(c),s),{}),i=document.documentElement.getAttribute("saved-theme")==="dark";t.initialize({startOnLoad:!1,securityLevel:"loose",theme:i?"dark":"base",themeVariables:{fontFamily:r["--codeFont"],primaryColor:r["--light"],primaryTextColor:r["--darkgray"],primaryBorderColor:r["--tertiary"],lineColor:r["--darkgray"],secondaryColor:r["--secondary"],tertiaryColor:r["--tertiary"],clusterBkg:r["--light"],edgeLabelBackground:r["--highlight"]}}),await t.run({nodes:e})}await o(),document.addEventListener("themechange",o),window.addCleanup(()=>document.removeEventListener("themechange",o));for(let r=0;r<e.length;r++){let v=function(){let g=l.querySelector("#mermaid-space"),h=l.querySelector(".mermaid-content");if(!h)return;f(h);let w=i.querySelector("svg").cloneNode(!0);h.appendChild(w),l.classList.add("active"),g.style.cursor="grab",u=new m(g,h)},M=function(){l.classList.remove("active"),u?.cleanup(),u=null},i=e[r],s=i.parentElement,c=s.querySelector(".clipboard-button"),d=s.querySelector(".expand-button"),p=window.getComputedStyle(c),L=c.offsetWidth+parseFloat(p.marginLeft||"0")+parseFloat(p.marginRight||"0");d.style.right=`calc(${L}px + 0.3rem)`,s.prepend(d);let l=s.querySelector("#mermaid-container");if(!l)return;let u=null;d.addEventListener("click",v),E(l,M),window.addCleanup(()=>{u?.cleanup(),d.removeEventListener("click",v)})}});
+</script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.js" type="application/javascript" data-persist="true"></script><script src="../postscript.js" type="module" data-persist="true"></script></html>

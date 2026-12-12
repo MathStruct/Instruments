@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><title>T-024 — Multithreading across keys</title><meta charset="utf-8"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com"/><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter Tight:wght@400;500;600&amp;family=Inter:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;family=JetBrains Mono:wght@400;500&amp;display=swap"/><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin="anonymous"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="og:site_name" content="Instruments"/><meta property="og:title" content="T-024 — Multithreading across keys"/><meta property="og:type" content="website"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="T-024 — Multithreading across keys"/><meta name="twitter:description" content="T-024 — Multithreading across keys Status: done (2026-12-11) · Area: rust, piano · Depends on: T-011, T-008 (and builds on T-016, T-056, T-067, T-029) Read for that: Piano 13 (Threads), Piano 14, T-011 (§4), T-055, Piano backlog, Piano notes."/><meta property="og:description" content="T-024 — Multithreading across keys Status: done (2026-12-11) · Area: rust, piano · Depends on: T-011, T-008 (and builds on T-016, T-056, T-067, T-029) Read for that: Piano 13 (Threads), Piano 14, T-011 (§4), T-055, Piano backlog, Piano notes."/><meta property="og:image:alt" content="T-024 — Multithreading across keys Status: done (2026-12-11) · Area: rust, piano · Depends on: T-011, T-008 (and builds on T-016, T-056, T-067, T-029) Read for that: Piano 13 (Threads), Piano 14, T-011 (§4), T-055, Piano backlog, Piano notes."/><meta property="og:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:url" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta name="twitter:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:type" content="image/.png"/><meta property="twitter:domain" content="danielboigk.github.io/Instruments"/><meta property="og:url" content="https://danielboigk.github.io/Instruments/backlog/piano/t-024-multithreading-across-keys"/><meta property="twitter:url" content="https://danielboigk.github.io/Instruments/backlog/piano/t-024-multithreading-across-keys"/><link rel="icon" href="../../static/icon.png"/><meta name="description" content="T-024 — Multithreading across keys Status: done (2026-12-11) · Area: rust, piano · Depends on: T-011, T-008 (and builds on T-016, T-056, T-067, T-029) Read for that: Piano 13 (Threads), Piano 14, T-011 (§4), T-055, Piano backlog, Piano notes."/><meta name="generator" content="Quartz"/><link href="../../index.css" rel="stylesheet" type="text/css" data-persist="true"/><link href="https://cdn.jsdelivr.net/npm/node-tikzjax@1.0.5/css/fonts.css" rel="stylesheet" type="text/css" data-persist="true"/><style>.expand-button {
+  position: absolute;
+  display: flex;
+  float: right;
+  padding: 0.4rem;
+  margin: 0.3rem;
+  right: 0;
+  color: var(--gray);
+  border-color: var(--dark);
+  background-color: var(--light);
+  border: 1px solid;
+  border-radius: 5px;
+  opacity: 0;
+  transition: 0.2s;
+}
+.expand-button > svg {
+  fill: var(--light);
+  filter: contrast(0.3);
+}
+.expand-button:hover {
+  cursor: pointer;
+  border-color: var(--secondary);
+}
+.expand-button:focus {
+  outline: 0;
+}
+
+pre:hover > .expand-button {
+  opacity: 1;
+  transition: 0.2s;
+}
+
+#mermaid-container {
+  position: fixed;
+  contain: layout;
+  z-index: 999;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: none;
+  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.5);
+}
+#mermaid-container.active {
+  display: inline-block;
+}
+#mermaid-container > #mermaid-space {
+  border: 1px solid var(--lightgray);
+  background-color: var(--light);
+  border-radius: 5px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: 80vh;
+  width: 80vw;
+  overflow: hidden;
+}
+#mermaid-container > #mermaid-space > .mermaid-content {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 0.1s ease;
+  overflow: visible;
+  min-height: 200px;
+  min-width: 200px;
+}
+#mermaid-container > #mermaid-space > .mermaid-content pre {
+  margin: 0;
+  border: none;
+}
+#mermaid-container > #mermaid-space > .mermaid-content svg {
+  max-width: none;
+  height: auto;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--light);
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 2;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--lightgray);
+  background: var(--light);
+  color: var(--dark);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  font-family: var(--bodyFont);
+  transition: all 0.2s ease;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:hover {
+  background: var(--lightgray);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:active {
+  transform: translateY(1px);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:nth-child(2) {
+  width: auto;
+  padding: 0 12px;
+  font-size: 14px;
+}
+/*# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VSb290IjoiL2hvbWUvcnVubmVyL3dvcmsvSW5zdHJ1bWVudHMvSW5zdHJ1bWVudHMvc2l0ZS8ucXVhcnR6L3F1YXJ0ei9jb21wb25lbnRzL3N0eWxlcyIsInNvdXJjZXMiOlsibWVybWFpZC5pbmxpbmUuc2NzcyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUFBQTtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBR0Y7RUFDRTs7O0FBS0Y7RUFDRTtFQUNBOzs7QUFJSjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7O0FBRUE7RUFDRTs7QUFHRjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBSUo7RUFDRTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTs7QUFFQTtFQUNFOztBQUdGO0VBQ0U7O0FBSUY7RUFDRTtFQUNBO0VBQ0EiLCJzb3VyY2VzQ29udGVudCI6WyIuZXhwYW5kLWJ1dHRvbiB7XG4gIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgZGlzcGxheTogZmxleDtcbiAgZmxvYXQ6IHJpZ2h0O1xuICBwYWRkaW5nOiAwLjRyZW07XG4gIG1hcmdpbjogMC4zcmVtO1xuICByaWdodDogMDsgLy8gTk9URTogcmlnaHQgd2lsbCBiZSBzZXQgaW4gbWVybWFpZC5pbmxpbmUudHNcbiAgY29sb3I6IHZhcigtLWdyYXkpO1xuICBib3JkZXItY29sb3I6IHZhcigtLWRhcmspO1xuICBiYWNrZ3JvdW5kLWNvbG9yOiB2YXIoLS1saWdodCk7XG4gIGJvcmRlcjogMXB4IHNvbGlkO1xuICBib3JkZXItcmFkaXVzOiA1cHg7XG4gIG9wYWNpdHk6IDA7XG4gIHRyYW5zaXRpb246IDAuMnM7XG5cbiAgJiA+IHN2ZyB7XG4gICAgZmlsbDogdmFyKC0tbGlnaHQpO1xuICAgIGZpbHRlcjogY29udHJhc3QoMC4zKTtcbiAgfVxuXG4gICY6aG92ZXIge1xuICAgIGN1cnNvcjogcG9pbnRlcjtcbiAgICBib3JkZXItY29sb3I6IHZhcigtLXNlY29uZGFyeSk7XG4gIH1cblxuICAmOmZvY3VzIHtcbiAgICBvdXRsaW5lOiAwO1xuICB9XG59XG5cbnByZSB7XG4gICY6aG92ZXIgPiAuZXhwYW5kLWJ1dHRvbiB7XG4gICAgb3BhY2l0eTogMTtcbiAgICB0cmFuc2l0aW9uOiAwLjJzO1xuICB9XG59XG5cbiNtZXJtYWlkLWNvbnRhaW5lciB7XG4gIHBvc2l0aW9uOiBmaXhlZDtcbiAgY29udGFpbjogbGF5b3V0O1xuICB6LWluZGV4OiA5OTk7XG4gIGxlZnQ6IDA7XG4gIHRvcDogMDtcbiAgd2lkdGg6IDEwMHZ3O1xuICBoZWlnaHQ6IDEwMHZoO1xuICBvdmVyZmxvdzogaGlkZGVuO1xuICBkaXNwbGF5OiBub25lO1xuICBiYWNrZHJvcC1maWx0ZXI6IGJsdXIoNHB4KTtcbiAgYmFja2dyb3VuZDogcmdiYSgwLCAwLCAwLCAwLjUpO1xuXG4gICYuYWN0aXZlIHtcbiAgICBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7XG4gIH1cblxuICAmID4gI21lcm1haWQtc3BhY2Uge1xuICAgIGJvcmRlcjogMXB4IHNvbGlkIHZhcigtLWxpZ2h0Z3JheSk7XG4gICAgYmFja2dyb3VuZC1jb2xvcjogdmFyKC0tbGlnaHQpO1xuICAgIGJvcmRlci1yYWRpdXM6IDVweDtcbiAgICBwb3NpdGlvbjogZml4ZWQ7XG4gICAgdG9wOiA1MCU7XG4gICAgbGVmdDogNTAlO1xuICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlKC01MCUsIC01MCUpO1xuICAgIGhlaWdodDogODB2aDtcbiAgICB3aWR0aDogODB2dztcbiAgICBvdmVyZmxvdzogaGlkZGVuO1xuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRlbnQge1xuICAgICAgcG9zaXRpb246IHJlbGF0aXZlO1xuICAgICAgdHJhbnNmb3JtLW9yaWdpbjogMCAwO1xuICAgICAgdHJhbnNpdGlvbjogdHJhbnNmb3JtIDAuMXMgZWFzZTtcbiAgICAgIG92ZXJmbG93OiB2aXNpYmxlO1xuICAgICAgbWluLWhlaWdodDogMjAwcHg7XG4gICAgICBtaW4td2lkdGg6IDIwMHB4O1xuXG4gICAgICBwcmUge1xuICAgICAgICBtYXJnaW46IDA7XG4gICAgICAgIGJvcmRlcjogbm9uZTtcbiAgICAgIH1cblxuICAgICAgc3ZnIHtcbiAgICAgICAgbWF4LXdpZHRoOiBub25lO1xuICAgICAgICBoZWlnaHQ6IGF1dG87XG4gICAgICB9XG4gICAgfVxuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRyb2xzIHtcbiAgICAgIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgICAgIGJvdHRvbTogMjBweDtcbiAgICAgIHJpZ2h0OiAyMHB4O1xuICAgICAgZGlzcGxheTogZmxleDtcbiAgICAgIGdhcDogOHB4O1xuICAgICAgcGFkZGluZzogOHB4O1xuICAgICAgYmFja2dyb3VuZDogdmFyKC0tbGlnaHQpO1xuICAgICAgYm9yZGVyOiAxcHggc29saWQgdmFyKC0tbGlnaHRncmF5KTtcbiAgICAgIGJvcmRlci1yYWRpdXM6IDZweDtcbiAgICAgIGJveC1zaGFkb3c6IDAgMnB4IDRweCByZ2JhKDAsIDAsIDAsIDAuMSk7XG4gICAgICB6LWluZGV4OiAyO1xuXG4gICAgICAubWVybWFpZC1jb250cm9sLWJ1dHRvbiB7XG4gICAgICAgIGRpc3BsYXk6IGZsZXg7XG4gICAgICAgIGFsaWduLWl0ZW1zOiBjZW50ZXI7XG4gICAgICAgIGp1c3RpZnktY29udGVudDogY2VudGVyO1xuICAgICAgICB3aWR0aDogMzJweDtcbiAgICAgICAgaGVpZ2h0OiAzMnB4O1xuICAgICAgICBwYWRkaW5nOiAwO1xuICAgICAgICBib3JkZXI6IDFweCBzb2xpZCB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodCk7XG4gICAgICAgIGNvbG9yOiB2YXIoLS1kYXJrKTtcbiAgICAgICAgYm9yZGVyLXJhZGl1czogNHB4O1xuICAgICAgICBjdXJzb3I6IHBvaW50ZXI7XG4gICAgICAgIGZvbnQtc2l6ZTogMTZweDtcbiAgICAgICAgZm9udC1mYW1pbHk6IHZhcigtLWJvZHlGb250KTtcbiAgICAgICAgdHJhbnNpdGlvbjogYWxsIDAuMnMgZWFzZTtcblxuICAgICAgICAmOmhvdmVyIHtcbiAgICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICB9XG5cbiAgICAgICAgJjphY3RpdmUge1xuICAgICAgICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlWSgxcHgpO1xuICAgICAgICB9XG5cbiAgICAgICAgLy8gU3R5bGUgdGhlIHJlc2V0IGJ1dHRvbiBkaWZmZXJlbnRseVxuICAgICAgICAmOm50aC1jaGlsZCgyKSB7XG4gICAgICAgICAgd2lkdGg6IGF1dG87XG4gICAgICAgICAgcGFkZGluZzogMCAxMnB4O1xuICAgICAgICAgIGZvbnQtc2l6ZTogMTRweDtcbiAgICAgICAgfVxuICAgICAgfVxuICAgIH1cbiAgfVxufVxuIl19 */</style><link href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" rel="stylesheet" type="text/css" data-persist="true"/><script src="../../prescript.js" type="application/javascript" data-persist="true"></script><script type="application/javascript" data-persist="true">const fetchData = fetch("../../static/contentIndex.json").then(data => data.json())</script><link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://danielboigk.github.io/Instruments/index.xml"/></head><body data-slug="backlog/piano/t-024-multithreading-across-keys"><div id="quartz-root" class="page"><div id="quartz-body"><div class="left sidebar"><div class="page-title-block"><a class="page-title-org" href="https://mathstruct.org/" aria-label="MathStruct"><svg class="ms-wordmark" viewBox="0 0 407.9 98.2" width="71" height="17" role="img" aria-label="MathStruct"><path fill="currentColor" d="M13.8 29.2Q17.5 27.1 21.6 25.7Q25.7 24.3 28.8 24.3Q32.2 24.3 35 25.5Q37.9 26.8 39.3 29.6Q43.1 27.5 48.1 25.9Q53.2 24.3 56.5 24.3Q68.2 24.3 68.2 37.8V68L74.1 69.2V71.4H53.3V69.2L60.1 68V38.7Q60.1 30.3 52.3 30.3Q51 30.3 49.3 30.5Q47.7 30.7 46 30.9Q44.3 31.2 42.7 31.5Q41.2 31.8 40.2 32Q41 34.6 41 37.8V68L47.9 69.2V71.4H26.1V69.2L32.9 68V38.7Q32.9 34.6 30.8 32.4Q28.8 30.3 24.6 30.3Q20.3 30.3 13.9 31.7V68L20.8 69.2V71.4H0V69.2L5.8 68V28.9L0 27.7V25.5H13.4ZM98.4 24.5Q105.9 24.5 109.4 27.5Q113 30.6 113 37V68L118.7 69.2V71.4H106.1L105.2 66.8Q99.6 72.4 91 72.4Q79.2 72.4 79.2 58.7Q79.2 54.1 81 51.1Q82.8 48.1 86.7 46.5Q90.6 44.9 98 44.8L104.9 44.6V37.4Q104.9 32.7 103.1 30.4Q101.4 28.2 97.8 28.2Q92.9 28.2 88.9 30.5L87.2 36.2H84.5V26.2Q92.4 24.5 98.4 24.5ZM104.9 48 98.5 48.2Q91.9 48.4 89.6 50.7Q87.3 53 87.3 58.4Q87.3 67 94.3 67Q97.6 67 100 66.2Q102.4 65.5 104.9 64.3ZM136.4 72.4Q131.7 72.4 129.4 69.6Q127.1 66.8 127.1 61.8V29.6H121V27.4L127.1 25.5L132.1 15.1H135.2V25.5H145.7V29.6H135.2V60.9Q135.2 64.1 136.6 65.7Q138 67.3 140.4 67.3Q143.2 67.3 147.3 66.5V69.7Q145.6 70.8 142.3 71.6Q139.1 72.4 136.4 72.4ZM163.8 21.9Q163.8 27 163.4 29.2Q166.9 27.2 171.4 25.7Q175.9 24.3 179 24.3Q184.9 24.3 187.9 27.7Q191 31.2 191 37.8V68L196.5 69.2V71.4H176.8V69.2L182.9 68V38.4Q182.9 30 174.8 30Q170.2 30 163.8 31.4V68L170 69.2V71.4H149.9V69.2L155.7 68V5.4L148.8 4.2V2H163.8ZM198.6 98.2Q197.2 98.2 195.2 97.6Q193.2 97.1 192.6 96.6V96.2Q192.8 95.6 193.3 93.2Q193.8 90.9 194 89.8H195Q198.4 93.2 201.2 93.2Q203.8 93.2 205.5 89.3Q207.2 85.5 207.2 79.5L206.9 46.7Q206.9 33.6 207.6 20.3Q208 15.1 210.4 10.5Q212.8 5.9 216.7 2.9Q220.6 0 224 0Q225.2 0 227.4 0.5Q229.6 1 230.3 1.6V2L229.4 5.2L228.7 8.4H227.6Q224.2 5 221.4 5Q218.8 5 217.1 8.8Q215.4 12.6 215.4 18.7L215.6 45Q215.6 48.5 215.5 56.4Q215.3 64.3 214.8 78.1Q214.6 83.4 212.1 88Q209.6 92.6 205.8 95.4Q202.1 98.2 198.6 98.2ZM241.6 72.4Q236.9 72.4 234.5 69.6Q232.2 66.8 232.2 61.8V29.6H226.2V27.4L232.3 25.5L237.3 15.1H240.3V25.5H250.8V29.6H240.3V60.9Q240.3 64.1 241.8 65.7Q243.2 67.3 245.6 67.3Q248.4 67.3 252.4 66.5V69.7Q250.7 70.8 247.5 71.6Q244.3 72.4 241.6 72.4ZM285.4 24.3V36.7H283.3L280.5 31.3Q278.1 31.3 274.7 32Q271.4 32.6 268.9 33.7V68L276.8 69.2V71.4H255V69.2L260.8 68V28.9L255 27.7V25.5H268.4L268.8 31.2Q271.8 28.8 276.8 26.5Q281.8 24.3 284.7 24.3ZM301.6 58.3Q301.6 66.7 309.4 66.7Q315.5 66.7 320.8 65.2V28.9L313.8 27.7V25.5H328.8V68L334.6 69.2V71.4H321.2L320.8 67.7Q317.4 69.6 312.8 71Q308.3 72.4 305.2 72.4Q293.5 72.4 293.5 58.9V28.9L287.6 27.7V25.5H301.6ZM377.6 68.6Q375.2 70.4 371 71.4Q366.8 72.4 362.5 72.4Q340.1 72.4 340.1 48.1Q340.1 36.6 345.8 30.4Q351.5 24.3 362.1 24.3Q368.7 24.3 376.5 25.8V38.6H373.8L371.7 30.5Q367.7 28.2 362 28.2Q348.9 28.2 348.9 48.1Q348.9 58.4 352.9 62.9Q356.9 67.3 365.2 67.3Q372.4 67.3 377.6 65.7ZM397 72.4Q392.3 72.4 390 69.6Q387.7 66.8 387.7 61.8V29.6H381.7V27.4L387.8 25.5L392.7 15.1H395.8V25.5H406.3V29.6H395.8V60.9Q395.8 64.1 397.2 65.7Q398.7 67.3 401 67.3Q403.9 67.3 407.9 66.5V69.7Q406.2 70.8 403 71.6Q399.8 72.4 397 72.4Z"></path></svg></a><h2 class="page-title"><a href="../..">Instruments</a></h2></div><div class="spacer mobile-only"></div><div class="flex-component" style="flex-direction: row; flex-wrap: nowrap; gap: 1rem;"><div style="flex-grow: 1; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><div class="search"><button class="search-button"><svg role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19.9 19.7"><title>Search</title><g class="search-path" fill="none"><path stroke-linecap="square" d="M18.5 18.3l-5.4-5.4"></path><circle cx="8" cy="8" r="7"></circle></g></svg><p>Search</p></button><div class="search-container"><div class="search-space"><input autocomplete="off" class="search-bar" name="search" type="text" aria-label="Search for something" placeholder="Search for something"/><div class="search-layout" data-preview="true" data-sites="[]"></div></div></div></div></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="darkmode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="dayIcon" x="0px" y="0px" viewBox="0 0 35 35" style="enable-background:new 0 0 35 35" xml:space="preserve" aria-label="Dark mode"><title>Dark mode</title><path d="M6,17.5C6,16.672,5.328,16,4.5,16h-3C0.672,16,0,16.672,0,17.5    S0.672,19,1.5,19h3C5.328,19,6,18.328,6,17.5z M7.5,26c-0.414,0-0.789,0.168-1.061,0.439l-2,2C4.168,28.711,4,29.086,4,29.5    C4,30.328,4.671,31,5.5,31c0.414,0,0.789-0.168,1.06-0.44l2-2C8.832,28.289,9,27.914,9,27.5C9,26.672,8.329,26,7.5,26z M17.5,6    C18.329,6,19,5.328,19,4.5v-3C19,0.672,18.329,0,17.5,0S16,0.672,16,1.5v3C16,5.328,16.671,6,17.5,6z M27.5,9    c0.414,0,0.789-0.168,1.06-0.439l2-2C30.832,6.289,31,5.914,31,5.5C31,4.672,30.329,4,29.5,4c-0.414,0-0.789,0.168-1.061,0.44    l-2,2C26.168,6.711,26,7.086,26,7.5C26,8.328,26.671,9,27.5,9z M6.439,8.561C6.711,8.832,7.086,9,7.5,9C8.328,9,9,8.328,9,7.5    c0-0.414-0.168-0.789-0.439-1.061l-2-2C6.289,4.168,5.914,4,5.5,4C4.672,4,4,4.672,4,5.5c0,0.414,0.168,0.789,0.439,1.06    L6.439,8.561z M33.5,16h-3c-0.828,0-1.5,0.672-1.5,1.5s0.672,1.5,1.5,1.5h3c0.828,0,1.5-0.672,1.5-1.5S34.328,16,33.5,16z     M28.561,26.439C28.289,26.168,27.914,26,27.5,26c-0.828,0-1.5,0.672-1.5,1.5c0,0.414,0.168,0.789,0.439,1.06l2,2    C28.711,30.832,29.086,31,29.5,31c0.828,0,1.5-0.672,1.5-1.5c0-0.414-0.168-0.789-0.439-1.061L28.561,26.439z M17.5,29    c-0.829,0-1.5,0.672-1.5,1.5v3c0,0.828,0.671,1.5,1.5,1.5s1.5-0.672,1.5-1.5v-3C19,29.672,18.329,29,17.5,29z M17.5,7    C11.71,7,7,11.71,7,17.5S11.71,28,17.5,28S28,23.29,28,17.5S23.29,7,17.5,7z M17.5,25c-4.136,0-7.5-3.364-7.5-7.5    c0-4.136,3.364-7.5,7.5-7.5c4.136,0,7.5,3.364,7.5,7.5C25,21.636,21.636,25,17.5,25z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="nightIcon" x="0px" y="0px" viewBox="0 0 100 100" style="enable-background:new 0 0 100 100" xml:space="preserve" aria-label="Light mode"><title>Light mode</title><path d="M96.76,66.458c-0.853-0.852-2.15-1.064-3.23-0.534c-6.063,2.991-12.858,4.571-19.655,4.571  C62.022,70.495,50.88,65.88,42.5,57.5C29.043,44.043,25.658,23.536,34.076,6.47c0.532-1.08,0.318-2.379-0.534-3.23  c-0.851-0.852-2.15-1.064-3.23-0.534c-4.918,2.427-9.375,5.619-13.246,9.491c-9.447,9.447-14.65,22.008-14.65,35.369  c0,13.36,5.203,25.921,14.65,35.368s22.008,14.65,35.368,14.65c13.361,0,25.921-5.203,35.369-14.65  c3.872-3.871,7.064-8.328,9.491-13.246C97.826,68.608,97.611,67.309,96.76,66.458z"></path></svg></button></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="readermode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="readerIcon" fill="currentColor" stroke="currentColor" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round" width="64px" height="64px" viewBox="0 0 24 24" aria-label="Reader mode"><title>Reader mode</title><g transform="translate(-1.8, -1.8) scale(1.15, 1.2)"><path d="M8.9891247,2.5 C10.1384702,2.5 11.2209868,2.96705384 12.0049645,3.76669482 C12.7883914,2.96705384 13.8709081,2.5 15.0202536,2.5 L18.7549359,2.5 C19.1691495,2.5 19.5049359,2.83578644 19.5049359,3.25 L19.5046891,4.004 L21.2546891,4.00457396 C21.6343849,4.00457396 21.9481801,4.28672784 21.9978425,4.6528034 L22.0046891,4.75457396 L22.0046891,20.25 C22.0046891,20.6296958 21.7225353,20.943491 21.3564597,20.9931534 L21.2546891,21 L2.75468914,21 C2.37499337,21 2.06119817,20.7178461 2.01153575,20.3517706 L2.00468914,20.25 L2.00468914,4.75457396 C2.00468914,4.37487819 2.28684302,4.061083 2.65291858,4.01142057 L2.75468914,4.00457396 L4.50368914,4.004 L4.50444233,3.25 C4.50444233,2.87030423 4.78659621,2.55650904 5.15267177,2.50684662 L5.25444233,2.5 L8.9891247,2.5 Z M4.50368914,5.504 L3.50468914,5.504 L3.50468914,19.5 L10.9478955,19.4998273 C10.4513189,18.9207296 9.73864328,18.5588115 8.96709342,18.5065584 L8.77307039,18.5 L5.25444233,18.5 C4.87474657,18.5 4.56095137,18.2178461 4.51128895,17.8517706 L4.50444233,17.75 L4.50368914,5.504 Z M19.5049359,17.75 C19.5049359,18.1642136 19.1691495,18.5 18.7549359,18.5 L15.2363079,18.5 C14.3910149,18.5 13.5994408,18.8724714 13.0614828,19.4998273 L20.5046891,19.5 L20.5046891,5.504 L19.5046891,5.504 L19.5049359,17.75 Z M18.0059359,3.999 L15.0202536,4 L14.8259077,4.00692283 C13.9889509,4.06666544 13.2254227,4.50975805 12.7549359,5.212 L12.7549359,17.777 L12.7782651,17.7601316 C13.4923805,17.2719483 14.3447024,17 15.2363079,17 L18.0059359,16.999 L18.0056891,4.798 L18.0033792,4.75457396 L18.0056891,4.71 L18.0059359,3.999 Z M8.9891247,4 L6.00368914,3.999 L6.00599909,4.75457396 L6.00599909,4.75457396 L6.00368914,4.783 L6.00368914,16.999 L8.77307039,17 C9.57551536,17 10.3461406,17.2202781 11.0128313,17.6202194 L11.2536891,17.776 L11.2536891,5.211 C10.8200889,4.56369974 10.1361548,4.13636104 9.37521067,4.02745763 L9.18347055,4.00692283 L8.9891247,4 Z"></path></g></svg></button></div></div><div class="explorer" data-behavior="link" data-collapsed="collapsed" data-savestate="true" data-data-fns="{&quot;order&quot;:[&quot;filter&quot;,&quot;map&quot;,&quot;sort&quot;],&quot;sortFn&quot;:&quot;(a,b)=>!a.isFolder&amp;&amp;!b.isFolder||a.isFolder&amp;&amp;b.isFolder?a.displayName.localeCompare(b.displayName,void 0,{numeric:!0,sensitivity:\&quot;base\&quot;}):!a.isFolder&amp;&amp;b.isFolder?1:-1&quot;,&quot;filterFn&quot;:&quot;node=>node.slugSegment!==\&quot;tags\&quot;&quot;,&quot;mapFn&quot;:&quot;node=>node&quot;}"><button type="button" class="explorer-toggle mobile-explorer hide-until-loaded" data-mobile="true" aria-controls="explorer-66"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-menu"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></button><button type="button" class="title-button explorer-toggle desktop-explorer" data-mobile="false" aria-expanded="true"><h2>Explorer</h2><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><div id="explorer-66" class="explorer-content" aria-expanded="false" role="group"><ul class="explorer-ul overflow" id="list-0"><li class="overflow-end"></li></ul></div><template id="template-file"><li><a href="#"></a></li></template><template id="template-folder"><li><div class="folder-container"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="folder-icon"><polyline points="6 9 12 15 18 9"></polyline></svg><div><button class="folder-button"><span class="folder-title"></span></button></div></div><div class="folder-outer"><ul class="content"></ul></div></li></template></div></div><div class="center"><div class="page-header"><div class="popover-hint"><nav class="breadcrumb-container" aria-label="breadcrumbs"><div class="breadcrumb-element"><a href="../../">Home</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../../backlog/">backlog</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../../backlog/piano/">piano</a><p> ❯ </p></div><div class="breadcrumb-element"><a href>T 024 — Multithreading across keys</a></div></nav><h1 class="article-title">T-024 — Multithreading across keys</h1><p show-comma="true" class="content-meta"><time datetime="2026-12-11T09:37:25.000Z">Dec 11, 2026</time><span>11 min read</span></p></div></div><article class="popover-hint"><h1 id="t-024--multithreading-across-keys">T-024 — Multithreading across keys<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#t-024--multithreading-across-keys" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h1>
+<p><strong>Status:</strong> done (2026-12-11) · <strong>Area:</strong> rust, piano · <strong>Depends on:</strong> T-011, T-008 (and builds on T-016, T-056, T-067, T-029)</p>
+<p><strong>Read for that:</strong> <a href="../../piano/piano-13-real-time-implementation" class="internal alias" data-slug="piano/piano-13-real-time-implementation">Piano 13</a> (<em>Threads</em>), <a href="../../piano/piano-14-computational-cost" class="internal alias" data-slug="piano/piano-14-computational-cost">Piano 14</a>, <a href="../../backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings" class="internal alias" data-slug="backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings">T-011</a> (§4), <a href="../../t-055-profiling-on-the-raspberry-pi-3" class="internal alias" data-slug="t-055-profiling-on-the-raspberry-pi-3">T-055</a>, <a href="../../backlog/piano/backlog-piano" class="internal alias" data-slug="backlog/piano/backlog-piano">Piano backlog</a>, <a href="../../backlog/piano/piano-notes" class="internal alias" data-slug="backlog/piano/piano-notes">Piano notes</a>.</p>
+<p><strong>Why:</strong> <a href="../../backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings" class="internal alias" data-slug="backlog/piano/t-011-spike-cpu-benchmark-of-the-modal-strings">T-011</a> §4 and <a href="../../t-055-profiling-on-the-raspberry-pi-3" class="internal alias" data-slug="t-055-profiling-on-the-raspberry-pi-3">T-055</a> showed that while a desktop core runs <code>measured-modal</code> at Ultra with room to spare (6–8 % of one core), the <strong>Raspberry Pi 3</strong> cannot run Ultra (or even a 40-key attack block on the committed model: warm block 0 = 177–199 % of the 1.333 ms budget) on a single core. On four threads Ultra’s bare-bank peak drops from 1.43 to 0.40 cores. In addition, the coupled <code>physical</code> core takes ~25 % of one desktop core at Ultra and benefits from multi-core execution in standalone / CLI / Pi use.</p>
+<h2 id="what">What<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#what" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<ol>
+<li><strong>Framework-free parallel execution module (<code>crates/dsp/src/piano/parallel.rs</code>, zero CLAP dependency — ADR-0002, <code>#![deny(unsafe_code)]</code>):</strong>
+<ul>
+<li><code>MAX_THREADS: usize = 8</code> and <code>DEFAULT_MIN_WORK_PER_TASK: usize = 384</code>.</li>
+<li><code>ExternalPoolHandle</code>: safe, zero-allocation, lock-free-dispatch bridge for external host thread pools (such as CLAP’s <code>thread-pool</code> extension). Exposes <code>ExternalPoolHandle::new(max_tasks: usize) -> Arc&lt;Self></code>, <code>exec(&amp;self, task_index: usize)</code>, and <code>max_tasks(&amp;self) -> usize</code>.</li>
+<li><code>RealTimePool</code>: dedicated real-time worker pool for standalone / CLI / Raspberry Pi use (when there is no CLAP host). <code>RealTimePool::new(threads: usize) -> std::io::Result&lt;Self></code> spawns <code>threads - 1</code> named worker threads (<code>piano-worker-1</code> …); the calling audio thread runs task <code>0</code> (<code>threads &lt;= 1</code> spawns 0 threads). Uses hybrid spin-then-park (~2 ms spin window so active audio blocks wake in &lt; 1 µs with zero futex syscalls, then parks to 0 % CPU when idle so the Pi does not heat up or throttle) and joins cleanly on <code>Drop</code>. Every worker thread guards execution with <code>DenormalGuard::new()</code> (FTZ/DAZ).</li>
+<li><code>PianoEngine</code> API:
+<ul>
+<li><code>set_threads(&amp;mut self, threads: usize) -> std::io::Result&lt;()></code> (default <code>1</code>, single-threaded; off the audio thread) and <code>threads(&amp;self) -> usize</code>.</li>
+<li><code>set_parallel_min_work(&amp;mut self, min_work: usize)</code> (for tuning/testing).</li>
+<li><code>render_segment_with_external(&amp;mut self, left: &amp;mut [f32], right: &amp;mut [f32], handle: &amp;ExternalPoolHandle, dispatch: impl FnMut(usize) -> bool)</code>: renders through an external task executor (falling back cleanly to inline execution if <code>dispatch</code> returns <code>false</code> or leaves any task unfinished).</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><strong><code>measured-modal</code> per-chunk key &amp; bridge partitioning (<code>crates/dsp/src/piano/engine.rs</code>, <code>resonator.rs</code>):</strong>
+<ul>
+<li>Split per-key <code>rest</code> resonator state (<code>KeyRestState</code>: <code>zr, zi, ur, ui, br, bi</code>) and the compact sympathetic prefix state (<code>SympState</code>, <code>0..symp_total</code>) into an <code>Arc&lt;MeasuredState></code> accessed via strictly uncontended <code>try_lock()</code> (never blocking <code>lock()</code>, zero <code>unsafe</code>). Hold the active <code>CoeffSet</code> in <code>Arc&lt;CoeffSet></code> so active <code>TaskSlot</code>s borrow it via <code>Arc::clone</code> and release it while <code>PianoEngine</code> still holds refcount ≥ 1 (zero audio-thread allocation or deallocation; retired sets still drop on the background worker via <code>rtrb</code>).</li>
+<li>In <code>render_mode_group</code>, form independent work units for each active key’s <code>rest</code> span (attack weighted 2×, sustain 1×), uncoupled <code>prefix</code> spans when <code>!bridge_on</code>, and — when <code>bridge_on</code> — the sympathetic <code>Bridge</code> over <code>0..symp_total</code> as one unit (weighted 2×).</li>
+<li>Partition units across <code>task_count = (total_work / min_work_per_task).clamp(1, max_tasks).min(num_units)</code> using zero-alloc stack greedy Largest-Processing-Time-first (LPT) bin packing. When <code>task_count &lt;= 1</code>, execute the direct single-threaded path (bit-identical to pre-T-024).</li>
+<li>Each task accumulates into its own preallocated <code>[f32; MAX_BLOCK]</code> stereo scratch buffers (cache-line padded against false sharing); after all tasks finish, the audio thread sums <code>0..task_count</code> in fixed task order for <strong>100 % deterministic output</strong> across thread schedules.</li>
+<li>All tasks are mutually independent (zero inter-task barriers), so any CLAP host (sequential, 2 threads, 4 threads, or partial/denied <code>request_exec</code>) is guaranteed deadlock-free.</li>
+</ul>
+</li>
+<li><strong><code>physical</code> core parallelization on <code>RealTimePool</code> (<code>crates/dsp/src/piano/physical/engine.rs</code>):</strong>
+<ul>
+<li>Under CLAP <code>HostThreadPool</code>, <code>PhysicalEngine</code> runs on the calling thread (inter-task barriers are forbidden in CLAP <code>thread-pool</code> and delaying the bridge would break unconditional passivity).</li>
+<li>Under <code>RealTimePool</code> (dedicated guaranteed-live threads), when <code>threads >= 2</code> and active string modes ≥ <code>min_work_physical</code> (default <code>max(min_work * 4, 2048)</code>, or <code>min_work * 4</code> when tuned; scaled up for segments under 64 samples), <code>PhysicalEngine</code> runs a <strong>fused 1-barrier-per-sample</strong> loop across LPT-balanced key partitions:
+<ul>
+<li>Per-key string arrays (<code>u, p, delta, g, gdisp, c_g, a_blend, b_blend, c_gamma_blend</code>) live in per-key slots accessed via uncontended <code>try_lock()</code> (zero <code>unsafe</code>).</li>
+<li>Before sample 0: all <code>W</code> threads compute <code>free_force_simd</code> for sample 0 in parallel.</li>
+<li>Per sample <code>t in 0..n</code>: the audio thread sums the <code>W</code> partial <code>ffree</code> values in fixed order <code>0..W</code>, computes <code>vfree</code>, runs the hammer Gauss-Seidel sweeps over keys in contact, computes <code>big_f</code> and <code>vbridge</code>, updates hammer kinematics and <code>live</code> flags, then releases all <code>W</code> threads to execute <code>advance_strings(t)</code> fused with <code>free_force_simd(t + 1)</code> (when <code>t + 1 &lt; n</code>) while <code>(u, p)</code> stay hot in L1/L2 cache. After the barrier, the audio thread steps <code>phantom</code> (on freshly advanced <code>u</code>, untouched by <code>free_force(t + 1)</code>) and <code>coupled_board</code>. After sample <code>n - 1</code>, <code>ff_board_block_simd</code> runs once per chunk.</li>
+<li>Adaptive spin-then-yield barrier (spins briefly for &lt; 1 µs latency on dedicated cores, then yields under OS oversubscription so 2-core CI never livelocks).</li>
+<li>Exact unconditional passivity preserved (zero artificial bridge delay).</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><strong>CLAP <code>thread-pool</code> extension (<code>Cargo.toml</code>, <code>crates/piano/src/{lib,audio}.rs</code>):</strong>
+<ul>
+<li>Enable <code>&quot;thread-pool&quot;</code> in <code>clack-extensions</code> workspace features.</li>
+<li>Register <code>PluginThreadPool</code> in <code>PianoPlugin::declare_extensions</code> and implement <code>PluginThreadPoolImpl for PianoShared</code> (<code>exec(&amp;self, task_index: u32)</code>).</li>
+<li>In <code>PianoAudioProcessor::activate</code>, query <code>host.get_extension::&lt;HostThreadPool>()</code> and size <code>ExternalPoolHandle</code> to <code>available_parallelism().clamp(1, MAX_THREADS)</code> (overridable in tests via thread-local <code>testing::set_thread_pool_max_tasks</code>).</li>
+<li>In <code>PianoAudioProcessor::process</code>, render stereo and mono blocks through <code>render_segment_with_external</code> whenever the host provides <code>HostThreadPool</code>; fall back silently to single-threaded if absent or denied.</li>
+<li>Defensive handling of buggy hosts: ignore out-of-range, inactive, or duplicate <code>exec(task_index)</code> calls; after <code>request_exec</code> returns, finish any un-executed task inline so every task runs <strong>exact once</strong>.</li>
+<li>No new CLAP parameters, state sections, presets, or GUI changes.</li>
+</ul>
+</li>
+<li><strong>Benchmark update (<code>crates/dsp/examples/pi_passage.rs</code>):</strong>
+<ul>
+<li>Add optional CLI flags (<code>--threads N</code>, <code>--physical</code>, <code>--sweep</code>) to compare 1, 2, and 4 threads on the dense 40-key pedalled passage (mean RTF and slowest attack block 0) and 10-note chord attack, while keeping default invocation backward-compatible.</li>
+</ul>
+</li>
+</ol>
+<h2 id="decisions">Decisions<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#decisions" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th></th><th>Question</th><th>Decision</th><th>Rationale</th></tr></thead><tbody><tr><td><strong>D1</strong></td><td>Safe Rust (<code>#![deny(unsafe_code)]</code>) without audio-thread locks</td><td><strong>Per-key state in <code>Arc</code> slots + strictly uncontended <code>try_lock()</code> + <code>Arc&lt;CoeffSet></code> retained at refcount ≥ 1</strong></td><td>Zero <code>unsafe</code>, zero new dependencies, zero blocking syscalls (uncontended <code>try_lock</code> is one atomic op), zero audio-thread heap alloc/free.</td></tr><tr><td><strong>D2</strong></td><td>Key partitioning strategy</td><td><strong>Dynamic per-chunk LPT over active keys (plus bridge unit) with fixed-order reduction</strong></td><td>Balances arbitrary chords (including bass-heavy clusters) cleanly; 100 % deterministic output regardless of OS scheduling; single-threaded path untouched below threshold.</td></tr><tr><td><strong>D3</strong></td><td>Plugin vs standalone concurrency</td><td><strong>CLAP <code>thread-pool</code> extension in <code>crates/piano</code> (no plugin audio workers); <code>RealTimePool</code> in <code>crates/dsp</code> for standalone/CLI</strong></td><td>Follows CLAP threading rules (never fight the DAW’s worker pool) while giving T-026 standalone and Raspberry Pi 3 dedicated hybrid spin-then-park RT threads.</td></tr><tr><td><strong>D4</strong></td><td><code>PhysicalEngine</code> parallelization</td><td><strong>Fused 1-barrier-per-sample on <code>RealTimePool</code> only; single-threaded under CLAP <code>thread-pool</code></strong></td><td>CLAP forbids inter-task barriers (hosts may run tasks sequentially); delaying the bridge would violate unconditional passivity. Fusing <code>advance(t)</code> + <code>free_force(t+1)</code> halves barriers and memory traffic on <code>RealTimePool</code> while preserving exact passivity.</td></tr><tr><td><strong>D5</strong></td><td>Worker idle policy &amp; CI safety</td><td><strong>Hybrid spin-then-park (~2 ms spin window) + spin-then-yield intra-block barrier</strong></td><td>&lt; 1 µs wake-up during playback, 0 % idle CPU (no Pi thermal throttling), and zero livelock on oversubscribed CI runners.</td></tr><tr><td><strong>D6</strong></td><td>Host misbehaviour &amp; FTZ/DAZ</td><td><strong>Atomic claim + <code>done</code> fallback inline execution; <code>DenormalGuard</code> inside every <code>exec</code> and worker task</strong></td><td>Every task runs exact once even if a host denies, duplicates, or skips <code>exec</code>; denormals are flushed on every host worker thread.</td></tr><tr><td><strong>D7</strong></td><td>Parameters / GUI</td><td><strong>None</strong></td><td>In CLAP the host controls threading; standalone configures <code>PianoEngine::set_threads(n)</code>.</td></tr></tbody></table></div>
+<h2 id="done-when">Done when<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#done-when" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<p>Tests first.</p>
+<ul>
+<li><strong>Spec-driven DSP tests</strong> (<code>crates/dsp/tests/parallel_spec.rs</code> + <code>crates/dsp/tests/parallel_no_alloc.rs</code>):
+<ul>
+<li><strong>Equivalence (<code>measured-modal</code>)</strong>: 1 vs 2 vs 4 vs 8 threads (both <code>RealTimePool</code> and <code>ExternalPoolHandle</code> with parallel &amp; sequential &amp; reverse-order &amp; partial-skip &amp; denied executors) match single-threaded output within <code>1e-5</code> across: 40-key dense pedalled passage (including hammer-contact attack blocks!), 10-note chord, half-pedalling, sostenuto, una corda, sympathetic resonance (both full-rate and ¼-rate), mechanical noises, arbitrary block sizes (1, 7, 13, 64, 513), and Quality levels (<code>Ultra</code>, <code>High</code>, <code>Medium</code>, <code>Low</code>).</li>
+<li><strong>Determinism</strong>: repeated runs with 4 threads produce bit-identical output for both <code>measured-modal</code> and <code>physical</code>.</li>
+<li><strong>Equivalence &amp; passivity (<code>physical</code>)</strong>: 1 vs 2 vs 4 threads on <code>RealTimePool</code> match single-threaded output within <code>1e-5</code> across dense chords, hammer contact, half-pedal, sympathetic resonance, and bass phantom partials; energy after strike release stays monotonically non-increasing (exact passivity preserved) and finite.</li>
+<li><strong>Live coefficient swaps &amp; layout fades under multithreading</strong>: tuning/quality/rate-cap swaps (including T-016 D6 fade-out) with 4 threads produce finite, click-free output.</li>
+<li><strong>Load balancing</strong>: LPT partitioner balances a bass-heavy 10-key chord and a 40-key passage across <code>N</code> slots without empty slots when <code>units >= N</code>.</li>
+<li><strong>Host edge cases</strong>: <code>ExternalPoolHandle::exec</code> ignores out-of-range indices, calls when idle, and duplicate calls for the same index; partial execution and denied <code>dispatch</code> still produce exact output via inline fallback.</li>
+<li><strong>Lifecycle</strong>: <code>set_threads(4) -> render -> set_threads(1) -> render -> set_threads(4) -> drop</code> cleans up all worker threads with no leaks, panics, or hangs; <code>Clone</code> produces an independent working engine.</li>
+<li><strong>Zero audio-thread &amp; worker-thread allocation</strong>: dedicated <code>parallel_no_alloc</code> test binary with <code>assert_no_alloc</code> proves zero heap allocations/frees on both audio thread and worker threads across <code>measured-modal</code> (RealTimePool + ExternalPoolHandle) and <code>physical</code> (RealTimePool), including live swaps and quality changes.</li>
+</ul>
+</li>
+<li><strong>Spec-driven plugin tests</strong> (<code>crates/piano/tests/thread_pool_spec.rs</code> + <code>no_alloc.rs</code>):
+<ul>
+<li><code>PluginThreadPool</code> extension is advertised by the plugin.</li>
+<li>Host providing <code>HostThreadPool</code> (multi-threaded pool, sequential pool, reverse-order pool, partial-skip pool, and denying pool returning <code>Err</code>) renders identical audio (within <code>1e-5</code> of a host without <code>HostThreadPool</code>) across chords, pedalled passages, mono &amp; stereo outputs, and <code>activate -> process -> deactivate -> activate -> process</code> cycles.</li>
+<li>Calling <code>PluginThreadPool::exec</code> while inactive or with out-of-range indices is a safe no-op.</li>
+<li><code>no_alloc</code> runs with a <code>HostThreadPool</code>-enabled test host, asserting zero allocations on both the audio thread and worker threads.</li>
+</ul>
+</li>
+<li><strong>Release CPU benchmark</strong>: <code>pi_passage --sweep</code> on desktop comparing 1 vs 2 vs 4 threads on <code>measured-modal</code> and <code>physical</code> (dense 40-key passage RTF, slowest block 0, 10-note chord attack), with Pi 3 run command recorded.</li>
+<li><strong>Gates</strong>: <code>cargo fmt --check</code>, <code>cargo clippy --all-targets -- -D warnings</code>, <code>cargo nextest run</code>, <code>cargo test -p instruments-piano</code>, <code>julia --project=training -e 'using Pkg; Pkg.test()'</code>, and <code>cargo xtask bundle piano --release</code> + <code>clap-validator validate</code> all pass.</li>
+</ul>
+<h2 id="result-2026-12-11">Result (2026-12-11)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#result-2026-12-11" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<p>Built as specified by Codex from D1–D7 (not yet confirmed by the maintainer); Claude wrote the specification tests and finished the task after the first orchestrating session ran out of quota. Code: <code>parallel.rs</code> (pools, LPT partition), <code>measured_tasks.rs</code>, <code>physical/tasks.rs</code>. One change against the design: the workers also compute the phantoms’ string slope, because reading every bass key’s <code>u</code> back from the workers’ caches each sample made two threads slower than one.</p>
+<p><strong>Benchmark</strong> (Ryzen 7 7800X3D, 8 cores, governor <code>powersave</code>, release, 64-sample blocks, <code>pi_passage --sweep</code>; 40 keys, pedal down):</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>Core</th><th>Threads</th><th>RTF</th><th>ns per resonator-sample</th><th>Warm block 0 (µs)</th><th>10-note chord attack (µs)</th></tr></thead><tbody><tr><td><code>measured-modal</code></td><td>1</td><td>0.045</td><td>0.267</td><td>374.7</td><td>300.2</td></tr><tr><td></td><td>2</td><td>0.041</td><td>0.241</td><td>333.4</td><td>301.1</td></tr><tr><td></td><td>4</td><td>0.030</td><td>0.177</td><td>297.9</td><td>294.5</td></tr><tr><td><code>physical</code></td><td>1</td><td>0.292</td><td>0.606</td><td>1632.0</td><td>900.3</td></tr><tr><td></td><td>2</td><td>0.234</td><td>0.486</td><td>1266.7</td><td>750.8</td></tr><tr><td></td><td>4</td><td>0.163</td><td>0.340</td><td>1156.0</td><td>669.0</td></tr></tbody></table></div>
+<ul>
+<li>Four threads: 1.5× (measured), 1.8× (physical). <strong>The attack block gains only 1.26× / 1.4×</strong>: part of the chunk stays on the audio thread (the noise bank, the phantoms, the soundboard). Which part dominates was not profiled.</li>
+<li><strong>The Pi is not measured.</strong> Whether this is enough for Ultra there is open: <code>cargo build --release -p instruments-dsp --example pi_passage</code>, then <code>scripts/pi-clock-log.sh LOG target/release/examples/pi_passage --sweep</code> (no <code>taskset</code>: the workers inherit the mask).</li>
+<li><strong>For T-026:</strong> worker threads run at the priority of the thread that calls <code>set_threads</code>. If the audio thread is later raised to <code>SCHED_FIFO</code> and the workers are not, they can be preempted while it waits for them (review 1, 6; not reproduced).</li>
+</ul>
+<p><strong>Gates:</strong> 677 nextest, <code>cargo test -p instruments-piano</code>, 14,368 Julia, clippy, fmt, bundle and clap-validator (38 passed, 6 skipped). No GUI code changed.</p>
+<h2 id="review-triage">Review triage<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#review-triage" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<h3 id="review-1--claude-opus-read-only">Review 1 — Claude Opus (read-only)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#review-1--claude-opus-read-only" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>#</th><th>Point</th><th>Right?</th><th>Done</th></tr></thead><tbody><tr><td>1</td><td>A key without active modes keeps a stale task index: lost buffers, panic</td><td>yes (test failed)</td><td><code>partition</code> clears the indices; regression test</td></tr><tr><td>2</td><td>Physical core dispatched to the CLAP host, against D4</td><td>yes (test failed)</td><td>Dedicated pool only; the three tests that encoded the dispatch corrected</td></tr><tr><td>3</td><td>A panicking task hangs the engine</td><td>dedicated pool: yes (test hung); external pool: no hang</td><td>Worker catches and reports on the audio thread. After a task panic the external handle runs everything inline, recorded</td></tr><tr><td>4</td><td>Threshold ignores segment length</td><td>yes (measured up to 2× slower at 1-sample segments)</td><td><code>chunk_min_work</code></td></tr><tr><td>5</td><td>Every event discards the workers’ state</td><td>yes by reading; no measurable cost</td><td>Collected only where <code>ModeState</code> is touched</td></tr><tr><td>6</td><td>Priority inversion under <code>SCHED_FIFO</code></td><td>not reproduced</td><td>Hint for T-026 above</td></tr><tr><td>7</td><td>Physical threshold 1536, not 2048</td><td>yes</td><td>Fixed</td></tr><tr><td>8</td><td><code>pi_passage</code> changed its default metric</td><td>yes</td><td>Restored, comparable with T-055</td></tr><tr><td>9</td><td>Coverage gaps</td><td>yes</td><td>Tests for 1 and 3; the passivity test still measures level, not energy</td></tr></tbody></table></div>
+<h3 id="review-2--glm-53-stopped-at-its-turn-limit">Review 2 — GLM-5.3 (stopped at its turn limit)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#review-2--glm-53-stopped-at-its-turn-limit" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>#</th><th>Point</th><th>Right?</th><th>Done</th></tr></thead><tbody><tr><td>F0</td><td><code>thread_pool_no_alloc</code> aborts under <code>cargo test</code>: clack-host logs the refusal, libtest’s capture allocates</td><td>yes</td><td>The <code>Deny</code> host left that test; refusals stay covered by <code>thread_pool_spec</code> and <code>parallel_spec</code></td></tr><tr><td>F1, F2</td><td>As review 1, 3 and 7</td><td>yes</td><td>As above</td></tr><tr><td>F3, F4</td><td>Generation wrap after 2⁶⁴ batches; buffers lost after a panic</td><td>negligible</td><td>Recorded</td></tr></tbody></table></div>
+<h3 id="found-while-finishing-missed-by-both">Found while finishing, missed by both<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#found-while-finishing-missed-by-both" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p><strong>The physical core on one thread was 2.6× slower than <code>main</code></strong> (RTF 0.94 against 0.36): the free-force loop had moved into a closure, which is compiled without the dispatched SIMD target (the rule at the top of <code>kernel.rs</code>). Fixed. No test guards it; compare <code>pi_passage --physical</code> with <code>main</code> after touching <code>StepChunk</code>.</p>
+<h3 id="review-of-the-fixes--codex">Review of the fixes — Codex<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#review-of-the-fixes--codex" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<p>Five points, no change to the shipped behaviour: the external pool’s inline fallback after a panic (recorded above), a panic payload whose own <code>Drop</code> panics, pedal breath collecting state it may not need, the restored <code>pi_passage</code> metric (kept for T-055), and the <code>Deny</code> host missing from the allocation test (accepted).</p></article><hr/><div class="page-footer"></div></div><div class="right sidebar"><div class="graph"><h3>Graph View</h3><div class="graph-outer"><div class="graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:1,&quot;scale&quot;:1.1,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.3,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:false,&quot;enableRadial&quot;:false}"></div><button class="global-graph-icon" aria-label="Global Graph"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 55 55" fill="currentColor" xml:space="preserve"><path d="M49,0c-3.309,0-6,2.691-6,6c0,1.035,0.263,2.009,0.726,2.86l-9.829,9.829C32.542,17.634,30.846,17,29,17
+                s-3.542,0.634-4.898,1.688l-7.669-7.669C16.785,10.424,17,9.74,17,9c0-2.206-1.794-4-4-4S9,6.794,9,9s1.794,4,4,4
+                c0.74,0,1.424-0.215,2.019-0.567l7.669,7.669C21.634,21.458,21,23.154,21,25s0.634,3.542,1.688,4.897L10.024,42.562
+                C8.958,41.595,7.549,41,6,41c-3.309,0-6,2.691-6,6s2.691,6,6,6s6-2.691,6-6c0-1.035-0.263-2.009-0.726-2.86l12.829-12.829
+                c1.106,0.86,2.44,1.436,3.898,1.619v10.16c-2.833,0.478-5,2.942-5,5.91c0,3.309,2.691,6,6,6s6-2.691,6-6c0-2.967-2.167-5.431-5-5.91
+                v-10.16c1.458-0.183,2.792-0.759,3.898-1.619l7.669,7.669C41.215,39.576,41,40.26,41,41c0,2.206,1.794,4,4,4s4-1.794,4-4
+                s-1.794-4-4-4c-0.74,0-1.424,0.215-2.019,0.567l-7.669-7.669C36.366,28.542,37,26.846,37,25s-0.634-3.542-1.688-4.897l9.665-9.665
+                C46.042,11.405,47.451,12,49,12c3.309,0,6-2.691,6-6S52.309,0,49,0z M11,9c0-1.103,0.897-2,2-2s2,0.897,2,2s-0.897,2-2,2
+                S11,10.103,11,9z M6,51c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S8.206,51,6,51z M33,49c0,2.206-1.794,4-4,4s-4-1.794-4-4
+                s1.794-4,4-4S33,46.794,33,49z M29,31c-3.309,0-6-2.691-6-6s2.691-6,6-6s6,2.691,6,6S32.309,31,29,31z M47,41c0,1.103-0.897,2-2,2
+                s-2-0.897-2-2s0.897-2,2-2S47,39.897,47,41z M49,10c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S51.206,10,49,10z"></path></svg></button></div><div class="global-graph-outer"><div class="global-graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:-1,&quot;scale&quot;:0.9,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.2,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:true,&quot;enableRadial&quot;:true}"></div></div></div><div class="toc desktop-only"><button type="button" class="toc-header" aria-controls="toc-40" aria-expanded="true"><h3>Table of Contents</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><ul id="list-1" class="toc-content overflow"><li class="depth-0"><a href="#t-024--multithreading-across-keys" data-for="t-024--multithreading-across-keys">T-024 — Multithreading across keys</a></li><li class="depth-1"><a href="#what" data-for="what">What</a></li><li class="depth-1"><a href="#decisions" data-for="decisions">Decisions</a></li><li class="depth-1"><a href="#done-when" data-for="done-when">Done when</a></li><li class="depth-1"><a href="#result-2026-12-11" data-for="result-2026-12-11">Result (2026-12-11)</a></li><li class="depth-1"><a href="#review-triage" data-for="review-triage">Review triage</a></li><li class="depth-2"><a href="#review-1--claude-opus-read-only" data-for="review-1--claude-opus-read-only">Review 1 — Claude Opus (read-only)</a></li><li class="depth-2"><a href="#review-2--glm-53-stopped-at-its-turn-limit" data-for="review-2--glm-53-stopped-at-its-turn-limit">Review 2 — GLM-5.3 (stopped at its turn limit)</a></li><li class="depth-2"><a href="#found-while-finishing-missed-by-both" data-for="found-while-finishing-missed-by-both">Found while finishing, missed by both</a></li><li class="depth-2"><a href="#review-of-the-fixes--codex" data-for="review-of-the-fixes--codex">Review of the fixes — Codex</a></li><li class="overflow-end"></li></ul></div><div class="backlinks"><h3>Backlinks</h3><ul id="list-2" class="overflow"><li><a href="../../backlog/core-engine/t-026-standalone-app" class="internal">T-026 — Standalone app: the piano from a MIDI keyboard to the audio output, without a DAW</a></li><li><a href="../../backlog/done" class="internal">Done — finished tasks</a></li><li><a href="../../electric-piano/electric-piano-13-real-time-implementation" class="internal">Electric piano 13 — Real-time implementation: piano key states with a pickup each</a></li><li><a href="../../piano/piano-13-real-time-implementation" class="internal">Piano 13 — Real-time implementation: from equations to a CLAP plugin</a></li><li><a href="../../pipe-organ/pipe-organ-13-real-time-implementation" class="internal">Pipe organ 13 — Real-time implementation: from self-oscillating pipes to a CLAP plugin</a></li><li class="overflow-end"></li></ul></div></div><footer class><p>Created with <a href="https://quartz.jzhao.xyz/">Quartz v4.5.2</a> © 2026</p><ul><li><a href="https://github.com/DanielBoigk/Instruments">GitHub</a></li></ul></footer></div></div></body><script type="application/javascript" data-persist="true">document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".obsidian-tabs .tab-button"); if (!btn) return;
+  const root = btn.closest(".obsidian-tabs"); const id = btn.dataset.tab;
+  root.querySelectorAll(":scope > .tab-nav > .tab-button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  root.querySelectorAll(":scope > .tab-panel").forEach(p => p.classList.toggle("active", p.dataset.tab === id));
+});</script><script type="application/javascript" data-persist="true">function n(){let t=this.parentElement;t.classList.toggle("is-collapsed");let e=t.getElementsByClassName("callout-content")[0];if(!e)return;let l=t.classList.contains("is-collapsed");e.style.gridTemplateRows=l?"0fr":"1fr"}function c(){let t=document.getElementsByClassName("callout is-collapsible");for(let e of t){let l=e.getElementsByClassName("callout-title")[0],s=e.getElementsByClassName("callout-content")[0];if(!l||!s)continue;l.addEventListener("click",n),window.addCleanup(()=>l.removeEventListener("click",n));let o=e.classList.contains("is-collapsed");s.style.gridTemplateRows=o?"0fr":"1fr"}}document.addEventListener("nav",c);
+</script><script type="module" data-persist="true">function E(a,e){if(!a)return;function t(o){o.target===this&&(o.preventDefault(),o.stopPropagation(),e())}function n(o){o.key.startsWith("Esc")&&(o.preventDefault(),e())}a?.addEventListener("click",t),window.addCleanup(()=>a?.removeEventListener("click",t)),document.addEventListener("keydown",n),window.addCleanup(()=>document.removeEventListener("keydown",n))}function f(a){for(;a.firstChild;)a.removeChild(a.firstChild)}var m=class{constructor(e,t){this.container=e;this.content=t;this.setupEventListeners(),this.setupNavigationControls(),this.resetTransform()}isDragging=!1;startPan={x:0,y:0};currentPan={x:0,y:0};scale=1;MIN_SCALE=.5;MAX_SCALE=3;cleanups=[];setupEventListeners(){let e=this.onMouseDown.bind(this),t=this.onMouseMove.bind(this),n=this.onMouseUp.bind(this),o=this.onTouchStart.bind(this),r=this.onTouchMove.bind(this),i=this.onTouchEnd.bind(this),s=this.resetTransform.bind(this);this.container.addEventListener("mousedown",e),document.addEventListener("mousemove",t),document.addEventListener("mouseup",n),this.container.addEventListener("touchstart",o,{passive:!1}),document.addEventListener("touchmove",r,{passive:!1}),document.addEventListener("touchend",i),window.addEventListener("resize",s),this.cleanups.push(()=>this.container.removeEventListener("mousedown",e),()=>document.removeEventListener("mousemove",t),()=>document.removeEventListener("mouseup",n),()=>this.container.removeEventListener("touchstart",o),()=>document.removeEventListener("touchmove",r),()=>document.removeEventListener("touchend",i),()=>window.removeEventListener("resize",s))}cleanup(){for(let e of this.cleanups)e()}setupNavigationControls(){let e=document.createElement("div");e.className="mermaid-controls";let t=this.createButton("+",()=>this.zoom(.1)),n=this.createButton("-",()=>this.zoom(-.1)),o=this.createButton("Reset",()=>this.resetTransform());e.appendChild(n),e.appendChild(o),e.appendChild(t),this.container.appendChild(e)}createButton(e,t){let n=document.createElement("button");return n.textContent=e,n.className="mermaid-control-button",n.addEventListener("click",t),window.addCleanup(()=>n.removeEventListener("click",t)),n}onMouseDown(e){e.button===0&&(this.isDragging=!0,this.startPan={x:e.clientX-this.currentPan.x,y:e.clientY-this.currentPan.y},this.container.style.cursor="grabbing")}onMouseMove(e){this.isDragging&&(e.preventDefault(),this.currentPan={x:e.clientX-this.startPan.x,y:e.clientY-this.startPan.y},this.updateTransform())}onMouseUp(){this.isDragging=!1,this.container.style.cursor="grab"}onTouchStart(e){if(e.touches.length!==1)return;this.isDragging=!0;let t=e.touches[0];this.startPan={x:t.clientX-this.currentPan.x,y:t.clientY-this.currentPan.y}}onTouchMove(e){if(!this.isDragging||e.touches.length!==1)return;e.preventDefault();let t=e.touches[0];this.currentPan={x:t.clientX-this.startPan.x,y:t.clientY-this.startPan.y},this.updateTransform()}onTouchEnd(){this.isDragging=!1}zoom(e){let t=Math.min(Math.max(this.scale+e,this.MIN_SCALE),this.MAX_SCALE),n=this.content.getBoundingClientRect(),o=n.width/2,r=n.height/2,i=t-this.scale;this.currentPan.x-=o*i,this.currentPan.y-=r*i,this.scale=t,this.updateTransform()}updateTransform(){this.content.style.transform=`translate(${this.currentPan.x}px, ${this.currentPan.y}px) scale(${this.scale})`}resetTransform(){let t=this.content.querySelector("svg").getBoundingClientRect(),n=t.width/this.scale,o=t.height/this.scale;this.scale=1,this.currentPan={x:(this.container.clientWidth-n)/2,y:(this.container.clientHeight-o)/2},this.updateTransform()}},T=["--secondary","--tertiary","--gray","--light","--lightgray","--highlight","--dark","--darkgray","--codeFont"],y;document.addEventListener("nav",async()=>{let e=document.querySelector(".center").querySelectorAll("code.mermaid");if(e.length===0)return;y||=await import("https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.esm.min.mjs");let t=y.default,n=new WeakMap;for(let r of e)n.set(r,r.innerText);async function o(){for(let s of e){s.removeAttribute("data-processed");let c=n.get(s);c&&(s.textContent=c)}let r=T.reduce((s,c)=>(s[c]=window.getComputedStyle(document.documentElement).getPropertyValue(c),s),{}),i=document.documentElement.getAttribute("saved-theme")==="dark";t.initialize({startOnLoad:!1,securityLevel:"loose",theme:i?"dark":"base",themeVariables:{fontFamily:r["--codeFont"],primaryColor:r["--light"],primaryTextColor:r["--darkgray"],primaryBorderColor:r["--tertiary"],lineColor:r["--darkgray"],secondaryColor:r["--secondary"],tertiaryColor:r["--tertiary"],clusterBkg:r["--light"],edgeLabelBackground:r["--highlight"]}}),await t.run({nodes:e})}await o(),document.addEventListener("themechange",o),window.addCleanup(()=>document.removeEventListener("themechange",o));for(let r=0;r<e.length;r++){let v=function(){let g=l.querySelector("#mermaid-space"),h=l.querySelector(".mermaid-content");if(!h)return;f(h);let w=i.querySelector("svg").cloneNode(!0);h.appendChild(w),l.classList.add("active"),g.style.cursor="grab",u=new m(g,h)},M=function(){l.classList.remove("active"),u?.cleanup(),u=null},i=e[r],s=i.parentElement,c=s.querySelector(".clipboard-button"),d=s.querySelector(".expand-button"),p=window.getComputedStyle(c),L=c.offsetWidth+parseFloat(p.marginLeft||"0")+parseFloat(p.marginRight||"0");d.style.right=`calc(${L}px + 0.3rem)`,s.prepend(d);let l=s.querySelector("#mermaid-container");if(!l)return;let u=null;d.addEventListener("click",v),E(l,M),window.addCleanup(()=>{u?.cleanup(),d.removeEventListener("click",v)})}});
+</script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.js" type="application/javascript" data-persist="true"></script><script src="../../postscript.js" type="module" data-persist="true"></script></html>

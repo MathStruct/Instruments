@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0">
+    <channel>
+      <title>Instruments</title>
+      <link>https://danielboigk.github.io/Instruments</link>
+      <description>Last 10 notes on Instruments</description>
+      <generator>Quartz -- quartz.jzhao.xyz</generator>
+      <item>
+    <title>Backlog — the open tasks, and the flow per task</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/backlog</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/backlog</guid>
+    <description><![CDATA[ Backlog — the open tasks, and the flow per task The tasks still to do, by category. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 12:54:06 GMT</pubDate>
+  </item><item>
+    <title>Core engine (shared by all instruments) — open tasks</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/core-engine/backlog-core-engine</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/core-engine/backlog-core-engine</guid>
+    <description><![CDATA[ Core engine (shared by all instruments) — open tasks Workspace, crates/params, model-file tooling, CI, packaging, standalone app. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 12:54:06 GMT</pubDate>
+  </item><item>
+    <title>T-017 — Zero-latency non-uniform partitioned convolution</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/core-engine/t-017-partitioned-convolution</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/core-engine/t-017-partitioned-convolution</guid>
+    <description><![CDATA[ T-017 — Zero-latency non-uniform partitioned convolution Status: done · Scope: rust, dsp · Depends on: T-003 Read for that: T-076 (Code, Cost of the selected configuration), T-078, T-071 (D1), Plugin formats. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 12:54:06 GMT</pubDate>
+  </item><item>
+    <title>T-076 — Differentiable stereo room reverb</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/core-engine/t-076-room-response</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/core-engine/t-076-room-response</guid>
+    <description><![CDATA[ T-076 — Differentiable stereo room reverb Status: done · Scope: julia, rust, dsp · Depends on: T-074 (T-017 for real-time convolution) Read for that: Piano radiation and room, Treble review. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 12:54:06 GMT</pubDate>
+  </item><item>
+    <title>T-078 — The room reverb in the demos, the plugin and the standalone app</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/core-engine/t-078-room-in-the-products</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/core-engine/t-078-room-in-the-products</guid>
+    <description><![CDATA[ T-078 — The room reverb in the demos, the plugin and the standalone app Status: in progress (part A done; B and C open) · Scope: rust, dsp, plugin, standalone · Depends on: T-076; parts B and C on T-017 Read for that: T-076 (Design, Result), T-029 (quality levels), T-040, T-026, Plugin formats. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 12:54:06 GMT</pubDate>
+  </item><item>
+    <title>Done — finished tasks</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/done</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/done</guid>
+    <description><![CDATA[ Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 12:54:06 GMT</pubDate>
+  </item><item>
+    <title>Status — handover: what was last done and what comes next</title>
+    <link>https://danielboigk.github.io/Instruments/status</link>
+    <guid>https://danielboigk.github.io/Instruments/status</guid>
+    <description><![CDATA[ Status — handover: what was last done and what comes next What this page is for The handover from one session to the next. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 12:54:06 GMT</pubDate>
+  </item><item>
+    <title>T-040 — Demo renders: a few MIDI pieces rendered with the current piano, refreshed whenever the sound changes</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/t-040-demo-renders</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/t-040-demo-renders</guid>
+    <description><![CDATA[ T-040 — Demo renders: a few MIDI pieces rendered with the current piano, refreshed whenever the sound changes Status: done — D1–D4 accepted (maintainer, Dec 2026): (a) + (b), (a), (a), (a) · Area: rust, piano, docs · Depends on: T-009 Read for that: T-009 (engine and model as the plugin plays them),... ]]></description>
+    <pubDate>Sat, 12 Dec 2026 11:40:56 GMT</pubDate>
+  </item><item>
+    <title>T-079 — Plan: a state-space-model reverb as an opt-in alternative</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/core-engine/t-079-ssm-reverb</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/core-engine/t-079-ssm-reverb</guid>
+    <description><![CDATA[ T-079 — Plan: a state-space-model reverb as an opt-in alternative Status: open (planning) · Scope: julia, rust, dsp · Depends on: T-076, T-078 Read for that: T-076 (Design, Result), T-078. ]]></description>
+    <pubDate>Sat, 12 Dec 2026 11:12:12 GMT</pubDate>
+  </item><item>
+    <title>T-077 — Differentiable microphone position and response</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/core-engine/t-077-microphone-model</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/core-engine/t-077-microphone-model</guid>
+    <description><![CDATA[ T-077 — Differentiable microphone position and response Status: done · Scope: julia, rust, dsp · Depends on: T-074 Read for that: Piano radiation and room, Treble review. ]]></description>
+    <pubDate>Fri, 11 Dec 2026 23:12:45 GMT</pubDate>
+  </item>
+    </channel>
+  </rss>

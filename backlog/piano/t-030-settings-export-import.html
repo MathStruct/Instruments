@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr"><head><title>T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread</title><meta charset="utf-8"/><link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com"/><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter Tight:wght@400;500;600&amp;family=Inter:ital,wght@0,400;0,500;0,600;1,400;1,500;1,600&amp;family=JetBrains Mono:wght@400;500&amp;display=swap"/><link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin="anonymous"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="og:site_name" content="Instruments"/><meta property="og:title" content="T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread"/><meta property="og:type" content="website"/><meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content="T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread"/><meta name="twitter:description" content="T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread Status: done (D1–D6 accepted by the maintainer, 2026-12-10; D2 = (b); DAW check pending) · Area: rust, piano · Depends on: T-019 (done), T-020 (done) Read for that: Spe..."/><meta property="og:description" content="T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread Status: done (D1–D6 accepted by the maintainer, 2026-12-10; D2 = (b); DAW check pending) · Area: rust, piano · Depends on: T-019 (done), T-020 (done) Read for that: Spe..."/><meta property="og:image:alt" content="T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread Status: done (D1–D6 accepted by the maintainer, 2026-12-10; D2 = (b); DAW check pending) · Area: rust, piano · Depends on: T-019 (done), T-020 (done) Read for that: Spe..."/><meta property="og:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:url" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta name="twitter:image" content="https://danielboigk.github.io/Instruments/static/og-image.png"/><meta property="og:image:type" content="image/.png"/><meta property="twitter:domain" content="danielboigk.github.io/Instruments"/><meta property="og:url" content="https://danielboigk.github.io/Instruments/backlog/piano/t-030-settings-export-import"/><meta property="twitter:url" content="https://danielboigk.github.io/Instruments/backlog/piano/t-030-settings-export-import"/><link rel="icon" href="../../static/icon.png"/><meta name="description" content="T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread Status: done (D1–D6 accepted by the maintainer, 2026-12-10; D2 = (b); DAW check pending) · Area: rust, piano · Depends on: T-019 (done), T-020 (done) Read for that: Spe..."/><meta name="generator" content="Quartz"/><link href="../../index.css" rel="stylesheet" type="text/css" data-persist="true"/><link href="https://cdn.jsdelivr.net/npm/node-tikzjax@1.0.5/css/fonts.css" rel="stylesheet" type="text/css" data-persist="true"/><style>.expand-button {
+  position: absolute;
+  display: flex;
+  float: right;
+  padding: 0.4rem;
+  margin: 0.3rem;
+  right: 0;
+  color: var(--gray);
+  border-color: var(--dark);
+  background-color: var(--light);
+  border: 1px solid;
+  border-radius: 5px;
+  opacity: 0;
+  transition: 0.2s;
+}
+.expand-button > svg {
+  fill: var(--light);
+  filter: contrast(0.3);
+}
+.expand-button:hover {
+  cursor: pointer;
+  border-color: var(--secondary);
+}
+.expand-button:focus {
+  outline: 0;
+}
+
+pre:hover > .expand-button {
+  opacity: 1;
+  transition: 0.2s;
+}
+
+#mermaid-container {
+  position: fixed;
+  contain: layout;
+  z-index: 999;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  display: none;
+  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.5);
+}
+#mermaid-container.active {
+  display: inline-block;
+}
+#mermaid-container > #mermaid-space {
+  border: 1px solid var(--lightgray);
+  background-color: var(--light);
+  border-radius: 5px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: 80vh;
+  width: 80vw;
+  overflow: hidden;
+}
+#mermaid-container > #mermaid-space > .mermaid-content {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 0.1s ease;
+  overflow: visible;
+  min-height: 200px;
+  min-width: 200px;
+}
+#mermaid-container > #mermaid-space > .mermaid-content pre {
+  margin: 0;
+  border: none;
+}
+#mermaid-container > #mermaid-space > .mermaid-content svg {
+  max-width: none;
+  height: auto;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--light);
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 2;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--lightgray);
+  background: var(--light);
+  color: var(--dark);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 16px;
+  font-family: var(--bodyFont);
+  transition: all 0.2s ease;
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:hover {
+  background: var(--lightgray);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:active {
+  transform: translateY(1px);
+}
+#mermaid-container > #mermaid-space > .mermaid-controls .mermaid-control-button:nth-child(2) {
+  width: auto;
+  padding: 0 12px;
+  font-size: 14px;
+}
+/*# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VSb290IjoiL2hvbWUvcnVubmVyL3dvcmsvSW5zdHJ1bWVudHMvSW5zdHJ1bWVudHMvc2l0ZS8ucXVhcnR6L3F1YXJ0ei9jb21wb25lbnRzL3N0eWxlcyIsInNvdXJjZXMiOlsibWVybWFpZC5pbmxpbmUuc2NzcyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUFBQTtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBR0Y7RUFDRTs7O0FBS0Y7RUFDRTtFQUNBOzs7QUFJSjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7O0FBRUE7RUFDRTs7QUFHRjtFQUNFO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTs7QUFHRjtFQUNFO0VBQ0E7O0FBSUo7RUFDRTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBOztBQUVBO0VBQ0U7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTtFQUNBO0VBQ0E7RUFDQTs7QUFFQTtFQUNFOztBQUdGO0VBQ0U7O0FBSUY7RUFDRTtFQUNBO0VBQ0EiLCJzb3VyY2VzQ29udGVudCI6WyIuZXhwYW5kLWJ1dHRvbiB7XG4gIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgZGlzcGxheTogZmxleDtcbiAgZmxvYXQ6IHJpZ2h0O1xuICBwYWRkaW5nOiAwLjRyZW07XG4gIG1hcmdpbjogMC4zcmVtO1xuICByaWdodDogMDsgLy8gTk9URTogcmlnaHQgd2lsbCBiZSBzZXQgaW4gbWVybWFpZC5pbmxpbmUudHNcbiAgY29sb3I6IHZhcigtLWdyYXkpO1xuICBib3JkZXItY29sb3I6IHZhcigtLWRhcmspO1xuICBiYWNrZ3JvdW5kLWNvbG9yOiB2YXIoLS1saWdodCk7XG4gIGJvcmRlcjogMXB4IHNvbGlkO1xuICBib3JkZXItcmFkaXVzOiA1cHg7XG4gIG9wYWNpdHk6IDA7XG4gIHRyYW5zaXRpb246IDAuMnM7XG5cbiAgJiA+IHN2ZyB7XG4gICAgZmlsbDogdmFyKC0tbGlnaHQpO1xuICAgIGZpbHRlcjogY29udHJhc3QoMC4zKTtcbiAgfVxuXG4gICY6aG92ZXIge1xuICAgIGN1cnNvcjogcG9pbnRlcjtcbiAgICBib3JkZXItY29sb3I6IHZhcigtLXNlY29uZGFyeSk7XG4gIH1cblxuICAmOmZvY3VzIHtcbiAgICBvdXRsaW5lOiAwO1xuICB9XG59XG5cbnByZSB7XG4gICY6aG92ZXIgPiAuZXhwYW5kLWJ1dHRvbiB7XG4gICAgb3BhY2l0eTogMTtcbiAgICB0cmFuc2l0aW9uOiAwLjJzO1xuICB9XG59XG5cbiNtZXJtYWlkLWNvbnRhaW5lciB7XG4gIHBvc2l0aW9uOiBmaXhlZDtcbiAgY29udGFpbjogbGF5b3V0O1xuICB6LWluZGV4OiA5OTk7XG4gIGxlZnQ6IDA7XG4gIHRvcDogMDtcbiAgd2lkdGg6IDEwMHZ3O1xuICBoZWlnaHQ6IDEwMHZoO1xuICBvdmVyZmxvdzogaGlkZGVuO1xuICBkaXNwbGF5OiBub25lO1xuICBiYWNrZHJvcC1maWx0ZXI6IGJsdXIoNHB4KTtcbiAgYmFja2dyb3VuZDogcmdiYSgwLCAwLCAwLCAwLjUpO1xuXG4gICYuYWN0aXZlIHtcbiAgICBkaXNwbGF5OiBpbmxpbmUtYmxvY2s7XG4gIH1cblxuICAmID4gI21lcm1haWQtc3BhY2Uge1xuICAgIGJvcmRlcjogMXB4IHNvbGlkIHZhcigtLWxpZ2h0Z3JheSk7XG4gICAgYmFja2dyb3VuZC1jb2xvcjogdmFyKC0tbGlnaHQpO1xuICAgIGJvcmRlci1yYWRpdXM6IDVweDtcbiAgICBwb3NpdGlvbjogZml4ZWQ7XG4gICAgdG9wOiA1MCU7XG4gICAgbGVmdDogNTAlO1xuICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlKC01MCUsIC01MCUpO1xuICAgIGhlaWdodDogODB2aDtcbiAgICB3aWR0aDogODB2dztcbiAgICBvdmVyZmxvdzogaGlkZGVuO1xuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRlbnQge1xuICAgICAgcG9zaXRpb246IHJlbGF0aXZlO1xuICAgICAgdHJhbnNmb3JtLW9yaWdpbjogMCAwO1xuICAgICAgdHJhbnNpdGlvbjogdHJhbnNmb3JtIDAuMXMgZWFzZTtcbiAgICAgIG92ZXJmbG93OiB2aXNpYmxlO1xuICAgICAgbWluLWhlaWdodDogMjAwcHg7XG4gICAgICBtaW4td2lkdGg6IDIwMHB4O1xuXG4gICAgICBwcmUge1xuICAgICAgICBtYXJnaW46IDA7XG4gICAgICAgIGJvcmRlcjogbm9uZTtcbiAgICAgIH1cblxuICAgICAgc3ZnIHtcbiAgICAgICAgbWF4LXdpZHRoOiBub25lO1xuICAgICAgICBoZWlnaHQ6IGF1dG87XG4gICAgICB9XG4gICAgfVxuXG4gICAgJiA+IC5tZXJtYWlkLWNvbnRyb2xzIHtcbiAgICAgIHBvc2l0aW9uOiBhYnNvbHV0ZTtcbiAgICAgIGJvdHRvbTogMjBweDtcbiAgICAgIHJpZ2h0OiAyMHB4O1xuICAgICAgZGlzcGxheTogZmxleDtcbiAgICAgIGdhcDogOHB4O1xuICAgICAgcGFkZGluZzogOHB4O1xuICAgICAgYmFja2dyb3VuZDogdmFyKC0tbGlnaHQpO1xuICAgICAgYm9yZGVyOiAxcHggc29saWQgdmFyKC0tbGlnaHRncmF5KTtcbiAgICAgIGJvcmRlci1yYWRpdXM6IDZweDtcbiAgICAgIGJveC1zaGFkb3c6IDAgMnB4IDRweCByZ2JhKDAsIDAsIDAsIDAuMSk7XG4gICAgICB6LWluZGV4OiAyO1xuXG4gICAgICAubWVybWFpZC1jb250cm9sLWJ1dHRvbiB7XG4gICAgICAgIGRpc3BsYXk6IGZsZXg7XG4gICAgICAgIGFsaWduLWl0ZW1zOiBjZW50ZXI7XG4gICAgICAgIGp1c3RpZnktY29udGVudDogY2VudGVyO1xuICAgICAgICB3aWR0aDogMzJweDtcbiAgICAgICAgaGVpZ2h0OiAzMnB4O1xuICAgICAgICBwYWRkaW5nOiAwO1xuICAgICAgICBib3JkZXI6IDFweCBzb2xpZCB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodCk7XG4gICAgICAgIGNvbG9yOiB2YXIoLS1kYXJrKTtcbiAgICAgICAgYm9yZGVyLXJhZGl1czogNHB4O1xuICAgICAgICBjdXJzb3I6IHBvaW50ZXI7XG4gICAgICAgIGZvbnQtc2l6ZTogMTZweDtcbiAgICAgICAgZm9udC1mYW1pbHk6IHZhcigtLWJvZHlGb250KTtcbiAgICAgICAgdHJhbnNpdGlvbjogYWxsIDAuMnMgZWFzZTtcblxuICAgICAgICAmOmhvdmVyIHtcbiAgICAgICAgICBiYWNrZ3JvdW5kOiB2YXIoLS1saWdodGdyYXkpO1xuICAgICAgICB9XG5cbiAgICAgICAgJjphY3RpdmUge1xuICAgICAgICAgIHRyYW5zZm9ybTogdHJhbnNsYXRlWSgxcHgpO1xuICAgICAgICB9XG5cbiAgICAgICAgLy8gU3R5bGUgdGhlIHJlc2V0IGJ1dHRvbiBkaWZmZXJlbnRseVxuICAgICAgICAmOm50aC1jaGlsZCgyKSB7XG4gICAgICAgICAgd2lkdGg6IGF1dG87XG4gICAgICAgICAgcGFkZGluZzogMCAxMnB4O1xuICAgICAgICAgIGZvbnQtc2l6ZTogMTRweDtcbiAgICAgICAgfVxuICAgICAgfVxuICAgIH1cbiAgfVxufVxuIl19 */</style><link href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" rel="stylesheet" type="text/css" data-persist="true"/><script src="../../prescript.js" type="application/javascript" data-persist="true"></script><script type="application/javascript" data-persist="true">const fetchData = fetch("../../static/contentIndex.json").then(data => data.json())</script><link rel="alternate" type="application/rss+xml" title="RSS Feed" href="https://danielboigk.github.io/Instruments/index.xml"/></head><body data-slug="backlog/piano/t-030-settings-export-import"><div id="quartz-root" class="page"><div id="quartz-body"><div class="left sidebar"><div class="page-title-block"><a class="page-title-org" href="https://mathstruct.org/" aria-label="MathStruct"><svg class="ms-wordmark" viewBox="0 0 407.9 98.2" width="71" height="17" role="img" aria-label="MathStruct"><path fill="currentColor" d="M13.8 29.2Q17.5 27.1 21.6 25.7Q25.7 24.3 28.8 24.3Q32.2 24.3 35 25.5Q37.9 26.8 39.3 29.6Q43.1 27.5 48.1 25.9Q53.2 24.3 56.5 24.3Q68.2 24.3 68.2 37.8V68L74.1 69.2V71.4H53.3V69.2L60.1 68V38.7Q60.1 30.3 52.3 30.3Q51 30.3 49.3 30.5Q47.7 30.7 46 30.9Q44.3 31.2 42.7 31.5Q41.2 31.8 40.2 32Q41 34.6 41 37.8V68L47.9 69.2V71.4H26.1V69.2L32.9 68V38.7Q32.9 34.6 30.8 32.4Q28.8 30.3 24.6 30.3Q20.3 30.3 13.9 31.7V68L20.8 69.2V71.4H0V69.2L5.8 68V28.9L0 27.7V25.5H13.4ZM98.4 24.5Q105.9 24.5 109.4 27.5Q113 30.6 113 37V68L118.7 69.2V71.4H106.1L105.2 66.8Q99.6 72.4 91 72.4Q79.2 72.4 79.2 58.7Q79.2 54.1 81 51.1Q82.8 48.1 86.7 46.5Q90.6 44.9 98 44.8L104.9 44.6V37.4Q104.9 32.7 103.1 30.4Q101.4 28.2 97.8 28.2Q92.9 28.2 88.9 30.5L87.2 36.2H84.5V26.2Q92.4 24.5 98.4 24.5ZM104.9 48 98.5 48.2Q91.9 48.4 89.6 50.7Q87.3 53 87.3 58.4Q87.3 67 94.3 67Q97.6 67 100 66.2Q102.4 65.5 104.9 64.3ZM136.4 72.4Q131.7 72.4 129.4 69.6Q127.1 66.8 127.1 61.8V29.6H121V27.4L127.1 25.5L132.1 15.1H135.2V25.5H145.7V29.6H135.2V60.9Q135.2 64.1 136.6 65.7Q138 67.3 140.4 67.3Q143.2 67.3 147.3 66.5V69.7Q145.6 70.8 142.3 71.6Q139.1 72.4 136.4 72.4ZM163.8 21.9Q163.8 27 163.4 29.2Q166.9 27.2 171.4 25.7Q175.9 24.3 179 24.3Q184.9 24.3 187.9 27.7Q191 31.2 191 37.8V68L196.5 69.2V71.4H176.8V69.2L182.9 68V38.4Q182.9 30 174.8 30Q170.2 30 163.8 31.4V68L170 69.2V71.4H149.9V69.2L155.7 68V5.4L148.8 4.2V2H163.8ZM198.6 98.2Q197.2 98.2 195.2 97.6Q193.2 97.1 192.6 96.6V96.2Q192.8 95.6 193.3 93.2Q193.8 90.9 194 89.8H195Q198.4 93.2 201.2 93.2Q203.8 93.2 205.5 89.3Q207.2 85.5 207.2 79.5L206.9 46.7Q206.9 33.6 207.6 20.3Q208 15.1 210.4 10.5Q212.8 5.9 216.7 2.9Q220.6 0 224 0Q225.2 0 227.4 0.5Q229.6 1 230.3 1.6V2L229.4 5.2L228.7 8.4H227.6Q224.2 5 221.4 5Q218.8 5 217.1 8.8Q215.4 12.6 215.4 18.7L215.6 45Q215.6 48.5 215.5 56.4Q215.3 64.3 214.8 78.1Q214.6 83.4 212.1 88Q209.6 92.6 205.8 95.4Q202.1 98.2 198.6 98.2ZM241.6 72.4Q236.9 72.4 234.5 69.6Q232.2 66.8 232.2 61.8V29.6H226.2V27.4L232.3 25.5L237.3 15.1H240.3V25.5H250.8V29.6H240.3V60.9Q240.3 64.1 241.8 65.7Q243.2 67.3 245.6 67.3Q248.4 67.3 252.4 66.5V69.7Q250.7 70.8 247.5 71.6Q244.3 72.4 241.6 72.4ZM285.4 24.3V36.7H283.3L280.5 31.3Q278.1 31.3 274.7 32Q271.4 32.6 268.9 33.7V68L276.8 69.2V71.4H255V69.2L260.8 68V28.9L255 27.7V25.5H268.4L268.8 31.2Q271.8 28.8 276.8 26.5Q281.8 24.3 284.7 24.3ZM301.6 58.3Q301.6 66.7 309.4 66.7Q315.5 66.7 320.8 65.2V28.9L313.8 27.7V25.5H328.8V68L334.6 69.2V71.4H321.2L320.8 67.7Q317.4 69.6 312.8 71Q308.3 72.4 305.2 72.4Q293.5 72.4 293.5 58.9V28.9L287.6 27.7V25.5H301.6ZM377.6 68.6Q375.2 70.4 371 71.4Q366.8 72.4 362.5 72.4Q340.1 72.4 340.1 48.1Q340.1 36.6 345.8 30.4Q351.5 24.3 362.1 24.3Q368.7 24.3 376.5 25.8V38.6H373.8L371.7 30.5Q367.7 28.2 362 28.2Q348.9 28.2 348.9 48.1Q348.9 58.4 352.9 62.9Q356.9 67.3 365.2 67.3Q372.4 67.3 377.6 65.7ZM397 72.4Q392.3 72.4 390 69.6Q387.7 66.8 387.7 61.8V29.6H381.7V27.4L387.8 25.5L392.7 15.1H395.8V25.5H406.3V29.6H395.8V60.9Q395.8 64.1 397.2 65.7Q398.7 67.3 401 67.3Q403.9 67.3 407.9 66.5V69.7Q406.2 70.8 403 71.6Q399.8 72.4 397 72.4Z"></path></svg></a><h2 class="page-title"><a href="../..">Instruments</a></h2></div><div class="spacer mobile-only"></div><div class="flex-component" style="flex-direction: row; flex-wrap: nowrap; gap: 1rem;"><div style="flex-grow: 1; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><div class="search"><button class="search-button"><svg role="img" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19.9 19.7"><title>Search</title><g class="search-path" fill="none"><path stroke-linecap="square" d="M18.5 18.3l-5.4-5.4"></path><circle cx="8" cy="8" r="7"></circle></g></svg><p>Search</p></button><div class="search-container"><div class="search-space"><input autocomplete="off" class="search-bar" name="search" type="text" aria-label="Search for something" placeholder="Search for something"/><div class="search-layout" data-preview="true" data-sites="[]"></div></div></div></div></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="darkmode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="dayIcon" x="0px" y="0px" viewBox="0 0 35 35" style="enable-background:new 0 0 35 35" xml:space="preserve" aria-label="Dark mode"><title>Dark mode</title><path d="M6,17.5C6,16.672,5.328,16,4.5,16h-3C0.672,16,0,16.672,0,17.5    S0.672,19,1.5,19h3C5.328,19,6,18.328,6,17.5z M7.5,26c-0.414,0-0.789,0.168-1.061,0.439l-2,2C4.168,28.711,4,29.086,4,29.5    C4,30.328,4.671,31,5.5,31c0.414,0,0.789-0.168,1.06-0.44l2-2C8.832,28.289,9,27.914,9,27.5C9,26.672,8.329,26,7.5,26z M17.5,6    C18.329,6,19,5.328,19,4.5v-3C19,0.672,18.329,0,17.5,0S16,0.672,16,1.5v3C16,5.328,16.671,6,17.5,6z M27.5,9    c0.414,0,0.789-0.168,1.06-0.439l2-2C30.832,6.289,31,5.914,31,5.5C31,4.672,30.329,4,29.5,4c-0.414,0-0.789,0.168-1.061,0.44    l-2,2C26.168,6.711,26,7.086,26,7.5C26,8.328,26.671,9,27.5,9z M6.439,8.561C6.711,8.832,7.086,9,7.5,9C8.328,9,9,8.328,9,7.5    c0-0.414-0.168-0.789-0.439-1.061l-2-2C6.289,4.168,5.914,4,5.5,4C4.672,4,4,4.672,4,5.5c0,0.414,0.168,0.789,0.439,1.06    L6.439,8.561z M33.5,16h-3c-0.828,0-1.5,0.672-1.5,1.5s0.672,1.5,1.5,1.5h3c0.828,0,1.5-0.672,1.5-1.5S34.328,16,33.5,16z     M28.561,26.439C28.289,26.168,27.914,26,27.5,26c-0.828,0-1.5,0.672-1.5,1.5c0,0.414,0.168,0.789,0.439,1.06l2,2    C28.711,30.832,29.086,31,29.5,31c0.828,0,1.5-0.672,1.5-1.5c0-0.414-0.168-0.789-0.439-1.061L28.561,26.439z M17.5,29    c-0.829,0-1.5,0.672-1.5,1.5v3c0,0.828,0.671,1.5,1.5,1.5s1.5-0.672,1.5-1.5v-3C19,29.672,18.329,29,17.5,29z M17.5,7    C11.71,7,7,11.71,7,17.5S11.71,28,17.5,28S28,23.29,28,17.5S23.29,7,17.5,7z M17.5,25c-4.136,0-7.5-3.364-7.5-7.5    c0-4.136,3.364-7.5,7.5-7.5c4.136,0,7.5,3.364,7.5,7.5C25,21.636,21.636,25,17.5,25z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="nightIcon" x="0px" y="0px" viewBox="0 0 100 100" style="enable-background:new 0 0 100 100" xml:space="preserve" aria-label="Light mode"><title>Light mode</title><path d="M96.76,66.458c-0.853-0.852-2.15-1.064-3.23-0.534c-6.063,2.991-12.858,4.571-19.655,4.571  C62.022,70.495,50.88,65.88,42.5,57.5C29.043,44.043,25.658,23.536,34.076,6.47c0.532-1.08,0.318-2.379-0.534-3.23  c-0.851-0.852-2.15-1.064-3.23-0.534c-4.918,2.427-9.375,5.619-13.246,9.491c-9.447,9.447-14.65,22.008-14.65,35.369  c0,13.36,5.203,25.921,14.65,35.368s22.008,14.65,35.368,14.65c13.361,0,25.921-5.203,35.369-14.65  c3.872-3.871,7.064-8.328,9.491-13.246C97.826,68.608,97.611,67.309,96.76,66.458z"></path></svg></button></div><div style="flex-grow: 0; flex-shrink: 1; flex-basis: auto; order: 0; align-self: center; justify-self: center;"><button class="readermode"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" class="readerIcon" fill="currentColor" stroke="currentColor" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round" width="64px" height="64px" viewBox="0 0 24 24" aria-label="Reader mode"><title>Reader mode</title><g transform="translate(-1.8, -1.8) scale(1.15, 1.2)"><path d="M8.9891247,2.5 C10.1384702,2.5 11.2209868,2.96705384 12.0049645,3.76669482 C12.7883914,2.96705384 13.8709081,2.5 15.0202536,2.5 L18.7549359,2.5 C19.1691495,2.5 19.5049359,2.83578644 19.5049359,3.25 L19.5046891,4.004 L21.2546891,4.00457396 C21.6343849,4.00457396 21.9481801,4.28672784 21.9978425,4.6528034 L22.0046891,4.75457396 L22.0046891,20.25 C22.0046891,20.6296958 21.7225353,20.943491 21.3564597,20.9931534 L21.2546891,21 L2.75468914,21 C2.37499337,21 2.06119817,20.7178461 2.01153575,20.3517706 L2.00468914,20.25 L2.00468914,4.75457396 C2.00468914,4.37487819 2.28684302,4.061083 2.65291858,4.01142057 L2.75468914,4.00457396 L4.50368914,4.004 L4.50444233,3.25 C4.50444233,2.87030423 4.78659621,2.55650904 5.15267177,2.50684662 L5.25444233,2.5 L8.9891247,2.5 Z M4.50368914,5.504 L3.50468914,5.504 L3.50468914,19.5 L10.9478955,19.4998273 C10.4513189,18.9207296 9.73864328,18.5588115 8.96709342,18.5065584 L8.77307039,18.5 L5.25444233,18.5 C4.87474657,18.5 4.56095137,18.2178461 4.51128895,17.8517706 L4.50444233,17.75 L4.50368914,5.504 Z M19.5049359,17.75 C19.5049359,18.1642136 19.1691495,18.5 18.7549359,18.5 L15.2363079,18.5 C14.3910149,18.5 13.5994408,18.8724714 13.0614828,19.4998273 L20.5046891,19.5 L20.5046891,5.504 L19.5046891,5.504 L19.5049359,17.75 Z M18.0059359,3.999 L15.0202536,4 L14.8259077,4.00692283 C13.9889509,4.06666544 13.2254227,4.50975805 12.7549359,5.212 L12.7549359,17.777 L12.7782651,17.7601316 C13.4923805,17.2719483 14.3447024,17 15.2363079,17 L18.0059359,16.999 L18.0056891,4.798 L18.0033792,4.75457396 L18.0056891,4.71 L18.0059359,3.999 Z M8.9891247,4 L6.00368914,3.999 L6.00599909,4.75457396 L6.00599909,4.75457396 L6.00368914,4.783 L6.00368914,16.999 L8.77307039,17 C9.57551536,17 10.3461406,17.2202781 11.0128313,17.6202194 L11.2536891,17.776 L11.2536891,5.211 C10.8200889,4.56369974 10.1361548,4.13636104 9.37521067,4.02745763 L9.18347055,4.00692283 L8.9891247,4 Z"></path></g></svg></button></div></div><div class="explorer" data-behavior="link" data-collapsed="collapsed" data-savestate="true" data-data-fns="{&quot;order&quot;:[&quot;filter&quot;,&quot;map&quot;,&quot;sort&quot;],&quot;sortFn&quot;:&quot;(a,b)=>!a.isFolder&amp;&amp;!b.isFolder||a.isFolder&amp;&amp;b.isFolder?a.displayName.localeCompare(b.displayName,void 0,{numeric:!0,sensitivity:\&quot;base\&quot;}):!a.isFolder&amp;&amp;b.isFolder?1:-1&quot;,&quot;filterFn&quot;:&quot;node=>node.slugSegment!==\&quot;tags\&quot;&quot;,&quot;mapFn&quot;:&quot;node=>node&quot;}"><button type="button" class="explorer-toggle mobile-explorer hide-until-loaded" data-mobile="true" aria-controls="explorer-68"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide-menu"><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="18" y2="18"></line></svg></button><button type="button" class="title-button explorer-toggle desktop-explorer" data-mobile="false" aria-expanded="true"><h2>Explorer</h2><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><div id="explorer-68" class="explorer-content" aria-expanded="false" role="group"><ul class="explorer-ul overflow" id="list-0"><li class="overflow-end"></li></ul></div><template id="template-file"><li><a href="#"></a></li></template><template id="template-folder"><li><div class="folder-container"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="5 8 14 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="folder-icon"><polyline points="6 9 12 15 18 9"></polyline></svg><div><button class="folder-button"><span class="folder-title"></span></button></div></div><div class="folder-outer"><ul class="content"></ul></div></li></template></div></div><div class="center"><div class="page-header"><div class="popover-hint"><nav class="breadcrumb-container" aria-label="breadcrumbs"><div class="breadcrumb-element"><a href="../../">Home</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../../backlog/">backlog</a><p> ❯ </p></div><div class="breadcrumb-element"><a href="../../backlog/piano/">piano</a><p> ❯ </p></div><div class="breadcrumb-element"><a href>T 030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round trips, file I/O off the audio thread</a></div></nav><h1 class="article-title">T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread</h1><p show-comma="true" class="content-meta"><time datetime="2026-12-10T21:14:19.000Z">Dec 10, 2026</time><span>15 min read</span></p></div></div><article class="popover-hint"><h1 id="t-030--piano-settings-export-and-import-from-the-gui-presets-panel-validated-inpiano-round-trips-file-io-off-the-audio-thread">T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#t-030--piano-settings-export-and-import-from-the-gui-presets-panel-validated-inpiano-round-trips-file-io-off-the-audio-thread" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h1>
+<p><strong>Status:</strong> done (D1–D6 accepted by the maintainer, 2026-12-10; D2 = (b); DAW check pending) · <strong>Area:</strong> rust, piano · <strong>Depends on:</strong> <a href="../../backlog/piano/t-019-state-and-presets" class="internal alias" data-slug="backlog/piano/t-019-state-and-presets">T-019</a> (done), <a href="../../backlog/piano/t-020-piano-editor" class="internal alias" data-slug="backlog/piano/t-020-piano-editor">T-020</a> (done)</p>
+<p><strong>Read for that:</strong> <a href="../../specifications/spec-003-piano-editor" class="internal alias" data-slug="specifications/spec-003-piano-editor">Spec 003</a> (<em>Window</em>, <em>Presets</em>, <em>egui and audio</em>), <a href="../../backlog/piano/t-019-state-and-presets" class="internal alias" data-slug="backlog/piano/t-019-state-and-presets">T-019</a> (D1–D5 and <em>Outcome</em>: <code>.inpiano</code> TOML format, <code>Snapshot</code>, user presets directory), <a href="../../backlog/piano/t-020-piano-editor" class="internal alias" data-slug="backlog/piano/t-020-piano-editor">T-020</a>, <a href="../../backlog/piano/t-047-editor-inspector" class="internal alias" data-slug="backlog/piano/t-047-editor-inspector">T-047</a> (D5–D6: <code>[notes]</code> and model-mismatch handling), <a href="../../backlog/piano/t-068-editor-string-scope" class="internal alias" data-slug="backlog/piano/t-068-editor-string-scope">T-068</a> (D5: <code>[strings]</code> and incompatible-target reporting), <a href="../../backlog/piano/t-049-mts-esp-and-scala" class="internal alias" data-slug="backlog/piano/t-049-mts-esp-and-scala">T-049</a> (D6: <code>[tuning]</code> and <code>TuningsPanel</code>), <a href="../../backlog/piano/piano-notes" class="internal alias" data-slug="backlog/piano/piano-notes">Piano notes</a>, <code>crates/params/src/{lib,preset}.rs</code>, <code>crates/piano/src/{lib,params,presets,gui}.rs</code>, <code>crates/piano/src/gui/{tunings,system_theme,tests}.rs</code>.</p>
+<p><strong>Why:</strong> <a href="../../backlog/piano/t-019-state-and-presets" class="internal alias" data-slug="backlog/piano/t-019-state-and-presets">T-019</a> defined the versioned <code>.inpiano</code> preset format and exposed factory and user presets to CLAP hosts, and <a href="../../backlog/piano/t-049-mts-esp-and-scala" class="internal alias" data-slug="backlog/piano/t-049-mts-esp-and-scala">T-049</a>, <a href="../../backlog/piano/t-047-editor-inspector" class="internal alias" data-slug="backlog/piano/t-047-editor-inspector">T-047</a>, and <a href="../../backlog/piano/t-068-editor-string-scope" class="internal alias" data-slug="backlog/piano/t-068-editor-string-scope">T-068</a> extended <code>Snapshot</code> and <code>.inpiano</code> to carry embedded Scala tunings, per-note edits, and per-string edits. Today, however, a user inside the editor cannot export their current piano setup to a file or import one back: there is no save/export path in the GUI, and hosts without a CLAP preset browser cannot even load factory or user <code>.inpiano</code> files.</p>
+<h2 id="what">What<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#what" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<ol>
+<li><strong>Export from the GUI (D1, D2, D6):</strong> build a <code>Snapshot</code> of the current instrument state (all parameters, loaded model identity, embedded Scala <code>.scl</code>/<code>.kbm</code> tuning, per-note edits, per-string edits) plus user-supplied metadata (<em>Name</em>, optional <em>Creator</em> and <em>Description</em>), encode it as a versioned <code>.inpiano</code> file (<code>Snapshot::to_preset</code>), validate size/format limits, confirm before overwriting an existing file, and write atomically off the audio thread.</li>
+<li><strong>Import from the GUI (D1, D2, D4, D5):</strong> load factory presets, user presets from the user presets directory, or an arbitrary <code>.inpiano</code> file path; read (capped at <code>MAX_PRESET_BYTES + 1</code>), parse, and validate Scala tuning completely off the audio thread before touching plugin state; apply through <code>PianoMainThread::apply_snapshot</code> (updating parameters, worker recompute, Scala tuning, note/string edits, host parameter rescan, and dirty state) and surface inline error or compatibility warnings (model mismatch, dropped out-of-range note/string records) in the GUI.</li>
+<li><strong>Editor UI (D3):</strong> a <strong>Presets</strong> view reachable from the editor header (beside <em>Details</em>), responsive across Narrow (<code>480 × 360</code>), Standard (<code>720 × 400</code>), and Wide (<code>1100 × 600</code>) windows, monochrome and Latin-1 like the rest of <a href="../../specifications/spec-003-piano-editor" class="internal alias" data-slug="specifications/spec-003-piano-editor">Spec 003</a>.</li>
+<li><strong>Audio-thread safety (D4):</strong> all directory scans, file reads/writes, TOML parsing/encoding, and optional file-picker processes run strictly off the audio thread (<code>no_alloc</code> passes while exporting and importing during sounding notes).</li>
+</ol>
+<p>Out of scope: changing <code>.inpiano</code> <code>format_version</code> (unless D1 chooses otherwise), exporting/importing UI-only preferences (<code>theme</code>, <code>editor_size</code>), standalone web-remote preset endpoints (T-027), or deleting/renaming presets on disk beyond overwrite-on-export.</p>
+<h2 id="decisions-accepted-by-the-maintainer-2026-12-10-d2--b">Decisions (accepted by the maintainer, 2026-12-10; D2 = (b))<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#decisions-accepted-by-the-maintainer-2026-12-10-d2--b" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th></th><th>Question</th><th>Options</th><th>Proposal</th></tr></thead><tbody><tr><td><strong>D1</strong></td><td>File format and scope of exported settings</td><td>(a) <strong>Reuse T-019’s <code>.inpiano</code> TOML format (<code>format = &quot;instruments-piano-preset&quot;</code>, <code>format_version = 1</code>) verbatim</strong>: round-trips all 19 instrument parameters (<code>[params]</code>), <code>[model]</code> (<code>name</code>, <code>version</code>), embedded Scala <code>.scl</code>/<code>.kbm</code> (<code>[tuning]</code>), per-note edits (<code>[notes]</code>), per-string edits (<code>[strings]</code>), and <code>[preset]</code> metadata (<code>name</code>, <code>creator</code>, <code>description</code>). Editor-only UI preferences (<code>theme</code>, <code>editor_size</code>) stay in host project state (<code>EDIT</code>), outside <code>.inpiano</code> (matching T-044); (b) Separate <code>.inpiano-settings</code> format (TOML/JSON or binary v4 state) including <code>theme</code> and <code>editor_size</code>; (c) Bump <code>.inpiano</code> to <code>format_version = 2</code> to add <code>theme</code> and <code>editor_size</code></td><td><strong>(a)</strong>: T-019 explicitly designed <code>.inpiano</code> for T-030 to build on. One format means anything exported from the GUI into the user presets directory is immediately discoverable by CLAP hosts (T-019 D4), diffable, and portable across machines (Scala text embedded). UI theme and window size are per-host-window preferences, not instrument settings</td></tr><tr><td><strong>D2</strong></td><td>File picking and OS integration</td><td>(a) <strong>In-editor Presets panel with Factory + User preset lists (scanning the user presets directory <code>$XDG_DATA_HOME/Instruments/Piano/Presets</code> etc., with <em>Rescan</em>), metadata fields + path input for arbitrary <code>.inpiano</code> paths, PLUS an optional non-blocking <em>Browse…</em> button using an out-of-process OS picker</strong> on a joined background thread (Linux: <code>zenity</code> or <code>kdialog</code> child process — same zero-runtime-thread principle as <code>gui/system_theme.rs</code>, avoiding both GTK3 host conflicts and <code>zbus</code> threads that survive <code>dlclose</code>; macOS: <code>osascript</code>; Windows: PowerShell/.NET dialog; gracefully omitted or disabled if unavailable, leaving the path field always usable); (b) <strong>Pure in-editor Presets panel (Factory + User lists + editable file path, no OS dialog subprocess)</strong> — zero OS-picker edge cases, identical on every OS and host, 100% testable headlessly; (c) Add the <code>rfd</code> crate for native file dialogs (note: on Linux <code>rfd</code> requires either <code>gtk3</code> — not in <code>flake.nix</code> and unsafe to mix with Qt/GTK hosts — or <code>xdg-portal</code> via <code>zbus</code>/<code>ashpd</code>, which adds ~40 crates and background runtime threads unsafe across plugin unload)</td><td><strong>(b)</strong> (or <strong>(a)</strong> if you want a click-to-browse OS file picker in DAWs right away). Both avoid GTK3/D-Bus in-process hazards and add zero new crate dependencies; (b) is the simplest and mirrors T-049 D6’s <code>TuningsPanel</code>, while (a) adds convenient arbitrary-folder browsing on desktop Linux/macOS/Windows with clean fallback to the path field</td></tr><tr><td><strong>D3</strong></td><td>Where the UI lives in the editor</td><td>(a) <strong>A <em>Presets</em> pill in the header beside <em>Details</em></strong>, opening an overlay view in the central panel (the same pattern as <em>Details</em>, keeping the bottom dock visible and leaving <em>Play</em> and <em>Edit</em> uncluttered across Narrow <code>480 × 360</code>, Standard <code>720 × 400</code>, and Wide <code>1100 × 600</code>; clicking <em>Play</em>, <em>Edit</em>, or <em>Presets</em> again returns to the tab); (b) Compact <em>Import</em> and <em>Export</em> buttons directly in the header; (c) A section inside <em>Details</em></td><td><strong>(a)</strong>: <em>Details</em> already uses this header-pill pattern cleanly; at Narrow <code>480 px</code> two extra header buttons would crowd the header, while an overlay view gives comfortable room for preset lists, metadata, path entry, overwrite confirmation, and inline status/warning messages</td></tr><tr><td><strong>D4</strong></td><td>Threading and state-application path</td><td>(a) <strong>File I/O, parsing, and Scala pre-validation run off the audio thread (GUI thread or helper thread); applying an imported <code>Snapshot</code> hops to <code>PianoMainThread::on_main_thread()</code></strong> via a <code>Mutex&lt;Option&lt;PendingImport>></code> on <code>PianoShared</code> + <code>host.request_callback()</code> (matching <code>grip_request</code> in <code>lib.rs</code>). <code>PianoMainThread</code> calls the single authoritative <code>apply_snapshot(&amp;snapshot)</code>, marks host state dirty (<code>HostState::mark_dirty</code>), rescans parameter values (<code>HostParams::rescan(VALUES)</code>), and writes an <code>ApplyReport</code> (warnings/counts) back to a shared slot for the GUI to display; active GUI drag gestures are closed before import; (b) Apply the snapshot directly from the GUI thread without going through <code>PianoMainThread</code></td><td><strong>(a)</strong>: guarantees every state load, CLAP <code>preset-load</code>, and GUI import runs the exact same <code>apply_snapshot</code> code path on the CLAP main thread, keeping <code>HostParams::rescan</code>, <code>HostState::mark_dirty</code>, and <code>HostLog</code> strictly main-thread-compliant per the CLAP spec and zero-allocation on the audio thread</td></tr><tr><td><strong>D5</strong></td><td>Validation, error handling, and compatibility feedback</td><td>(a) <strong>Atomic refusal on invalid files, soft inline warnings on compatible partial loads</strong>: files that are unreadable, > 64 KiB, invalid UTF-8/TOML, wrong <code>format</code> or unknown <code>format_version</code>, oversized/unparsable <code>[tuning]</code>, or over note/string record caps are refused before touching any plugin state and show a concise inline error; valid files with a different <code>[model]</code> identity or dropped unknown/out-of-range note/string targets (e.g. string edits loaded on <code>measured-modal</code>) apply all compatible settings and show a concise inline notice (matching <code>apply_snapshot</code> / T-019 D2 / T-047 D6 / T-068 D5); (b) Refuse any file whose <code>[model]</code> differs or that contains any incompatible note/string record</td><td><strong>(a)</strong>: matches Spec 003 (<em>“on load, incompatible targets are reported and compatible edits kept”</em>) and ensures a user sees compatibility notices in the editor even when the DAW’s plugin log is hidden</td></tr><tr><td><strong>D6</strong></td><td>Export filename derivation, overwrite protection, and atomic writes</td><td>(a) <strong>Default target is <code>&lt;user-presets-dir>/&lt;slug>.inpiano</code></strong> (slug derived from <em>Name</em>, ASCII <code>[a-z0-9-]</code>, <code>.inpiano</code> appended if missing; creates the user presets directory on first save). Users can also edit the path to export anywhere. If the target file already exists, require an explicit inline confirmation (<em>“File exists. Overwrite?”</em> — <em>Overwrite</em> / <em>Cancel</em>) before writing; write atomically via a temporary file in the target directory + <code>rename</code> so a failed write never corrupts an existing file; factory presets are read-only; (b) Silently overwrite existing files on Export</td><td><strong>(a)</strong>: protects hand-voiced per-note/per-string setups from accidental overwrite or truncated writes, and auto-creates the user presets directory so CLAP preset discovery can see saved user presets on re-crawl</td></tr></tbody></table></div>
+<h2 id="done-when">Done when<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#done-when" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<ul>
+<li>The maintainer has approved D1–D6 before implementation starts.</li>
+<li><strong>Tests (written first from specification, independent model family):</strong>
+<ul>
+<li><strong>Export/import file I/O &amp; validation (<code>crates/piano</code>):</strong>
+<ul>
+<li>Full round-trip of all 19 parameters, <code>[model]</code>, embedded Scala <code>.scl</code> + <code>.kbm</code> <code>[tuning]</code>, <code>[notes]</code> edits, and <code>[strings]</code> edits (tested on both <code>measured-modal</code> and <code>salamander-c5-physical</code> via <code>testing::use_physical_model(true)</code>): exported file equals the live state when re-imported, and matches equivalent CLAP state save/load.</li>
+<li>Rejection with zero state mutation: missing file, directory path, file > 64 KiB, invalid UTF-8, malformed TOML, wrong <code>format</code>, newer <code>format_version</code>, oversized or invalid Scala <code>.scl</code>/<code>.kbm</code> in <code>[tuning]</code>, excessive note/string record counts.</li>
+<li>Compatibility reporting: different <code>[model]</code> identity keeps parameters + compatible edits and reports the mismatch in <code>ApplyReport</code>; out-of-range/unknown note and string records (including <code>[strings]</code> loaded onto <code>measured-modal</code>) are dropped and reported while valid fields load cleanly.</li>
+<li>Filename slugification (empty/punctuation/non-ASCII names, <code>.inpiano</code> suffix, path-traversal characters stripped in auto-slug), atomic write leaves no leftover temp file and preserves an existing file if writing fails, user presets directory created on demand.</li>
+</ul>
+</li>
+<li><strong>Host integration (<code>clack-host</code>):</strong>
+<ul>
+<li>GUI-triggered import runs through <code>on_main_thread</code> → <code>apply_snapshot</code>, updates audio output (e.g., imported A4 / Gain / note edit / Scala tuning heard in rendered audio), notifies <code>HostParams::rescan(VALUES)</code> and <code>HostState::mark_dirty()</code>.</li>
+<li>Exporting a preset to a file and loading it back through CLAP <code>preset-load</code> (<code>Location::File</code>) leaves the plugin state identical to GUI import.</li>
+<li><code>no_alloc</code> passes while settings are exported and imported during active sounding notes.</li>
+</ul>
+</li>
+<li><strong>Editor egui frame tests (<code>crates/piano/src/gui/tests.rs</code>):</strong>
+<ul>
+<li>Header <em>Presets</em> pill opens/closes the Presets view cleanly across Narrow (<code>480 × 360</code>), Standard (<code>720 × 400</code>), and Wide (<code>1100 × 600</code>) layouts; switching to <em>Play</em>/<em>Edit</em> closes it.</li>
+<li>Factory presets list loads a factory preset; User presets list scans a temp directory, loads a user preset, and refreshes on <em>Rescan</em> and after <em>Export</em>.</li>
+<li>Export creates a valid <code>.inpiano</code> file; exporting over an existing file prompts for overwrite confirmation (<em>Cancel</em> preserves original bytes, <em>Overwrite</em> replaces them).</li>
+<li>Importing an invalid file shows an inline error and leaves parameters/edits/tuning untouched; importing a mismatched-model or partially incompatible preset shows the inline warning notice.</li>
+<li>All UI strings stay within Latin-1.</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><strong>X11 smoke captures</strong> (<code>.#gui-test</code>): captures of the <em>Presets</em> view (light and dark at <code>720 × 400</code>, wide <code>1100 × 600</code>, narrow <code>480 × 360</code>, and scale 2) plus existing Play/Edit smoke tests, attached to <em>Outcome</em>.</li>
+<li><strong>Independent cross-family review</strong> of the implementation triaged, every reproduced finding backed by a regression test.</li>
+<li><strong>All <code>AGENTS.md</code> gates green:</strong> <code>cargo fmt --check</code>, <code>cargo clippy --all-targets -- -D warnings</code>, <code>cargo nextest run</code>, <code>cargo test -p instruments-piano</code>, <code>julia --project=training -e 'using Pkg; Pkg.test()'</code>, <code>cargo xtask bundle piano --release</code>, <code>clap-validator validate &quot;target/bundled/Instruments Piano.clap&quot;</code>, and <code>scripts/gui-smoke-test.sh</code> in <code>.#gui-test</code>.</li>
+<li><strong>Vault updated:</strong> <a href="../../specifications/spec-003-piano-editor" class="internal alias" data-slug="specifications/spec-003-piano-editor">Spec 003</a>, <a href="../../backlog/piano/piano-notes" class="internal alias" data-slug="backlog/piano/piano-notes">Piano notes</a>, this page moved to <a href="../../backlog/done" class="internal alias" data-slug="backlog/done">Done</a>, and <a href="../../status" class="internal alias" data-slug="status">Status</a> overwritten.</li>
+</ul>
+<h2 id="outcome">Outcome<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#outcome" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h2>
+<h3 id="1-preset-file-io-path-safety--applyreport-cratespianosrcpresetsrs-paramsrs">1. Preset file I/O, path safety &amp; <code>ApplyReport</code> (<code>crates/piano/src/presets.rs</code>, <code>params.rs</code>)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#1-preset-file-io-path-safety--applyreport-cratespianosrcpresetsrs-paramsrs" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<ul>
+<li><strong>Shared export snapshot (<code>export_snapshot</code>):</strong> collects all 19 parameters, <code>[model]</code> identity, embedded Scala <code>[tuning]</code>, <code>[notes]</code>, and <code>[strings]</code> into one <code>Snapshot</code> shared by both <code>PluginStateImpl::save</code> and GUI export so project state and <code>.inpiano</code> files never drift (D1).</li>
+<li><strong>Validated file I/O (<code>read_preset_file</code>, <code>write_preset_file</code>, <code>list_user_presets</code>):</strong>
+<ul>
+<li><code>read_preset_file</code> rejects directories/non-regular files, caps reads at <code>Snapshot::MAX_PRESET_BYTES + 1</code> (64 KiB), validates UTF-8, TOML, <code>format</code>, <code>format_version</code>, record caps, and Scala <code>.scl</code>/<code>.kbm</code> via <code>tuning::parse</code> before returning <code>Ok</code> (D5).</li>
+<li><code>write_preset_file</code> encodes before touching disk, refuses directories, symlinks (live or dangling), FIFOs, and sockets via <code>symlink_metadata</code>, creates parent directories on demand, and commits atomically via a unique sibling temp file + <code>sync_all</code> + <code>rename</code>, cleaning up the temp file on any error (D6).</li>
+<li><code>preset_slug</code> yields safe ASCII <code>[a-z0-9-]</code> stems (fallback <code>&quot;preset&quot;</code>, strips path separators/<code>..</code>, prefixes Windows reserved device names <code>con</code>/<code>prn</code>/<code>aux</code>/<code>nul</code>/<code>com1–9</code>/<code>lpt1–9</code>). <code>resolve_user_path</code> expands <code>~/</code>, resolves relative paths inside the user presets directory (never the host’s cwd), and rejects trailing separators; <code>normalize_preset_path</code> appends <code>.inpiano</code> only when no extension is present and never turns <code>dir/</code> into <code>dir/.inpiano</code>.</li>
+<li><code>list_user_presets</code> returns <code>UserPresetScan { entries, skipped, error }</code> so corrupt <code>.inpiano</code> files and directory-read errors are reported rather than hidden.</li>
+</ul>
+</li>
+<li><strong><code>ApplyReport</code> (<code>apply_snapshot</code>):</strong> returns <code>model_mismatch</code>, <code>kept_note_edits</code>, <code>kept_string_edits</code>, <code>dropped_note_edits</code>, <code>dropped_string_edits</code>, and strictly Latin-1 <code>warnings()</code> lines while keeping all existing host log lines intact.</li>
+</ul>
+<h3 id="2-main-thread-hop--clap-lifecycle-cratespianosrclibrs-paramsrs-presetsrs">2. Main-thread hop &amp; CLAP lifecycle (<code>crates/piano/src/lib.rs</code>, <code>params.rs</code>, <code>presets.rs</code>)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#2-main-thread-hop--clap-lifecycle-cratespianosrclibrs-paramsrs-presetsrs" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<ul>
+<li>Added <code>PendingImport</code> (<code>snapshot</code>, <code>label</code>, <code>origin: Option&lt;PresetOrigin></code>) and <code>ImportFeedback</code> (<code>seq</code>, <code>label</code>, <code>result</code>) on <code>PianoShared</code> (never touched by <code>PianoAudioProcessor::process</code>).</li>
+<li><code>PianoMainThread::on_main_thread</code> takes <code>pending_import</code> before releasing its mutex guard, runs <code>apply_snapshot</code> on the main thread, marks host state dirty (<code>HostState::mark_dirty</code>), notifies <code>HostPresetLoad::loaded</code> (for both factory keys and file paths), stores <code>ImportFeedback</code>, and repaints the editor (D4).</li>
+<li>Both <code>PluginStateImpl::load</code> and <code>PluginPresetLoadImpl::load_from_location</code> clear any queued <code>pending_import</code> and stale <code>import_feedback</code> on success so an older GUI click cannot overwrite a newer host load.</li>
+<li>Added thread-local test hooks in <code>instruments_piano::testing</code>: <code>export_last_instance</code>, <code>queue_import_last_instance</code>, <code>queue_factory_import_last_instance</code>, <code>take_last_import_report</code>, <code>pending_import_unlocked</code>, <code>use_preset_dir</code>, <code>open_editor_presets</code>, and <code>GUI_SMOKE_VIEW=presets</code> in <code>crates/piano/tests/gui_x11.rs</code>.</li>
+</ul>
+<h3 id="3-presets-overlay-ui-cratespianosrcguipresetsrs-guirs">3. Presets overlay UI (<code>crates/piano/src/gui/presets.rs</code>, <code>gui.rs</code>)<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#3-presets-overlay-ui-cratespianosrcguipresetsrs-guirs" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<ul>
+<li>Added a monochrome <strong>Presets</strong> pill in the editor header beside <em>Details</em> (closing active gestures and editor notes on view switch, clearing pending overwrite prompts on close) with the bottom dock remaining visible (D3).</li>
+<li>Pure in-editor <strong>Presets</strong> panel (D2 = (b)): lazy user-directory scan on first <code>show</code> (keeping editor open fast), <em>Factory presets</em> (4 read-only built-in presets), <em>User presets</em> with <em>Rescan</em> and skipped/error notices, <em>Export to file</em> (aligned 78 pt label column for <em>Name</em>, <em>Creator</em>, <em>Description</em>, <em>File</em>, auto-derived path resetting when cleared, inline named overwrite confirmation cleared whenever target/view changes), <em>Import from file</em> (placed under Export in the right column on Standard/Wide so all four sections fit at default <code>720 × 400</code> without scrolling, single column on Narrow <code>480 × 360</code>), and a pinned feedback banner above the <code>ScrollArea</code> (bounded single-line Latin-1 errors and <code>ApplyReport</code> warnings, seeded with the current <code>seq</code> on open so reopened editors do not replay old banners).</li>
+</ul>
+<h3 id="4-spec-tests-independent-review-triage--gates">4. Spec tests, independent review triage &amp; gates<a role="anchor" aria-hidden="true" tabindex="-1" data-no-popover="true" href="#4-spec-tests-independent-review-triage--gates" class="internal"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></a></h3>
+<ul>
+<li><strong>Spec-driven tests (Claude Sonnet, written before implementation):</strong> <code>crates/piano/tests/settings_io_spec.rs</code> (23 tests + 5 review regression tests = 28 total; 1 constant tweaked <code>1000..6000</code> → <code>1000..7000</code> so the over-64 KiB test actually exceeded 65,536 bytes) and 2 new <code>no_alloc</code> tests in <code>crates/piano/tests/no_alloc.rs</code> (measured + physical).</li>
+<li><strong>Implementation:</strong> Codex (<code>gpt-6.2-astra</code>) implemented <code>presets.rs</code>/<code>params.rs</code> before hitting its 5-hour quota; GLM-5.3 (<code>vibe</code>) completed <code>lib.rs</code>, <code>gui/presets.rs</code>, <code>gui.rs</code>, <code>gui/tests.rs</code> (16 new headless egui frame tests), <code>common/mod.rs</code>, <code>gui_x11.rs</code>, and all review fixes; main session added the final 5 integration regression tests, <code>loaded_path</code> origin fix, and 78 pt label alignment / right-column Import layout polish after visually inspecting the X11 captures.</li>
+<li><strong>Independent review (Claude Opus, read-only plan mode, defects only):</strong> 19 points reported (1 High, 8 Medium, 6 Low, 4 Minor):</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="table-container"><table><thead><tr><th>#</th><th>Point</th><th>Right?</th><th>Done</th></tr></thead><tbody><tr><td>1</td><td>High: stale <code>overwrite</code> target could overwrite <code>a.inpiano</code> after editing Name/File to <code>b.inpiano</code></td><td><strong>right</strong></td><td>cleared <code>overwrite</code> on target change/import/rescan/close, named target file in prompt, regression test</td></tr><tr><td>2</td><td>Med: <code>~/</code> and relative paths wrote into DAW cwd</td><td><strong>right</strong></td><td>added <code>resolve_user_path</code> (<code>~/</code> expansion, relative → user preset dir, require absolute if no dir), regression tests</td></tr><tr><td>3</td><td>Med: <code>is_file()</code> missed dangling symlinks/FIFOs before <code>rename</code></td><td><strong>right</strong></td><td>switched both <code>write_atomic</code> and GUI check to <code>symlink_metadata</code> refusing non-regular files, Unix symlink regression test</td></tr><tr><td>4</td><td>Med: feedback banner scrolled off-screen at 480 × 360</td><td><strong>right</strong></td><td>pinned <code>notice_line</code> above <code>ScrollArea</code>, 480 × 360 scrolled-notice regression test</td></tr><tr><td>5</td><td>Med: user preset button names unfiltered for non-Latin-1 / control chars</td><td><strong>right</strong></td><td>hardened <code>latin1()</code> to strip control chars, filtered &amp; bounded button labels with <code>push_id(&amp;entry.path)</code>, regression test</td></tr><tr><td>6</td><td>Med: <code>pending_import</code> mutex held across <code>apply_snapshot</code> inside <code>if let</code></td><td><strong>right</strong></td><td>extracted <code>let pending = ...take();</code> before <code>if let</code>, verified via <code>pending_unlocked</code> during <code>HostParams::rescan</code></td></tr><tr><td>7</td><td>Med: queued GUI import could overwrite newer <code>state.load</code> or <code>preset-load</code></td><td><strong>right</strong></td><td>cleared <code>pending_import</code> &amp; <code>import_feedback</code> on <code>state.load</code> and <code>preset-load</code>, regression test</td></tr><tr><td>8</td><td>Med: <code>dir/</code> normalized to <code>dir/.inpiano</code>; <code>.toml</code> kept</td><td><strong>partly right</strong></td><td>stopped <code>normalize_preset_path</code> from appending <code>.inpiano</code> on empty/trailing-separator paths (+ test); keeping explicit user extensions (<code>.toml</code>) is intentional per spec</td></tr><tr><td>9</td><td>Med: maxed-out physical edits (~230 strings × 6) can exceed 64 KiB TOML</td><td><strong>out of scope</strong></td><td>T-019 fixed the 64 KiB cap and <code>to_preset</code> encoding; D1 reuses format v1 verbatim</td></tr><tr><td>10</td><td>Low: reopening editor replayed stale feedback banner</td><td><strong>right</strong></td><td>seeded <code>feedback_seq</code> from shared slot on <code>PresetsPanel::scan</code>, regression test</td></tr><tr><td>11</td><td>Low: blank <em>Name</em> allowed on export / blank user button</td><td><strong>right</strong></td><td>refused blank <em>Name</em> on export, fell back to <code>file_name</code> in list, regression test</td></tr><tr><td>12</td><td>Low: corrupt user presets / read errors vanished silently</td><td><strong>right</strong></td><td><code>list_user_presets</code> returns <code>UserPresetScan { entries, skipped, error }</code> displayed inline, regression test</td></tr><tr><td>13</td><td>Low: multi-line TOML parse errors unbounded in inline banner</td><td><strong>right</strong></td><td>single-line <code>latin1</code> + 160-char cap in <code>show_error</code>, regression test</td></tr><tr><td>14</td><td>Low: user directory scanned on host main thread at editor open</td><td><strong>right</strong></td><td>made scan lazy on first <code>PresetsPanel::show</code></td></tr><tr><td>15</td><td>Low: GUI loads did not notify <code>HostPresetLoad::loaded</code></td><td><strong>right</strong></td><td>added <code>PresetOrigin</code> on <code>PendingImport</code> and called <code>HostPresetLoad::loaded</code> in <code>on_main_thread</code>, regression test</td></tr><tr><td>16</td><td>Minor: <code>export_path_edited</code> never reset when <em>File</em> cleared</td><td><strong>right</strong></td><td>reset flag when <em>File</em> becomes blank</td></tr><tr><td>17</td><td>Minor: Windows reserved stems (<code>con</code>, <code>aux</code>, <code>com1</code>…)</td><td><strong>right</strong></td><td>prefixed reserved stems with <code>preset-</code>, regression test</td></tr><tr><td>18</td><td>Minor: right column inherited 24 pt <code>item_spacing.x</code></td><td><strong>right</strong></td><td>reset <code>item_spacing.x = 8.0</code> in right column + aligned 78 pt label column</td></tr><tr><td>19</td><td>Minor: test gaps (dir isolation, host callback/rescan, symlink)</td><td><strong>right</strong></td><td>isolated all GUI tests with <code>PresetDir</code>, added <code>HostState</code>/<code>HostPresetLoad</code>/symlink/lock-release tests</td></tr></tbody></table></div>
+<ul>
+<li><strong>All <code>AGENTS.md</code> gates green (2026-12-10):</strong>
+<ul>
+<li><code>cargo fmt --check</code>, <code>cargo clippy --all-targets -- -D warnings</code> (0 warnings)</li>
+<li><code>cargo nextest run</code>: <strong>569 passed</strong>, 0 failed, 2 skipped</li>
+<li><code>cargo test -p instruments-piano</code> (single-process CI gate): <strong>174 passed</strong>, 0 failed, 1 ignored</li>
+<li><code>julia --project=training -e 'using Pkg; Pkg.test()'</code>: <strong>14,368 / 14,368 passed</strong></li>
+<li><code>cargo xtask bundle piano --release</code> + <code>clap-validator validate &quot;target/bundled/Instruments Piano.clap&quot;</code>: <strong>44 run, 38 passed</strong>, 0 failed, 0 warnings, 6 skipped</li>
+<li><code>nix develop .#gui-test -c scripts/gui-smoke-test.sh</code>: Play smoke passed (click peak 0.53, tail 0.0015) + <strong>6/6 Presets view captures</strong> (<code>720 × 400</code> light/dark/2×, <code>1100 × 600</code> light/dark, <code>480 × 360</code> narrow).</li>
+</ul>
+</li>
+<li><strong>Default sound unchanged</strong> (no DSP or model change; no demo refresh needed).</li>
+<li><strong>Not checked:</strong> a real DAW (exporting/importing presets inside Reaper/Bitwig, verifying host preset browser sync on <code>HostPresetLoad::loaded</code>), macOS, Windows.</li>
+</ul>
+<p>Captures from the X11 smoke test (<code>GUI_SMOKE_VIEW=presets</code>, two user presets in a temporary directory): 720 × 400 light and dark, 1100 × 600 light and dark, 480 × 360 narrow, and 720 × 400 at scale 2.</p>
+<p><img src="../../assets/t-030-presets-light.png" width="auto" height="auto" alt/></p>
+<p><img src="../../assets/t-030-presets-dark.png" width="auto" height="auto" alt/></p>
+<p><img src="../../assets/t-030-presets-wide-light.png" width="auto" height="auto" alt/></p>
+<p><img src="../../assets/t-030-presets-wide-dark.png" width="auto" height="auto" alt/></p>
+<p><img src="../../assets/t-030-presets-narrow-light.png" width="auto" height="auto" alt/></p>
+<p><img src="../../assets/t-030-presets-light-2x.png" width="auto" height="auto" alt/></p></article><hr/><div class="page-footer"></div></div><div class="right sidebar"><div class="graph"><h3>Graph View</h3><div class="graph-outer"><div class="graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:1,&quot;scale&quot;:1.1,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.3,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:false,&quot;enableRadial&quot;:false}"></div><button class="global-graph-icon" aria-label="Global Graph"><svg version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 55 55" fill="currentColor" xml:space="preserve"><path d="M49,0c-3.309,0-6,2.691-6,6c0,1.035,0.263,2.009,0.726,2.86l-9.829,9.829C32.542,17.634,30.846,17,29,17
+                s-3.542,0.634-4.898,1.688l-7.669-7.669C16.785,10.424,17,9.74,17,9c0-2.206-1.794-4-4-4S9,6.794,9,9s1.794,4,4,4
+                c0.74,0,1.424-0.215,2.019-0.567l7.669,7.669C21.634,21.458,21,23.154,21,25s0.634,3.542,1.688,4.897L10.024,42.562
+                C8.958,41.595,7.549,41,6,41c-3.309,0-6,2.691-6,6s2.691,6,6,6s6-2.691,6-6c0-1.035-0.263-2.009-0.726-2.86l12.829-12.829
+                c1.106,0.86,2.44,1.436,3.898,1.619v10.16c-2.833,0.478-5,2.942-5,5.91c0,3.309,2.691,6,6,6s6-2.691,6-6c0-2.967-2.167-5.431-5-5.91
+                v-10.16c1.458-0.183,2.792-0.759,3.898-1.619l7.669,7.669C41.215,39.576,41,40.26,41,41c0,2.206,1.794,4,4,4s4-1.794,4-4
+                s-1.794-4-4-4c-0.74,0-1.424,0.215-2.019,0.567l-7.669-7.669C36.366,28.542,37,26.846,37,25s-0.634-3.542-1.688-4.897l9.665-9.665
+                C46.042,11.405,47.451,12,49,12c3.309,0,6-2.691,6-6S52.309,0,49,0z M11,9c0-1.103,0.897-2,2-2s2,0.897,2,2s-0.897,2-2,2
+                S11,10.103,11,9z M6,51c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S8.206,51,6,51z M33,49c0,2.206-1.794,4-4,4s-4-1.794-4-4
+                s1.794-4,4-4S33,46.794,33,49z M29,31c-3.309,0-6-2.691-6-6s2.691-6,6-6s6,2.691,6,6S32.309,31,29,31z M47,41c0,1.103-0.897,2-2,2
+                s-2-0.897-2-2s0.897-2,2-2S47,39.897,47,41z M49,10c-2.206,0-4-1.794-4-4s1.794-4,4-4s4,1.794,4,4S51.206,10,49,10z"></path></svg></button></div><div class="global-graph-outer"><div class="global-graph-container" data-cfg="{&quot;drag&quot;:true,&quot;zoom&quot;:true,&quot;depth&quot;:-1,&quot;scale&quot;:0.9,&quot;repelForce&quot;:0.5,&quot;centerForce&quot;:0.2,&quot;linkDistance&quot;:30,&quot;fontSize&quot;:0.6,&quot;opacityScale&quot;:1,&quot;showTags&quot;:true,&quot;removeTags&quot;:[],&quot;focusOnHover&quot;:true,&quot;enableRadial&quot;:true}"></div></div></div><div class="toc desktop-only"><button type="button" class="toc-header" aria-controls="toc-42" aria-expanded="true"><h3>Table of Contents</h3><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="fold"><polyline points="6 9 12 15 18 9"></polyline></svg></button><ul id="list-1" class="toc-content overflow"><li class="depth-0"><a href="#t-030--piano-settings-export-and-import-from-the-gui-presets-panel-validated-inpiano-round-trips-file-io-off-the-audio-thread" data-for="t-030--piano-settings-export-and-import-from-the-gui-presets-panel-validated-inpiano-round-trips-file-io-off-the-audio-thread">T-030 — Piano settings export and import from the GUI: presets panel, validated .inpiano round-trips, file I/O off the audio thread</a></li><li class="depth-1"><a href="#what" data-for="what">What</a></li><li class="depth-1"><a href="#decisions-accepted-by-the-maintainer-2026-12-10-d2--b" data-for="decisions-accepted-by-the-maintainer-2026-12-10-d2--b">Decisions (accepted by the maintainer, 2026-12-10; D2 = (b))</a></li><li class="depth-1"><a href="#done-when" data-for="done-when">Done when</a></li><li class="depth-1"><a href="#outcome" data-for="outcome">Outcome</a></li><li class="depth-2"><a href="#1-preset-file-io-path-safety--applyreport-cratespianosrcpresetsrs-paramsrs" data-for="1-preset-file-io-path-safety--applyreport-cratespianosrcpresetsrs-paramsrs">1. Preset file I/O, path safety &amp; ApplyReport (crates/piano/src/presets.rs, params.rs)</a></li><li class="depth-2"><a href="#2-main-thread-hop--clap-lifecycle-cratespianosrclibrs-paramsrs-presetsrs" data-for="2-main-thread-hop--clap-lifecycle-cratespianosrclibrs-paramsrs-presetsrs">2. Main-thread hop &amp; CLAP lifecycle (crates/piano/src/lib.rs, params.rs, presets.rs)</a></li><li class="depth-2"><a href="#3-presets-overlay-ui-cratespianosrcguipresetsrs-guirs" data-for="3-presets-overlay-ui-cratespianosrcguipresetsrs-guirs">3. Presets overlay UI (crates/piano/src/gui/presets.rs, gui.rs)</a></li><li class="depth-2"><a href="#4-spec-tests-independent-review-triage--gates" data-for="4-spec-tests-independent-review-triage--gates">4. Spec tests, independent review triage &amp; gates</a></li><li class="overflow-end"></li></ul></div><div class="backlinks"><h3>Backlinks</h3><ul id="list-2" class="overflow"><li><a href="../../backlog/backlog" class="internal">Backlog — the open tasks, and the flow per task</a></li><li><a href="../../backlog/core-engine/t-071-one-plugin-for-all-instruments" class="internal">T-071 — One plugin for all instruments: split the piano plugin into shared crates and an instrument-free front end</a></li><li><a href="../../backlog/done" class="internal">Done — finished tasks</a></li><li><a href="../../specifications/spec-003-piano-editor" class="internal">Spec 003 — The piano's editor: a Play view for playing and watching, an Edit view for the model</a></li><li class="overflow-end"></li></ul></div></div><footer class><p>Created with <a href="https://quartz.jzhao.xyz/">Quartz v4.5.2</a> © 2026</p><ul><li><a href="https://github.com/DanielBoigk/Instruments">GitHub</a></li></ul></footer></div></div></body><script type="application/javascript" data-persist="true">document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".obsidian-tabs .tab-button"); if (!btn) return;
+  const root = btn.closest(".obsidian-tabs"); const id = btn.dataset.tab;
+  root.querySelectorAll(":scope > .tab-nav > .tab-button").forEach(b => b.classList.toggle("active", b.dataset.tab === id));
+  root.querySelectorAll(":scope > .tab-panel").forEach(p => p.classList.toggle("active", p.dataset.tab === id));
+});</script><script type="application/javascript" data-persist="true">function n(){let t=this.parentElement;t.classList.toggle("is-collapsed");let e=t.getElementsByClassName("callout-content")[0];if(!e)return;let l=t.classList.contains("is-collapsed");e.style.gridTemplateRows=l?"0fr":"1fr"}function c(){let t=document.getElementsByClassName("callout is-collapsible");for(let e of t){let l=e.getElementsByClassName("callout-title")[0],s=e.getElementsByClassName("callout-content")[0];if(!l||!s)continue;l.addEventListener("click",n),window.addCleanup(()=>l.removeEventListener("click",n));let o=e.classList.contains("is-collapsed");s.style.gridTemplateRows=o?"0fr":"1fr"}}document.addEventListener("nav",c);
+</script><script type="module" data-persist="true">function E(a,e){if(!a)return;function t(o){o.target===this&&(o.preventDefault(),o.stopPropagation(),e())}function n(o){o.key.startsWith("Esc")&&(o.preventDefault(),e())}a?.addEventListener("click",t),window.addCleanup(()=>a?.removeEventListener("click",t)),document.addEventListener("keydown",n),window.addCleanup(()=>document.removeEventListener("keydown",n))}function f(a){for(;a.firstChild;)a.removeChild(a.firstChild)}var m=class{constructor(e,t){this.container=e;this.content=t;this.setupEventListeners(),this.setupNavigationControls(),this.resetTransform()}isDragging=!1;startPan={x:0,y:0};currentPan={x:0,y:0};scale=1;MIN_SCALE=.5;MAX_SCALE=3;cleanups=[];setupEventListeners(){let e=this.onMouseDown.bind(this),t=this.onMouseMove.bind(this),n=this.onMouseUp.bind(this),o=this.onTouchStart.bind(this),r=this.onTouchMove.bind(this),i=this.onTouchEnd.bind(this),s=this.resetTransform.bind(this);this.container.addEventListener("mousedown",e),document.addEventListener("mousemove",t),document.addEventListener("mouseup",n),this.container.addEventListener("touchstart",o,{passive:!1}),document.addEventListener("touchmove",r,{passive:!1}),document.addEventListener("touchend",i),window.addEventListener("resize",s),this.cleanups.push(()=>this.container.removeEventListener("mousedown",e),()=>document.removeEventListener("mousemove",t),()=>document.removeEventListener("mouseup",n),()=>this.container.removeEventListener("touchstart",o),()=>document.removeEventListener("touchmove",r),()=>document.removeEventListener("touchend",i),()=>window.removeEventListener("resize",s))}cleanup(){for(let e of this.cleanups)e()}setupNavigationControls(){let e=document.createElement("div");e.className="mermaid-controls";let t=this.createButton("+",()=>this.zoom(.1)),n=this.createButton("-",()=>this.zoom(-.1)),o=this.createButton("Reset",()=>this.resetTransform());e.appendChild(n),e.appendChild(o),e.appendChild(t),this.container.appendChild(e)}createButton(e,t){let n=document.createElement("button");return n.textContent=e,n.className="mermaid-control-button",n.addEventListener("click",t),window.addCleanup(()=>n.removeEventListener("click",t)),n}onMouseDown(e){e.button===0&&(this.isDragging=!0,this.startPan={x:e.clientX-this.currentPan.x,y:e.clientY-this.currentPan.y},this.container.style.cursor="grabbing")}onMouseMove(e){this.isDragging&&(e.preventDefault(),this.currentPan={x:e.clientX-this.startPan.x,y:e.clientY-this.startPan.y},this.updateTransform())}onMouseUp(){this.isDragging=!1,this.container.style.cursor="grab"}onTouchStart(e){if(e.touches.length!==1)return;this.isDragging=!0;let t=e.touches[0];this.startPan={x:t.clientX-this.currentPan.x,y:t.clientY-this.currentPan.y}}onTouchMove(e){if(!this.isDragging||e.touches.length!==1)return;e.preventDefault();let t=e.touches[0];this.currentPan={x:t.clientX-this.startPan.x,y:t.clientY-this.startPan.y},this.updateTransform()}onTouchEnd(){this.isDragging=!1}zoom(e){let t=Math.min(Math.max(this.scale+e,this.MIN_SCALE),this.MAX_SCALE),n=this.content.getBoundingClientRect(),o=n.width/2,r=n.height/2,i=t-this.scale;this.currentPan.x-=o*i,this.currentPan.y-=r*i,this.scale=t,this.updateTransform()}updateTransform(){this.content.style.transform=`translate(${this.currentPan.x}px, ${this.currentPan.y}px) scale(${this.scale})`}resetTransform(){let t=this.content.querySelector("svg").getBoundingClientRect(),n=t.width/this.scale,o=t.height/this.scale;this.scale=1,this.currentPan={x:(this.container.clientWidth-n)/2,y:(this.container.clientHeight-o)/2},this.updateTransform()}},T=["--secondary","--tertiary","--gray","--light","--lightgray","--highlight","--dark","--darkgray","--codeFont"],y;document.addEventListener("nav",async()=>{let e=document.querySelector(".center").querySelectorAll("code.mermaid");if(e.length===0)return;y||=await import("https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.0/mermaid.esm.min.mjs");let t=y.default,n=new WeakMap;for(let r of e)n.set(r,r.innerText);async function o(){for(let s of e){s.removeAttribute("data-processed");let c=n.get(s);c&&(s.textContent=c)}let r=T.reduce((s,c)=>(s[c]=window.getComputedStyle(document.documentElement).getPropertyValue(c),s),{}),i=document.documentElement.getAttribute("saved-theme")==="dark";t.initialize({startOnLoad:!1,securityLevel:"loose",theme:i?"dark":"base",themeVariables:{fontFamily:r["--codeFont"],primaryColor:r["--light"],primaryTextColor:r["--darkgray"],primaryBorderColor:r["--tertiary"],lineColor:r["--darkgray"],secondaryColor:r["--secondary"],tertiaryColor:r["--tertiary"],clusterBkg:r["--light"],edgeLabelBackground:r["--highlight"]}}),await t.run({nodes:e})}await o(),document.addEventListener("themechange",o),window.addCleanup(()=>document.removeEventListener("themechange",o));for(let r=0;r<e.length;r++){let v=function(){let g=l.querySelector("#mermaid-space"),h=l.querySelector(".mermaid-content");if(!h)return;f(h);let w=i.querySelector("svg").cloneNode(!0);h.appendChild(w),l.classList.add("active"),g.style.cursor="grab",u=new m(g,h)},M=function(){l.classList.remove("active"),u?.cleanup(),u=null},i=e[r],s=i.parentElement,c=s.querySelector(".clipboard-button"),d=s.querySelector(".expand-button"),p=window.getComputedStyle(c),L=c.offsetWidth+parseFloat(p.marginLeft||"0")+parseFloat(p.marginRight||"0");d.style.right=`calc(${L}px + 0.3rem)`,s.prepend(d);let l=s.querySelector("#mermaid-container");if(!l)return;let u=null;d.addEventListener("click",v),E(l,M),window.addCleanup(()=>{u?.cleanup(),d.removeEventListener("click",v)})}});
+</script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/copy-tex.min.js" type="application/javascript" data-persist="true"></script><script src="../../postscript.js" type="module" data-persist="true"></script></html>
