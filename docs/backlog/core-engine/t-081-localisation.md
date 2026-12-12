@@ -3,7 +3,7 @@ title: "T-081 — Localisation: the editor and the standalone app in English, Ge
 ---
 # T-081 — Localisation: the editor and the standalone app in English, German and Chinese
 
-**Status:** open (D1 decided; D2–D5 proposed, waiting for the maintainer) · **Area:** rust, gui, plugin, standalone · **Depends on:** [[t-080-short-labels-and-hover-descriptions|T-080]]
+**Status:** open (D1–D5 decided by the maintainer 2026-12-12) · **Area:** rust, gui, plugin, standalone · **Depends on:** [[t-080-short-labels-and-hover-descriptions|T-080]]
 
 **Read for that:** [[t-080-short-labels-and-hover-descriptions|T-080]] (D3: text keys), [[adr-0006-gui-with-egui|ADR-0006]], [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]] (font licences ship like data licences), `crates/gui/src/wordmark.rs` (how fonts and their OFL texts are already bundled), [[t-026-standalone-app|T-026]] (settings file), [[releases|Releases]].
 
@@ -16,7 +16,7 @@ title: "T-081 — Localisation: the editor and the standalone app in English, Ge
 3. A CJK font loaded as a fallback in egui (D4), its licence in the bundle's licence texts.
 4. Layout checks: German labels are longer, Chinese glyphs need a slightly larger size to read at the same height.
 
-## Decisions (D1 decided by the maintainer 2026-12-12; the rest proposed)
+## Decisions (decided by the maintainer 2026-12-12: D1 Simplified, D2–D5 the proposals)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |

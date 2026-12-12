@@ -3,7 +3,7 @@ title: "T-082 — MIDI mapping per control: right click to learn, forget, invert
 ---
 # T-082 — MIDI mapping per control: right click to learn, forget, invert or limit a control's MIDI
 
-**Status:** open (D3 decided; D1, D2, D4–D6 proposed, waiting for the maintainer) · **Area:** rust, gui, plugin, standalone · **Depends on:** — (texts through [[t-080-short-labels-and-hover-descriptions|T-080]] if it is done first)
+**Status:** open (D1–D6 decided by the maintainer 2026-12-12) · **Area:** rust, gui, plugin, standalone · **Depends on:** — (texts through [[t-080-short-labels-and-hover-descriptions|T-080]] if it is done first)
 
 **Read for that:** [[plugin-formats|Plugin formats]] (the audio thread never allocates or locks), `crates/plugin/src/audio.rs` (MIDI CC handling: 64, 66, 67, 120, 121, 123), [[t-009-piano-clap-plugin|T-009]] (D3: fixed CC map), [[t-025-crates-params|T-025]], [[t-026-standalone-app|T-026]] (MIDI input), [[t-019-state-and-presets|T-019]].
 
@@ -16,7 +16,7 @@ title: "T-082 — MIDI mapping per control: right click to learn, forget, invert
 3. During *Learn*, the audio thread reports the CCs it sees to the main thread through a lock-free queue.
 4. The map is saved (D3) and shown: a small mark on mapped controls, their CC in the hover text.
 
-## Decisions (D3 decided by the maintainer 2026-12-12; the rest proposed)
+## Decisions (decided by the maintainer 2026-12-12: the proposals)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |

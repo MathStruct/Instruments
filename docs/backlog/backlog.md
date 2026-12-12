@@ -15,11 +15,11 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — parts A (room demo versions) and B (plugin room, off by default) done, C implemented (standalone room on, tail presets, cross-build) and waiting for the Pi 3 measurement
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
-- [[t-080-short-labels-and-hover-descriptions|T-080]] Short labels on the controls, the longer description on hover (proposed)
-- [[t-081-localisation|T-081]] Localisation: English, German, Chinese — after T-080 (proposed)
-- [[t-082-midi-mapping-per-control|T-082]] MIDI mapping per control: right click to learn, forget, invert, limit (proposed)
-- [[t-083-transpose-and-octave|T-083]] Transpose and octave buttons (proposed)
-- [[t-084-date-release-tags|T-084]] Release tags `YYYYMMDD.N` (proposed)
+- [[t-080-short-labels-and-hover-descriptions|T-080]] Short labels on the controls, the longer description on hover (decided)
+- [[t-081-localisation|T-081]] Localisation: English, German, Chinese — after T-080 (decided)
+- [[t-082-midi-mapping-per-control|T-082]] MIDI mapping per control: right click to learn, forget, invert, limit (decided)
+- [[t-083-transpose-and-octave|T-083]] Transpose and octave buttons (decided)
+- [[t-084-date-release-tags|T-084]] Release tags `YYYYMMDD.N` (decided)
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)
 - **T-055** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)

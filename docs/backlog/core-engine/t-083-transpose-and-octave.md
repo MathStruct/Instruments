@@ -3,7 +3,7 @@ title: "T-083 — Transpose and octave buttons: shift incoming notes by semitone
 ---
 # T-083 — Transpose and octave buttons: shift incoming notes by semitones and octaves
 
-**Status:** open (D1–D4 proposed, waiting for the maintainer) · **Area:** rust, plugin, gui, standalone · **Depends on:** —
+**Status:** open (D1–D4 decided by the maintainer 2026-12-12, as proposed) · **Area:** rust, plugin, gui, standalone · **Depends on:** —
 
 **Read for that:** `crates/plugin/src/audio.rs` (note and CC events), `crates/instrument/src/lib.rs` (`accepts_key`), [[t-046-keys-from-the-editor|T-046]] (the editor's keyboard), [[t-049-mts-esp-and-scala|T-049]] (tunings map keys to pitches), [[t-086-keys-outside-the-instruments-range|T-086]].
 
@@ -13,7 +13,7 @@ title: "T-083 — Transpose and octave buttons: shift incoming notes by semitone
 
 A plugin-level **Transpose** in semitones and two **Octave −/+** buttons beside it in the editor's top bar (an octave button moves Transpose by 12). Incoming notes (host, MIDI, the standalone's keyboard) are shifted before they reach the instrument; the editor's keyboard lights the key that sounds.
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (decided by the maintainer 2026-12-12: the proposals)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |

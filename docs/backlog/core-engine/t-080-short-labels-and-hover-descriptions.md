@@ -3,7 +3,7 @@ title: "T-080 — Short labels on the controls, a longer description on hover"
 ---
 # T-080 — Short labels on the controls, a longer description on hover
 
-**Status:** open (D1–D3 proposed, waiting for the maintainer) · **Area:** rust, gui, plugin · **Depends on:** — ; before [[t-081-localisation|T-081]]
+**Status:** open (D1–D3 decided by the maintainer 2026-12-12, as proposed) · **Area:** rust, gui, plugin · **Depends on:** — ; before [[t-081-localisation|T-081]]
 
 **Read for that:** [[adr-0006-gui-with-egui|ADR-0006]], [[spec-003-piano-editor|Spec 003]], `crates/params/src/lib.rs` (`ParamDesc`), `crates/gui/src/slider.rs`, `crates/gui/src/controls.rs`, `crates/piano/src/params.rs` (46 parameters).
 
@@ -16,7 +16,7 @@ title: "T-080 — Short labels on the controls, a longer description on hover"
 3. A hover on a control shows its description after egui's usual delay; also on keyboard focus, so it is reachable without a mouse.
 4. The texts are written so [[t-081-localisation|T-081]] can translate them (D3): no text built from pieces at run time.
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (decided by the maintainer 2026-12-12: the proposals)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |

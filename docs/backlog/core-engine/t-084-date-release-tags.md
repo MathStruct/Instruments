@@ -3,7 +3,7 @@ title: "T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>"
 ---
 # T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>
 
-**Status:** open (D1–D2 proposed, waiting for the maintainer) · **Area:** ci, rust, docs · **Depends on:** [[t-023-packaging-and-releases|T-023]] (done)
+**Status:** open (D1–D2 decided by the maintainer 2026-12-12, as proposed) · **Area:** ci, rust, docs · **Depends on:** [[t-023-packaging-and-releases|T-023]] (done)
 
 **Read for that:** [[releases|Releases]], [[t-023-packaging-and-releases|T-023]], `.github/workflows/release.yml`, `crates/xtask/src/package.rs` (`check_tag`, `package_names`), `crates/xtask/src/main.rs` (macOS `Info.plist`).
 
@@ -16,7 +16,7 @@ title: "T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>"
 3. `cargo xtask release-version` writes today's date and the next free N (from `git tag`) into the workspace version, so cutting a release is: run it, commit, tag, push.
 4. [[releases|Releases]] and the README say how.
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (decided by the maintainer 2026-12-12: the proposals)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |
