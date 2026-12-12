@@ -21,4 +21,4 @@ title: "Status — handover: what was last done and what comes next"
 - The language is process-wide (`i18n::set_language`). Tests that need another language run in a child process (`check_localised_control_descriptions` in `crates/plugin/src/gui/tests.rs`).
 - After any change to `zh-Hans.toml`, a character outside GB 2312 level 1 fails `the_subset_covers_chinese_text_and_native_name`. Rerun `scripts/subset-cjk-font.sh /usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc`.
 - German labels are tight at 106 points (*Alle Saiten rücks.*); the width test names the offender.
-- Worktrees `../Instruments-t081` and `../Instruments-t081-review` can be removed. `../Instruments-t080-review` holds review probes, and `../Instruments-codex` and `../Instruments-vibe` hold old uncommitted changes.
+- `../Instruments-t080-review` holds review probes, and `../Instruments-codex` and `../Instruments-vibe` hold old uncommitted changes.
