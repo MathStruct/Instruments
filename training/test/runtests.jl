@@ -117,4 +117,6 @@ end
     include("evalprotocol_spec.jl")
     include("physicalfit_spec.jl")
     include("micmodel.jl")
+    include("roommodel.jl")
+    include("t076_calibration.jl")
 end

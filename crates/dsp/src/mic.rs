@@ -315,6 +315,38 @@ impl MicCoeffs {
             channels,
         })
     }
+
+    /// Last FIR lag, plus a conservative f32 settling window for capsule colour.
+    pub(crate) fn settling_samples(&self) -> usize {
+        self.channels
+            .iter()
+            .map(|channel| {
+                let last_lag = channel.taps.last().map_or(0, |tap| tap.lag);
+                let mut radius = 0.0_f64;
+                for filter in &channel.filters {
+                    let [a1, a2] = filter.a;
+                    if filter.b == [1.0, a1, a2] {
+                        continue;
+                    }
+                    let discriminant = a1 * a1 - 4.0 * a2;
+                    let pole = if discriminant < 0.0 {
+                        a2.sqrt()
+                    } else {
+                        0.5 * (a1.abs() + discriminant.sqrt())
+                    };
+                    radius = radius.max(pole);
+                }
+                // 300 e-folds cover the f32 dynamic range plus a margin for the cascade.
+                let settle = if radius == 0.0 {
+                    0
+                } else {
+                    (-300.0 / radius.ln()).ceil() as usize
+                };
+                last_lag.saturating_add(settle)
+            })
+            .max()
+            .unwrap_or(0)
+    }
 }
 
 struct ChannelState {

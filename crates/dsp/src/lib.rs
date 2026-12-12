@@ -18,6 +18,7 @@ pub mod mic;
 pub mod parallel;
 pub mod resample;
 pub mod resonator;
+pub mod room;
 mod sine;
 
 pub use ftz::DenormalGuard;

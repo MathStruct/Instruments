@@ -16,4 +16,4 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | T-027 | Spike, then build: Dioxus web remote over WebSocket served by the standalone app; pairing code; fallback plain HTML/JS | rust, web | T-026 | open |
 | T-028 | Raspberry Pi 3: cross-build (Nix), USB audio interface, latency measurements, quality levels, Wi-Fi hotspot mode, Bluetooth LE MIDI — [[t-028-raspberry-pi-3\|page]] | rust, ops | T-026, T-011 | in progress (steps 1–2) |
 | T-055 | Profiling on the Raspberry Pi 3: whole engine offline, an A53-tuned kernel, clock and throttling logged; after T-026 the real-time callback (worst case, xruns) — [[t-055-profiling-on-the-raspberry-pi-3\|page]] | rust, piano | T-028 (steps 1–2), T-008; part B: T-026 | in progress — part A done (engine RTF 0.887 / worst block 208 % on one core; K = 6/8 rejected; clock 1.2 GHz unthrottled) |
-| [[t-076-room-response\|T-076]] | Differentiable stereo room reverb | julia, rust, dsp | T-074 (T-017 for real-time convolution) | open |
+| [[t-076-room-response\|T-076]] | Differentiable stereo room reverb | julia, rust, dsp | T-074 (T-017 for real-time convolution) | in progress |

@@ -164,6 +164,8 @@ include("PerformanceError.jl")
 include("EvalProtocol.jl")
 include("MicModel.jl")
 export MicModel
+include("RoomModel.jl")
+export RoomModel
 
 # One submodule per instrument.
 include("piano/Piano.jl")

@@ -8,16 +8,17 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-077-microphone-model|T-077]] is done: a differentiable microphone model (geometry and $r_0$ gauge, 48-tap fractional delay, first-order directivity, image-source reflections, bounded capsule colour normalised at 1 kHz). Julia `InstrumentsTraining.MicModel` with a synthetic calibration (`training/scripts/t077_mic.jl`), Rust `instruments_dsp::mic` with golden parity. It is not wired into the piano: the shipped models already contain the Salamander microphones and room (the task page says which tensors).
+[[t-076-room-response|T-076]], first step (in progress): Julia `InstrumentsTraining.RoomModel` (T-077's microphone model for the direct and early part, plus an energy-normalised late tail of seeded noise in eight LR4 octave bands with positive decay times, levels gauged at 1 kHz and a faded onset; Enzyme gradients), a calibration against an independent shoebox image-source room (`training/scripts/t076_room.jl`), and Rust `instruments_dsp::room` (identical response, golden parity 9e-10, direct-form streaming without allocation; not real-time for long tails). Fitted placement A passes 42 of 48 limits, held-out B 35 of 48.
 
 ## Next task
 
-[[t-076-room-response|T-076]]: the differentiable stereo room reverb, offline in Julia first. Its gain and delay conventions now come from T-077 ($r_0$ gauge, 24-sample latency). Real-time convolution waits for T-017.
+[[t-076-room-response|T-076]] stays open on B's misses (mostly C50; *Open* on the task page lists the candidates). Ask the maintainer whether to continue it or close it with the misses recorded and go on; real-time convolution is T-017.
 
-**Read for that:** [[t-076-room-response|T-076]], [[t-077-microphone-model|T-077]] (*Design* and *Result*), [[piano-11-radiation-and-room|Piano radiation and room]].
+**Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*, *Open*), [[t-077-microphone-model|T-077]] (*Design*), [[piano-11-radiation-and-room|Piano radiation and room]].
 
 ## Hints for the next session
 
-- T-077's held-out scores are near-circular: the reference shares the coefficient code with the fit. Do not read them as a real calibration. Enzyme reverse mode aborts on objectives over all colour sections; use forward mode as `t077_mic.jl` does.
+- T-076 calibration uses an independent image-source shoebox (`training/scripts/t076_room.jl calibrate`), fitting placement A and scoring B. The remaining misses are mostly clarity (C50), see the task page's *Open*. The dry/wet clips are local in `data/t076/` (`t076_room.jl demo` rewrites them).
+- T-077's held-out scores mostly measure optimiser convergence and fractional delay. Use forward mode for microphone and room calibration.
 - The T-075 trial clips stay on the `listening` branch under `t075/`. The decode table is only in `data/t075/decode.csv`.
 - The T-022/T-061 blinded scorecards and the T-070 model-selection decisions still need their own listening (*Left over* in [[backlog|Backlog]]).
