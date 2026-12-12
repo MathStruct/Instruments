@@ -5,10 +5,12 @@ using ..MicModel: MicModel
 using FFTW: rfft, irfft
 
 export splitmix64, crossover_bank, filter_bands, filtered_noise, decay_times, response_length,
-       fade_in, late_components, late_response, render, schroeder, band_t60, c50
+       fade_in, late_components, late_response, OctaveImage, octave_reflections, render, schroeder, band_t60, c50
 
 const CROSSOVERS = (88., 177., 354., 707., 1414., 2828., 5657.)
 const FADE_SECONDS = 0.01
+const MIN_FADE_SECONDS = 0.002
+const REFLECTION_SETTLING_SECONDS = 0.25
 const DEFAULT_SEED = UInt64(76)
 const PARAMETER_COUNT = 17
 const Biquad = NTuple{5,Float64}
@@ -100,33 +102,41 @@ softplus(x) = x > 0 ? x + log1p(exp(-x)) : log1p(exp(x))
 decay_time(raw, b) = 0.05 + softplus(raw[2 + b])
 decay_times(raw) = ntuple(b -> decay_time(raw, b), 8)
 band_level(raw, b) = b == 5 ? 0. : 12tanh(raw[10 + b - (b > 5)])
+fade_seconds(raw) = length(raw) == 18 ? MIN_FADE_SECONDS + softplus(raw[18]) : FADE_SECONDS
 response_length(raw, rate) =
-    MicModel.LATENCY + ceil(Int, (softplus(raw[2]) + FADE_SECONDS + 1.2maximum(decay_times(raw))) * rate)
+    MicModel.LATENCY + ceil(Int, (softplus(raw[2]) + fade_seconds(raw) + 1.2maximum(decay_times(raw))) * rate)
 
-function fade_in(t)
+function fade_in(t, seconds = FADE_SECONDS)
     t <= 0 && return 0.
-    t >= FADE_SECONDS && return 1.
-    return sin(π * t / (2FADE_SECONDS))^2
+    t >= seconds && return 1.
+    return sin(π * t / (2seconds))^2
 end
 
 """Individual enveloped octave signals, before stereo energy normalisation."""
 function late_components(raw, noise, rate)
-    length(raw) == PARAMETER_COUNT || throw(ArgumentError("expected 17 raw room parameters"))
+    length(raw) in (PARAMETER_COUNT, PARAMETER_COUNT + 1) ||
+        throw(ArgumentError("expected 17 raw room parameters or 18 with fitted fade"))
     components = similar(noise)
     onset = softplus(raw[2])
+    fade = fade_seconds(raw)
     for c in 1:2, b in 1:8
         slope = -3log(10.) / decay_time(raw, b)
         gain = exp(log(10.) * band_level(raw, b) / 20)
         @inbounds for i in axes(noise, 1)
             t = (i - 1 - MicModel.LATENCY) / rate - onset
-            components[i, b, c] = t <= 0 ? 0. : gain * fade_in(t) * exp(slope * t) * noise[i, b, c]
+            components[i, b, c] = t <= 0 ? 0. : gain * fade_in(t, fade) * exp(slope * t) * noise[i, b, c]
         end
     end
     return components
 end
 
-"""Wet-only stereo IR. Fixed-size prefiltered noise keeps the raw parameters differentiable."""
-function late_response(raw, noise, rate)
+"""Wet-only stereo IR, with energy `(softplus(raw[1]) * r0)^2`.
+
+The raw wet gain is measured at 1 m. Fixed-size noise keeps the raw parameters differentiable.
+"""
+function late_response(raw, noise, rate, r0::Real = 1.)
+    isfinite(r0) && r0 >= MicModel.MIN_DISTANCE ||
+        throw(ArgumentError("late reference distance must be finite and at least 0.05 m"))
     components = late_components(raw, noise, rate)
     wet = zeros(size(noise, 1), 2)
     energy = 0.
@@ -141,7 +151,7 @@ function late_response(raw, noise, rate)
         end
     end
     if energy > 0
-        scale = softplus(raw[1]) / sqrt(energy / 2)
+        scale = (softplus(raw[1]) * r0) / sqrt(energy / 2)
         @inbounds for i in eachindex(wet)
             wet[i] *= scale
         end
@@ -149,27 +159,77 @@ function late_response(raw, noise, rate)
     return wet
 end
 
-function late_response(raw, rate::Real; seed = DEFAULT_SEED, n = response_length(raw, rate))
-    return late_response(raw, filtered_noise(seed, n, rate), rate)
+function late_response(raw, rate::Real; seed = DEFAULT_SEED, n = response_length(raw, rate), r0 = 1.)
+    return late_response(raw, filtered_noise(seed, n, rate), rate, r0)
 end
 
-"""Render the first length(input) frames, as in MicModel. Pad the input to retain the tail."""
-function render(scene, input, raw; seed = DEFAULT_SEED, n = nothing)
-    early = MicModel.render(scene, input)
-    (isempty(input) || softplus(raw[1]) == 0) && return early
-    samples = isnothing(n) ? response_length(raw, scene.rate) : n
-    wet = late_response(raw, scene.rate; seed, n = samples)
-    # Linear convolution for offline audio. Neither the IR nor the streaming Rust stage uses FFT.
+"""A microphone image with eight raw pressure reflection logits in octave order."""
+struct OctaveImage
+    position::MicModel.Point
+    reflection::NTuple{8,Float64}
+end
+
+"""Offline, images-only stereo FIR with T-077 gauge and latency.
+
+Keep 250 ms of filter settling after the last fractional-delay kernel.
+The scene supplies the source, capsules and gauge. Its images are ignored.
+"""
+function octave_reflections(scene, images)
+    isempty(images) && return zeros(0, 2)
+    responses = ntuple(8) do b
+        band_images = [MicModel.ImageSource(i.position, i.reflection[b]) for i in images]
+        band_scene = MicModel.Scene(scene.source, scene.capsules; images = band_images,
+                                    r0 = scene.r0, rate = scene.rate)
+        MicModel.coefficients(band_scene)
+    end
+    last_delay = maximum(p.delay for ch in responses[1] for p in ch.paths[2:end])
+    n = floor(Int, last_delay) + MicModel.TAPS + 1 + ceil(Int, REFLECTION_SETTLING_SECONDS * scene.rate)
+    dry = [1.; zeros(n - 1)]
+    summed = zeros(n, 2)
+    scratch = similar(summed)
+    bank = crossover_bank(scene.rate)
+    for (b, channels) in enumerate(responses)
+        fill!(scratch, 0)
+        for (c, ch) in enumerate(channels)
+            reflected = MicModel.Channel(ch.paths[2:end], ch.filters, ch.normalisation)
+            MicModel.render_channel!(scratch, c, reflected, dry)
+            RoomModel.filter_band!(view(scratch, :, c), bank[b])
+        end
+        summed .+= scratch
+    end
+    return summed
+end
+
+function convolve_add!(output, input, kernel)
+    (isempty(input) || isempty(kernel)) && return output
+    samples = size(kernel, 1)
     nfft = nextpow(2, length(input) + samples - 1)
     x = rfft([input; zeros(nfft - length(input))])
-    first_live = findfirst(row -> any(!iszero, row), eachrow(wet))
-    isnothing(first_live) && return early
+    first_live = findfirst(row -> any(!iszero, row), eachrow(kernel))
+    isnothing(first_live) && return output
     for c in 1:2
-        h = rfft([wet[:, c]; zeros(nfft - samples)])
+        h = rfft([kernel[:, c]; zeros(nfft - samples)])
         indices = first_live:length(input)
-        early[indices, c] .+= view(irfft(x .* h, nfft), indices)
+        output[indices, c] .+= view(irfft(x .* h, nfft), indices)
     end
-    return early
+    return output
+end
+
+"""Render length(input) frames. Pass the scene's reference distance as `r0` for its wet gauge.
+
+The wet gauge defaults to 1 m. Supplying octave images replaces the scene's broadband images.
+"""
+function render(scene, input, raw; seed = DEFAULT_SEED, n = nothing, octave_images = nothing, r0 = 1.)
+    direct = isnothing(octave_images) ? scene :
+             MicModel.Scene(scene.source, scene.capsules; r0 = scene.r0, rate = scene.rate)
+    early = MicModel.render(direct, input)
+    if !isnothing(octave_images)
+        convolve_add!(early, input, octave_reflections(direct, octave_images))
+    end
+    (isempty(input) || softplus(raw[1]) == 0) && return early
+    samples = isnothing(n) ? response_length(raw, scene.rate) : n
+    wet = late_response(raw, scene.rate; seed, n = samples, r0)
+    return convolve_add!(early, input, wet)
 end
 
 """Backward-integrated energy in dB. By default the first sample is the 0 dB reference."""

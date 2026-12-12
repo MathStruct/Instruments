@@ -4,7 +4,7 @@ use std::{error::Error, f64::consts::PI, fmt};
 
 const TAPS: usize = 48;
 const SPEED: f64 = 343.0;
-const MIN_DISTANCE: f64 = 0.05;
+pub(crate) const MIN_DISTANCE: f64 = 0.05;
 /// Fixed fractional-delay latency in samples, in addition to the geometric delay.
 pub const LATENCY: usize = TAPS / 2;
 
@@ -188,6 +188,7 @@ impl ChannelCoeffs {
         r0: f64,
         rate: f64,
         max_delay: &mut f64,
+        direct: bool,
     ) -> Result<Self, MicError> {
         if capsule
             .position
@@ -203,7 +204,7 @@ impl ChannelCoeffs {
         let (sin_el, cos_el) = capsule.elevation.sin_cos();
         let axis = [sin_az * cos_el, cos_az * cos_el, sin_el];
         let alpha = sigmoid(capsule.directivity);
-        let paths = std::iter::once((scene.source, 1.0)).chain(
+        let paths = direct.then_some((scene.source, 1.0)).into_iter().chain(
             scene
                 .images
                 .iter()
@@ -284,6 +285,14 @@ pub struct MicCoeffs {
 
 impl MicCoeffs {
     pub fn compute(scene: &MicScene, rate: f64) -> Result<Self, MicError> {
+        Self::compute_paths(scene, rate, true)
+    }
+
+    pub(crate) fn compute_paths(
+        scene: &MicScene,
+        rate: f64,
+        direct: bool,
+    ) -> Result<Self, MicError> {
         if !rate.is_finite()
             || rate <= 2000.0
             || scene.source.iter().any(|value| !value.is_finite())
@@ -306,14 +315,36 @@ impl MicCoeffs {
         let mut max_delay = 0.0;
         let [left, right] = scene.capsules;
         let channels = [
-            ChannelCoeffs::compute(scene, left, r0, rate, &mut max_delay)?,
-            ChannelCoeffs::compute(scene, right, r0, rate, &mut max_delay)?,
+            ChannelCoeffs::compute(scene, left, r0, rate, &mut max_delay, direct)?,
+            ChannelCoeffs::compute(scene, right, r0, rate, &mut max_delay, direct)?,
         ];
         Ok(Self {
             rate,
             max_delay,
             channels,
         })
+    }
+
+    pub(crate) fn geometry_samples(&self) -> usize {
+        self.max_delay.floor() as usize + TAPS + 1
+    }
+
+    /// Offline f64 impulse response of the selected paths and capsule filters.
+    pub(crate) fn write_impulse(&self, output: &mut [f64], c: usize) {
+        let channel = &self.channels[c];
+        output.fill(0.0);
+        for tap in &channel.taps {
+            output[tap.lag] += tap.gain;
+        }
+        for filter in &channel.filters {
+            let mut state = [0.0; 2];
+            for x in &mut *output {
+                *x = filter.step(&mut state, *x);
+            }
+        }
+        for x in output {
+            *x *= channel.normalisation;
+        }
     }
 
     /// Last FIR lag, plus a conservative f32 settling window for capsule colour.

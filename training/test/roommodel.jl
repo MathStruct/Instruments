@@ -6,8 +6,8 @@ using FFTW: rfft
 using LinearAlgebra: dot, norm
 using InstrumentsTraining: MicModel as Mic, RoomModel as Room
 
-function objective(raw, noise, rate)
-    wet = Room.late_response(raw, noise, rate)
+function objective(raw, noise, rate, r0 = 1.)
+    wet = Room.late_response(raw, noise, rate, r0)
     # A time-weighted, asymmetric observation avoids the energy gauge cancelling derivatives.
     loss = 0.0
     for i in axes(wet, 1)
@@ -54,6 +54,10 @@ end
             noise = Room.filtered_noise(0x0000000000000042, n, rate)
             late = Room.late_response(raw, noise, rate)
             @test abs(sum(abs2, late) / 2 - 0.42^2) < 1e-9
+            @test Room.late_response(raw, noise, rate, 1.) == late
+            @test Room.late_response(raw, noise, rate, 2.) == 2 .* late
+            distant = Room.late_response(raw, noise, rate, 4.12)
+            @test abs(sum(abs2, distant) / 2 - (0.42 * 4.12)^2) < 1e-9
             first_live = floor(Int, 24 + 0.035rate) + 2
             for c in 1:2
                 @test all(iszero, late[1:first_live - 1, c])
@@ -86,6 +90,8 @@ end
             stereo = Mic.Scene(source, (capsule, other); rate)
             early = Mic.render(stereo, impulse)
             wet = Room.render(stereo, impulse, raw)
+            @test Room.render(stereo, impulse, raw; r0 = 1.) == wet
+            @test maximum(abs, (Room.render(stereo, impulse, raw; r0 = 2.) - early) - 2 .* (wet - early)) < 1e-12
             for c in 1:2
                 direct_lag = Mic.coefficients(stereo)[c].paths[1].delay
                 window = 1:ceil(Int, 49 + direct_lag)
@@ -108,6 +114,28 @@ end
                    objective(raw - h * direction, noise, rate)) / (2h)
         @test isapprox(ad, central; rtol = 1e-4)
     end
+    flexible = [raw; log(expm1(0.016))]
+    direction = zeros(18)
+    direction[end] = 1.
+    @test Room.fade_seconds(flexible) ≈ 0.018
+    @test Room.response_length(flexible, rate) == 24 + ceil(Int, (0.035 + 0.018 + 1.2maximum(decays)) * rate)
+    ad = only(autodiff(Forward, objective, Duplicated(flexible, direction), Const(noise), Const(rate)))
+    h = 1e-6
+    central = (objective(flexible + h * direction, noise, rate) -
+               objective(flexible - h * direction, noise, rate)) / (2h)
+    @test abs(central) > 1e-6
+    @test isapprox(ad, central; rtol = 1e-4)
+
+    @test_throws ArgumentError Room.late_response(raw, noise, rate, 0.049)
+    @test_throws ArgumentError Room.late_response(raw, noise, rate, Inf)
+    weth = zeros(length(raw))
+    weth[1] = 1.
+    r0 = 4.12
+    ad = only(autodiff(Forward, objective, Duplicated(raw, weth), Const(noise), Const(rate), Const(r0)))
+    central = (objective(raw + h*weth, noise, rate, r0) -
+               objective(raw - h*weth, noise, rate, r0)) / (2h)
+    @test isapprox(ad, central; rtol = 1e-4)
+
 end
 
 end

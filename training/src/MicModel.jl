@@ -145,14 +145,16 @@ function channel_coefficients(scene, capsule, r0)
     return Channel(paths, filters, normalisation)
 end
 
+function reference_distance(scene::Scene)
+    isnothing(scene.r0) || return scene.r0
+    return max(MIN_DISTANCE, min(distance(scene.source .- scene.capsules[1].position),
+                                 distance(scene.source .- scene.capsules[2].position)))
+end
+
 function coefficients(scene::Scene)
     all(isfinite, scene.source) && isfinite(scene.rate) && scene.rate > 2000 ||
         throw(ArgumentError("invalid source or rate (must exceed 2 kHz)"))
-    r0 = scene.r0
-    if isnothing(r0)
-        r0 = max(MIN_DISTANCE, min(distance(scene.source .- scene.capsules[1].position),
-                                   distance(scene.source .- scene.capsules[2].position)))
-    end
+    r0 = reference_distance(scene)
     isfinite(r0) && r0 > 0 || throw(ArgumentError("r0 must be finite and positive"))
     return (channel_coefficients(scene, scene.capsules[1], r0),
             channel_coefficients(scene, scene.capsules[2], r0))

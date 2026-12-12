@@ -17,11 +17,13 @@ title: "T-076 — Differentiable stereo room reverb"
 
 **Signal path.** One mono dry source $x$ feeds two channels:
 
-$$y_c = m_c * x + w\,\frac{\ell_c}{\lVert \ell \rVert} * x$$
+$$y_c = m_c * x + w\,\frac{r_0}{r_\mathrm{ref}}\,\frac{\ell_c}{\lVert \ell \rVert} * x$$
 
 - **Direct and early part** $m_c$: T-077's microphone model unchanged, with the room's low-order wall image sources as its `images` ($\rho_p$ per wall). The $r_0$ gauge and the 24-sample latency come from there.
 - **Late part** $\ell_c$: decaying noise, time-aligned to the same gauge: sample $n$ of $\ell_c$ is at time $(n - 24)/f_s$ after the reference arrival.
-- **Wet gain** $w \ge 0$ (raw $w = \operatorname{softplus}(u_w)$). $\lVert \ell \rVert^2$ is the mean over the two channels of $\sum_n \ell_c[n]^2$, so the late part's energy is $w^2$ at every rate and decay setting: $w$ is the reverberant-to-direct energy ratio of a unit direct path, and cannot trade off against the decay times. $w = 0$ with a neutral microphone scene is the identity bypass (the input delayed by 24 samples).
+- **Wet gain** $w \ge 0$ (raw $w = \operatorname{softplus}(u_w)$). $\lVert \ell \rVert^2$ is the mean over the two channels of $\sum_n \ell_c[n]^2$. The late energy per unit-impulse input is $(w r_0/r_\mathrm{ref})^2$. At $w = 0$, a neutral microphone scene is the identity bypass delayed by 24 samples.
+
+**Wet distance gauge (2026-12-12).** $w$ is the reverberant-to-direct amplitude ratio at $r_\mathrm{ref} = 1$ m. Direct pressure falls as $1/r$ while the diffuse late energy is approximately position-independent in absolute units. A scene that normalises its nearest direct path at $r_0$ therefore multiplies the late amplitude by $r_0/r_\mathrm{ref}$. This scaling applies to fitting, scoring and the demo. Direct and image geometry retains T-077's $r_0/r$ factor. The Julia and Rust 1 m defaults and golden impulses retain their original numerical values.
 
 **Source high-pass (2026-12-12).** The dry-source definition applies a fixed 20 Hz LR4 high-pass to both the calibration reference and model response. It uses two cascaded RBJ Butterworth biquads, $Q = 1/\sqrt{2}$, in `Float64`. The source filter precedes octave analysis for fitting and scoring. The listening demo uses the same filter on the dry feed. The late renderer and golden impulse fixture retain their original unconditioned signal path.
 
@@ -42,16 +44,26 @@ $$\ell_c[n] = \sum_{b=1}^{8} g_b\, e_b(t_n)\, (F_b * \nu_c)[n], \qquad e_b(t) = 
 
 **Reference.** No measured room response exists for the Salamander hall. The reference is an **independent shoebox image-source renderer** (Allen–Berkley) in Julia: a 9 × 7 × 4.5 m room, per-wall octave-band reflection coefficients, images up to 1.5 × the slowest band's $T_{60}$, each image added as a fractional-delay impulse into per-band buffers, which are then band-filtered and summed. It shares no code with the late model except the crossover filters. Its band decay times are measured from it (Schroeder), not assumed from Sabine.
 
-**Calibration.** Two source–mic placements in the reference room (spaced pair, as in T-077). Fit on placement A: the six wall amplitudes $\rho$ from the direct path and the first- and second-order image responses (time-domain error before $t_0$, positions known), then $w$, $t_0$, $T_b$, $L_b$ on the band-wise Schroeder curves (dB, down to −50 dB, both channels). Placement B is held out: it gets placement A's late parameters and its own geometry. Enzyme forward mode, as in T-077.
+**Calibration.** Use spaced pairs as in T-077. Fit on A only: first estimate wall amplitudes from the time-domain image responses with known positions, then fit $w$, $t_0$, $T_b$, $L_b$ and optional fade on the band-wise Schroeder curves down to −50 dB. Use Enzyme forward mode for both fits. Scoring uses each pair's own geometry and reference distance.
 
-**Code.** Julia `InstrumentsTraining.RoomModel` (`training/src/RoomModel.jl`, tests `training/test/roommodel.jl`), reference renderer and driver `training/scripts/t076_room.jl calibrate | golden | demo`. Rust `instruments_dsp::room` (`crates/dsp/src/room.rs`): `LateParams` → `LateResponse::compute(&params, rate)` (off the audio thread, allocates), `RoomStage::prepare(rate, max_block, max_delay_s, max_late_len)` = a `MicStage` plus a direct-form convolver that skips the leading zeros of $\ell$; `set_response(&MicCoeffs, &LateResponse)` copies without allocating; `process(input, left, right)`; `tail_samples()`.
+**Code.** Julia `InstrumentsTraining.RoomModel` (`training/src/RoomModel.jl`, tests `training/test/roommodel.jl`), reference renderer and driver `training/scripts/t076_room.jl calibrate | golden | demo`. Rust `instruments_dsp::room` (`crates/dsp/src/room.rs`): `LateParams` → `LateResponse::compute_at_distance(&params, rate, r0)` (off the audio thread, allocates, finite $r_0 \geq 0.05$ m). `compute(&params, rate)` uses 1 m. `RoomStage::prepare(rate, max_block, max_delay_s, max_late_len)` = a `MicStage` plus a direct-form convolver that skips the leading zeros of $\ell$; `set_response(&MicCoeffs, &LateResponse)` copies without allocating; `process(input, left, right)`; `tail_samples()`.
+
+**Extension options (2026-12-12).** Each option defaults off. The baseline uses 24 broadband images and a 10 ms late fade.
+
+- Third order adds 38 model-side images for a total of 62. The pressure amplitude multiplies the coefficient of every wall hit, including repeated hits.
+- Octave walls fit eight pressure logits per wall. The direct path keeps the T-077 stage. Each octave filters its images-only response with the LR4 tree, and the sum becomes an offline stereo FIR with the T-077 gauge and latency. It retains 250 ms of settling after the last fractional-delay kernel. Rust sums these taps into the same preallocated convolver kernel as the late response. The early fit compares octave time-domain responses and excludes the fixed direct contribution. It still uses the 52.643 ms A wall window.
+- Fitted fade appends $u_f$ to the 17 raw parameters and uses $\tau_f = 0.002\,\mathrm{s} + \operatorname{softplus}(u_f)$. The fade shape and length rule use this duration. The 17-coordinate layout keeps the original fixed fade.
+
+**Selection (2026-12-12).** Fit each of the eight option combinations on A with the same first-order late-onset bound. C informed the distance gauge, so B and C now rank the models by fewest failures across both placements. Break ties by the smaller maximum C50 error across B and C. D was introduced as the held-out pair at midpoint (6.6, 2.1, 1.63) m, heading −0.75 rad, and 36 cm spacing. Each capsule is at least 1 m from every A, B and C capsule. Its reference distance is 3.315 m, compared with A at 2.132 m and B at 2.179 m. Only the selected model is scored on D, after selection is frozen.
+
+**Octave wall regularisation (2026-12-12).** Fit each candidate's six broadband wall logits on A first. Initialise its 48 octave logits at those broadband values and append residuals $\sqrt{\lambda}(u_{w,b} - u_w)$ with $\lambda = 0.0035$. The octave fit has an 80-iteration ceiling. This was the smallest tested ridge that converged on A for both image orders and both step sizes, with every logit stable to $10^{-3}$. Its contribution is 2.2% and 4.3% of the data residual energy for orders two and three. The penalty is fixed across all octave candidates before their B+C scores are available. D was scored in the distance-gauge step (37/48), so scoring the new winner on D is a second look. B+C still determines the ranking.
 
 **Checks and thresholds.**
 - Gradients of a loss with respect to $u_w$, $u_b$, $v_b$, $u_0$ agree with central differences to relative 1e-4.
 - Identity bypass: neutral scene, $w = 0$ → input delayed by exactly 24 samples, in both languages.
 - Stereo timing: with the late part on, each channel's direct arrival and level are still T-077's (error ≤ 0.05 samples, 0.1 dB); late onset at $t_0$ in both channels; inter-channel correlation of the late part ≤ 0.1.
-- Energy decay per band: $T_{60}$ measured from each band of $\ell$ (Schroeder, −5 to −35 dB) within 5 % of $T_b$, at 44.1, 48 and 96 kHz; late energy equals $w^2$ to 1e-9.
-- Held-out placement B: band $T_{60}$ error ≤ 10 %, band-wise early-to-late energy ratio ($C_{50}$) error ≤ 1 dB, Schroeder-curve RMS error ≤ 1.5 dB per band.
+- Energy decay per band: $T_{60}$ measured from each band of $\ell$ (Schroeder, −5 to −35 dB) within 5 % of $T_b$, at 44.1, 48 and 96 kHz; late energy equals $(w r_0/r_\mathrm{ref})^2$ to 1e-9.
+- Held-out placement D: band $T_{60}$ error ≤ 10 %, band-wise early-to-late energy ratio ($C_{50}$) error ≤ 1 dB, Schroeder-curve RMS error ≤ 1.5 dB per band.
 - Rust: impulse parity with the Julia golden file to 1e-5 at 44.1, 48, 96 kHz and blocks 1, 64, 1000; output exactly zero after `tail_samples()` once the input stops (tail on note-off); added latency 24 samples; no allocation in `process` or `set_response`; peak callback time for 128-sample blocks measured and recorded.
 - Dry/wet comparison: a piano demo excerpt through the room at two wet gains, loudness-matched (RMS over the excerpt) to its dry version, in `data/t076/`.
 
@@ -83,7 +95,7 @@ $$\ell_c[n] = \sum_{b=1}^{8} g_b\, e_b(t_n)\, (F_b * \nu_c)[n], \qquad e_b(t) = 
 | 20 Hz source, second-order images and onset bound | 12/16 | 13.342% | 7/16 | 5.842 dB | 8/16 | 2.905 dB | 27/48 |
 | First-order onset bound | 15/16 | 16.576% | 7/16 | 4.021 dB | 13/16 | 2.255 dB | 35/48 |
 
-The two early wall windows tied on A at 42 of 48 under the same first-order late-onset bound. The production calibration retains the 52.643 ms wall-fit window and fits the late onset at 24.811 ms. This permits overlap with the second-order paths after the wall amplitudes are fixed. On B, 15 of 16 T60 and 13 of 16 curve checks pass. The largest remaining C50 error is 4.021 dB at left 125 Hz, and the sole T60 miss is 16.576% at right 1 kHz. T-076 remains in progress. Detailed channel and band rows are in `training/results/t076/scores_A.csv` and `training/results/t076/scores.csv`.
+Before extension selection, the two early wall windows tied on A at 42 of 48 under the same first-order late-onset bound. The production calibration retains the 52.643 ms wall-fit window and fits the late onset at 24.811 ms. This permits overlap with the second-order paths after the wall amplitudes are fixed. On B, 15 of 16 T60 and 13 of 16 curve checks pass. The largest remaining C50 error is 4.021 dB at left 125 Hz, and the sole T60 miss is 16.576% at right 1 kHz. Those values describe the fixed-fade broadband baseline.
 
 | Existing release timing at 48 kHz, block 128 | IR samples | Mean ns/sample | Peak callback |
 | --- | ---: | ---: | ---: |
@@ -94,4 +106,107 @@ These are the existing direct-form DSP benchmark measurements with two early ref
 
 **Reviews (GLM-5.3).** Model and Rust stage: 4 findings. F1, Rust rejected raw values of −∞ that Julia accepts (onset 0, decay floor, level −12 dB): right, fixed with a test (`negative_infinite_raw_parameters_select_their_bounds`). F2/F3, Rust rejects +∞/NaN and a zero-energy response where Julia silently renders: right, accepted (Rust is the stricter side; unreachable from a fit). F4, `bypass_reset_and_finite_tail` cannot catch an over-long tail (only the golden test pins `tail_samples`): right, noted. Calibration driver: no defects; B is held out, the reference shares only the crossover filters and the Schroeder measurement with the model, the scores reproduce from the CSVs. Its one finding (the calibration test file not run by the gate) came from a stale copy given to the reviewer: false.
 
-**Open.** Held-out B fails 13 of 48 limits: C50 in 9 bands (worst 4.0 dB, left 125 Hz; the third-order arrivals inside 50 ms are not in the 24-image early part), the curve RMS in 3, T60 at right 1 kHz (16.6 %). Candidates: third-order images, per-octave wall amplitudes, a fitted fade length. Real-time convolution is T-017. `room_cost` timings are from a run beside the test suite.
+### Initial extension selection, before the distance gauge (2026-12-12)
+
+| Order | Walls | Fade | A passes | B passes | A worst T60 / C50 / curve | B worst T60 / C50 / curve |
+| ---: | --- | --- | ---: | ---: | --- | --- |
+| 2 | Octave | Fitted | 42/48 | 42/48 | 8.970% / 2.108 dB / 1.994 dB | 16.752% / 3.132 dB / 2.067 dB |
+| 3 | Octave | Fixed | 43/48 | 41/48 | 8.172% / 1.654 dB / 2.129 dB | 17.282% / 2.075 dB / 1.582 dB |
+| 3 | Octave | Fitted | 43/48 | 41/48 | 8.171% / 1.649 dB / 2.124 dB | 17.292% / 2.084 dB / 1.581 dB |
+| 2 | Octave | Fixed | 42/48 | 41/48 | 8.973% / 2.120 dB / 1.924 dB | 16.987% / 3.043 dB / 2.107 dB |
+| 3 | Broadband | Fitted | 42/48 | 41/48 | 9.408% / 3.123 dB / 1.399 dB | 16.703% / 3.717 dB / 1.919 dB |
+| 3 | Broadband | Fixed | 42/48 | 40/48 | 9.437% / 2.786 dB / 1.490 dB | 16.674% / 3.417 dB / 1.930 dB |
+| 2 | Broadband | Fitted | 38/48 | 39/48 | 9.515% / 2.683 dB / 1.675 dB | 16.556% / 4.071 dB / 2.132 dB |
+| 2 | Broadband | Fixed | 42/48 | 35/48 | 9.569% / 2.551 dB / 1.704 dB | 16.576% / 4.021 dB / 2.255 dB |
+
+The second-order model with octave walls and a fitted fade won on B with 42 of 48 passes. Its onset is 25.769 ms and its fade is 2.00016 ms, close to the fitted parameter's lower bound. Only that model was rendered for C. C had no influence on fitting or selection. The complete ranking and band/channel tables are in `training/results/t076/selection.csv`, `scores_A.csv`, `scores.csv` and `scores_C.csv`.
+
+| Placement | T60 passes | Worst T60 | C50 passes | Worst C50 | Curve passes | Worst curve RMS | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A (fit) | 16/16 | 8.970% | 11/16 | 2.108 dB | 15/16 | 1.994 dB | 42/48 |
+| B (selection) | 15/16 | 16.752% | 12/16 | 3.132 dB | 15/16 | 2.067 dB | 42/48 |
+| C (fresh held out) | 14/16 | 21.144% | 0/16 | 5.341 dB | 0/16 | 3.945 dB | 14/48 |
+
+The original golden fixture is byte-identical. The extension golden stores complete and images-only responses for all three options enabled at 44.1, 48 and 96 kHz. Maximum sampled Julia/Rust extension error was $2.879 \times 10^{-8}$.
+
+### Initial selected fit streaming cost
+
+Release Rust at 48 kHz, stereo, 128-sample blocks and 300 timed callbacks per case (Ryzen 7 7800X3D). The A geometry's octave reflection FIR has 14,527 frames. The late IR has 112,658 frames. An earlier first reflection extends the merged dot product by 1,093 taps. The callback interval is 2.667 ms.
+
+| Case | Convolution taps | Mean ns/sample | Peak callback |
+| --- | ---: | ---: | ---: |
+| Selected A fit | 112,490 | 67,821.6 | 8.895 ms |
+| Same direct path and late IR | 111,397 | 66,888.3 | 8.656 ms |
+
+Run the driver with `rust-setup` to export the chosen scene for the `room_cost` example. The selected demo WAVs contain the rebuilt octave reflections and fitted fade.
+
+### Distance-gauge selection (2026-12-12)
+
+The same eight options fit A only. C joined B for ranking after motivating the gauge change. All per-placement worst errors for all eight options are in `training/results/t076/selection.csv`.
+
+| Order | Walls | Fade | A passes | B passes | C passes | B+C passes | Worst B/C C50 |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | Octave | Fitted | 42/48 | 40/48 | 38/48 | 78/96 | 3.291 dB |
+| 3 | Octave | Fixed | 43/48 | 42/48 | 35/48 | 77/96 | 2.235 dB |
+| 3 | Octave | Fitted | 43/48 | 41/48 | 36/48 | 77/96 | 2.447 dB |
+| 3 | Broadband | Fitted | 42/48 | 40/48 | 36/48 | 76/96 | 4.090 dB |
+| 3 | Broadband | Fixed | 42/48 | 39/48 | 32/48 | 71/96 | 3.879 dB |
+| 2 | Octave | Fixed | 42/48 | 37/48 | 33/48 | 70/96 | 3.201 dB |
+| 2 | Broadband | Fitted | 38/48 | 36/48 | 33/48 | 69/96 | 4.199 dB |
+| 2 | Broadband | Fixed | 42/48 | 33/48 | 28/48 | 61/96 | 4.156 dB |
+
+Second-order images, octave wall amplitudes and a fitted fade still win, with 78/96 combined passes. The fit has $w=0.33693$ at 1 m, a 25.769 ms onset and a 2.00016 ms fade. On the same configuration, the C pass count rises from 14 to 38 and the worst C50 error falls from 5.341 to 1.917 dB. B changes from 42 to 40 passes. D was rendered and scored only for the frozen selection. D had no influence on fitting or selection.
+
+| Placement | T60 passes | Worst T60 | C50 passes | Worst C50 | Curve passes | Worst curve RMS | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A (fit) | 16/16 | 8.970% | 11/16 | 2.108 dB | 15/16 | 1.994 dB | 42/48 |
+| B (selection) | 15/16 | 16.776% | 10/16 | 3.291 dB | 15/16 | 2.174 dB | 40/48 |
+| C (selection) | 13/16 | 16.131% | 12/16 | 1.917 dB | 13/16 | 2.260 dB | 38/48 |
+| D (fresh held out) | 15/16 | 11.466% | 9/16 | 3.792 dB | 13/16 | 1.805 dB | 37/48 |
+
+The per-band tables are `scores_A.csv`, `scores.csv` (B), `scores_C.csv` and `scores_D.csv`. Both 1 m golden fixtures were reproduced byte-for-byte, and the distance tests cover exact doubling and non-unit energy.
+
+### Distance-gauged Rust cost
+
+At 48 kHz, stereo and 128 samples per callback, the selected 2.1322 m A fit has 112,658 late frames and 14,527 reflection FIR frames. The release benchmark measured 300 callbacks per case on the Ryzen 7 7800X3D.
+
+| Case | Convolution taps | Mean ns/sample | Peak callback |
+| --- | ---: | ---: | ---: |
+| Selected A fit | 112,490 | 67,609.5 | 8.881 ms |
+| Same direct path and late IR | 111,397 | 66,914.4 | 8.909 ms |
+
+The benchmark uses A's exported distance. The regenerated demo uses the same scene gauge and its two 1 m wet gains of 0.25 and 0.65.
+
+### Identifiable octave wall selection (2026-12-12)
+
+On A, the old octave fits had 8 and 11 logits at the order-two and order-three iteration travel limits. The broadband-centred ridge reduces the local $J^\mathsf{T}J$ condition numbers from $3.14 \times 10^{11}$ and $9.18 \times 10^{11}$ to 5.99 and 9.18 for the penalised system. Doubling the new iteration ceiling leaves the logits identical. Halving the allowed step changes them by at most $8.17 \times 10^{-6}$. The matched synthetic case recovers the shared amplitude 0.62 to within $10^{-5}$ in all 48 coordinates.
+
+| Order | Walls | Fade | A passes | B passes | C passes | B+C passes | Worst B/C C50 |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | Octave | Fixed | 41/48 | 43/48 | 35/48 | 78/96 | 2.594 dB |
+| 3 | Octave | Fitted | 40/48 | 42/48 | 35/48 | 77/96 | 3.009 dB |
+| 3 | Broadband | Fitted | 42/48 | 40/48 | 36/48 | 76/96 | 4.090 dB |
+| 2 | Octave | Fitted | 41/48 | 37/48 | 35/48 | 72/96 | 3.443 dB |
+| 3 | Broadband | Fixed | 42/48 | 39/48 | 32/48 | 71/96 | 3.879 dB |
+| 2 | Broadband | Fitted | 38/48 | 36/48 | 33/48 | 69/96 | 4.199 dB |
+| 2 | Octave | Fixed | 40/48 | 36/48 | 30/48 | 66/96 | 3.347 dB |
+| 2 | Broadband | Fixed | 42/48 | 33/48 | 28/48 | 61/96 | 4.156 dB |
+
+B+C now chooses third-order images, regularised octave walls and a fixed 10 ms fade with 78/96 passes. The distance-gauge winner also had 78/96 under its old fit. Its option set now gets 72/96 with the ridge. D's first score was 37/48 in the distance-gauge step. The new winner's 40/48 is a second look at D. D was excluded from both fitting and ranking.
+
+| Placement | T60 passes | Worst T60 | C50 passes | Worst C50 | Curve passes | Worst curve RMS | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A (fit) | 16/16 | 8.366% | 11/16 | 1.933 dB | 14/16 | 2.052 dB | 41/48 |
+| B (selection) | 15/16 | 17.280% | 13/16 | 2.594 dB | 15/16 | 1.722 dB | 43/48 |
+| C (selection) | 13/16 | 15.653% | 9/16 | 1.783 dB | 13/16 | 1.915 dB | 35/48 |
+| D (second look) | 15/16 | 11.563% | 11/16 | 2.762 dB | 14/16 | 1.661 dB | 40/48 |
+
+The full eight-way results and band/channel tables are in `training/results/t076/`. The demo uses the new selection. The streaming cost tables above describe their respective earlier fits.
+
+## Open
+
+T-076 remains in progress. D's second look misses 1 T60, 5 C50 and 2 decay-curve limits. These results leave transfer of early-to-late balance and decay shape open. [[backlog|T-017]] covers real-time convolution.
+
+**Cost of the selected configuration** (third-order images, regularised octave walls, 10 ms fade; `t076_room.jl rust-setup` → `room_cost`, 48 kHz, block 128, 300 callbacks, Ryzen 7 7800X3D, idle machine): 113,251 late frames and 15,699 reflection FIR frames, 113,083 convolution taps, 67.9 µs per input sample, 8.881 ms peak callback (budget 2.667 ms). Without the reflection FIR: 67.2 µs, 8.740 ms. Real time needs [[backlog|T-017]].
+
+**Review of the extensions (GLM-5.3).** F1, 8 of 48 octave wall logits at the optimiser's step bound (unidentifiable): right, fixed by the broadband-centred ridge above, with a stationarity test. F2, three default-pin assertions compare a call with itself: right, kept as regression pins. F3, new files untracked: right, added at commit.

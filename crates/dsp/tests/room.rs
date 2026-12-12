@@ -2,19 +2,14 @@
 use assert_no_alloc::AllocDisabler;
 use assert_no_alloc::assert_no_alloc;
 use instruments_dsp::mic::{Capsule, ImageSource, MicCoeffs, MicError, MicScene};
-use instruments_dsp::room::{LateParams, LateResponse, RoomError, RoomStage};
-use std::str::{FromStr, SplitWhitespace};
+use instruments_dsp::room::{LateParams, LateResponse, OctaveReflections, RoomError, RoomStage};
+#[path = "support/room_setup.rs"]
+mod room_setup;
+use room_setup::{RoomSetup, read};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: AllocDisabler = AllocDisabler;
-
-fn read<T: FromStr>(tokens: &mut SplitWhitespace<'_>) -> T
-where
-    T::Err: std::fmt::Debug,
-{
-    tokens.next().unwrap().parse().unwrap()
-}
 
 fn capsule(position: [f64; 3]) -> Capsule {
     Capsule {
@@ -52,6 +47,7 @@ fn params(t60: f64) -> LateParams {
         u_0: 0.023_f64.exp_m1().ln(),
         u_decay: [(t60 - 0.05).exp_m1().ln(); 8],
         v_level: [0.12, -0.15, 0.09, 0.2, -0.25, 0.08, -0.09],
+        u_f: None,
     }
 }
 
@@ -77,6 +73,7 @@ fn julia_golden_and_energy() {
         u_0: read(&mut tokens),
         u_decay: std::array::from_fn(|_| read(&mut tokens)),
         v_level: std::array::from_fn(|_| read(&mut tokens)),
+        u_f: None,
     };
     let mut worst = 0.0_f32;
     for rate in [44_100., 48_000., 96_000.] {
@@ -252,4 +249,113 @@ fn negative_infinite_raw_parameters_select_their_bounds() {
         invalid.u_decay[3] = bad;
         assert!(LateResponse::compute(&invalid, 48000.0).is_err());
     }
+}
+
+#[test]
+fn octave_reflections_and_fitted_fade_match_julia() {
+    let mut tokens = include_str!("data/t076_room_extensions_golden.txt").split_whitespace();
+    assert_eq!(tokens.next(), Some("t076-room-extensions-v1"));
+    assert_eq!(read::<usize>(&mut tokens), 3);
+    let mut worst = 0.0_f64;
+    for rate in [44_100., 48_000., 96_000.] {
+        let setup = RoomSetup::read(&mut tokens);
+        assert_eq!(setup.rate, rate);
+        let images = setup.octave_images.unwrap();
+        assert_eq!(images.len(), 62);
+        assert!(setup.late.u_f.is_some());
+        let early = OctaveReflections::compute(&setup.scene, &images, rate).unwrap();
+        let late = LateResponse::compute(&setup.late, rate).unwrap();
+        assert_eq!(early.samples().len(), read::<usize>(&mut tokens));
+        assert_eq!(late.len(), read::<usize>(&mut tokens));
+        let n = early.samples().len().max(late.len());
+        let rows: usize = read(&mut tokens);
+        let expected: Vec<(usize, [f64; 2], [f64; 2])> = (0..rows)
+            .map(|_| {
+                (
+                    read(&mut tokens),
+                    [read(&mut tokens), read(&mut tokens)],
+                    [read(&mut tokens), read(&mut tokens)],
+                )
+            })
+            .collect();
+        for &(i, _, want) in &expected {
+            let actual = early.samples().get(i).copied().unwrap_or([0.0; 2]);
+            for c in 0..2 {
+                let error = (actual[c] - want[c]).abs();
+                worst = worst.max(error);
+                assert!(
+                    error <= 1e-5,
+                    "reflection at {rate} Hz, sample {i}: {error}"
+                );
+            }
+        }
+        let mut input = vec![0.0; n + 4];
+        input[0] = 1.0;
+        for block in [1, 64, 1000] {
+            let mut stage = RoomStage::prepare(rate, block, 0.1, n).unwrap();
+            assert_no_alloc(|| stage.set_octave_response(&early, &late).unwrap());
+            assert_eq!(stage.latency(), 24);
+            assert_eq!(stage.tail_samples(), n - 1);
+            let actual = process(&mut stage, &input, block);
+            for &(i, want, _) in &expected {
+                for c in 0..2 {
+                    let error = (f64::from(actual[c][i]) - want[c]).abs();
+                    worst = worst.max(error);
+                    assert!(
+                        error <= 1e-5,
+                        "extension at {rate} Hz, block {block}, sample {i}: {error}"
+                    );
+                }
+            }
+            assert!(actual.iter().flat_map(|x| &x[n..]).all(|&x| x == 0.0));
+        }
+
+        let mut small = RoomStage::prepare(rate, 64, 0.1, n - 1).unwrap();
+        assert_no_alloc(|| {
+            assert_eq!(
+                small.set_octave_response(&early, &late),
+                Err(RoomError::LateResponseTooLong)
+            )
+        });
+        let mut wrong_rate = RoomStage::prepare(rate + 1., 64, 0.1, n).unwrap();
+        assert_no_alloc(|| {
+            assert_eq!(
+                wrong_rate.set_octave_response(&early, &late),
+                Err(RoomError::RateMismatch)
+            )
+        });
+    }
+    assert!(tokens.next().is_none());
+    println!("Maximum extension golden error {worst:.3e}");
+}
+
+#[test]
+fn wet_gain_is_referenced_to_one_metre() {
+    let params = params(0.25);
+    for rate in [44_100., 48_000., 96_000.] {
+        let baseline = LateResponse::compute(&params, rate).unwrap();
+        let metre = LateResponse::compute_at_distance(&params, rate, 1.).unwrap();
+        let doubled = LateResponse::compute_at_distance(&params, rate, 2.).unwrap();
+        assert_eq!(metre.samples(), baseline.samples());
+        assert_eq!(doubled.len(), baseline.len());
+        for (scaled, single) in doubled.samples().iter().zip(baseline.samples()) {
+            assert_eq!(*scaled, single.map(|sample| sample * 2.));
+        }
+        let r0 = 4.12;
+        let far = LateResponse::compute_at_distance(&params, rate, r0).unwrap();
+        let energy = far
+            .samples()
+            .iter()
+            .map(|[l, r]| (l * l + r * r) / 2.)
+            .sum::<f64>();
+        let w = params.u_w.exp().ln_1p();
+        assert!((energy - (w * r0).powi(2)).abs() <= 1e-9);
+    }
+    for invalid in [0., 0.049, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(matches!(
+            LateResponse::compute_at_distance(&params, 48_000., invalid),
+            Err(RoomError::InvalidParameter)
+        ));
+    }
+    assert!(LateResponse::compute_at_distance(&params, 48_000., 0.05).is_ok());
 }
