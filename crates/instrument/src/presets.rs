@@ -18,9 +18,8 @@ pub struct ApplyReport {
     pub dropped_string_edits: usize,
 }
 
-/// Everything the editor draws stays within Latin-1, which its fonts cover (Spec 003), and on
-/// one line: control characters (newlines, tabs) become single spaces, characters outside
-/// Latin-1 become `?`.
+/// Format existing preset summaries on one line. Control characters (newlines, tabs)
+/// become single spaces and characters outside Latin-1 become `?`.
 pub fn latin1(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut pending_space = false;
@@ -269,7 +268,8 @@ pub fn write_preset_file<I: Instrument>(
     write_atomic(path, text.as_bytes(), I::INFO.preset_extension).map_err(|e| e.to_string())
 }
 
-fn write_atomic(path: &Path, bytes: &[u8], extension: &str) -> io::Result<()> {
+/// Atomically replace a regular file with bytes staged in the same directory.
+pub fn write_atomic(path: &Path, bytes: &[u8], extension: &str) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     if path.file_name().is_none() {
         return Err(io::Error::new(

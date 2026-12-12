@@ -100,8 +100,8 @@ impl Wordmark {
     }
 }
 
-/// Credits and licences for the fonts used for the wordmark outlines.
-pub const CREDITS: [(&str, &str); 2] = [
+/// Credits and licences for the editor fonts and wordmark outlines.
+pub const CREDITS: [(&str, &str); 3] = [
     (
         "Wordmark letters: outlines of Liberation Serif (© 2010 Google Corporation, © 2012 Red Hat, Inc.)",
         include_str!("../assets/fonts/OFL-LiberationSerif.txt"),
@@ -109,5 +109,9 @@ pub const CREDITS: [(&str, &str); 2] = [
     (
         "Wordmark clef: outline from Noto Music (© 2022 The Noto Project Authors)",
         include_str!("../assets/fonts/OFL-NotoMusic.txt"),
+    ),
+    (
+        "Chinese fallback: Noto Sans SC subset (© 2014-2021 Adobe)",
+        include_str!("../assets/fonts/OFL-NotoSansSC.txt"),
     ),
 ];

@@ -449,7 +449,7 @@ impl Dock {
                         Tab::Edit => &texts::KEYBOARD_EDIT,
                     };
                     response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Slider, true, text.short)
+                        egui::WidgetInfo::labeled(egui::Role::Slider, true, text.short())
                     });
                     let response = describe(response, text);
                     let pointer = ui.input(|input| input.pointer.interact_pos());
@@ -497,7 +497,7 @@ impl Dock {
                     let audition = describe(
                         pill(
                             ui,
-                            texts::AUDITION.short,
+                            texts::AUDITION.short(),
                             self.player.holds_audition(),
                             palette,
                         ),
@@ -546,9 +546,9 @@ impl Dock {
                     }
                 }
                 let label = if self.picker_invalid {
-                    texts::INVALID_NOTE.short
+                    texts::INVALID_NOTE.short()
                 } else {
-                    texts::NOTE_PICKER.short
+                    texts::NOTE_PICKER.short()
                 };
                 ui.label(RichText::new(label).size(12.0).color(palette.secondary));
                 ui.add_space(6.0);
@@ -570,7 +570,7 @@ fn small_pill(ui: &mut Ui, label: &UiText, selected: bool, palette: Palette) -> 
     };
     describe(
         ui.add(
-            egui::Button::new(RichText::new(label.short).size(12.0).color(text))
+            egui::Button::new(RichText::new(label.short()).size(12.0).color(text))
                 .fill(fill)
                 .stroke(Stroke::new(1.0, stroke))
                 .corner_radius(instruments_gui::palette::PILL)

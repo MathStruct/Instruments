@@ -1,13 +1,31 @@
 //! English text shared by the instrument editors.
 
+use crate::i18n::lookup_field;
+
 use egui::{Response, Tooltip};
 use instruments_params::ParamDesc;
 
 #[derive(Clone, Copy, Debug)]
 pub struct UiText {
+    pub namespace: &'static str,
     pub key: &'static str,
     pub short: &'static str,
     pub description: &'static str,
+}
+
+impl UiText {
+    pub fn short(&self) -> &'static str {
+        lookup_field(self.namespace, self.key, "short", self.short)
+    }
+
+    pub fn description(&self) -> &'static str {
+        lookup_field(self.namespace, self.key, "description", self.description)
+    }
+}
+
+/// Look up the editor label using the same namespace as ParamDesc::text_pairs.
+pub fn param_short(namespace: &str, desc: &ParamDesc) -> &'static str {
+    lookup_field(namespace, desc.key, "short", desc.short)
 }
 
 /// Declare a crate's controls and its English catalogue from the same entries.
@@ -16,6 +34,7 @@ macro_rules! ui_texts {
     ($namespace:literal; $($entry:ident, $key:literal, $short:literal, $description:literal;)*) => {
         $(
             pub const $entry: $crate::UiText = $crate::UiText {
+                namespace: concat!("ui.", $namespace),
                 key: $key,
                 short: $short,
                 description: $description,
@@ -43,14 +62,17 @@ ui_texts! { "gui";
     RIGHT_CLIP, "right_clip", "CLIP", "Clears the right channel's clipping indicator, which lights when the peak exceeds 0 dB.";
 }
 
-/// Attach a control's English description to its response.
+/// Attach a control's description to its response.
 pub fn describe(response: Response, text: &UiText) -> Response {
-    describe_text(response, text.description)
+    describe_text(response, text.description())
 }
 
 /// Attach a parameter or inspector field's description.
-pub fn describe_param(response: Response, desc: &ParamDesc) -> Response {
-    describe_text(response, desc.description)
+pub fn describe_param(response: Response, namespace: &str, desc: &ParamDesc) -> Response {
+    describe_text(
+        response,
+        lookup_field(namespace, desc.key, "description", desc.description),
+    )
 }
 
 /// Substitute the data in a complete catalogue template. Inserted values are used verbatim.
@@ -65,7 +87,7 @@ pub fn describe_template_fields(
     fields: &[(&str, &str)],
 ) -> Response {
     let mut formatted = String::new();
-    let mut rest = text.description;
+    let mut rest = text.description();
     while let Some((before, placeholder)) = rest.split_once('{') {
         let Some((key, after)) = placeholder.split_once('}') else {
             break;

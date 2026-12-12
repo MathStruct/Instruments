@@ -22,8 +22,11 @@ clack-extensions = { workspace = true }
 egui-baseview = { workspace = true }
 egui = { workspace = true }
 baseview = { workspace = true }
+sys-locale = "0.3.2"
+toml = "0.9.12"
 
 [dev-dependencies]
+tempfile = "3.27"
 assert_no_alloc = { workspace = true }
 clack-host = { workspace = true }
 clack-extensions = { workspace = true, features = ["clack-host"] }

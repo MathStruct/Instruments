@@ -10,3 +10,7 @@ publish = false
 [dependencies]
 egui.workspace = true
 instruments-params.workspace = true
+toml = "0.9.12"
+
+[dev-dependencies]
+skrifa = "0.44"

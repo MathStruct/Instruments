@@ -21,6 +21,7 @@ use instruments_instrument::{Instrument, presets};
 
 /// The width of a file path or metadata text field: fits a 480-point window and a column of
 /// the 720-point two-column layout.
+const FIELD_LABEL_WIDTH: f32 = 106.0;
 const FIELD_WIDTH: f32 = 220.0;
 
 /// Button labels longer than this are cut: a preset name must not blow up the layout.
@@ -193,7 +194,7 @@ impl<I: Instrument> PresetsPanel<I> {
     fn user_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
         ui.horizontal(|ui| {
             ui.label(eyebrow("User presets", frame.palette));
-            if describe(ui.button(texts::RESCAN.short), &texts::RESCAN).clicked() {
+            if describe(ui.button(texts::RESCAN.short()), &texts::RESCAN).clicked() {
                 self.rescan();
             }
         });
@@ -275,11 +276,11 @@ impl<I: Instrument> PresetsPanel<I> {
         ui.horizontal(|ui| {
             let path = ui.add(
                 egui::TextEdit::singleline(&mut self.import_path)
-                    .hint_text(texts::IMPORT_PATH.short)
+                    .hint_text(texts::IMPORT_PATH.short())
                     .desired_width(FIELD_WIDTH),
             );
             describe(path, &texts::IMPORT_PATH);
-            if describe(ui.button(texts::IMPORT.short), &texts::IMPORT).clicked() {
+            if describe(ui.button(texts::IMPORT.short()), &texts::IMPORT).clicked() {
                 self.import_from_file(frame);
             }
         });
@@ -317,18 +318,18 @@ impl<I: Instrument> PresetsPanel<I> {
                 .unwrap_or_default();
             ui.label(latin1(&format!("File {name} exists. Overwrite?")));
             ui.horizontal(|ui| {
-                if describe(ui.button(texts::OVERWRITE.short), &texts::OVERWRITE).clicked() {
+                if describe(ui.button(texts::OVERWRITE.short()), &texts::OVERWRITE).clicked() {
                     self.overwrite = None;
                     self.write(frame, &target);
                 }
-                if describe(ui.button(texts::CANCEL.short), &texts::CANCEL).clicked() {
+                if describe(ui.button(texts::CANCEL.short()), &texts::CANCEL).clicked() {
                     self.overwrite = None;
                 }
             });
             return;
         }
         self.overwrite = None;
-        if describe(ui.button(texts::EXPORT.short), &texts::EXPORT).clicked() {
+        if describe(ui.button(texts::EXPORT.short()), &texts::EXPORT).clicked() {
             self.start_export(frame);
         }
     }
@@ -493,7 +494,7 @@ impl<I: Instrument> PresetsPanel<I> {
     }
 }
 
-/// Everything the editor draws stays within Latin-1, which its fonts cover (Spec 003).
+/// Preset metadata and feedback use the existing single-line Latin-1 display format.
 fn latin1(text: &str) -> String {
     presets::latin1(text)
 }
@@ -516,11 +517,11 @@ fn label_text(text: &str) -> String {
 fn field_row(ui: &mut Ui, label: &UiText, text: &mut String) {
     ui.horizontal(|ui| {
         let caption = ui.allocate_ui_with_layout(
-            egui::vec2(78.0, 18.0),
+            egui::vec2(FIELD_LABEL_WIDTH, 18.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.set_min_width(78.0);
-                ui.label(label.short)
+                ui.set_min_width(FIELD_LABEL_WIDTH);
+                ui.label(label.short())
             },
         );
         let field = ui

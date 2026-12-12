@@ -1,6 +1,7 @@
 //! The plugin GUI: egui through egui-baseview, embedded in the window the host provides
 //! (ADR-0006). Parameters and engine telemetry cross threads through atomics.
 
+mod language;
 mod presets;
 mod system_theme;
 
@@ -231,6 +232,8 @@ struct EditorApp<I> {
     system_theme: Arc<AtomicU8>,
     tab: Tab,
     details_open: bool,
+    language: Option<Arc<Mutex<language::Settings>>>,
+    language_error: Option<std::io::Error>,
     /// The Presets overlay (T-030 D3), opened from the header beside *Details*.
     presets_open: bool,
     wordmark: Option<Wordmark>,
@@ -269,7 +272,7 @@ impl Grip {
             .interact(rect, ui.scope_id().with("resize_grip"), egui::Sense::drag())
             .on_hover_cursor(egui::CursorIcon::ResizeNwSe);
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, texts::RESIZE.short)
+            egui::WidgetInfo::labeled(egui::Role::Button, true, texts::RESIZE.short())
         });
         let response = describe(response, &texts::RESIZE);
         let pointer = ui.input(|input| input.pointer.interact_pos());
@@ -318,6 +321,7 @@ impl<I: Editor> egui_baseview::App for EditorApp<I> {
     ) -> Result<(), egui_baseview::baseview::HandlerError> {
         // egui-baseview resizes its window when egui's zoom factor changes.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        self.language = Some(language::process_settings());
         configure(&ctx);
         Ok(())
     }
@@ -345,6 +349,8 @@ impl<I: Editor> EditorApp<I> {
             system_theme,
             tab,
             details_open: false,
+            language: None,
+            language_error: None,
             presets_open,
             wordmark: None,
             presets_panel: presets::PresetsPanel::scan(&shared.import_feedback),
@@ -475,7 +481,7 @@ impl<I: Editor> EditorApp<I> {
             let presets_were_open = self.presets_open;
             for (tab, label) in [(Tab::Play, &texts::PLAY), (Tab::Edit, &texts::EDIT)] {
                 let selected = self.tab == tab && !self.details_open && !self.presets_open;
-                if describe(pill(ui, label.short, selected, palette), label).clicked() {
+                if describe(pill(ui, label.short(), selected, palette), label).clicked() {
                     self.tab = tab;
                     self.details_open = false;
                     self.presets_open = false;
@@ -495,7 +501,7 @@ impl<I: Editor> EditorApp<I> {
                     ui.ctx().request_repaint();
                 }
                 if describe(
-                    pill(ui, texts::DETAILS.short, self.details_open, palette),
+                    pill(ui, texts::DETAILS.short(), self.details_open, palette),
                     &texts::DETAILS,
                 )
                 .clicked()
@@ -504,7 +510,7 @@ impl<I: Editor> EditorApp<I> {
                     self.presets_open = false;
                 }
                 if describe(
-                    pill(ui, texts::PRESETS.short, self.presets_open, palette),
+                    pill(ui, texts::PRESETS.short(), self.presets_open, palette),
                     &texts::PRESETS,
                 )
                 .clicked()
@@ -527,17 +533,19 @@ impl<I: Editor> EditorApp<I> {
         });
     }
 
-    fn details(&self, ui: &mut Ui, palette: Palette) {
+    fn details(&mut self, ui: &mut Ui, palette: Palette) {
         let area = egui::ScrollArea::vertical()
             .id_salt("details")
             .show(ui, |ui| {
+                language::chooser(ui, self.language.as_deref(), &mut self.language_error);
+                ui.separator();
                 ui.label(eyebrow("Model", palette));
                 ui.label(self.editor.details());
                 ui.separator();
                 for (credit, licence) in CREDITS {
                     ui.label(credit);
                     let header = egui::CollapsingHeader::new(
-                        RichText::new(texts::FONT_LICENCE.short).color(palette.secondary),
+                        RichText::new(texts::FONT_LICENCE.short()).color(palette.secondary),
                     )
                     .id_salt(credit)
                     .show(ui, |ui| {

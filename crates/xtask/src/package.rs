@@ -139,14 +139,7 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
     for file in ["LICENSE", "ATTRIBUTION.md"] {
         fs::copy(root.join(MODEL).join(file), model.join(file))?;
     }
-    let fonts = stage.join("licenses/fonts");
-    fs::create_dir_all(&fonts)?;
-    for entry in fs::read_dir(root.join("crates/gui/assets/fonts"))? {
-        let entry = entry?;
-        if entry.path().extension().is_some_and(|ext| ext == "txt") {
-            fs::copy(entry.path(), fonts.join(entry.file_name()))?;
-        }
-    }
+    stage_font_licences(&root, &stage)?;
 
     if cfg!(target_os = "macos") {
         run(Command::new("ditto")
@@ -169,9 +162,31 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
     Ok(archive)
 }
 
+fn stage_font_licences(root: &Path, stage: &Path) -> io::Result<()> {
+    let fonts = stage.join("licenses/fonts");
+    fs::create_dir_all(&fonts)?;
+    for entry in fs::read_dir(root.join("crates/gui/assets/fonts"))? {
+        let entry = entry?;
+        if entry.path().extension().is_some_and(|ext| ext == "txt") {
+            fs::copy(entry.path(), fonts.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_stages_the_chinese_font_licence() {
+        let stage = tempfile::tempdir().unwrap();
+        stage_font_licences(&workspace_root(), stage.path()).unwrap();
+        let licence =
+            fs::read_to_string(stage.path().join("licenses/fonts/OFL-NotoSansSC.txt")).unwrap();
+        assert!(licence.contains("Copyright 2014-2021 Adobe"));
+        assert!(licence.contains("SIL OPEN FONT LICENSE Version 1.1"));
+    }
 
     #[test]
     fn release_platforms_and_archives() {

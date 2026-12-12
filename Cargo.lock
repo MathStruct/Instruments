@@ -1279,6 +1279,8 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "instruments-params",
+ "skrifa",
+ "toml",
 ]
 
 [[package]]
@@ -1344,6 +1346,9 @@ dependencies = [
  "instruments-params",
  "instruments-piano",
  "instruments-tuning",
+ "sys-locale",
+ "tempfile",
+ "toml",
  "x11rb",
 ]
 
@@ -2713,6 +2718,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3441,6 +3455,9 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 [[package]]
 name = "xtask"
 version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "zbus"

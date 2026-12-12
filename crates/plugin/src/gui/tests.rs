@@ -55,12 +55,18 @@ fn draw_at<I: Editor>(
 
 #[test]
 fn the_header_fits_at_every_size_and_drops_the_model_name_when_narrow() {
+    check_header_fits(Language::English);
+}
+
+fn check_header_fits(language: Language) {
     let mut editor = test_editor::<Piano>(Tab::Play);
     let ctx = egui::Context::default();
     configure(&ctx);
     for size in [size::MIN, size::DEFAULT, [1100, 600], size::MAX] {
         let texts = draw_at(&mut editor, &ctx, size);
-        for label in ["Play", "Edit", "Details", "Presets"] {
+        for entry in [&texts::PLAY, &texts::EDIT, &texts::DETAILS, &texts::PRESETS] {
+            let key = format!("{}.{}.short", entry.namespace, entry.key);
+            let label = i18n::lookup(language, &key, entry.short);
             let rect = texts
                 .iter()
                 .find(|(text, _)| text == label)
@@ -1060,10 +1066,55 @@ fn the_second_instruments_play_tab_draws_in_the_shell() {
 
 #[test]
 fn editor_controls_are_described_across_views_and_overlays() {
+    check_control_descriptions();
+}
+
+#[test]
+fn editor_controls_are_described_in_german() {
+    check_localised_control_descriptions(Language::German);
+}
+
+#[test]
+fn editor_controls_are_described_in_chinese() {
+    check_localised_control_descriptions(Language::SimplifiedChinese);
+}
+
+fn check_localised_control_descriptions(language: Language) {
+    // The production language is process-wide. Use a child test process so other shell tests
+    // can keep asserting English strings when the test binary runs with multiple threads.
+    const CHILD: &str = "INSTRUMENTS_TEST_ACCESSKIT_LANGUAGE";
+    if std::env::var(CHILD).as_deref() == Ok(language.tag()) {
+        i18n::set_language(language);
+        check_header_fits(language);
+        check_control_descriptions();
+        return;
+    }
+    let test = match language {
+        Language::German => "editor_controls_are_described_in_german",
+        Language::SimplifiedChinese => "editor_controls_are_described_in_chinese",
+        Language::English => unreachable!(),
+    };
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &format!("gui::tests::{test}"), "--nocapture"])
+        .env(CHILD, language.tag())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+use instruments_gui::i18n::{self, Language};
+
+fn check_control_descriptions() {
     use instruments_piano::{
         dsp::{NoteField, StringField},
         params,
     };
+    let label = |key, english| i18n::lookup(i18n::current_language(), key, english);
     let dir = PresetDir::new("editor-descriptions");
     let existing = dir.join("my-piano.inpiano");
     write_user_preset(&dir, "my-piano.inpiano", "My Piano", 440.0);
@@ -1075,25 +1126,25 @@ fn editor_controls_are_described_across_views_and_overlays() {
     h.size = egui::vec2(1100.0, 1300.0);
     h.ctx.enable_accesskit();
     h.frame(vec![]);
-    click_label(&mut h, "4 oct");
-    click_label(&mut h, "2 oct");
-    click_label(&mut h, "88");
+    click_label(&mut h, label("ui.piano.zoom_four.short", "4 oct"));
+    click_label(&mut h, label("ui.piano.zoom_two.short", "2 oct"));
+    click_label(&mut h, label("ui.piano.zoom_all.short", "88"));
     type_into(&mut h, "440.00 Hz", "440", egui::Key::Enter);
     click_label(&mut h, "C");
     // Root has twelve options, so its popup also exercises the nested scrollbar.
     h.frame(vec![]);
     h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
 
-    click_label(&mut h, "Edit");
+    click_label(&mut h, label("ui.plugin.edit.short", "Edit"));
     click_label(&mut h, "Ultra");
     click_label(&mut h, "Custom");
     assert_eq!(
         h.editor.instrument.store().cells()[params::QUALITY_LEVEL].value(),
         4.0
     );
-    click_label(&mut h, "None");
+    click_label(&mut h, label("ui.piano.no_scale.short", "None"));
     h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
-    click_label(&mut h, "Default");
+    click_label(&mut h, label("ui.piano.default_mapping.short", "Default"));
     h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
 
     let changes = &h.editor.instrument.params().recompute;
@@ -1103,26 +1154,53 @@ fn editor_controls_are_described_across_views_and_overlays() {
     let mut strings = changes.string_edits();
     strings.set(60, 0, StringField::Detune, 1.0);
     changes.set_string_edits(&strings);
-    click_label(&mut h, "Note");
-    click_label(&mut h, "Reset all notes");
-    click_label(&mut h, "No");
-    click_label(&mut h, "String");
-    click_label(&mut h, "Reset all strings");
-    click_label(&mut h, "No");
-    click_label(&mut h, "Modified");
-    type_into(&mut h, "Search...", "tune", egui::Key::Enter);
-    click_label(&mut h, "×");
-    click_label(&mut h, "Instrument");
+    click_label(&mut h, label("ui.piano.note.short", "Note"));
+    click_label(
+        &mut h,
+        label("ui.piano.reset_all_notes.short", "Reset all notes"),
+    );
+    click_label(&mut h, label("ui.piano.cancel_reset.short", "No"));
+    click_label(&mut h, label("ui.piano.string.short", "String"));
+    let search = label("ui.piano.search.short", "Search...");
+    let detune = label("string.detune.short", "Detune");
+    for term in [detune, "Detune"] {
+        type_into(&mut h, search, term, egui::Key::Enter);
+        assert!(drawn(&mut h).iter().any(|text| text == detune));
+        assert!(
+            !drawn(&mut h)
+                .iter()
+                .any(|text| text == label("string.release.short", "Release"))
+        );
+        click_label(&mut h, label("ui.piano.clear_search.short", "×"));
+    }
+    click_label(
+        &mut h,
+        label("ui.piano.reset_all_strings.short", "Reset all strings"),
+    );
+    click_label(&mut h, label("ui.piano.cancel_reset.short", "No"));
+    click_label(&mut h, label("ui.piano.modified.short", "Modified"));
+    type_into(
+        &mut h,
+        label("ui.piano.search.short", "Search..."),
+        "tune",
+        egui::Key::Enter,
+    );
+    click_label(&mut h, label("ui.piano.clear_search.short", "×"));
+    click_label(&mut h, label("ui.piano.instrument.short", "Instrument"));
 
-    click_label(&mut h, "Details");
-    click_label(&mut h, "Presets");
-    click_label(&mut h, "Export");
+    click_label(&mut h, label("ui.plugin.details.short", "Details"));
+    click_label(&mut h, label("ui.plugin.language_system.short", "System"));
+    h.frame(vec![]);
+    assert!(drawn(&mut h).iter().any(|text| text == "简体中文"));
+    h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+    click_label(&mut h, label("ui.plugin.presets.short", "Presets"));
+    click_label(&mut h, label("ui.plugin.export.short", "Export"));
     assert!(
         drawn(&mut h)
             .iter()
             .any(|text| text == "File my-piano.inpiano exists. Overwrite?")
     );
-    click_label(&mut h, "Cancel");
+    click_label(&mut h, label("ui.plugin.cancel.short", "Cancel"));
 }
 
 #[test]
@@ -1186,23 +1264,106 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
         assert!(catalogue.contains_key(key), "{key}");
     }
 
+    for language in [Language::German, Language::SimplifiedChinese] {
+        let translated = i18n::catalogue(language).unwrap();
+        check_catalogue(&catalogue, translated).unwrap_or_else(|error| {
+            panic!("{}: {error}", language.tag());
+        });
+        if language == Language::German {
+            for (key, translation) in translated {
+                assert!(translation.chars().all(|c| u32::from(c) <= 0xFF), "{key}");
+            }
+        }
+    }
+
     let ctx = egui::Context::default();
     configure(&ctx);
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-        for (key, label) in &catalogue {
-            if key.ends_with(".short") {
+        for (key, english) in &catalogue {
+            if !key.ends_with(".short") {
+                continue;
+            }
+            for language in Language::ALL {
+                let label = i18n::lookup(language, key, english);
                 let width = ui
                     .painter()
                     .layout_no_wrap(
-                        (*label).to_owned(),
+                        label.to_owned(),
                         egui::TextStyle::Body.resolve(ui.style()),
                         egui::Color32::WHITE,
                     )
                     .size()
                     .x;
-                assert!(width <= 106.0, "{key}: {label:?} is {width} points wide");
+                assert!(
+                    width <= 106.0,
+                    "{} {key}: {label:?} is {width} points wide",
+                    language.tag()
+                );
             }
         }
     });
     output.textures_delta.clear();
+}
+
+fn check_catalogue(
+    english: &std::collections::BTreeMap<String, &str>,
+    translated: &i18n::Catalogue,
+) -> Result<(), String> {
+    for (key, source) in english {
+        let text = translated
+            .get(key)
+            .ok_or_else(|| format!("missing {key}"))?;
+        if text.trim().is_empty() {
+            return Err(format!("empty {key}"));
+        }
+        let expected = placeholders(source);
+        if expected.is_none() || placeholders(text) != expected {
+            return Err(format!("invalid placeholders in {key}: {text:?}"));
+        }
+    }
+    if let Some(extra) = translated.keys().find(|key| !english.contains_key(*key)) {
+        return Err(format!("extra {extra}"));
+    }
+    Ok(())
+}
+
+fn placeholders(mut text: &str) -> Option<Vec<&str>> {
+    let mut names = Vec::new();
+    while let Some((before, after_open)) = text.split_once('{') {
+        let (name, after_close) = after_open.split_once('}')?;
+        if before.contains('}') || name.is_empty() || name.contains('{') {
+            return None;
+        }
+        names.push(name);
+        text = after_close;
+    }
+    names.sort_unstable();
+    (!text.contains('}')).then_some(names)
+}
+
+#[test]
+fn catalogue_checker_rejects_missing_extra_and_mismatched_text() {
+    let english = [("a".to_owned(), "Hello {first} {last}.")].into();
+    let correct = [("a".to_owned(), "{last}, {first}.".to_owned())].into();
+    assert!(check_catalogue(&english, &correct).is_ok());
+    assert_eq!(
+        check_catalogue(&english, &Default::default()),
+        Err("missing a".into())
+    );
+    let mut extra = correct;
+    extra.insert("b".into(), "Extra.".into());
+    assert_eq!(check_catalogue(&english, &extra), Err("extra b".into()));
+    for text in [
+        "{first} {other}",
+        "{first}",
+        "{first} {last} {last}",
+        "{first} {last}}",
+    ] {
+        let wrong = [("a".to_owned(), text.to_owned())].into();
+        assert!(
+            check_catalogue(&english, &wrong)
+                .unwrap_err()
+                .starts_with("invalid placeholders")
+        );
+    }
 }

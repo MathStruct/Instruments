@@ -34,6 +34,8 @@ Parameter and inspector text lives in `ParamDesc`. Its `name` stays the host-vis
 
 Instrument parameters use `param.<key>.short` and `param.<key>.description`. Note and string fields use the same suffixes under `note.<key>` and `string.<key>`. Other controls use `ui.<crate>.<key>.short` and `ui.<crate>.<key>.description`. Keys are stable lowercase slugs using letters, digits and underscores. Each crate exposes its English key and text pairs. A description that includes live data is a complete template with named placeholders.
 
+The editor resolves the language from `INSTRUMENTS_LANGUAGE`, then the user setting `Instruments/settings.toml` in the platform data directory, then the system locale. **Details → Language** stores the preference across sessions. **System** removes the language key. English is the lookup fallback. See [[t-081-localisation|T-081]] for the supported languages, font and translation checks.
+
 ## Window
 
 | Region | Contents |

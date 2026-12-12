@@ -24,6 +24,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | [[t-021-ci\|T-021]] | CI runs every gate: `cargo deny`, `clap-validator` and the GUI smoke test on every push; advisories, the Nix build and reported benchmarks weekly | ci | T-003, T-004 | done |
 | [[t-088-clef-icon\|T-088]] | The 𝄞 as icon of the plugin bundle (macOS), the standalone exe (Windows), the vault site and the Astro Instruments pages; math𝄞struct wordmark on the vault linking to mathstruct.org/instruments/ | release, web | T-023 | done |
 | [[t-080-short-labels-and-hover-descriptions\|T-080]] | Short labels on the controls, descriptions on hover and after Tab; `ParamDesc` `key`/`short`/`description`, one `texts` table per crate, keys for T-081 | rust, gui | — | done (DAW hover check pending) |
+| [[t-081-localisation\|T-081]] | Editor in English, German and Simplified Chinese: TOML catalogues checked against T-080's keys, per-user language with the system locale as default, Noto Sans SC subset as fallback font | rust, gui | T-080 | done (German and Chinese wording checks pending) |
 
 ## Piano
 

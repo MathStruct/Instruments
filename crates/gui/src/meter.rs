@@ -10,6 +10,12 @@ const MAX_DB: f32 = 6.0;
 const HOLD: Duration = Duration::from_millis(1500);
 const FALL_DB_PER_SEC: f32 = 20.0;
 
+#[derive(Clone, Copy)]
+pub enum Channel {
+    Left,
+    Right,
+}
+
 pub struct Meter {
     level_db: f32,
     held_db: f32,
@@ -53,11 +59,10 @@ impl Meter {
         self.level_db > MIN_DB || self.held_db > MIN_DB
     }
 
-    pub fn show(&mut self, ui: &mut Ui, channel: &str, palette: Palette) {
-        let (meter, clip) = if channel == texts::LEFT_METER.short {
-            (&texts::LEFT_METER, &texts::LEFT_CLIP)
-        } else {
-            (&texts::RIGHT_METER, &texts::RIGHT_CLIP)
+    pub fn show(&mut self, ui: &mut Ui, channel: Channel, palette: Palette) {
+        let (meter, clip) = match channel {
+            Channel::Left => (&texts::LEFT_METER, &texts::LEFT_CLIP),
+            Channel::Right => (&texts::RIGHT_METER, &texts::RIGHT_CLIP),
         };
         ui.horizontal(|ui| {
             let clip_width = 42.0;
@@ -73,7 +78,7 @@ impl Meter {
             painter.text(
                 rect.left_top() + vec2(0.0, 9.5),
                 Align2::LEFT_CENTER,
-                meter.short,
+                meter.short(),
                 FontId::monospace(12.0),
                 palette.ink,
             );
@@ -116,7 +121,7 @@ impl Meter {
             let response = describe(
                 ui.add_sized(
                     [clip_width, 19.0],
-                    egui::Button::new(egui::RichText::new(clip.short).size(11.0).color(color))
+                    egui::Button::new(egui::RichText::new(clip.short()).size(11.0).color(color))
                         .selected(self.clipped),
                 ),
                 clip,

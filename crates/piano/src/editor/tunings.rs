@@ -13,9 +13,6 @@ use instruments_gui::palette::Palette;
 use instruments_gui::texts::show_combo;
 use instruments_gui::{EditorHost, UiText, describe, describe_template};
 
-const NONE: &str = texts::NO_SCALE.short;
-const DEFAULT_MAPPING: &str = texts::DEFAULT_MAPPING.short;
-
 /// The listing of the user tunings directory and the last error, kept between frames.
 #[derive(Default)]
 pub(super) struct TuningsPanel {
@@ -45,28 +42,31 @@ impl TuningsPanel {
         palette: Palette,
     ) {
         let view = params.scala.view();
-        let scl_name = view.files.as_ref().map_or(NONE, |f| f.scl_name.as_str());
+        let scl_name = view.files.as_ref().map(|f| f.scl_name.as_str());
         let kbm_name = view
             .files
             .as_ref()
             .filter(|f| !f.kbm.is_empty())
-            .map_or(DEFAULT_MAPPING, |f| f.kbm_name.as_str());
+            .map(|f| f.kbm_name.as_str());
         let mut chosen_scl = None;
         let mut chosen_kbm = None;
         row(ui, &texts::SCALA_SCALE, |ui| {
             let combo = egui::ComboBox::from_id_salt("scala-scale")
                 .width(165.0)
-                .selected_text(scl_name);
+                .selected_text(scl_name.unwrap_or_else(|| texts::NO_SCALE.short()));
             let combo = show_combo(ui, combo, |ui| {
-                for name in std::iter::once(NONE).chain(self.scl.iter().map(String::as_str)) {
-                    let option = ui.selectable_label(name == scl_name, name);
-                    let option = if name == NONE {
-                        describe(option, &texts::NO_SCALE)
-                    } else {
-                        describe_template(option, &texts::SCALE_FILE, name)
-                    };
-                    if option.clicked() {
-                        chosen_scl = Some(name.to_owned());
+                if describe(
+                    ui.selectable_label(scl_name.is_none(), texts::NO_SCALE.short()),
+                    &texts::NO_SCALE,
+                )
+                .clicked()
+                {
+                    chosen_scl = Some(None);
+                }
+                for name in &self.scl {
+                    let option = ui.selectable_label(Some(name.as_str()) == scl_name, name);
+                    if describe_template(option, &texts::SCALE_FILE, name).clicked() {
+                        chosen_scl = Some(Some(name.clone()));
                     }
                 }
             });
@@ -75,24 +75,25 @@ impl TuningsPanel {
         row(ui, &texts::SCALA_MAPPING, |ui| {
             let combo = egui::ComboBox::from_id_salt("scala-mapping")
                 .width(165.0)
-                .selected_text(kbm_name);
+                .selected_text(kbm_name.unwrap_or_else(|| texts::DEFAULT_MAPPING.short()));
             let combo = show_combo(ui, combo, |ui| {
-                for name in
-                    std::iter::once(DEFAULT_MAPPING).chain(self.kbm.iter().map(String::as_str))
+                if describe(
+                    ui.selectable_label(kbm_name.is_none(), texts::DEFAULT_MAPPING.short()),
+                    &texts::DEFAULT_MAPPING,
+                )
+                .clicked()
                 {
-                    let option = ui.selectable_label(name == kbm_name, name);
-                    let option = if name == DEFAULT_MAPPING {
-                        describe(option, &texts::DEFAULT_MAPPING)
-                    } else {
-                        describe_template(option, &texts::MAPPING_FILE, name)
-                    };
-                    if option.clicked() {
-                        chosen_kbm = Some(name.to_owned());
+                    chosen_kbm = Some(None);
+                }
+                for name in &self.kbm {
+                    let option = ui.selectable_label(Some(name.as_str()) == kbm_name, name);
+                    if describe_template(option, &texts::MAPPING_FILE, name).clicked() {
+                        chosen_kbm = Some(Some(name.clone()));
                     }
                 }
             });
             describe(combo.response, &texts::SCALA_MAPPING);
-            let rescan = ui.button(texts::RESCAN.short);
+            let rescan = ui.button(texts::RESCAN.short());
             let rescan = match &self.directory {
                 Some(directory) => {
                     describe_template(rescan, &texts::RESCAN, &directory.to_string_lossy())
@@ -105,8 +106,8 @@ impl TuningsPanel {
         });
 
         let files = match (chosen_scl, chosen_kbm) {
-            (Some(name), _) if name == NONE => Some(None),
-            (Some(name), _) => self.read(&name).map(|scl| {
+            (Some(None), _) => Some(None),
+            (Some(Some(name)), _) => self.read(&name).map(|scl| {
                 Some(TuningFiles {
                     scl_name: name,
                     scl,
@@ -114,13 +115,13 @@ impl TuningsPanel {
                 })
             }),
             (None, Some(name)) => view.files.clone().and_then(|files| {
-                if name == DEFAULT_MAPPING {
+                let Some(name) = name else {
                     return Some(Some(TuningFiles {
                         kbm_name: String::new(),
                         kbm: String::new(),
                         ..files
                     }));
-                }
+                };
                 self.read(&name).map(|kbm| {
                     Some(TuningFiles {
                         kbm_name: name,
@@ -190,7 +191,7 @@ fn row(ui: &mut Ui, text: &UiText, add: impl FnOnce(&mut Ui)) {
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.set_min_width(106.0);
-                describe(ui.label(text.short), text)
+                describe(ui.label(text.short()), text)
             },
         );
         add(ui);

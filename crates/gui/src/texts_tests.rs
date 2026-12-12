@@ -23,7 +23,7 @@ fn keyboard_focus_shows_description_without_pointer_input() {
                 ..Default::default()
             },
             |ui| {
-                let button = describe(ui.button(texts::THEME.short), &texts::THEME);
+                let button = describe(ui.button(texts::THEME.short()), &texts::THEME);
                 if frame >= 2 {
                     assert!(button.has_focus());
                 }
@@ -33,7 +33,7 @@ fn keyboard_focus_shows_description_without_pointer_input() {
         // Egui sizes the tooltip's Area on its first pass and paints it on the next.
         let shown = output.shapes.iter().any(|clipped| {
             matches!(&clipped.shape, egui::Shape::Text(text)
-                if text.galley.text() == texts::THEME.description)
+                if text.galley.text() == texts::THEME.description())
         });
         if frame == 0 {
             assert!(!shown);
@@ -93,7 +93,7 @@ fn pointer_focus_does_not_keep_the_description_open() {
         output.textures_delta.clear();
         let shown = output.shapes.iter().any(|clipped| {
             matches!(&clipped.shape, egui::Shape::Text(text)
-                if text.galley.text() == texts::THEME.description)
+                if text.galley.text() == texts::THEME.description())
         });
         if frame >= 5 {
             assert!(!shown, "frame {frame}: tooltip open with the pointer away");

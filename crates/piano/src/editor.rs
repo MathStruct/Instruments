@@ -11,8 +11,10 @@ use std::sync::{Arc, atomic::AtomicU8};
 use egui::{RichText, Ui};
 use instruments_gui::texts::describe_scrollbars;
 use instruments_gui::{
-    EditorHost, Frame, InstrumentEditor, control_section, control_sections, eyebrow, meter::Meter,
-    palette::Palette, size::WidthClass,
+    EditorHost, Frame, InstrumentEditor, control_section, control_sections, eyebrow,
+    meter::{Channel, Meter},
+    palette::Palette,
+    size::WidthClass,
 };
 use instruments_instrument::editor_notes::EditorNotes;
 use instruments_params::ParamCell;
@@ -244,7 +246,9 @@ impl InstrumentEditor for PianoEditor {
                         ui.set_width(METER_COLUMN);
                         ui.add_space(2.0);
                         meter_caption(ui, palette);
-                        for (meter, channel) in meters.iter_mut().zip(["L", "R"]) {
+                        for (meter, channel) in
+                            meters.iter_mut().zip([Channel::Left, Channel::Right])
+                        {
                             ui.allocate_ui_with_layout(
                                 egui::vec2(METER_COLUMN, 28.0),
                                 egui::Layout::top_down(egui::Align::Min),
@@ -329,7 +333,7 @@ fn meter_caption(ui: &mut Ui, palette: Palette) {
 /// The two meters side by side in the rest of the row.
 fn show_meter_pair(ui: &mut Ui, meters: &mut [Meter; 2], palette: Palette) {
     let meter_width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-    for (meter, channel) in meters.iter_mut().zip(["L", "R"]) {
+    for (meter, channel) in meters.iter_mut().zip([Channel::Left, Channel::Right]) {
         ui.allocate_ui_with_layout(
             egui::vec2(meter_width, 28.0),
             egui::Layout::top_down(egui::Align::Min),

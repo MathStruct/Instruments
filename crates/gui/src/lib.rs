@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod controls;
+pub mod i18n;
 pub mod texts;
 
 pub use texts::{UiText, describe, describe_param, describe_template};

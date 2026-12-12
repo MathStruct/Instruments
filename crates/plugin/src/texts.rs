@@ -3,10 +3,12 @@
 instruments_gui::ui_texts! { "plugin";
     PLAY, "play", "Play", "Shows the performance controls, meters and playable piano keyboard.";
     EDIT, "edit", "Edit", "Shows the inspector, tuning and quality settings.";
-    DETAILS, "details", "Details", "Toggles the model details and font credits.";
+    DETAILS, "details", "Details", "Toggles model details, language settings and font credits.";
     PRESETS, "presets", "Presets", "Toggles the preset browser and file import and export controls.";
     RESIZE, "resize", "Resize", "Drag the corner to resize the editor window.";
     FONT_LICENCE, "font_licence", "SIL OFL 1.1", "Toggles the font's licence text.";
+    LANGUAGE, "language", "Language", "Chooses the editor language for all instances in this process.";
+    LANGUAGE_SYSTEM, "language_system", "System", "Uses the operating system language.";
     FACTORY_PRESET, "factory_preset", "Factory preset", "Loads the selected factory preset.";
     USER_PRESET, "user_preset", "User preset", "Loads the selected user preset.";
     PRESET_CREATOR, "preset_creator", "Preset creator", "Loads the selected preset by {name}.";
