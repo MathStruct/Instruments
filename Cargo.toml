@@ -14,6 +14,7 @@ instruments-gui = { path = "crates/gui" }
 instruments-instrument = { path = "crates/instrument" }
 instruments-piano = { path = "crates/piano" }
 instruments-dsp = { path = "crates/dsp" }
+instruments-convolution = { path = "crates/convolution" }
 instruments-model-format = { path = "crates/model-format" }
 instruments-params = { path = "crates/params" }
 instruments-tuning = { path = "crates/tuning" }

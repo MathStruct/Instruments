@@ -13,7 +13,7 @@ title: "T-076 — Differentiable stereo room reverb"
 
 ## Design (2026-12-12)
 
-**Scope.** Offline in Julia, plus a Rust implementation that computes the same impulse response and streams it with a direct-form convolver: correct, allocation-free and measured, but not real-time viable for long tails. [[backlog|T-017]] replaces the convolver later without changing the response. Not wired into the piano or the plugin: the shipped models already contain the Salamander room ([[t-077-microphone-model|T-077]], *Embedded microphone colour*).
+**Scope.** Offline in Julia, plus a Rust implementation that computes the same impulse response. The original streaming implementation used direct convolution. [[t-017-partitioned-convolution|T-017]] replaced it with a zero-latency partitioned convolver. Not wired into the piano or the plugin: the shipped models already contain the Salamander room ([[t-077-microphone-model|T-077]], *Embedded microphone colour*).
 
 **Signal path.** One mono dry source $x$ feeds two channels:
 
@@ -46,7 +46,7 @@ $$\ell_c[n] = \sum_{b=1}^{8} g_b\, e_b(t_n)\, (F_b * \nu_c)[n], \qquad e_b(t) = 
 
 **Calibration.** Use spaced pairs as in T-077. Fit on A only: first estimate wall amplitudes from the time-domain image responses with known positions, then fit $w$, $t_0$, $T_b$, $L_b$ and optional fade on the band-wise Schroeder curves down to −50 dB. Use Enzyme forward mode for both fits. Scoring uses each pair's own geometry and reference distance.
 
-**Code.** Julia `InstrumentsTraining.RoomModel` (`training/src/RoomModel.jl`, tests `training/test/roommodel.jl`), reference renderer and driver `training/scripts/t076_room.jl calibrate | golden | demo`. Rust `instruments_dsp::room` (`crates/dsp/src/room.rs`): `LateParams` → `LateResponse::compute_at_distance(&params, rate, r0)` (off the audio thread, allocates, finite $r_0 \geq 0.05$ m). `compute(&params, rate)` uses 1 m. `RoomStage::prepare(rate, max_block, max_delay_s, max_late_len)` = a `MicStage` plus a direct-form convolver that skips the leading zeros of $\ell$; `set_response(&MicCoeffs, &LateResponse)` copies without allocating; `process(input, left, right)`; `tail_samples()`.
+**Code.** Julia `InstrumentsTraining.RoomModel` (`training/src/RoomModel.jl`, tests `training/test/roommodel.jl`), reference renderer and driver `training/scripts/t076_room.jl calibrate | golden | demo`. Rust `instruments_dsp::room` (`crates/dsp/src/room.rs`): `LateParams` → `LateResponse::compute_at_distance(&params, rate, r0)` (off the audio thread, allocates, finite $r_0 \geq 0.05$ m). `compute(&params, rate)` uses 1 m. `RoomStage::prepare(rate, max_block, max_delay_s, max_late_len)` = a `MicStage` plus the [[t-017-partitioned-convolution|T-017]] convolver; `set_response(&MicCoeffs, &LateResponse)` copies without allocating; `process(input, left, right)`; `tail_samples()`.
 
 **Extension options (2026-12-12).** Each option defaults off. The baseline uses 24 broadband images and a 10 ms late fade.
 
@@ -71,7 +71,7 @@ $$\ell_c[n] = \sum_{b=1}^{8} g_b\, e_b(t_n)\, (F_b * \nu_c)[n], \qquad e_b(t) = 
 
 `InstrumentsTraining.RoomModel` implements the octave decays and energy gauge. The `t076_room.jl` driver fits against an independent Allen–Berkley shoebox and writes full scoring tables in `training/results/t076/`. Its listening demo uses the supplied ballad benchmark as a mono source and writes level-matched stereo clips to `data/t076/`.
 
-`instruments_dsp::room` streams the unchanged microphone stage and a preallocated direct-form late convolver. Julia/Rust impulse parity is within $9.313 \times 10^{-10}$ across the specified rates and blocks. Local Julia and Rust suites pass. At 48 kHz with 128-sample blocks, the 1.50 s decay prototype took about 109 µs per input sample and peaked at 18.233 ms per callback in the run alongside the workspace suites. [[backlog|T-017]] remains the real-time convolution task.
+The original `instruments_dsp::room` streamed the microphone stage and a preallocated direct-form late convolver. Julia/Rust impulse parity is within $9.313 \times 10^{-10}$ across the specified rates and blocks. Local Julia and Rust suites pass. At 48 kHz with 128-sample blocks, the 1.50 s decay prototype took about 109 µs per input sample and peaked at 18.233 ms per callback in the run alongside the workspace suites. See [[t-017-partitioned-convolution|T-017]] for the subsequent real-time implementation.
 
 **Fit diagnosis.** A nearly singular 125 Hz level made the original optimiser scale down every update. The bounded damped step resolves the other coordinates after a bound becomes active. In the unconditioned reference, about 96% of the lowest branch's energy was below 2 Hz. Isolated synthesis bands mostly returned to their corresponding analysis bands, but 63 Hz leakage supplied about 83% of the original fit's incoherent late energy in the 125 Hz analysis band. Substituting the exact first 80 ms of the reference in a scratch refit raised the A clarity pass count from 6 to 11 of 16, implicating early arrivals beyond first order.
 
@@ -208,9 +208,9 @@ The full eight-way results and band/channel tables are in `training/results/t076
 
 ## Open
 
-T-076 remains in progress. D's second look misses 1 T60, 5 C50 and 2 decay-curve limits. These results leave transfer of early-to-late balance and decay shape open. [[backlog|T-017]] covers real-time convolution.
+T-076 remains in progress. D's second look misses 1 T60, 5 C50 and 2 decay-curve limits. These results leave transfer of early-to-late balance and decay shape open. [[t-017-partitioned-convolution|T-017]] covers real-time convolution.
 
-**Cost of the selected configuration** (third-order images, regularised octave walls, 10 ms fade; `t076_room.jl rust-setup` → `room_cost`, 48 kHz, block 128, 300 callbacks, Ryzen 7 7800X3D, idle machine): 113,251 late frames and 15,699 reflection FIR frames, 113,083 convolution taps, 67.9 µs per input sample, 8.881 ms peak callback (budget 2.667 ms). Without the reflection FIR: 67.2 µs, 8.740 ms. Real time needs [[backlog|T-017]].
+**Cost of the selected configuration** (third-order images, regularised octave walls, 10 ms fade; `t076_room.jl rust-setup` → `room_cost`, 48 kHz, block 128, 300 callbacks, Ryzen 7 7800X3D, idle machine): 113,251 late frames and 15,699 reflection FIR frames, 113,083 convolution taps, 67.9 µs per input sample, 8.881 ms peak callback (budget 2.667 ms). Without the reflection FIR: 67.2 µs, 8.740 ms. These are the direct-form timings. See [[t-017-partitioned-convolution|T-017]] for the partitioned timings.
 
 **Review of the extensions (GLM-5.3).** F1, 8 of 48 octave wall logits at the optimiser's step bound (unidentifiable): right, fixed by the broadband-centred ridge above, with a stationarity test. F2, three default-pin assertions compare a call with itself: right, kept as regression pins. F3, new files untracked: right, added at commit.
 

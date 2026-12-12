@@ -13,9 +13,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — part A done (room demo versions), B and C after T-017
+- [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — part A done (room demo versions), B and C open
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
-- **T-017** Zero-latency partitioned convolution (needed for T-076 real-time room convolution and wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)
 - **T-055** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)

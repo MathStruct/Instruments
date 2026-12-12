@@ -3,7 +3,7 @@ title: "T-078 — The room reverb in the demos, the plugin and the standalone ap
 ---
 # T-078 — The room reverb in the demos, the plugin and the standalone app
 
-**Status:** in progress (part A done; B and C wait for T-017) · **Scope:** rust, dsp, plugin, standalone · **Depends on:** [[t-076-room-response|T-076]]; parts B and C on T-017
+**Status:** in progress (part A done; B and C open) · **Scope:** rust, dsp, plugin, standalone · **Depends on:** [[t-076-room-response|T-076]]; parts B and C on [[t-017-partitioned-convolution|T-017]]
 
 **Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*), [[t-029-quality-levels-and-cost-settings|T-029]] (quality levels), [[t-040-demo-renders|T-040]], [[t-026-standalone-app|T-026]], [[plugin-formats|Plugin formats]].
 

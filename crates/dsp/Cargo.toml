@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+instruments-convolution = { workspace = true }
 # x86-v4: AVX-512 in the runtime dispatch (T-011)
 pulp = { workspace = true }
 

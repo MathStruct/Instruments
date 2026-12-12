@@ -1,7 +1,8 @@
 //! Stereo room response with an offline-designed, energy-normalised late IR.
-//! The streaming convolver is direct form. Long tails are intended for validation.
+//! The streaming convolver partitions the wet response for zero added latency.
 
 use crate::mic::{ImageSource, LATENCY, MIN_DISTANCE, MicCoeffs, MicError, MicScene, MicStage};
+use instruments_convolution::{Convolver, Partitioning};
 use std::{error::Error, f64::consts::PI, fmt};
 
 mod setup;
@@ -131,7 +132,6 @@ fn zero_buffer<T: Default + Clone>(len: usize) -> Result<Vec<T>, RoomError> {
 pub struct LateResponse {
     rate: f64,
     samples: Vec<[f64; 2]>,
-    first_live: usize,
 }
 
 impl LateResponse {
@@ -161,7 +161,6 @@ impl LateResponse {
             return Ok(Self {
                 rate,
                 samples: Vec::new(),
-                first_live: 0,
             });
         }
         let onset = softplus(params.u_0);
@@ -219,12 +218,7 @@ impl LateResponse {
             *l *= scale;
             *r *= scale;
         }
-        let first_live = samples.iter().position(|&s| s != [0.0; 2]).unwrap_or(len);
-        Ok(Self {
-            rate,
-            samples,
-            first_live,
-        })
+        Ok(Self { rate, samples })
     }
 
     pub fn samples(&self) -> &[[f64; 2]] {
@@ -252,7 +246,6 @@ pub struct OctaveReflections {
     rate: f64,
     direct: MicCoeffs,
     samples: Vec<[f64; 2]>,
-    first_live: usize,
 }
 
 impl OctaveReflections {
@@ -272,7 +265,6 @@ impl OctaveReflections {
                 rate,
                 direct,
                 samples: Vec::new(),
-                first_live: 0,
             });
         }
         let mut bands = Vec::with_capacity(8);
@@ -300,12 +292,10 @@ impl OctaveReflections {
                 }
             }
         }
-        let first_live = samples.iter().position(|&s| s != [0.0; 2]).unwrap_or(len);
         Ok(Self {
             rate,
             direct,
             samples,
-            first_live,
         })
     }
 
@@ -320,10 +310,8 @@ pub struct RoomStage {
     rate: f64,
     mic: MicStage,
     capacity: usize,
-    history: Vec<f64>,
-    write: usize,
-    kernel: Vec<[f64; 2]>,
-    first_live: usize,
+    convolver: Convolver<2>,
+    merged: Vec<[f64; 2]>,
     tail: usize,
     silence: usize,
 }
@@ -340,24 +328,15 @@ impl RoomStage {
             return Err(RoomError::InvalidParameter);
         }
         let mic = MicStage::prepare(rate, max_block, max_delay_s)?;
-        let history = zero_buffer(
-            max_late_len
-                .max(1)
-                .checked_mul(2)
-                .ok_or(RoomError::Capacity)?,
-        )?;
-        let mut kernel = Vec::new();
-        kernel
-            .try_reserve_exact(max_late_len)
+        let merged = zero_buffer(max_late_len)?;
+        let convolver = Convolver::prepare(max_late_len, max_block, Partitioning::default())
             .map_err(|_| RoomError::Capacity)?;
         Ok(Self {
             rate,
             mic,
             capacity: max_late_len,
-            history,
-            write: 0,
-            kernel,
-            first_live: 0,
+            convolver,
+            merged,
             tail: 0,
             silence: usize::MAX,
         })
@@ -372,10 +351,9 @@ impl RoomStage {
             return Err(RoomError::LateResponseTooLong);
         }
         self.mic.set_coeffs(mic)?;
-        self.kernel.clear();
-        self.kernel
-            .extend(late.samples[late.first_live..].iter().rev().copied());
-        self.first_live = late.first_live;
+        self.convolver
+            .set_kernel(late.samples())
+            .expect("checked response capacity");
         self.tail = mic.settling_samples().max(late.len().saturating_sub(1));
         Ok(())
     }
@@ -395,31 +373,23 @@ impl RoomStage {
             return Err(RoomError::LateResponseTooLong);
         }
         self.mic.set_coeffs(&early.direct)?;
-        self.kernel.clear();
-        let first_early = if early.samples.is_empty() {
-            len
-        } else {
-            early.first_live
-        };
-        let first_late = if late.is_empty() {
-            len
-        } else {
-            late.first_live
-        };
-        self.first_live = first_early.min(first_late);
-        self.kernel.extend((self.first_live..len).rev().map(|i| {
-            let [el, er] = early.samples.get(i).copied().unwrap_or([0.0; 2]);
-            let [ll, lr] = late.samples.get(i).copied().unwrap_or([0.0; 2]);
-            [el + ll, er + lr]
-        }));
+        let merged = &mut self.merged[..len];
+        merged[..early.samples.len()].copy_from_slice(&early.samples);
+        merged[early.samples.len()..].fill([0.0; 2]);
+        for ([el, er], &[ll, lr]) in merged.iter_mut().zip(late.samples()) {
+            *el += ll;
+            *er += lr;
+        }
+        self.convolver
+            .set_kernel(merged)
+            .expect("checked response capacity");
         self.tail = early.direct.settling_samples().max(len.saturating_sub(1));
         Ok(())
     }
 
     pub fn reset(&mut self) {
         self.mic.reset();
-        self.history.fill(0.0);
-        self.write = 0;
+        self.convolver.reset();
         self.silence = usize::MAX;
     }
 
@@ -434,11 +404,8 @@ impl RoomStage {
 
     pub fn process(&mut self, input: &[f32], left: &mut [f32], right: &mut [f32]) {
         self.mic.process(input, left, right);
-        let period = self.history.len() / 2;
+        self.convolver.process_add(input, [left, right]);
         for ((&x, l), r) in input.iter().zip(left).zip(right) {
-            let value = f64::from(x);
-            self.history[self.write] = value;
-            self.history[self.write + period] = value;
             self.silence = if x == 0.0 {
                 self.silence.saturating_add(1)
             } else {
@@ -447,21 +414,6 @@ impl RoomStage {
             if self.silence > self.tail {
                 *l = 0.0;
                 *r = 0.0;
-            } else if !self.kernel.is_empty() {
-                // Both copies of the ring make the whole dot product contiguous.
-                let end = self.write + period + 1 - self.first_live;
-                let start = end - self.kernel.len();
-                let (mut wet_l, mut wet_r) = (0.0, 0.0);
-                for (&sample, &[hl, hr]) in self.history[start..end].iter().zip(&self.kernel) {
-                    wet_l += sample * hl;
-                    wet_r += sample * hr;
-                }
-                *l = (f64::from(*l) + wet_l) as f32;
-                *r = (f64::from(*r) + wet_r) as f32;
-            }
-            self.write += 1;
-            if self.write == period {
-                self.write = 0;
             }
         }
     }
