@@ -15,7 +15,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — parts A (room demo versions) and B (plugin room, off by default) done, C implemented (standalone room on, tail presets, cross-build) and waiting for the Pi 3 measurement
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
-- [[t-082-midi-mapping-per-control|T-082]] MIDI mapping per control: right click to learn, forget, invert, limit (decided)
 - [[t-083-transpose-and-octave|T-083]] Transpose and octave buttons (decided)
 - [[t-084-date-release-tags|T-084]] Release tags `YYYYMMDD.N` (decided)
 - **T-027** Web remote for the standalone app — after T-026
@@ -49,6 +48,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## Left over from done tasks
 
+- Maintainer: with a real controller in a DAW, learn, invert and forget a parameter, with a toggle and a pick-up mapping, and confirm the map survives restarting the plugin and drives the standalone player ([[t-082-midi-mapping-per-control|T-082]]).
 - Maintainer: read the German editor (`INSTRUMENTS_LANGUAGE=de`, or Details → Language) for wording ([[t-081-localisation|T-081]], D5; [[t-089-translate-the-remaining-editor-text|T-089]] added values, headings, pedals and messages); before release, a native speaker reads the Chinese.
 - Maintainer: hover and Tab through the editor in a DAW ([[t-080-short-labels-and-hover-descriptions|T-080]]): every control shows its short label, and its description on hover and after Tab; read the labels for wording.
 - Maintainer: play the editor's keyboard in a DAW ([[t-046-keys-from-the-editor|T-046]]): click and glide in Play, Audition and selection in Edit, zoom, the note picker; a host note and a mouse note on one key.

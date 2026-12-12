@@ -24,6 +24,7 @@ egui = { workspace = true }
 baseview = { workspace = true }
 sys-locale = "0.3.2"
 toml = "0.9.12"
+rtrb = "0.4"
 
 [dev-dependencies]
 tempfile = "3.27"

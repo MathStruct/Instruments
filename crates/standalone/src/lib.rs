@@ -7,7 +7,9 @@ pub mod stats;
 use instruments_dsp::{Event, Processor, db_to_gain};
 mod instruments;
 pub use instruments::InstrumentChoice;
+use instruments_instrument::midi_map_file;
 use instruments_instrument::{Engine, Instrument};
+use instruments_params::midi_map::MidiMap;
 pub use midi::{Input, MAX_PORTS, Ports};
 
 pub struct Player<I: Instrument> {
@@ -33,6 +35,20 @@ impl<I: Instrument> Player<I> {
         threads: usize,
         priority: i32,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
+        let map = midi_map_file::path(I::INFO.name).map_or_else(MidiMap::new, |path| {
+            midi_map_file::load(&path, I::PARAMETERS)
+        });
+        Self::with_midi_map(instrument, rate, scratch, threads, priority, &map)
+    }
+
+    pub fn with_midi_map(
+        instrument: I,
+        rate: u32,
+        scratch: usize,
+        threads: usize,
+        priority: i32,
+        map: &MidiMap,
+    ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
         let mut engine = instrument.engine()?;
         instrument.sync_params();
         engine.activate(&instrument, f64::from(rate), scratch)?;
@@ -50,7 +66,7 @@ impl<I: Instrument> Player<I> {
         )));
         engine.reset();
         engine.apply_params(&instrument);
-        let (midi, ports) = midi::Midi::new();
+        let (midi, ports) = midi::Midi::new(map, I::PARAMETERS);
         Ok((
             Self {
                 engine,

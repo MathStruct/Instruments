@@ -1,5 +1,9 @@
-use instruments_dsp::{Event, Processor};
+use instruments_dsp::{Event, Processor, db_to_gain};
 use instruments_instrument::{Engine, Instrument, travel};
+use instruments_params::{
+    ParamTable,
+    midi_map::{CcTable, Mapper, Message as Controller, MidiMap},
+};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::{
     Arc,
@@ -11,12 +15,16 @@ const CAPACITY: usize = 1024;
 type Message = [u8; 3];
 
 fn parse(bytes: &[u8]) -> Option<Message> {
+    if let &[status @ 0xd0..=0xdf, value @ 0..=127] = bytes {
+        return Some([status, value, 0]);
+    }
     let &[status, key @ 0..=127, value @ 0..=127] = bytes else {
         return None;
     };
     match status & 0xf0 {
         0x80 | 0x90 => Some([status, key, value]),
-        0xb0 if matches!(key, 64 | 66 | 67 | 120 | 121 | 123) => Some([status, key, value]),
+        0xe0 => Some([status, key, value]),
+        0xb0 if matches!(key, 0..=121 | 123) => Some([status, key, value]),
         _ => None,
     }
 }
@@ -77,9 +85,11 @@ pub(crate) struct Midi {
     held: [[u16; MAX_PORTS]; 128],
     // The travel of each pedal, by port. The furthest down counts.
     pedals: [[u8; MAX_PORTS]; 3],
+    table: CcTable,
+    mapper: Mapper,
 }
 impl Midi {
-    pub fn new() -> (Self, Ports) {
+    pub fn new(map: &MidiMap, params: ParamTable) -> (Self, Ports) {
         let (added, pending) = RingBuffer::new(MAX_PORTS);
         let (retired, removed) = RingBuffer::new(MAX_PORTS);
         (
@@ -89,6 +99,8 @@ impl Midi {
                 retired,
                 held: [[0; MAX_PORTS]; 128],
                 pedals: [[0; MAX_PORTS]; 3],
+                table: CcTable::new(map, params),
+                mapper: Mapper::new(params),
             },
             Ports {
                 occupied: [false; MAX_PORTS],
@@ -193,6 +205,24 @@ impl Midi {
             },
             _ => {}
         }
+        if let Some(message) = Controller::from_bytes([status, key, value]) {
+            for index in self.table.targets(message) {
+                let cell = &instrument.store().cells()[index];
+                let epoch = cell.host_epoch();
+                if let Some(mapped) =
+                    self.mapper
+                        .apply(&self.table, index, message, cell.applied_value())
+                {
+                    cell.publish_from_audio(mapped, epoch);
+                    if index == I::GAIN {
+                        engine.event(Event::Gain(db_to_gain(mapped)));
+                    } else {
+                        instrument.param_changed(index);
+                        engine.param_changed(instrument, index);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -208,7 +238,7 @@ mod tests {
             &[0x90, 60, 128],
             &[0xf0, 60, 64],
             &[0x90, 60, 64, 0],
-            &[0xb0, 0, 12],
+            &[0xb0, 122, 12],
         ] {
             assert_eq!(parse(bytes), None);
         }
@@ -223,12 +253,13 @@ mod playing_tests {
     use instruments_piano::{Piano, model::model, params::SharedParams};
 
     fn setup() -> (Player<Piano>, Ports) {
-        Player::new(
+        Player::with_midi_map(
             Piano::from_model(model().unwrap(), SharedParams::default()),
             48000,
             64,
             1,
             0,
+            &MidiMap::new(),
         )
         .unwrap()
     }
@@ -382,8 +413,15 @@ mod tuning_tests {
             params.store.cells()[TUNING].set_from_host(Settings::TUNING_SCALA as f32);
             params.store.cells()[MTS].set_from_host(u8::from(follow) as f32);
             params.recompute.set_external(Arc::new(Master));
-            let (mut player, mut ports) =
-                Player::new(Piano::from_model(model().unwrap(), params), 48000, 32, 1, 0).unwrap();
+            let (mut player, mut ports) = Player::with_midi_map(
+                Piano::from_model(model().unwrap(), params),
+                48000,
+                32,
+                1,
+                0,
+                &MidiMap::new(),
+            )
+            .unwrap();
             let mut input = ports.add().unwrap();
             for key in [60, 61] {
                 input.send(&[0x90, key, 100]);

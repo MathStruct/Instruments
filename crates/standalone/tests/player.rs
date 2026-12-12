@@ -1,5 +1,6 @@
 use assert_no_alloc::assert_no_alloc;
 use instruments_dsp::{Event, Processor};
+use instruments_params::midi_map::MidiMap;
 use instruments_piano::{Piano, PianoEngine};
 use instruments_piano::{
     model::model,
@@ -11,12 +12,13 @@ use instruments_standalone::{Player, Ports};
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 fn setup(threads: usize) -> (Player<Piano>, Ports) {
-    Player::new(
+    Player::with_midi_map(
         Piano::from_model(model().unwrap(), SharedParams::default()),
         48000,
         32,
         threads,
         0,
+        &MidiMap::new(),
     )
     .unwrap()
 }
@@ -61,12 +63,13 @@ fn output_matches_engine() {
         }
         params
     };
-    let (mut player, mut ports) = Player::new(
+    let (mut player, mut ports) = Player::with_midi_map(
         Piano::from_model(model().unwrap(), configured()),
         48000,
         32,
         1,
         0,
+        &MidiMap::new(),
     )
     .unwrap();
     let mut port = ports.add().unwrap();
@@ -111,4 +114,20 @@ fn output_matches_engine() {
         engine.end_block();
         assert!(out.iter().any(|&x| x != 0.));
     }
+}
+
+#[test]
+fn mapped_midi_cc_changes_player_parameter() {
+    use instruments_params::midi_map::{Mapping, Source};
+    use instruments_piano::params::{GAIN, GAIN_ID, GAIN_MAX_DB};
+
+    let mut map = MidiMap::new();
+    map.insert(GAIN_ID, Mapping::new(Source::Cc(11), 2));
+    let piano = Piano::from_model(model().unwrap(), SharedParams::default());
+    let params = std::sync::Arc::clone(piano.params());
+    let (mut player, mut ports) = Player::with_midi_map(piano, 48000, 32, 1, 0, &map).unwrap();
+    let mut port = ports.add().unwrap();
+    port.send(&[0xb2, 11, 127]);
+    assert_no_alloc(|| player.render(&mut [], 2));
+    assert_eq!(params.store.cells()[GAIN].applied_value(), GAIN_MAX_DB);
 }

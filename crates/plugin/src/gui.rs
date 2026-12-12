@@ -83,7 +83,11 @@ impl<'host, I: Editor> PluginWindow<'host, I> {
             .with_fallback_scale_factor(scale)
             .with_repaint_notifier(repaint.clone())
             .with_repaint_poll_interval(FRAME_INTERVAL);
-        let host = EditorHostLifetime::new(host, Arc::clone(&shared.state_dirty));
+        let host = EditorHostLifetime::new(
+            host,
+            Arc::clone(&shared.state_dirty),
+            Arc::clone(&shared.midi),
+        );
         let (start_on_edit, _) = crate::testing::editor_start();
         let system_theme = Arc::new(AtomicU8::new(Theme::Light as u8));
         let editor_host: Arc<dyn EditorHost> = host.callbacks.clone();
@@ -133,6 +137,7 @@ impl<I: Instrument> PluginWindow<'_, I> {
     }
 
     fn hide(&self) -> Result<(), PluginError> {
+        self.host.callbacks.midi.close_menu();
         self.window
             .hide()
             .map_err(|_| PluginError::Message("Could not hide the editor window"))
@@ -148,6 +153,7 @@ impl<I: Instrument> PluginWindow<'_, I> {
 
 impl<I: Instrument> Drop for PluginWindow<'_, I> {
     fn drop(&mut self) {
+        self.host.callbacks.midi.close_menu();
         finish_gestures(
             self.instrument.store().cells(),
             self.host.callbacks.as_ref(),
@@ -170,7 +176,11 @@ struct EditorHostLifetime<'host> {
 }
 
 impl<'host> EditorHostLifetime<'host> {
-    fn new(host: HostSharedHandle<'host>, state_dirty: Arc<AtomicBool>) -> Self {
+    fn new(
+        host: HostSharedHandle<'host>,
+        state_dirty: Arc<AtomicBool>,
+        midi: Arc<crate::midi::MidiState>,
+    ) -> Self {
         // SAFETY: this private handle is accessed only while holding its mutex. Drop clears it
         // before the plugin can be destroyed, including if window creation fails.
         #[allow(unsafe_code)]
@@ -179,6 +189,7 @@ impl<'host> EditorHostLifetime<'host> {
             callbacks: Arc::new(ClapEditorHost {
                 handle: Mutex::new(Some(host)),
                 state_dirty,
+                midi,
             }),
             lifetime: PhantomData,
         }
@@ -192,11 +203,57 @@ impl Drop for EditorHostLifetime<'_> {
 }
 
 struct ClapEditorHost {
+    midi: Arc<crate::midi::MidiState>,
     handle: Mutex<Option<HostSharedHandle<'static>>>,
     state_dirty: Arc<AtomicBool>,
 }
 
+impl instruments_gui::MidiMapping for ClapEditorHost {
+    fn mapping(&self, id: u32) -> Option<instruments_params::midi_map::Mapping> {
+        self.midi.mapping(id)
+    }
+
+    fn set(&self, id: u32, mapping: Option<instruments_params::midi_map::Mapping>) {
+        match self.midi.set(id, mapping) {
+            Some(true) => self.mark_dirty(),
+            Some(false) => self.request_callback(),
+            None => {}
+        }
+    }
+
+    fn learn(&self, id: u32) {
+        self.midi.learn(id);
+        self.request_process();
+    }
+
+    fn learning(&self) -> Option<u32> {
+        self.midi.learning()
+    }
+
+    fn cancel_learn(&self) {
+        self.midi.cancel_learn();
+    }
+
+    fn poll_learn(&self) -> Option<(instruments_params::midi_map::Source, u8)> {
+        self.midi.poll_learn()
+    }
+
+    fn project_override(&self) -> bool {
+        self.midi.project_override()
+    }
+
+    fn set_project_override(&self, enabled: bool) {
+        if self.midi.set_project_override(enabled) {
+            self.mark_dirty();
+        }
+    }
+}
+
 impl EditorHost for ClapEditorHost {
+    fn midi(&self) -> Option<&dyn instruments_gui::MidiMapping> {
+        Some(self)
+    }
+
     fn request_flush(&self) {
         if let Some(host) = self.handle.lock().unwrap().as_ref() {
             request_parameter_flush(host);
@@ -223,6 +280,7 @@ impl EditorHost for ClapEditorHost {
 
 /// The egui application: draws the shell and the instrument panels each frame.
 struct EditorApp<I> {
+    midi: Arc<crate::midi::MidiState>,
     host: Arc<dyn EditorHost>,
     instrument: Arc<I>,
     editor: Box<dyn InstrumentEditor>,
@@ -340,6 +398,7 @@ impl<I: Editor> EditorApp<I> {
         presets_open: bool,
     ) -> Self {
         Self {
+            midi: Arc::clone(&shared.midi),
             editor: I::create_editor(shared, Arc::clone(&host)),
             host,
             instrument: Arc::clone(&shared.instrument),
@@ -361,6 +420,9 @@ impl<I: Editor> EditorApp<I> {
     }
 
     fn draw(&mut self, ui: &mut Ui) {
+        if self.midi.take_menu_close() {
+            instruments_gui::cancel_midi_menu(ui.ctx(), self.host.as_ref());
+        }
         let now = Instant::now();
         for (meter, peak) in self.meters.iter_mut().zip(self.peaks.take_peaks()) {
             meter.update(peak, now);
@@ -446,6 +508,7 @@ impl<I: Editor> EditorApp<I> {
                 }
             }
         });
+        instruments_gui::finish_midi_frame(ui.ctx(), self.host.as_ref());
     }
 
     fn panel_frame<'a>(

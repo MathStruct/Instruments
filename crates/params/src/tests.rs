@@ -416,6 +416,7 @@ fn state_is_keyed_and_legacy_loads_by_explicit_ids() {
 
 fn snapshot() -> Snapshot {
     Snapshot {
+        midi: None,
         params: vec![(3, 415.0), (1, -6.0)],
         model: Some(ModelId {
             name: "Test piano ♫".into(),
@@ -727,6 +728,7 @@ fn stepped_parameters_round_on_every_write() {
     assert_eq!(cell.applied_value(), 2.0);
 
     let snapshot = Snapshot {
+        midi: None,
         params: vec![(STEPPED.id, 0.6)],
         model: None,
         theme: Theme::System,

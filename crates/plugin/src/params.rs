@@ -129,6 +129,7 @@ impl<I: Editor> PluginStateImpl for InstrumentMainThread<'_, I> {
         let mut snapshot = self.shared.instrument.snapshot();
         snapshot.theme = self.shared.theme.load(Ordering::Relaxed).into();
         snapshot.editor_size = self.shared.editor_size.kept();
+        snapshot.midi = self.shared.midi.project();
         let bytes = snapshot.to_state(I::EDIT_LIMITS).ok_or_else(|| {
             std::io::Error::other(format!(
                 "{} state exceeds the format limits",
@@ -160,6 +161,10 @@ impl<I: Editor> PluginStateImpl for InstrumentMainThread<'_, I> {
         let snapshot = Snapshot::from_state(I::EDIT_LIMITS, payload, I::LEGACY_STATE)
             .ok_or_else(|| state_error::<I>("unknown or corrupt state payload"))?;
         self.apply_snapshot(&snapshot).map_err(state_error::<I>)?;
+        self.shared.midi.restore(snapshot.midi);
+        if self.shared.midi.service() {
+            self.host.as_shared().request_process();
+        }
         // This project load is newer than anything the editor queued earlier: the stale GUI
         // import must not clobber it from `on_main_thread`.
         self.shared.pending_import.lock().unwrap().take();

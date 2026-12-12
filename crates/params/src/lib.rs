@@ -6,6 +6,7 @@ use std::fmt;
 
 mod cell;
 pub use cell::{GuiEvent, ParamCell};
+pub mod midi_map;
 mod note;
 mod preset;
 mod state;

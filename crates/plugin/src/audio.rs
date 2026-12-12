@@ -2,14 +2,17 @@
 
 use clack_extensions::params::PluginAudioProcessorParams;
 use clack_extensions::thread_pool::HostThreadPool;
-use clack_plugin::events::Match;
+use clack_plugin::events::event_types::ParamValueEvent;
 use clack_plugin::events::spaces::CoreEventSpace;
+use clack_plugin::events::{Event as _, EventFlags, Match};
 use clack_plugin::prelude::*;
 use instruments_dsp::parallel::ExternalPoolHandle;
 use instruments_dsp::{Event, Processor, db_to_gain};
 use instruments_instrument::{Engine, travel};
+use instruments_params::midi_map::Message;
 
 use crate::gui::Editor;
+use crate::midi::AudioMidi;
 use crate::notes::{End, NoteTable};
 use crate::params::emit_gui_changes;
 use crate::{InstrumentMainThread, InstrumentShared, plugin_name};
@@ -23,6 +26,7 @@ pub(crate) struct InstrumentAudioProcessor<'a, I: Editor> {
     shared: &'a InstrumentShared<I>,
     pool: Option<(HostThreadPool, &'a ExternalPoolHandle)>,
     engine: I::Engine,
+    midi: AudioMidi,
     epochs: Box<[u32]>,
     /// The gain the processor currently uses, in dB (to detect changes from other threads).
     gain_db: f32,
@@ -75,6 +79,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             host,
             shared,
             engine,
+            midi: shared.midi.activate(),
             epochs: vec![0; instrument.store().cells().len()].into_boxed_slice(),
             gain_db,
             notes: Box::default(),
@@ -88,6 +93,9 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         mut audio: Audio,
         events: Events,
     ) -> Result<ProcessStatus, PluginError> {
+        if self.midi.swap_table() {
+            self.host.request_callback();
+        }
         let mut port = audio
             .output_port(0)
             .ok_or(PluginError::Message("No output port"))?;
@@ -118,7 +126,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         let mut rendered = 0;
         for batch in events.input.batch() {
             for event in batch.events() {
-                self.handle_event(event, &mut changes);
+                self.handle_event(event, &mut changes, events.output);
             }
             // CLAP requires ordered timestamps. Apply a late event at the current
             // cursor when a host violates that contract, without repeating any samples.
@@ -149,7 +157,11 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             self.shared.instrument.store().cells()[I::GAIN]
                 .publish_from_audio(self.gain_db, self.epochs[I::GAIN]);
         }
-        if changes.gain || changes.recompute || self.shared.instrument.store().needs_gui_flush() {
+        if changes.gain
+            || changes.recompute
+            || changes.learned
+            || self.shared.instrument.store().needs_gui_flush()
+        {
             self.host.request_callback(); // Main thread repaints or schedules another flush.
         }
 
@@ -165,6 +177,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         self.shared
             .active_pool
             .store(0, std::sync::atomic::Ordering::Release);
+        self.shared.midi.deactivate();
         drop(self);
     }
 
@@ -252,7 +265,57 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
         });
     }
 
-    fn handle_event(&mut self, event: &UnknownEvent, changes: &mut ParamChanges) {
+    fn apply_param(&mut self, index: usize, value: f32, changes: &mut ParamChanges) {
+        if index == I::GAIN {
+            self.apply_gain(value);
+            changes.gain = true;
+        } else {
+            let instrument = self.shared.instrument.as_ref();
+            instrument.store().cells()[index].publish_from_audio(value, self.epochs[index]);
+            instrument.param_changed(index);
+            self.engine.param_changed(instrument, index);
+            changes.recompute = true;
+        }
+    }
+
+    fn map_midi(
+        &mut self,
+        message: Message,
+        time: u32,
+        changes: &mut ParamChanges,
+        output: &mut OutputEvents,
+    ) {
+        if self.midi.report(&self.shared.midi, message) {
+            changes.learned = true;
+        }
+        let mut targets = self.midi.targets(message);
+        while let Some(index) = self.midi.next_target(&mut targets) {
+            let cell = &self.shared.instrument.store().cells()[index];
+            let current = if index == I::GAIN {
+                self.gain_db
+            } else {
+                cell.applied_value()
+            };
+            if let Some(value) = self.midi.value(index, message, current) {
+                self.apply_param(index, value, changes);
+                let event = ParamValueEvent::new(
+                    time,
+                    ClapId::new(cell.desc().id),
+                    Pckn::match_all(),
+                    f64::from(value),
+                )
+                .with_flags(EventFlags::IS_LIVE);
+                let _ = output.try_push(event);
+            }
+        }
+    }
+
+    fn handle_event(
+        &mut self,
+        event: &UnknownEvent,
+        changes: &mut ParamChanges,
+        output: &mut OutputEvents,
+    ) {
         match event.as_core_event() {
             Some(CoreEventSpace::NoteOn(e)) => {
                 if let Match::Specific(key @ 0..=127) = e.key() {
@@ -291,21 +354,13 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                     }
                     _ => {}
                 }
+                if let Some(message) = Message::from_bytes(e.data()) {
+                    self.map_midi(message, e.time(), changes, output);
+                }
             }
             Some(CoreEventSpace::ParamValue(e)) => {
                 if let Some(index) = e.param_id().and_then(|id| I::PARAMETERS.index(id.get())) {
-                    let value = e.value() as f32;
-                    if index == I::GAIN {
-                        self.apply_gain(value);
-                        changes.gain = true;
-                    } else {
-                        let instrument = self.shared.instrument.as_ref();
-                        instrument.store().cells()[index]
-                            .publish_from_audio(value, self.epochs[index]);
-                        instrument.param_changed(index);
-                        changes.recompute = true;
-                        self.engine.param_changed(instrument, index);
-                    }
+                    self.apply_param(index, e.value() as f32, changes);
                 }
             }
             _ => {}
@@ -317,6 +372,7 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
 struct ParamChanges {
     gain: bool,
     recompute: bool,
+    learned: bool,
 }
 
 impl<I: Editor> PluginAudioProcessorParams for InstrumentAudioProcessor<'_, I> {
@@ -325,13 +381,17 @@ impl<I: Editor> PluginAudioProcessorParams for InstrumentAudioProcessor<'_, I> {
         self.sync_params(output);
         let mut changes = ParamChanges::default();
         for event in input {
-            self.handle_event(event, &mut changes);
+            self.handle_event(event, &mut changes, output);
         }
         if changes.gain {
             self.shared.instrument.store().cells()[I::GAIN]
                 .publish_from_audio(self.gain_db, self.epochs[I::GAIN]);
         }
-        if changes.gain || changes.recompute || self.shared.instrument.store().needs_gui_flush() {
+        if changes.gain
+            || changes.recompute
+            || changes.learned
+            || self.shared.instrument.store().needs_gui_flush()
+        {
             self.host.request_callback();
         }
     }

@@ -39,6 +39,7 @@ fn scala() -> TuningFiles {
 
 fn state(tuning: Option<TuningFiles>, params: Vec<(u32, f32)>) -> Vec<u8> {
     Snapshot {
+        midi: None,
         params,
         model: None,
         theme: Theme::System,
@@ -309,6 +310,7 @@ fn scala_tunings_round_trip_through_state_and_presets_and_bad_ones_are_refused()
         ),
     ] {
         let text = Snapshot {
+            midi: None,
             params: vec![(TUNING_ID, 2.0)],
             model: None,
             theme: Theme::System,

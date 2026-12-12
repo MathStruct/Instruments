@@ -150,7 +150,9 @@ macro_rules! ui_texts {
 }
 
 pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
-    controls::text_pairs().chain(UNITS.into_iter().map(|(key, text)| (key.to_owned(), text)))
+    controls::text_pairs()
+        .chain(crate::midi::text_pairs())
+        .chain(UNITS.into_iter().map(|(key, text)| (key.to_owned(), text)))
 }
 
 pub use controls::*;
@@ -174,10 +176,21 @@ pub fn describe(response: Response, text: &UiText) -> Response {
 
 /// Attach a parameter or inspector field's description.
 pub fn describe_param(response: Response, namespace: &str, desc: &ParamDesc) -> Response {
-    describe_text(
-        response,
-        lookup_field(namespace, desc.key, "description", desc.description),
-    )
+    describe_param_detail(response, namespace, desc, None)
+}
+
+pub(crate) fn describe_param_detail(
+    response: Response,
+    namespace: &str,
+    desc: &ParamDesc,
+    detail: Option<&str>,
+) -> Response {
+    let description = lookup_field(namespace, desc.key, "description", desc.description);
+    if let Some(detail) = detail {
+        describe_text(response, format!("{description}\n{detail}"))
+    } else {
+        describe_text(response, description)
+    }
 }
 
 /// Substitute the data in a complete catalogue template. Inserted values are used verbatim.

@@ -6,10 +6,12 @@ fn test_editor<I: Editor>(tab: Tab) -> EditorApp<I> {
 }
 
 fn test_editor_with<I: Editor>(instrument: I, tab: Tab) -> EditorApp<I> {
+    crate::testing::skip_user_midi_map_for_next_instance();
     let shared = InstrumentShared::new(instrument);
     let host = Arc::new(ClapEditorHost {
         handle: Mutex::new(None),
         state_dirty: Arc::clone(&shared.state_dirty),
+        midi: Arc::clone(&shared.midi),
     });
     EditorApp::new(
         &shared,
@@ -1093,6 +1095,9 @@ fn check_localised_control_descriptions(language: Language) {
         check_header_fits(language);
         check_value_text(language);
         check_control_descriptions();
+        if language == Language::German {
+            check_midi_control_menu();
+        }
         return;
     }
     let test = match language {
@@ -1254,7 +1259,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
                 _,
                 field @ ("short" | "description"),
             ] => *field,
-            ["ui", "piano" | "plugin", ..] | ["unit", _] => continue,
+            ["ui", "gui", _] | ["ui", "piano" | "plugin", ..] | ["unit", _] => continue,
             ["param" | "note" | "string", _, "value", index] => {
                 assert!(index.parse::<usize>().is_ok(), "{key}");
                 continue;
@@ -1452,4 +1457,89 @@ fn check_value_text(language: Language) {
             }
         }
     }
+}
+
+#[test]
+fn midi_control_menu_learns_and_requires_pedal_confirmation() {
+    check_midi_control_menu();
+}
+
+fn check_midi_control_menu() {
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+    use instruments_params::midi_map::{Message, Source};
+    use instruments_piano::params::GAIN_ID;
+
+    let label = |key, english| i18n::lookup(i18n::current_language(), key, english);
+    let mut editor = test_editor::<Piano>(Tab::Play);
+    let midi = Arc::clone(&editor.midi);
+    midi.set_project_override(true);
+    let mut audio = midi.activate();
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(720.0, 480.0));
+    let mut time = 0.0;
+    let mut frame = |events: Vec<Event>| {
+        time += 0.03;
+        let mut output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ui| editor.draw(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    let locate = |output: &egui::FullOutput, label: &str| {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    let rect = text.visual_bounding_rect().intersect(clipped.clip_rect);
+                    assert!(
+                        rect.is_positive() && screen.contains_rect(rect),
+                        "{label}: {rect:?}"
+                    );
+                    Some(rect.center())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing visible label {label}"))
+    };
+    let click = |frame: &mut dyn FnMut(Vec<Event>) -> egui::FullOutput, pos, button| {
+        let pointer = |pressed| Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(vec![Event::PointerMoved(pos), pointer(true)]);
+        frame(vec![pointer(false)]);
+        frame(vec![])
+    };
+    frame(vec![]);
+    let gain = locate(&frame(vec![]), "Gain");
+    let menu = click(&mut frame, gain, PointerButton::Secondary);
+    let learn = locate(&menu, label("ui.gui.midi_learn", "Learn MIDI"));
+    click(&mut frame, learn, PointerButton::Primary);
+    assert_eq!(midi.learning(), Some(GAIN_ID));
+
+    assert!(audio.report(
+        &midi,
+        Message {
+            source: Source::Cc(64),
+            channel: 3,
+            value: 127
+        }
+    ));
+    frame(vec![]);
+    assert_eq!(midi.learning(), None);
+    assert!(midi.mapping(GAIN_ID).is_none());
+    let use_pedal = locate(&frame(vec![]), label("ui.gui.midi_use_pedal", "Use pedal"));
+    click(&mut frame, use_pedal, PointerButton::Primary);
+    let mapping = midi.mapping(GAIN_ID).unwrap();
+    assert_eq!((mapping.source, mapping.channel), (Source::Cc(64), Some(3)));
 }

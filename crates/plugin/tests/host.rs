@@ -807,6 +807,7 @@ fn mismatched_model_loads_parameters_and_logs_once() {
     let state = handle.get_extension::<PluginState>().unwrap();
     let params = handle.get_extension::<PluginParams>().unwrap();
     let saved = Snapshot {
+        midi: None,
         params: vec![(3, 415.0)],
         model: Some(ModelId {
             name: "another-piano".into(),
@@ -1035,6 +1036,7 @@ fn new_parameters_round_trip_through_state_and_preset() {
     let state = handle.get_extension::<PluginState>().unwrap();
     let presets = handle.get_extension::<PluginPresetLoad>().unwrap();
     let snapshot = Snapshot {
+        midi: None,
         params: vec![
             (4, -30.0),
             (5, 0.8),
@@ -1126,6 +1128,7 @@ fn project_theme_loads_saves_and_survives_preset_loads() {
 
     for theme in [Theme::Light, Theme::Dark] {
         let bytes = Snapshot {
+            midi: None,
             params: vec![],
             model: None,
             theme,
@@ -1216,6 +1219,7 @@ fn editor_size_is_resizable_kept_in_the_project_and_not_in_presets() {
     // Loading a project restores its size, or the default when it keeps none.
     let project = |editor_size| {
         Snapshot {
+            midi: None,
             params: vec![],
             model: None,
             theme: instruments_params::Theme::System,
@@ -1598,4 +1602,145 @@ fn room_has_stable_automatable_host_parameters() {
             (min, max, 0.)
         );
     }
+}
+
+#[test]
+fn midi_learn_drives_parameter_and_reports_timestamped_clap_event() {
+    use clack_host::events::{Event, spaces::CoreEventSpace};
+    use instruments_params::midi_map::{Mapping, Source};
+    use instruments_plugin::testing::MidiControls;
+
+    let (_entry, mut plugin) = load();
+    let controls = MidiControls::of_last_instance();
+    controls.set_project_override(true);
+    let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    controls.learn(PARAM_GAIN);
+    let mut out = [[0f32; BLOCK]; 2];
+    let mut out_ports = AudioPorts::with_capacity(2, 1);
+    let mut process = |processor: &mut StartedPluginAudioProcessor<Host>, data| {
+        let mut events = EventBuffer::with_capacity(8);
+        let mut outputs = out_ports.with_output_buffers([AudioPortBuffer {
+            channels: AudioPortBufferType::f32_output_only(out.iter_mut().map(|b| &mut b[..])),
+            latency: 0,
+        }]);
+        processor
+            .process(
+                &InputAudioBuffers::empty(),
+                &mut outputs,
+                &midi(data).as_input(),
+                &mut events.as_output(),
+                None,
+                None,
+            )
+            .unwrap();
+        events
+    };
+    for number in 120..=127 {
+        assert_eq!(
+            process(&mut processor, [0xb2, number, 127]).iter().count(),
+            0
+        );
+        assert!(controls.poll_learn().is_none());
+    }
+    process(&mut processor, [0xb2, 11, 0]);
+    assert_eq!(controls.poll_learn(), Some((Source::Cc(11), 2)));
+    controls.set(PARAM_GAIN, Mapping::new(Source::Cc(11), 2));
+    plugin.call_on_main_thread_callback();
+    assert_eq!(process(&mut processor, [0xb1, 11, 127]).iter().count(), 0);
+    let output = process(&mut processor, [0xb2, 11, 127]);
+    let values: Vec<_> = output
+        .iter()
+        .map(|event| {
+            let Some(CoreEventSpace::ParamValue(value)) = event.as_core_event() else {
+                panic!("expected only a parameter value event");
+            };
+            (value.time(), value.param_id(), value.value())
+        })
+        .collect();
+    assert_eq!(values, [(10, Some(ClapId::new(PARAM_GAIN)), 6.0)]);
+    plugin.deactivate(processor.stop_processing());
+    let handle = plugin.plugin_handle();
+    let params = handle.get_extension::<PluginParams>().unwrap();
+    assert_eq!(
+        params.get_value(&handle, ClapId::new(PARAM_GAIN)),
+        Some(6.0)
+    );
+}
+
+#[test]
+fn mapped_sustain_cc_still_holds_the_pedal() {
+    use instruments_params::midi_map::{Mapping, Source};
+    use instruments_plugin::testing::MidiControls;
+
+    let (_entry, mut plugin) = load();
+    let controls = MidiControls::of_last_instance();
+    controls.set_project_override(true);
+    controls.set(PARAM_GAIN, Mapping::new(Source::Cc(64), 0));
+    let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
+    run(&mut processor, &midi([0xb0, 64, 127]), 1);
+    run(&mut processor, &note_on(60, 0.8), blocks(0.2));
+    run(&mut processor, &note_off(60), blocks(2.0));
+    let (left, _, _) = run(&mut processor, &EventBuffer::new(), blocks(0.2));
+    assert!(rms(&left) > 10. * tail_after_release(false));
+    plugin.deactivate(processor.stop_processing());
+    let handle = plugin.plugin_handle();
+    let params = handle.get_extension::<PluginParams>().unwrap();
+    assert_eq!(
+        params.get_value(&handle, ClapId::new(PARAM_GAIN)),
+        Some(6.0)
+    );
+}
+
+#[test]
+fn midi_project_override_round_trips_and_ignores_unknown_ids() {
+    use instruments_params::{
+        Snapshot,
+        midi_map::{Mapping, MidiMap, Source},
+    };
+    use instruments_plugin::testing::MidiControls;
+
+    let (_entry, mut plugin) = load();
+    let controls = MidiControls::of_last_instance();
+    let handle = plugin.plugin_handle();
+    let state = handle.get_extension::<PluginState>().unwrap();
+    let valid = Mapping::new(Source::Cc(17), 3);
+    let mut map = MidiMap::new();
+    map.insert(PARAM_GAIN, valid);
+    map.insert(1000, valid);
+    let base = Snapshot {
+        params: vec![(PARAM_GAIN, -6.0)],
+        ..Snapshot::default()
+    };
+    let snapshot = Snapshot {
+        midi: Some(map),
+        ..base.clone()
+    };
+    state
+        .load(
+            &handle,
+            &mut snapshot.to_state(EDIT_LIMITS).unwrap().as_slice(),
+        )
+        .unwrap();
+
+    let save = || {
+        let mut bytes = Vec::new();
+        state.save(&handle, &mut bytes).unwrap();
+        Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&bytes), &[]).unwrap()
+    };
+    let expected = MidiMap::from([(PARAM_GAIN, valid)]);
+    let restored = save();
+    assert_eq!(restored.midi, Some(expected.clone()));
+    assert!(restored.params.contains(&(PARAM_GAIN, -6.0)));
+    controls.set_project_override(false);
+    assert_eq!(save().midi, None);
+    let encoded = restored.to_state(EDIT_LIMITS).unwrap();
+    state.load(&handle, &mut encoded.as_slice()).unwrap();
+    assert_eq!(save().midi, Some(expected));
+    state
+        .load(&handle, &mut base.to_state(EDIT_LIMITS).unwrap().as_slice())
+        .unwrap();
+    assert_eq!(save().midi, None);
 }

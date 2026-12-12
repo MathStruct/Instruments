@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::midi_map::{Mapping, MidiMap, Source, SwitchMode};
 use crate::{EditLimits, NoteRecord, ParamStore, StringRecord};
 
 const VERSION: u8 = 4;
@@ -44,6 +45,9 @@ const STRG_VERSION: u8 = 1;
 const STRG_RECORD: usize = 8;
 const NOTE_VERSION: u8 = 1;
 const NOTE_RECORD: usize = 7;
+// MIDI v1: version, count u16, then id u32, source, channel, flags, lo f32, hi f32.
+const MIDI_VERSION: u8 = 1;
+const MIDI_RECORD: usize = 15;
 
 /// A loaded Scala tuning (T-049 D6): the files' names and their text, so that a project or a
 /// preset plays the same on a machine without the files. An empty `kbm` means no mapping.
@@ -85,12 +89,18 @@ pub struct Snapshot {
     /// Per-note edits (T-047), in the `NOTE` section; empty writes no section.
     pub notes: Vec<NoteRecord>,
     pub strings: Vec<StringRecord>,
+    pub midi: Option<MidiMap>,
 }
 
 impl Snapshot {
     /// Encodes v4. Returns `None` if the record count or encoded size exceeds the format limits.
     pub fn to_state(&self, limits: EditLimits) -> Option<Vec<u8>> {
-        if self.params.len() > MAX_PARAMETERS {
+        if self.params.len() > MAX_PARAMETERS
+            || self
+                .midi
+                .as_ref()
+                .is_some_and(|map| map.len() > MAX_PARAMETERS)
+        {
             return None;
         }
         if self.notes.len() > usize::from(limits.note_records)
@@ -102,7 +112,8 @@ impl Snapshot {
             + u16::from(self.model.is_some())
             + u16::from(self.tuning.is_some())
             + u16::from(!self.notes.is_empty())
-            + u16::from(!self.strings.is_empty());
+            + u16::from(!self.strings.is_empty())
+            + u16::from(self.midi.is_some());
         let mut bytes = vec![VERSION];
         bytes.extend(count.to_le_bytes());
         bytes.extend(b"PARM");
@@ -159,6 +170,26 @@ impl Snapshot {
                 bytes.extend(note.value.to_le_bytes());
             }
         }
+        if let Some(map) = &self.midi {
+            let count = map.values().filter(|mapping| mapping.is_valid()).count();
+            bytes.extend(b"MIDI");
+            bytes.extend(((3 + count * MIDI_RECORD) as u32).to_le_bytes());
+            bytes.push(MIDI_VERSION);
+            bytes.extend((count as u16).to_le_bytes());
+            for (&id, mapping) in map.iter().filter(|(_, mapping)| mapping.is_valid()) {
+                let flags = u8::from(mapping.invert)
+                    | (u8::from(mapping.mode == SwitchMode::Toggle) << 1)
+                    | (u8::from(mapping.pick_up) << 2);
+                bytes.extend(id.to_le_bytes());
+                bytes.extend([
+                    mapping.source.index().unwrap() as u8,
+                    mapping.channel.unwrap_or(255),
+                    flags,
+                ]);
+                bytes.extend(mapping.range.0.to_le_bytes());
+                bytes.extend(mapping.range.1.to_le_bytes());
+            }
+        }
         bytes.extend(b"EDIT");
         match self.editor_size {
             None => {
@@ -213,6 +244,7 @@ impl Snapshot {
         let mut tuning = None;
         let mut notes = Vec::new();
         let mut strings = Vec::new();
+        let mut midi = None;
         for _ in 0..u16::from_le_bytes(*count) {
             let (tag, rest) = sections.split_first_chunk::<4>()?;
             let (len, rest) = rest.split_first_chunk::<4>()?;
@@ -248,6 +280,7 @@ impl Snapshot {
                 },
                 b"SCAL" => tuning = Some(decode_tuning(section)?),
                 b"STRG" => strings = decode_strings(section, limits.string_records)?,
+                b"MIDI" => midi = decode_midi(section),
                 b"NOTE" => notes = decode_notes(section, limits.note_records)?,
                 _ => {}
             }
@@ -263,8 +296,63 @@ impl Snapshot {
             tuning,
             notes,
             strings,
+            midi,
         })
     }
+}
+
+/// Ignore a malformed or later MIDI section while keeping the other project data.
+fn decode_midi(section: &[u8]) -> Option<MidiMap> {
+    let (&MIDI_VERSION, rest) = section.split_first()? else {
+        return None;
+    };
+    let (count, records) = rest.split_first_chunk::<2>()?;
+    let count = usize::from(u16::from_le_bytes(*count));
+    if count > MAX_PARAMETERS || records.len() != count * MIDI_RECORD {
+        return None;
+    }
+    let mut map = MidiMap::new();
+    for &[
+        a,
+        b,
+        c,
+        d,
+        source,
+        channel,
+        flags,
+        l0,
+        l1,
+        l2,
+        l3,
+        h0,
+        h1,
+        h2,
+        h3,
+    ] in records.as_chunks::<MIDI_RECORD>().0
+    {
+        let Some(source) = Source::from_index(source) else {
+            continue;
+        };
+        let mapping = Mapping {
+            source,
+            channel: (channel != 255).then_some(channel),
+            invert: flags & 1 != 0,
+            mode: if flags & 2 != 0 {
+                SwitchMode::Toggle
+            } else {
+                SwitchMode::Momentary
+            },
+            pick_up: flags & 4 != 0,
+            range: (
+                f32::from_le_bytes([l0, l1, l2, l3]),
+                f32::from_le_bytes([h0, h1, h2, h3]),
+            ),
+        };
+        if flags & !7 == 0 && mapping.is_valid() {
+            map.insert(u32::from_le_bytes([a, b, c, d]), mapping);
+        }
+    }
+    Some(map)
 }
 
 /// A `NOTE` section. A later version is skipped (an older build keeps the rest of the state);

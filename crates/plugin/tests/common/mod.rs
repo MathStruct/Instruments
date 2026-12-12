@@ -126,6 +126,7 @@ pub fn load() -> (PluginEntry, PluginInstance<Host>) {
         .collect();
     assert!(features.iter().any(|f| f == "instrument"), "{features:?}");
 
+    instruments_plugin::testing::skip_user_midi_map_for_next_instance();
     let instance = PluginInstance::<Host>::new(
         |_| HostShared::default(),
         |_| HostMainThread::default(),

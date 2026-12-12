@@ -386,3 +386,68 @@ fn process_without_allocating(master: Option<&Master>, physical: bool) {
     }
     plugin.deactivate(processor.stop_processing());
 }
+
+#[test]
+fn mapped_midi_learn_and_table_swap_do_not_allocate() {
+    use clack_host::events::spaces::CoreEventSpace;
+    use instruments_params::midi_map::{Mapping, Source};
+    use instruments_plugin::testing::MidiControls;
+
+    let (_entry, mut plugin) = load();
+    let controls = MidiControls::of_last_instance();
+    controls.set_project_override(true);
+    controls.set(1, Mapping::new(Source::Cc(11), 0));
+    let config = PluginAudioConfiguration {
+        sample_rate: 48_000.0,
+        min_frames_count: 1,
+        max_frames_count: BLOCK as u32,
+    };
+    let processor = plugin.activate(|_, _| HostAudio, config).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    let mut out_ports = AudioPorts::with_capacity(2, 1);
+    let mut out = [[0f32; BLOCK]; 2];
+    let mut events = EventBuffer::with_capacity(4);
+    let mut output = EventBuffer::with_capacity(4);
+    for (number, expected) in [(11, 6.0), (13, -60.0), (12, -60.0)] {
+        if number == 13 {
+            controls.learn(1);
+            // More writes than the swap ring can hold before the next process block.
+            for cc in [10, 13, 12] {
+                controls.set(1, Mapping::new(Source::Cc(cc), 0));
+                plugin.call_on_main_thread_callback();
+            }
+        } else if number == 12 {
+            // Retire the earlier tables and publish the deferred last edit.
+            plugin.call_on_main_thread_callback();
+        }
+        let mut buffers = out_ports.with_output_buffers([AudioPortBuffer {
+            channels: AudioPortBufferType::f32_output_only(out.iter_mut().map(|b| &mut b[..])),
+            latency: 0,
+        }]);
+        events.clear();
+        output.clear();
+        events.push(&MidiEvent::new(
+            0,
+            0,
+            [0xb0, number, if number == 11 { 127 } else { 0 }],
+        ));
+        assert_no_alloc(|| {
+            processor
+                .process(
+                    &InputAudioBuffers::empty(),
+                    &mut buffers,
+                    &events.as_input(),
+                    &mut output.as_output(),
+                    None,
+                    None,
+                )
+                .unwrap();
+        });
+        let Some(CoreEventSpace::ParamValue(event)) = output.get(0).unwrap().as_core_event() else {
+            panic!("expected mapped gain");
+        };
+        assert_eq!(event.value(), expected);
+    }
+    assert_eq!(controls.poll_learn(), Some((Source::Cc(13), 0)));
+    plugin.deactivate(processor.stop_processing());
+}

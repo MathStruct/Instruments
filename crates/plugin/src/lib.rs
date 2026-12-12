@@ -5,6 +5,7 @@ mod audio;
 mod entry;
 mod gui;
 mod instruments;
+mod midi;
 mod notes;
 mod params;
 mod presets;
@@ -102,6 +103,7 @@ impl<I: Editor> DefaultPluginFactory for InstrumentPlugin<I> {
         let instrument = I::new_for_plugin()?;
         let shared = InstrumentShared::new(instrument);
         testing::created(&shared.editor_notes);
+        midi::testing::created(&shared.midi);
         I::connected(&shared);
         Ok(shared)
     }
@@ -148,6 +150,7 @@ pub(crate) struct ImportFeedback {
 pub(crate) struct InstrumentShared<I: Editor> {
     pools: [std::sync::OnceLock<Arc<ExternalPoolHandle>>; MAX_THREADS],
     active_pool: AtomicU8,
+    midi: Arc<midi::MidiState>,
     instrument: Arc<I>,
     editor_state: Arc<I::EditorState>,
     peaks: Arc<OutputPeaks>,
@@ -172,6 +175,7 @@ impl<I: Editor> InstrumentShared<I> {
         Self {
             pools: Default::default(),
             active_pool: 0.into(),
+            midi: Arc::new(midi::MidiState::new(I::PARAMETERS, I::INFO.name)),
             editor_state: Arc::new(instrument.editor_state()),
             peaks: Arc::default(),
             instrument: Arc::new(instrument),
@@ -214,6 +218,9 @@ impl<'a, I: Editor> PluginMainThread<'a, InstrumentShared<I>> for InstrumentMain
     /// Deliver editor notifications and repaint after host automation.
     fn on_main_thread(&self) {
         self.handle_grip_request();
+        if self.shared.midi.service() {
+            self.host.as_shared().request_process();
+        }
         // T-030 D4: the one authoritative import path. Every editor and CLAP preset load runs
         // `apply_snapshot` here, on the main thread, off the audio thread. The mutex guard is
         // dropped before `apply_snapshot`, so host callbacks during it can queue imports.
@@ -318,6 +325,7 @@ impl<I: Editor> PluginNotePortsImpl for InstrumentMainThread<'_, I> {
 #[doc(hidden)]
 pub mod testing {
     pub use crate::gui::testing::*;
+    pub use crate::midi::testing::{MidiControls, skip_user_midi_map_for_next_instance};
     use instruments_instrument::editor_notes::EditorNotes;
     use std::cell::{Cell, RefCell};
     use std::sync::Arc;

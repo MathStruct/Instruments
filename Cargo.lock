@@ -1289,6 +1289,8 @@ version = "0.1.0"
 dependencies = [
  "instruments-dsp",
  "instruments-params",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -1346,6 +1348,7 @@ dependencies = [
  "instruments-params",
  "instruments-piano",
  "instruments-tuning",
+ "rtrb",
  "sys-locale",
  "tempfile",
  "toml",

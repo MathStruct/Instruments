@@ -3,6 +3,8 @@
 #![deny(unsafe_code)]
 
 mod controls;
+mod midi;
+pub use midi::{MidiMapping, cancel_midi_menu, finish_midi_frame};
 pub mod i18n;
 pub mod texts;
 
@@ -34,6 +36,9 @@ pub trait EditorHost: Send + Sync {
     fn request_callback(&self);
     /// Schedules a dirty notification on the host's main thread.
     fn mark_dirty(&self);
+    fn midi(&self) -> Option<&dyn MidiMapping> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
