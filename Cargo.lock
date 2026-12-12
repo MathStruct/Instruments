@@ -1312,6 +1312,7 @@ version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
  "egui",
+ "instruments-convolution",
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",

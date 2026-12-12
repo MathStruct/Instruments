@@ -21,6 +21,7 @@ mod key;
 mod measured_tasks;
 mod model;
 pub mod physical;
+mod room;
 mod sympathetic;
 mod tuning;
 

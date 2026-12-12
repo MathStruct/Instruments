@@ -415,3 +415,25 @@ fn live_quality_swap_on_four_threads_does_not_allocate_on_the_audio_thread() {
         assert_eq!(e.threads(), 4);
     }
 }
+
+#[test]
+fn room_processing_switching_and_level_changes_do_not_allocate() {
+    let _serial = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let mut engine = unprepared(Core::Measured);
+    engine
+        .activate(RATE, Arc::new(SettingsRequests::default()))
+        .unwrap();
+    engine.event(Event::NoteOn {
+        key: 60,
+        velocity: 0.8,
+    });
+    let (mut left, mut right) = ([0.; 128], [0.; 128]);
+    assert_no_alloc(|| {
+        for (enabled, db) in [(true, 0.), (true, -12.), (false, -12.), (true, 6.)] {
+            engine.set_room(enabled, db);
+            for _ in 0..20 {
+                engine.render_segment(&mut left, &mut right);
+            }
+        }
+    });
+}

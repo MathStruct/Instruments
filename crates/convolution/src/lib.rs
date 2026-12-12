@@ -55,6 +55,7 @@ fn buffer<T: Clone>(len: usize, value: T) -> Result<Vec<T>, ConvolutionError> {
 }
 
 /// A convolver with one input, `C` outputs, and double-precision internal arithmetic.
+#[derive(Clone)]
 pub struct Convolver<const C: usize> {
     capacity: usize,
     kernel_len: usize,

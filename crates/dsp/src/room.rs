@@ -9,6 +9,9 @@ mod setup;
 
 pub use setup::RoomSetup;
 
+/// The selected T-076 octave-wall room, exported at 48 kHz.
+pub const SELECTED_SETUP: &str = include_str!("../data/room-t076.txt");
+
 const CROSSOVERS: [f64; 7] = [88., 177., 354., 707., 1414., 2828., 5657.];
 const FADE_SECONDS: f64 = 0.01;
 const MIN_FADE_SECONDS: f64 = 0.002;

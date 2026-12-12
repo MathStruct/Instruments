@@ -107,7 +107,10 @@ impl ParamDesc {
 
 /// A validated static parameter table. Indices address the store; ids address saved state.
 #[derive(Clone, Copy, Debug)]
-pub struct ParamTable(&'static [ParamDesc]);
+pub struct ParamTable {
+    entries: &'static [ParamDesc],
+    help: &'static [(u32, &'static str)],
+}
 
 impl ParamTable {
     /// Panics for invalid or duplicate ids, invalid ranges, or a table too large to save.
@@ -141,15 +144,21 @@ impl ParamTable {
             }
             i += 1;
         }
-        Self(entries)
+        Self { entries, help: &[] }
+    }
+
+    /// Optional editor help, keyed by parameter id.
+    pub const fn with_help(mut self, help: &'static [(u32, &'static str)]) -> Self {
+        self.help = help;
+        self
     }
 
     pub const fn entries(self) -> &'static [ParamDesc] {
-        self.0
+        self.entries
     }
 
     pub fn index(self, id: u32) -> Option<usize> {
-        self.0.iter().position(|desc| desc.id == id)
+        self.entries.iter().position(|desc| desc.id == id)
     }
 }
 
@@ -164,7 +173,18 @@ impl ParamStore {
     pub fn new(table: ParamTable) -> Self {
         Self {
             table,
-            cells: table.entries().iter().map(ParamCell::new).collect(),
+            cells: table
+                .entries()
+                .iter()
+                .map(|desc| {
+                    let help = table
+                        .help
+                        .iter()
+                        .find(|(id, _)| *id == desc.id)
+                        .map(|(_, text)| *text);
+                    ParamCell::new(desc).with_help(help)
+                })
+                .collect(),
         }
     }
 

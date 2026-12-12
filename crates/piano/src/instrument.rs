@@ -160,7 +160,10 @@ impl Engine for PianoEngine {
         _max_block: usize,
     ) -> Result<(), String> {
         self.activate(sample_rate, piano.params.recompute.clone())
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        let (enabled, db) = piano.params.room_settings();
+        self.initialize_room(enabled, db);
+        Ok(())
     }
 
     fn begin_block(&mut self) {
@@ -198,6 +201,7 @@ impl Engine for PianoEngine {
         piano.params.apply_pedal_settings(self);
         piano.params.apply_sympathetic(self);
         piano.params.apply_noises(self);
+        piano.params.apply_room(self);
     }
     fn param_changed(&mut self, piano: &Piano, index: usize) {
         if matches!(index, HALF_PEDAL_START | HALF_PEDAL_END | SOFT_DEPTH) {
@@ -208,6 +212,9 @@ impl Engine for PianoEngine {
         }
         if matches!(index, RELEASE_NOISE | PEDAL_NOISE) {
             piano.params.apply_noises(self);
+        }
+        if matches!(index, ROOM | ROOM_LEVEL) {
+            piano.params.apply_room(self);
         }
     }
 }

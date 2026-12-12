@@ -1,4 +1,5 @@
 use super::*;
+use instruments_dsp::room::{LateResponse, OctaveReflections};
 
 #[test]
 fn fft_matches_direct_linear_convolution() {
@@ -47,18 +48,17 @@ fn zero_wet_gain_delays_each_dry_channel_exactly() {
 
 #[test]
 fn selected_kernel_preserves_reflections_and_late_energy() {
-    let setup = RoomSetup::parse(SETUP).unwrap();
+    let setup = RoomSetup::parse(SELECTED_SETUP).unwrap();
     let r0 = setup.scene.r0.unwrap();
-    let (early, late) = responses(&setup).unwrap();
+    let late = LateResponse::compute_at_distance(&setup.late, setup.rate, r0).unwrap();
     let reference = OctaveReflections::compute(
         &setup.scene,
         setup.octave_images.as_ref().unwrap(),
         setup.rate,
     )
     .unwrap();
-    assert_eq!(early.samples(), reference.samples());
     let wet = setup.late.u_w.exp().ln_1p();
-    let combined = kernel(&early, &late);
+    let combined = setup.octave_wet_kernel(setup.rate).unwrap();
     let mut energy = 0.0;
     for (i, frame) in combined.iter().enumerate() {
         let reflection = reference.samples().get(i).copied().unwrap_or_default();

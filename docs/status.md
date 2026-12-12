@@ -8,17 +8,17 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-017-partitioned-convolution|T-017]] implements zero-latency non-uniform partitioned convolution in `crates/convolution`. `RoomStage` uses it and retains the microphone's 24 samples of latency. Rust room parity tests pass and the selected response meets the peak callback target.
+[[t-078-room-in-the-products|T-078]] part B adds the T-076 room to the piano engine, with *Room* (default off) and *Room level* parameters. It adds no latency, because the wet kernel is shifted 24 samples earlier. Switching uses 20 ms ramps, and bypass is bit-identical. On the desktop at 48 kHz and 128 frames the room peaks at 0.062 ms. The standalone app has the room too, but off by default for now.
 
 ## Next task
 
-[[t-078-room-in-the-products|T-078]] parts B and C cover the room controls in the plugin and the default room preset in the standalone app.
+[[t-078-room-in-the-products|T-078]] part C: the room on by default in the standalone app, with a preset chosen from callback measurements with the piano on the desktop and the Pi 3.
 
-**Read for that:** [[t-078-room-in-the-products|T-078]], [[t-017-partitioned-convolution|T-017]] (*Result*), [[t-076-room-response|T-076]] (*Design* and *Conclusion*), [[t-029-quality-levels-and-cost-settings|T-029]], [[t-026-standalone-app|T-026]], [[plugin-formats|Plugin formats]].
+**Read for that:** [[t-078-room-in-the-products|T-078]] (*Part B design*, *Part B implementation*), [[t-026-standalone-app|T-026]], [[t-055-profiling-on-the-raspberry-pi-3|T-055]], [[t-029-quality-levels-and-cost-settings|T-029]].
 
 ## Hints for the next session
 
-- `RoomSetup::parse` reads the Julia `rust-setup` export. The demo embeds placement A at 48 kHz in `crates/demos/data/room-t076.txt` and uses offline FFT overlap-add.
-- The standalone default needs callback measurements with the piano and on the Pi 3. T-017 measured the room stage on the desktop.
-- T-076's fresh holdout E meets 30 of 48 limits. See its *Conclusion* for the early-to-late balance errors.
+- The room lives in `crates/piano/src/dsp/room.rs`. Reduced presets (second-order early part, late tail truncated at −60 dB) need a kernel builder variant next to `RoomSetup::octave_wet_kernel`.
+- The cost measurement is `cargo test --release -p instruments-piano --lib room_cost -- --ignored --nocapture`.
+- The standalone default is a settings question, because the parameter default stays off for the plugin. See how the standalone loads its defaults in `crates/standalone/src/settings.rs`.
 - Pending piano listening and model-selection decisions are under *Left over* in [[backlog|Backlog]].

@@ -52,7 +52,9 @@ pub const SYMPATHETIC_RATE: usize = 26;
 pub const PHANTOM_MAX_KEY: usize = 27;
 pub const ENGINE_RATE_CAP: usize = 28;
 pub const ADAPTIVE_QUALITY: usize = 29;
-pub const PARAM_COUNT: usize = 30;
+pub const ROOM: usize = 30;
+pub const ROOM_LEVEL: usize = 31;
+pub const PARAM_COUNT: usize = 32;
 
 // IDs are stable forever. Hosts store automation and state by id.
 pub const GAIN_ID: u32 = 1;
@@ -74,6 +76,8 @@ pub const SOFT_DEPTH_ID: u32 = 16;
 pub const SYMPATHETIC_ID: u32 = 17;
 pub const RELEASE_NOISE_ID: u32 = 18;
 pub const PEDAL_NOISE_ID: u32 = 19;
+pub const ROOM_ID: u32 = 31;
+pub const ROOM_LEVEL_ID: u32 = 32;
 pub const LEGACY_STATE: &[&[u32]] = &[&[GAIN_ID], &[GAIN_ID, SUSTAIN_ID, A4_ID]];
 
 pub const GAIN_MIN_DB: f32 = -60.0;
@@ -526,8 +530,38 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         decimals: 0,
         automatable: true,
     },
+    ParamDesc {
+        id: ROOM_ID,
+        name: "Room",
+        group: "Room",
+        unit: "",
+        labels: &["Off", "On"],
+        min: 0.,
+        max: 1.,
+        default: 0.,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
+        automatable: true,
+    },
+    ParamDesc {
+        id: ROOM_LEVEL_ID,
+        name: "Room level",
+        group: "Room",
+        unit: "dB",
+        labels: &[],
+        min: -24.,
+        max: 12.,
+        default: 0.,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 1,
+        automatable: true,
+    },
 ];
-pub const PARAMETERS: ParamTable = ParamTable::new(&DESCRIPTIONS);
+const ROOM_HELP: &str = "Adds a modelled room. The piano model already carries the colour of the hall it was recorded in (Salamander); the room adds a second one.";
+pub const PARAMETERS: ParamTable =
+    ParamTable::new(&DESCRIPTIONS).with_help(&[(ROOM_ID, ROOM_HELP)]);
 
 /// T-047 D1: the per-note fields, offsets on top of the fit that compose with the instrument
 /// value (D2). Ids are stable forever (state `NOTE`, presets `[notes]`): id = the
@@ -930,6 +964,19 @@ impl SharedParams {
         let cells = self.store.cells();
         engine.set_release_noise_amount(cells[RELEASE_NOISE].applied_value() / 100.0);
         engine.set_pedal_noise_amount(cells[PEDAL_NOISE].applied_value() / 100.0);
+    }
+
+    pub(crate) fn room_settings(&self) -> (bool, f32) {
+        let cells = self.store.cells();
+        (
+            cells[ROOM].applied_value() >= 0.5,
+            cells[ROOM_LEVEL].applied_value(),
+        )
+    }
+
+    pub fn apply_room(&self, engine: &mut PianoEngine) {
+        let (enabled, db) = self.room_settings();
+        engine.set_room(enabled, db);
     }
 
     /// Whether the active tuning leaves `key` unmapped (T-049 D4, D5): the MTS-ESP master's

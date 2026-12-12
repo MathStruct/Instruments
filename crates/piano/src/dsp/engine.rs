@@ -1,7 +1,7 @@
 //! [`PianoEngine`]: events, pedal, dampers, activity and block processing.
 
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 
 use crate::model_file::{FIRST_MIDI, KEYS, ModelData, PianoModelV8};
 
@@ -21,6 +21,7 @@ use super::quality::{AdaptiveController, QualityProfile};
 use super::resample::{self, QuarterRateUpsampler, Upsampler};
 use super::resonator::PAD;
 use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
+use super::room::Room;
 use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
 use instruments_dsp::{DenormalGuard, Event, Processor};
@@ -31,7 +32,7 @@ use instruments_dsp::{DenormalGuard, Event, Processor};
 /// D5). Checked about once per [`MAX_BLOCK`] samples.
 pub const ACTIVITY_THRESHOLD: f32 = 3.162_277_7e-6;
 /// Gain smoothing time constant in seconds.
-const GAIN_SMOOTH_S: f64 = 0.020;
+pub(super) const GAIN_SMOOTH_S: f64 = 0.020;
 /// Default rate until `prepare` is called.
 const DEFAULT_RATE: f64 = 48_000.0;
 
@@ -209,6 +210,7 @@ pub struct PianoEngine {
     gain: f32,
     gain_target: f32,
     gain_coef: f32,
+    room: Option<Box<Room>>,
     since_check: usize,
     /// Shared filterbank for the modeled attack and mechanical noises.
     noise_bank: Option<Box<AttackBank>>,
@@ -258,6 +260,7 @@ impl Clone for PianoEngine {
             gain: self.gain,
             gain_target: self.gain_target,
             gain_coef: self.gain_coef,
+            room: self.room.clone(),
             since_check: self.since_check,
             noise_bank: self.noise_bank.clone(),
             physical: self.physical.clone(),
@@ -334,6 +337,7 @@ impl PianoEngine {
             gain: 1.0,
             gain_target: 1.0,
             gain_coef: 0.0,
+            room: None,
             since_check: 0,
             noise_bank: None,
         };
@@ -370,6 +374,16 @@ impl PianoEngine {
             Some(&edits),
             Some(&string_edits),
         );
+        self.room = match Room::selected(sample_rate) {
+            Ok(room) => Some(Box::new(room)),
+            Err(error) => {
+                static WARN: Once = Once::new();
+                WARN.call_once(|| {
+                    eprintln!("Instruments Piano: room unavailable at {sample_rate} Hz: {error}");
+                });
+                None
+            }
+        };
         if let Some(core) = &mut self.physical {
             let model = Arc::clone(&core.model);
             let rate = sample_rate;
@@ -812,6 +826,9 @@ impl PianoEngine {
             }
             offset += n;
         }
+        if let Some(room) = &mut self.room {
+            room.process(left, right);
+        }
         if let Some(start) = start {
             self.block_elapsed_s += start.elapsed().as_secs_f64();
         }
@@ -827,6 +844,7 @@ impl PianoEngine {
         string_edits: Option<&StringEdits>,
     ) {
         self.measured_tasks.collect_rest(&mut self.state);
+        self.room = None;
         self.host_rate = sample_rate;
         resample::init();
         self.fade = Fade::Idle;
@@ -896,6 +914,20 @@ impl PianoEngine {
     /// from the next chunk, the depth from the next strike.
     pub fn set_pedal_settings(&mut self, settings: PedalSettings) {
         self.pedal_settings = settings;
+    }
+
+    /// Sets the room switch and level in dB. Applies on the next rendered segment.
+    pub fn set_room(&mut self, enabled: bool, level_db: f32) {
+        if let Some(room) = &mut self.room {
+            room.set(enabled, level_db);
+        }
+    }
+
+    /// Starts at the room settings loaded before activation, without a switch ramp.
+    pub(crate) fn initialize_room(&mut self, enabled: bool, level_db: f32) {
+        if let Some(room) = &mut self.room {
+            room.initialize(enabled, level_db);
+        }
     }
 
     /// Sets the dimensionless bridge amount for the next chunk. Real-time safe.
@@ -983,6 +1015,9 @@ impl PianoEngine {
     }
 
     fn silence(&mut self) {
+        if let Some(room) = &mut self.room {
+            room.reset();
+        }
         self.measured_tasks.collect_rest(&mut self.state);
         self.upsampler = Default::default();
         self.symp_up = Default::default();
@@ -1763,6 +1798,9 @@ impl Processor for PianoEngine {
     }
 
     fn is_active(&self) -> bool {
+        if self.room.as_deref().is_some_and(Room::is_active) {
+            return true;
+        }
         match self.physical.as_ref() {
             Some(core) => core.is_active(
                 f64::from(self.release_noise_amount),

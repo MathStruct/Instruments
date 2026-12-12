@@ -25,13 +25,14 @@ use view::{EngineView, KeySnapshot};
 /// The note selected until the user picks one: C4 (T-046 D6).
 const DEFAULT_SELECTED_NOTE: u8 = 60;
 
-const GROUPS: [&str; 6] = [
+const GROUPS: [&str; 7] = [
     "Tuning",
     "Hammer",
     "Strings",
     "Soundboard & mics",
     "Resonance & noises",
     "Output",
+    "Room",
 ];
 
 /// Groups on the Edit tab; Play shows them too when the window is wide (T-045 D5). The pedal
@@ -171,7 +172,10 @@ impl InstrumentEditor for PianoEditor {
             ..
         } = frame;
         egui::ScrollArea::vertical().id_salt("play").show(ui, |ui| {
-            let mut sections = play_sections(cells).peekable();
+            let standard = class == WidthClass::Standard;
+            if standard {
+                ui.spacing_mut().item_spacing.y = 1.0;
+            }
             let params = &self.params;
             let tunings = &mut self.tunings;
             let mts_following = cells[MTS].value() >= 0.5
@@ -197,19 +201,19 @@ impl InstrumentEditor for PianoEditor {
                     ui.vertical(|ui| {
                         ui.set_width(controls_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        for (group, controls) in sections {
+                        for (group, controls) in play_sections(cells) {
                             control_section(ui, group, controls, host, palette, &enabled);
                         }
                     });
                 } else {
                     let column_width = (controls_width - 24.0) / 2.0;
+                    // Balance the controls above the meters at the default size.
+                    let on_left = |group| group == GROUPS[0] || (standard && group == "Output");
                     ui.vertical(|ui| {
                         ui.set_width(column_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        if sections
-                            .peek()
-                            .is_some_and(|(group, _)| *group == GROUPS[0])
-                            && let Some((group, controls)) = sections.next()
+                        for (group, controls) in
+                            play_sections(cells).filter(|(group, _)| on_left(*group))
                         {
                             control_section(ui, group, controls, host, palette, &enabled);
                         }
@@ -226,7 +230,9 @@ impl InstrumentEditor for PianoEditor {
                     ui.vertical(|ui| {
                         ui.set_width(column_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        for (group, controls) in sections {
+                        for (group, controls) in
+                            play_sections(cells).filter(|(group, _)| !on_left(*group))
+                        {
                             control_section(ui, group, controls, host, palette, &enabled);
                         }
                     });

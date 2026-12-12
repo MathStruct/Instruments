@@ -14,7 +14,7 @@ fn layout_has_one_control_per_parameter_in_spec_order() {
     let sections = play_sections(cells).collect::<Vec<_>>();
     assert_eq!(
         sections.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
-        ["Tuning", "Hammer", "Strings", "Output"]
+        ["Tuning", "Hammer", "Strings", "Output", "Room"]
     );
 
     assert_eq!(
@@ -163,7 +163,7 @@ fn editor_accepts_typed_values_and_resets_the_clicked_parameter() {
     let fields = rects_with_width(80.0);
     let sliders = rects_with_width(125.0);
     assert_eq!(fields.len(), sliders.len());
-    assert_eq!(fields.len(), 6); // All continuous controls fit in the Play viewport.
+    assert_eq!(fields.len(), 7); // All continuous controls fit in the Play viewport.
     assert!(
         fields
             .iter()

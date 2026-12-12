@@ -73,6 +73,9 @@ pub fn control(ui: &mut Ui, param: &ParamCell, host: &dyn EditorHost, palette: P
                     },
                 )
                 .inner;
+            if let Some(help) = param.help() {
+                label.clone().on_hover_text(help);
+            }
             if !desc.labels.is_empty() {
                 let mut selected = original as usize;
                 egui::ComboBox::from_id_salt(desc.id)

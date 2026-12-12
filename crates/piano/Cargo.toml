@@ -14,7 +14,8 @@ editor = ["dep:egui", "dep:instruments-gui"]
 egui = { workspace = true, optional = true }
 instruments-gui = { workspace = true, optional = true }
 instruments-instrument.workspace = true
-instruments-dsp = { workspace = true }
+instruments-dsp.workspace = true
+instruments-convolution.workspace = true
 instruments-model-format = { workspace = true }
 instruments-params = { workspace = true }
 instruments-tuning = { workspace = true }

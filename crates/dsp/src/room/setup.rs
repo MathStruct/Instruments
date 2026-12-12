@@ -2,7 +2,7 @@ use std::str::{FromStr, SplitWhitespace};
 
 use crate::mic::{Capsule, ImageSource, MIN_DISTANCE, MicScene};
 
-use super::{CROSSOVERS, LateParams, OctaveImage, RoomError};
+use super::{CROSSOVERS, LateParams, LateResponse, OctaveImage, OctaveReflections, RoomError};
 
 /// A room exported by the Julia `t076_room.jl rust-setup` command.
 #[derive(Debug)]
@@ -18,6 +18,28 @@ pub struct RoomSetup {
 }
 
 impl RoomSetup {
+    /// Combine the octave reflections and diffuse tail at the requested rate.
+    /// The kernel retains the microphone's time reference and excludes the direct path.
+    pub fn octave_wet_kernel(&self, rate: f64) -> Result<Vec<[f64; 2]>, RoomError> {
+        let images = self
+            .octave_images
+            .as_deref()
+            .ok_or(RoomError::InvalidSetup("expected octave walls"))?;
+        let r0 = self
+            .scene
+            .r0
+            .ok_or(RoomError::InvalidSetup("reference distance"))?;
+        let early = OctaveReflections::compute(&self.scene, images, rate)?;
+        let late = LateResponse::compute_at_distance(&self.late, rate, r0)?;
+        let mut kernel = super::zero_buffer(early.samples().len().max(late.len()))?;
+        kernel[..early.samples().len()].copy_from_slice(early.samples());
+        for (frame, &[l, r]) in kernel.iter_mut().zip(late.samples()) {
+            frame[0] += l;
+            frame[1] += r;
+        }
+        Ok(kernel)
+    }
+
     /// Parse a whitespace-separated T-076 setup.
     ///
     /// The header is the sample rate, noise seed, number of raw parameters (17 or 18), and

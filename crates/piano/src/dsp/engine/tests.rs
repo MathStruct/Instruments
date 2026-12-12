@@ -2,7 +2,9 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+#[cfg(debug_assertions)]
+use assert_no_alloc::AllocDisabler;
+use assert_no_alloc::assert_no_alloc;
 
 use super::*;
 use crate::dsp::exchange::{AudioExchange, INCOMING_CAPACITY, SettingsRequests};
@@ -1328,3 +1330,5 @@ fn quarter_rate_prefix_images_are_65_db_down() {
         assert!(down > 65.0, "image at {image} Hz only {down:.1} dB down");
     }
 }
+
+mod room;

@@ -41,7 +41,7 @@ const A4: u32 = 3;
 const TUNING: u32 = 5;
 const SYMPATHETIC: u32 = 17;
 const RELEASE_NOISE: u32 = 18;
-const PARAM_COUNT: u32 = 30;
+const PARAM_COUNT: u32 = 32;
 /// `Tuning = Scala`.
 const TUNING_SCALA: f32 = 2.0;
 
@@ -1334,4 +1334,40 @@ fn host_state_or_preset_load_clears_stale_queued_gui_import() {
     plugin.call_on_main_thread_callback();
     assert_eq!(param(&mut plugin, A4), Some(444.0));
     assert!(take_last_import_report().is_none());
+}
+
+#[test]
+fn room_parameters_round_trip_and_missing_ids_default() {
+    const ROOM: u32 = 31;
+    const LEVEL: u32 = 32;
+    let (_entry, mut plugin) = load();
+    assert_eq!(param(&mut plugin, ROOM), Some(0.));
+    assert_eq!(param(&mut plugin, LEVEL), Some(0.));
+    let defaults = save_state(&mut plugin);
+    let mut legacy = comparable(&defaults);
+    legacy.params.retain(|&(id, _)| id != ROOM && id != LEVEL);
+    let mut enabled = legacy.clone();
+    enabled.params.extend([(ROOM, 1.), (LEVEL, -12.)]);
+
+    load_state(&mut plugin, &enabled.to_state(EDIT_LIMITS).unwrap());
+    let saved = save_state(&mut plugin);
+    load_state(&mut plugin, &defaults);
+    load_state(&mut plugin, &saved);
+    assert_eq!(param(&mut plugin, ROOM), Some(1.));
+    assert_eq!(param(&mut plugin, LEVEL), Some(-12.));
+    load_state(&mut plugin, &legacy.to_state(EDIT_LIMITS).unwrap());
+    assert_eq!(param(&mut plugin, ROOM), Some(0.));
+    assert_eq!(param(&mut plugin, LEVEL), Some(0.));
+
+    let dir = TempDir::new("room");
+    let path = dir.join("room.inpiano");
+    write_preset_file(&path, &comparable(&saved), &metadata("Room")).unwrap();
+    assert!(load_file_preset(&mut plugin, &path));
+    assert_eq!(param(&mut plugin, ROOM), Some(1.));
+    assert_eq!(param(&mut plugin, LEVEL), Some(-12.));
+    let path = dir.join("old.inpiano");
+    write_text(&path, &legacy);
+    assert!(load_file_preset(&mut plugin, &path));
+    assert_eq!(param(&mut plugin, ROOM), Some(0.));
+    assert_eq!(param(&mut plugin, LEVEL), Some(0.));
 }

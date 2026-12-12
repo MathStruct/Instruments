@@ -2,6 +2,7 @@ use super::{ConvolutionError, buffer};
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex64};
 use std::{mem, sync::Arc};
 
+#[derive(Clone)]
 struct Output<const C: usize> {
     samples: Vec<f64>,
     live: [bool; C],
@@ -19,6 +20,7 @@ impl<const C: usize> Output<C> {
 /// A uniform overlap-save level. In output period q, slot `newest` receives
 /// the input frame ending just before qN. The level prepares wet block q+1
 /// while block q plays. Shifting that work by an extra period would add latency.
+#[derive(Clone)]
 pub(super) struct Level<const C: usize> {
     pub(super) block: usize,
     delay: usize,

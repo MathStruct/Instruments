@@ -3,12 +3,10 @@
 use std::sync::Arc;
 
 use instruments_dsp::mic::LATENCY;
-use instruments_dsp::room::{LateResponse, OctaveReflections, RoomError, RoomSetup};
+use instruments_dsp::room::{RoomError, RoomSetup, SELECTED_SETUP};
 use realfft::{ComplexToReal, FftError, RealFftPlanner, RealToComplex, num_complex::Complex64};
 
 use crate::{SAMPLE_RATE, fade_samples, render};
-
-const SETUP: &str = include_str!("../data/room-t076.txt");
 
 /// Multiplier on the fitted T-076 reflections and late tail. Unity keeps the fitted wet level.
 pub const WET_GAIN: f64 = 1.0;
@@ -21,10 +19,14 @@ pub struct DemoRoom {
 impl DemoRoom {
     /// Build the reflection and late kernels, without the modelled microphone direct path.
     pub fn selected() -> Result<Self, String> {
-        let setup = RoomSetup::parse(SETUP).map_err(|error| error.to_string())?;
-        let (early, late) = responses(&setup).map_err(|error| error.to_string())?;
-        let convolver =
-            Convolver::new(&kernel(&early, &late)).map_err(|error| error.to_string())?;
+        let setup = RoomSetup::parse(SELECTED_SETUP).map_err(|error| error.to_string())?;
+        if setup.rate != f64::from(SAMPLE_RATE) {
+            return Err(RoomError::RateMismatch.to_string());
+        }
+        let kernel = setup
+            .octave_wet_kernel(setup.rate)
+            .map_err(|error| error.to_string())?;
+        let convolver = Convolver::new(&kernel).map_err(|error| error.to_string())?;
         Ok(Self { convolver })
     }
 
@@ -69,33 +71,6 @@ impl DemoRoom {
         }
         Ok(output)
     }
-}
-
-fn responses(setup: &RoomSetup) -> Result<(OctaveReflections, LateResponse), RoomError> {
-    if setup.rate != f64::from(SAMPLE_RATE) {
-        return Err(RoomError::RateMismatch);
-    }
-    let images = setup
-        .octave_images
-        .as_deref()
-        .ok_or(RoomError::InvalidSetup("expected octave walls"))?;
-    let r0 = setup
-        .scene
-        .r0
-        .ok_or(RoomError::InvalidSetup("reference distance"))?;
-    let early = OctaveReflections::compute(&setup.scene, images, setup.rate)?;
-    let late = LateResponse::compute_at_distance(&setup.late, setup.rate, r0)?;
-    Ok((early, late))
-}
-
-fn kernel(early: &OctaveReflections, late: &LateResponse) -> Vec<[f64; 2]> {
-    let mut kernel = vec![[0.0; 2]; early.samples().len().max(late.len())];
-    kernel[..early.samples().len()].copy_from_slice(early.samples());
-    for (frame, &[l, r]) in kernel.iter_mut().zip(late.samples()) {
-        frame[0] += l;
-        frame[1] += r;
-    }
-    kernel
 }
 
 struct Convolver {
