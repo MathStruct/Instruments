@@ -27,7 +27,8 @@ function spaced_pair(midpoint, heading)
 end
 const PLACEMENTS = (spaced_pair((4.8, 4.1, 1.42), 0.2), spaced_pair((5.1, 3.65, 1.65), -0.4),
                     spaced_pair((6.3, 5.2, 1.38), 0.85),
-                    spaced_pair((6.6, 2.1, 1.63), -0.75))
+                    spaced_pair((6.6, 2.1, 1.63), -0.75),
+                    spaced_pair((7.7, 0.65, 2.15), 1.65))
 
 Base.@kwdef struct RoomOptions
     third_order::Bool = false
@@ -596,6 +597,30 @@ function score_placement(label, filename, reference, pair, walls, raw, bank, sou
                         placement_scores(reference, pair, walls, raw, bank, source_filter, options))
 end
 
+function score_holdout_e(options, walls, raw, bank, source_filter)
+    pair = PLACEMENTS[5]
+    r0 = Mic.reference_distance(mic_scene(pair, Mic.ImageSource[]))
+    _, bands, horizon = measured_reference(pair, bank, source_filter)
+    passes = score_placement("E", "scores_E.csv", bands, pair, walls, raw, bank,
+                             source_filter; options)
+    readme = joinpath(RESULTS, "README.md")
+    heading = "## Final holdout E"
+    base = first(split(read(readme, String), "\n$heading\n"; limit = 2))
+    write(readme, rstrip(base), "\n\n", """
+        $heading
+
+        E met **$passes of 48** limits with the frozen A fit and the selected
+        configuration **$(option_key(options))**. See `scores_E.csv` for all
+        bands and channels. The pair was declared before its first score and
+        excluded from fitting and selection. Its reference distance is
+        $(round(r0; digits = 4)) m and its image horizon is $(round(horizon; digits = 4)) s.
+
+        Reproduce E alone from the saved parameters with
+        `julia --project=training training/scripts/t076_room.jl holdout`.
+        """)
+    println("Final holdout E: $passes/48 limits met")
+end
+
 function calibration_windows(pair)
     # The direct path comes first in MicCoeffs, followed by the six first-order
     # images and then the second-order paths, in model_image_geometry order.
@@ -651,7 +676,7 @@ function calibrate()
     onset_window = windows.first_order
     _, bands_b, horizon_b = measured_reference(PLACEMENTS[2], bank, source_filter)
     _, bands_c, horizon_c = measured_reference(PLACEMENTS[3], bank, source_filter)
-    distances = map(pair -> Mic.reference_distance(mic_scene(pair, Mic.ImageSource[])), PLACEMENTS)
+    distances = map(pair -> Mic.reference_distance(mic_scene(pair, Mic.ImageSource[])), PLACEMENTS[1:4])
     println("Scene reference distances (A/B/C/D), m: ", distances)
     groups = [(third, octave) for third in (false, true) for octave in (false, true)]
     candidates = Vector{Any}(undef, length(groups))
@@ -750,6 +775,7 @@ function calibrate()
         """)
     end
     println("Selected A/B/C/D: $passes_a/$passes/$passes_c/$passes_d of 48 limits met")
+    score_holdout_e(options, walls, raw, bank, source_filter)
 end
 
 function golden()
@@ -841,6 +867,12 @@ function selected_parameters()
     return options, parameters[1:nwall], parameters[nwall+1:end]
 end
 
+function holdout()
+    BLAS.set_num_threads(1)
+    options, walls, raw = selected_parameters()
+    score_holdout_e(options, walls, raw, Room.crossover_bank(RATE), source_highpass(RATE))
+end
+
 function demo()
     path = get(ENV, "T076_DEMO_INPUT", "/home/daniel/Code/Instruments/data/t067/bench_measured/wav/ballad.wav")
     y, rate = Wav.read_wav(path)
@@ -864,10 +896,12 @@ function demo()
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
-    length(ARGS) == 1 || error("usage: t076_room.jl calibrate | golden | golden-extensions | demo | rust-setup")
+    length(ARGS) == 1 || error("usage: t076_room.jl calibrate | holdout | golden | golden-extensions | demo | rust-setup")
     command = only(ARGS)
     if command == "calibrate"
         calibrate()
+    elseif command == "holdout"
+        holdout()
     elseif command == "golden"
         golden()
     elseif command == "golden-extensions"

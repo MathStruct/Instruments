@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-078**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-080**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -13,7 +13,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- [[t-076-room-response|T-076]] Differentiable stereo room reverb
+- [[t-078-room-in-the-products|T-078]] The room in the demos (best quality), the plugin (off by default) and the standalone app (compromise default) — part A now, B and C after T-017
+- [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
 - **T-017** Zero-latency partitioned convolution (needed for T-076 real-time room convolution and wanted for T-070's convolution soundboard, external measured responses and the pipe organ's room) — after T-003
 - **T-027** Web remote for the standalone app — after T-026
 - **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)

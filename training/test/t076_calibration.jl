@@ -92,6 +92,11 @@ include("../scripts/t076_room.jl")
     distances = map(pair -> Mic.reference_distance(mic_scene(pair, Mic.ImageSource[])), PLACEMENTS)
     @test 3. <= distances[4] <= 5.
     @test minimum(abs.(distances[4] .- distances[1:2])) >= 1.
+    final_pair = PLACEMENTS[5]
+    @test all(p -> all(0 .< p .< DIMENSIONS), final_pair)
+    @test distance(final_pair...) ≈ 0.36
+    @test minimum(distance(e, other) for e in final_pair for other in Iterators.flatten(PLACEMENTS[1:4])) >= 1.
+    @test minimum(abs.(distances[5] .- distances[1:4])) >= 0.5
     @test selection_key((passes = 39, c50 = 3.), (passes = 42, c50 = 2.)) <
           selection_key((passes = 43, c50 = 2.), (passes = 37, c50 = 2.))
     @test selection_key((passes = 39, c50 = 3.), (passes = 42, c50 = 2.)) <

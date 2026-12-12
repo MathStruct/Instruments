@@ -3,7 +3,7 @@ title: "T-076 — Differentiable stereo room reverb"
 ---
 # T-076 — Differentiable stereo room reverb
 
-**Status:** in progress · **Scope:** julia, rust, dsp · **Depends on:** T-074 (T-017 for real-time convolution)
+**Status:** done · **Scope:** julia, rust, dsp · **Depends on:** T-074 (T-017 for real-time convolution)
 
 **Read for that:** [[piano-11-radiation-and-room|Piano radiation and room]], [[treble-review|Treble review]].
 
@@ -200,6 +200,9 @@ B+C now chooses third-order images, regularised octave walls and a fixed 10 ms f
 | B (selection) | 15/16 | 17.280% | 13/16 | 2.594 dB | 15/16 | 1.722 dB | 43/48 |
 | C (selection) | 13/16 | 15.653% | 9/16 | 1.783 dB | 13/16 | 1.915 dB | 35/48 |
 | D (second look) | 15/16 | 11.563% | 11/16 | 2.762 dB | 14/16 | 1.661 dB | 40/48 |
+| E (final holdout) | 14/16 | 19.281% | 4/16 | 3.308 dB | 12/16 | 2.081 dB | 30/48 |
+
+E failed final acceptance with 30 of 48 limits met. The pair was declared before its sole scoring run at midpoint (7.7, 0.65, 2.15) m and heading 1.65 rad, and the saved fit, configuration and limits remained fixed after scoring. Its reference distance is 4.890 m. The per-band outcome is in `training/results/t076/scores_E.csv`.
 
 The full eight-way results and band/channel tables are in `training/results/t076/`. The demo uses the new selection. The streaming cost tables above describe their respective earlier fits.
 
@@ -210,3 +213,7 @@ T-076 remains in progress. D's second look misses 1 T60, 5 C50 and 2 decay-curve
 **Cost of the selected configuration** (third-order images, regularised octave walls, 10 ms fade; `t076_room.jl rust-setup` → `room_cost`, 48 kHz, block 128, 300 callbacks, Ryzen 7 7800X3D, idle machine): 113,251 late frames and 15,699 reflection FIR frames, 113,083 convolution taps, 67.9 µs per input sample, 8.881 ms peak callback (budget 2.667 ms). Without the reflection FIR: 67.2 µs, 8.740 ms. Real time needs [[backlog|T-017]].
 
 **Review of the extensions (GLM-5.3).** F1, 8 of 48 octave wall logits at the optimiser's step bound (unidentifiable): right, fixed by the broadband-centred ridge above, with a stationarity test. F2, three default-pin assertions compare a call with itself: right, kept as regression pins. F3, new files untracked: right, added at commit.
+
+## Conclusion (2026-12-12)
+
+Closed by the maintainer's decision after the fresh holdout E (declared before its only run, nothing changed after): **30 of 48** limits (T60 14/16, C50 4/16, curve 12/16). The model carries decay times and decay-curve shape to new positions; it does not carry the **early-to-late balance** (C50, errors up to 3.3 dB, worst near a wall) — the first 50 ms depend on the placement in more detail than 62 image paths with octave walls and one diffuse tail capture. For a real room the early part would be fitted per placement (or measured), with the late part shared. The model is usable as the room for listening renders and the products ([[t-078-room-in-the-products|T-078]]); an SSM late part is planned in [[t-079-ssm-reverb|T-079]]; real-time convolution is T-017.

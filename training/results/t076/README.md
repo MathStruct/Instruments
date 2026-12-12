@@ -49,3 +49,13 @@ through the reference's −50 dB point. C50 is anchored to each capsule's direct
 
 Reproduce with `julia --project=training training/scripts/t076_room.jl calibrate`.
 
+## Final holdout E
+
+E met **30 of 48** limits with the frozen A fit and the selected
+configuration **order3_octave_fixedfade**. See `scores_E.csv` for all
+bands and channels. The pair was declared before its first score and
+excluded from fitting and selection. Its reference distance is
+4.8901 m and its image horizon is 2.8858 s.
+
+Reproduce E alone from the saved parameters with
+`julia --project=training training/scripts/t076_room.jl holdout`.
