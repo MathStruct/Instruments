@@ -45,35 +45,51 @@ impl Pedal {
         }
     }
 
-    fn text(self) -> String {
+    pub(super) fn text(self) -> String {
         match self {
-            Self::Up => "Up".to_owned(),
-            Self::Down => "Down".to_owned(),
-            Self::Half(p) => format!("Half {p} %"),
+            Self::Up => texts::PEDAL_UP.text().to_owned(),
+            Self::Down => texts::PEDAL_DOWN.text().to_owned(),
+            Self::Half(p) => texts::PEDAL_HALF.fill(&[("percent", &p.to_string())]),
         }
     }
 }
 
-/// Whether a slot can show a partial travel (sustain and soft; T-010 D6).
-fn has_travel(name: &str) -> bool {
-    name != "Sostenuto"
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PedalKind {
+    Sustain,
+    Sostenuto,
+    Soft,
 }
 
-pub(super) fn pedal_slots(keys: &KeySnapshot) -> [(&'static str, Pedal); 3] {
+impl PedalKind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Sustain => texts::PEDAL_SUSTAIN.text(),
+            Self::Sostenuto => texts::PEDAL_SOSTENUTO.text(),
+            Self::Soft => texts::PEDAL_SOFT.text(),
+        }
+    }
+}
+
+pub(super) fn pedal_slots(keys: &KeySnapshot) -> [(PedalKind, Pedal); 3] {
     let p = keys.pedals;
     [
-        ("Sustain", Pedal::of_percent(p.sustain)),
+        (PedalKind::Sustain, Pedal::of_percent(p.sustain)),
         (
-            "Sostenuto",
+            PedalKind::Sostenuto,
             if p.sostenuto { Pedal::Down } else { Pedal::Up },
         ),
-        ("Soft", Pedal::of_percent(p.soft)),
+        (PedalKind::Soft, Pedal::of_percent(p.soft)),
     ]
 }
 
 fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
     ui.horizontal(|ui| {
-        for (name, state) in pedal_slots(keys) {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        for (index, (kind, state)) in pedal_slots(keys).into_iter().enumerate() {
+            if index != 0 {
+                ui.add_space(8.0);
+            }
             let (response, painter) = ui.allocate_painter(vec2(12.0, 14.0), Sense::hover());
             let mark = Rect::from_center_size(response.rect.center(), vec2(12.0, 11.0));
             let stroke = Stroke::new(1.0, palette.ink);
@@ -89,11 +105,11 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
                 painter.rect_filled(filled, 0, palette.ink);
             }
             painter.rect_stroke(mark, 0, stroke, StrokeKind::Inside);
-            ui.label(name);
+            ui.label(kind.label());
             // The state word sits in a box as wide as the widest word this pedal can show, so
             // a change of state does not move the slots after it.
             let font = FontId::proportional(12.0);
-            let width = slot_words(has_travel(name))
+            let width = slot_words(kind != PedalKind::Sostenuto)
                 .map(|word| {
                     ui.painter()
                         .layout_no_wrap(word, font.clone(), palette.secondary)
@@ -113,7 +129,6 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
                     );
                 },
             );
-            ui.add_space(8.0);
         }
     });
 }
@@ -124,7 +139,7 @@ fn slot_words(travel: bool) -> impl Iterator<Item = String> {
     let halves = (0..10)
         .filter(move |_| travel)
         .map(|d| Pedal::Half(d * 11).text());
-    ["Up".to_owned(), "Down".to_owned()]
+    [Pedal::Up.text(), Pedal::Down.text()]
         .into_iter()
         .chain(halves)
 }
@@ -137,12 +152,16 @@ fn show_legend(ui: &mut Ui, palette: Palette, selection: bool) {
         1,
         color,
     );
-    ui.label(RichText::new("Held").size(12.0).color(color));
+    ui.label(RichText::new(texts::HELD.text()).size(12.0).color(color));
     ui.add_space(6.0);
 
     let (icon, painter) = ui.allocate_painter(vec2(9.0, 12.0), Sense::hover());
     painter.circle_filled(icon.rect.center(), 2.5, color);
-    ui.label(RichText::new("Sounding").size(12.0).color(color));
+    ui.label(
+        RichText::new(texts::SOUNDING.text())
+            .size(12.0)
+            .color(color),
+    );
     ui.add_space(6.0);
 
     let (icon, painter) = ui.allocate_painter(vec2(9.0, 12.0), Sense::hover());
@@ -151,7 +170,11 @@ fn show_legend(ui: &mut Ui, palette: Palette, selection: bool) {
         0,
         color,
     );
-    ui.label(RichText::new("Undamped").size(12.0).color(color));
+    ui.label(
+        RichText::new(texts::UNDAMPED.text())
+            .size(12.0)
+            .color(color),
+    );
     if selection {
         ui.add_space(6.0);
         let (icon, painter) = ui.allocate_painter(vec2(9.0, 12.0), Sense::hover());
@@ -161,7 +184,11 @@ fn show_legend(ui: &mut Ui, palette: Palette, selection: bool) {
             Stroke::new(1.5, color),
             StrokeKind::Inside,
         );
-        ui.label(RichText::new("Selected").size(12.0).color(color));
+        ui.label(
+            RichText::new(texts::SELECTED.text())
+                .size(12.0)
+                .color(color),
+        );
     }
 }
 
@@ -487,78 +514,84 @@ impl Dock {
                 });
             describe_scrollbars(ui, &area);
         });
-        ui.horizontal(|ui| {
-            if !narrow {
-                show_legend(ui, palette, tab == Tab::Edit);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if tab == Tab::Edit {
-                    let audition = describe(
-                        pill(
-                            ui,
-                            texts::AUDITION.short(),
-                            self.player.holds_audition(),
-                            palette,
-                        ),
-                        &texts::AUDITION,
-                    );
-                    let held = focused
-                        && (audition.is_pointer_button_down_on()
-                            || audition.has_focus()
-                                && ui.input(|input| {
-                                    input.key_down(egui::Key::Space)
-                                        || input.key_down(egui::Key::Enter)
-                                }));
-                    self.player.hold(
-                        Source::Audition,
-                        held.then_some(self.selected()),
-                        FIXED_VELOCITY,
-                    );
-                } else {
-                    self.player.hold(Source::Audition, None, FIXED_VELOCITY);
+        // A wide pedal row can expand the panel's max rect. Anchor these controls to the
+        // viewport width so their right edge stays inside the dock.
+        ui.allocate_ui_with_layout(
+            vec2(view_width, ui.spacing().interact_size.y),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                if !narrow {
+                    show_legend(ui, palette, tab == Tab::Edit);
                 }
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.picker)
-                        .id_salt("note_picker")
-                        .desired_width(44.0)
-                        .hint_text("C4"),
-                );
-                let field = describe(
-                    field,
-                    if self.picker_invalid {
-                        &texts::INVALID_NOTE
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if tab == Tab::Edit {
+                        let audition = describe(
+                            pill(
+                                ui,
+                                texts::AUDITION.short(),
+                                self.player.holds_audition(),
+                                palette,
+                            ),
+                            &texts::AUDITION,
+                        );
+                        let held = focused
+                            && (audition.is_pointer_button_down_on()
+                                || audition.has_focus()
+                                    && ui.input(|input| {
+                                        input.key_down(egui::Key::Space)
+                                            || input.key_down(egui::Key::Enter)
+                                    }));
+                        self.player.hold(
+                            Source::Audition,
+                            held.then_some(self.selected()),
+                            FIXED_VELOCITY,
+                        );
                     } else {
-                        &texts::NOTE_PICKER
-                    },
-                );
-                if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                    match parse_note(&self.picker) {
-                        Some(note) => {
-                            self.select(note);
-                            self.follow = true;
-                            if tab == Tab::Play {
-                                self.player.strike(note, now);
-                                ui.ctx().request_repaint_after(PICKER_HOLD);
+                        self.player.hold(Source::Audition, None, FIXED_VELOCITY);
+                    }
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut self.picker)
+                            .id_salt("note_picker")
+                            .desired_width(44.0)
+                            .hint_text("C4"),
+                    );
+                    let field = describe(
+                        field,
+                        if self.picker_invalid {
+                            &texts::INVALID_NOTE
+                        } else {
+                            &texts::NOTE_PICKER
+                        },
+                    );
+                    if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                        match parse_note(&self.picker) {
+                            Some(note) => {
+                                self.select(note);
+                                self.follow = true;
+                                if tab == Tab::Play {
+                                    self.player.strike(note, now);
+                                    ui.ctx().request_repaint_after(PICKER_HOLD);
+                                }
                             }
+                            None => self.picker_invalid = true,
                         }
-                        None => self.picker_invalid = true,
                     }
-                }
-                let label = if self.picker_invalid {
-                    texts::INVALID_NOTE.short()
-                } else {
-                    texts::NOTE_PICKER.short()
-                };
-                ui.label(RichText::new(label).size(12.0).color(palette.secondary));
-                ui.add_space(6.0);
-                for zoom in Zoom::ALL.into_iter().rev() {
-                    if small_pill(ui, zoom.text(), self.zoom == zoom, palette).clicked() {
-                        self.set_zoom(zoom);
+                    let label = if self.picker_invalid {
+                        texts::INVALID_NOTE.short()
+                    } else {
+                        texts::NOTE_PICKER.short()
+                    };
+                    ui.label(RichText::new(label).size(12.0).color(palette.secondary));
+                    ui.add_space(6.0);
+                    for zoom in Zoom::ALL.into_iter().rev() {
+                        if small_pill(ui, zoom.text(), self.zoom == zoom, palette).clicked() {
+                            self.set_zoom(zoom);
+                        }
                     }
-                }
-            });
-        });
+                });
+            },
+        );
     }
 }
 

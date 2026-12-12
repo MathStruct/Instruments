@@ -3,8 +3,7 @@
 //!
 //! All file I/O, parsing and validation happens here, on the GUI thread (D4): a loaded preset
 //! is queued as a `PendingImport` for `InstrumentMainThread::on_main_thread`, never applied directly,
-//! and the applied report comes back through `import_feedback` (D5). All text stays within
-//! Latin-1, which the editor's fonts cover.
+//! and the applied report comes back through `import_feedback` (D5).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -12,12 +11,17 @@ use std::sync::Mutex;
 use crate::texts;
 use egui::{RichText, Ui};
 use instruments_gui::texts::describe_scrollbars;
-use instruments_gui::{UiText, describe, describe_template, texts::describe_template_fields};
-use instruments_params::{PresetMetadata, Snapshot};
+use instruments_gui::{
+    UiString, UiText, describe, describe_template, texts::describe_template_fields,
+};
+use instruments_params::{PresetError, PresetMetadata, Snapshot, TuningFiles};
 
 use crate::{ImportFeedback, PendingImport, PresetOrigin};
 use instruments_gui::{EditorHost, eyebrow, finish_gestures, palette::Palette, size::WidthClass};
-use instruments_instrument::{Instrument, presets};
+use instruments_instrument::{
+    Instrument,
+    presets::{self, ApplyReport, PresetFileError},
+};
 
 /// The width of a file path or metadata text field: fits a 480-point window and a column of
 /// the 720-point two-column layout.
@@ -63,10 +67,102 @@ pub(super) struct PresetsPanel<I> {
     /// names the target it was asked for; any other resolved target clears it.
     overwrite: Option<PathBuf>,
     /// The inline feedback: the last import's error or confirmation, plus its warnings.
-    notice: Option<String>,
-    notice_warnings: Vec<String>,
+    notice: Option<Notice>,
     /// The `seq` of the import feedback already shown.
     feedback_seq: Option<u64>,
+}
+
+enum Notice {
+    Loading(String),
+    Saved(PathBuf),
+    Loaded(String, ApplyReport),
+    MissingName,
+    MissingImportPath(&'static str),
+    LoadError(PresetFileError),
+    SaveError(PresetFileError),
+}
+
+impl Notice {
+    fn text(&self) -> String {
+        match self {
+            Self::Loading(name) => texts::LOADING.fill(&[("name", &latin1(name))]),
+            Self::Saved(path) => texts::SAVED.fill(&[("path", &latin1(&path.to_string_lossy()))]),
+            Self::Loaded(name, _) => texts::LOADED.fill(&[("name", &latin1(name))]),
+            Self::MissingName => texts::PRESET_NAME_REQUIRED.text().into(),
+            Self::MissingImportPath(extension) => {
+                texts::IMPORT_PATH_REQUIRED.fill(&[("extension", extension)])
+            }
+            Self::LoadError(error) => {
+                label_bounded(file_error(error, texts::PRESET_LOAD_ERROR), ERROR_MAX_CHARS)
+            }
+            Self::SaveError(error) => {
+                label_bounded(file_error(error, texts::PRESET_SAVE_ERROR), ERROR_MAX_CHARS)
+            }
+        }
+    }
+}
+
+pub(super) fn file_error(error: &PresetFileError, frame: UiString) -> String {
+    use PresetFileError::*;
+    let text = match error {
+        EmptyPath => texts::PATH_REQUIRED,
+        TrailingSeparator => texts::PATH_SEPARATOR,
+        NoHomeDirectory => texts::NO_HOME,
+        AbsolutePathRequired => texts::ABSOLUTE_PATH,
+        NotRegularPreset => texts::SELECT_REGULAR_FILE,
+        MissingTargetName => texts::TARGET_NO_NAME,
+        NotRegularTarget => texts::TARGET_NOT_FILE,
+        UnknownFactoryKey => texts::UNKNOWN_FACTORY,
+        Preset(PresetError::TooLarge(name)) => {
+            return texts::PRESET_TOO_LARGE.fill(&[
+                ("name", name),
+                ("size", &(Snapshot::MAX_PRESET_BYTES / 1024).to_string()),
+            ]);
+        }
+        Preset(PresetError::TuningTooLarge) => {
+            return texts::PRESET_TUNING_TOO_LARGE.fill(&[
+                ("size", &(TuningFiles::MAX_FILE_BYTES / 1024).to_string()),
+                ("name_size", &TuningFiles::MAX_NAME_BYTES.to_string()),
+            ]);
+        }
+        Preset(PresetError::UnsupportedFormat(name)) => {
+            return texts::UNSUPPORTED_PRESET.fill(&[("name", name)]);
+        }
+        Preset(PresetError::WrongFormat {
+            name,
+            expected,
+            actual,
+        }) => {
+            return texts::WRONG_PRESET_FORMAT.fill(&[
+                ("name", name),
+                ("expected", &latin1(&format!("{expected:?}"))),
+                ("actual", &latin1(&format!("{actual:?}"))),
+            ]);
+        }
+        Io(_) | Preset(PresetError::Decode(_) | PresetError::Encode(_)) | Validation(_) => {
+            return frame.fill(&[("error", &latin1(&error.to_string()))]);
+        }
+    };
+    text.text().into()
+}
+
+fn report_warnings(report: &ApplyReport) -> impl Iterator<Item = String> {
+    let mismatch = report.model_mismatch.as_ref().map(|(saved, current)| {
+        texts::MODEL_MISMATCH.fill(&[
+            ("saved_name", &latin1(&saved.name)),
+            ("saved_version", &latin1(&saved.version)),
+            ("current_name", &latin1(&current.name)),
+            ("current_version", &latin1(&current.version)),
+        ])
+    });
+    let dropped = [
+        (report.dropped_note_edits, texts::DROPPED_NOTES),
+        (report.dropped_string_edits, texts::DROPPED_STRINGS),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, template)| template.fill(&[("count", &count.to_string())]));
+    mismatch.into_iter().chain(dropped)
 }
 
 impl<I: Instrument> PresetsPanel<I> {
@@ -90,7 +186,6 @@ impl<I: Instrument> PresetsPanel<I> {
             export_path_edited: false,
             overwrite: None,
             notice: None,
-            notice_warnings: Vec::new(),
             feedback_seq: feedback.lock().unwrap().as_ref().map(|f| f.seq),
         }
     }
@@ -146,22 +241,21 @@ impl<I: Instrument> PresetsPanel<I> {
     }
 
     /// The inline feedback line: an error or confirmation, then the compatibility warnings.
-    fn notice_line(&mut self, ui: &mut Ui, palette: Palette) {
-        let notice = self.notice.clone();
-        if let Some(notice) = notice {
-            ui.label(RichText::new(notice).size(12.0).color(palette.ink));
-        }
-        for warning in &self.notice_warnings {
-            ui.label(RichText::new(warning).size(12.0).color(palette.secondary));
-        }
-        if self.notice.is_some() || !self.notice_warnings.is_empty() {
+    fn notice_line(&self, ui: &mut Ui, palette: Palette) {
+        if let Some(notice) = &self.notice {
+            ui.label(RichText::new(notice.text()).size(12.0).color(palette.ink));
+            if let Notice::Loaded(_, report) = notice {
+                for warning in report_warnings(report) {
+                    ui.label(RichText::new(warning).size(12.0).color(palette.secondary));
+                }
+            }
             ui.separator();
         }
     }
 
     /// The built-in presets, read-only; a click queues the load.
     fn factory_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
-        ui.label(eyebrow("Factory presets", frame.palette));
+        ui.label(eyebrow(texts::FACTORY_HEADING.text(), frame.palette));
         let mut clicked = None;
         for preset in &self.factory {
             let button = ui.button(label_text(&preset.name));
@@ -184,7 +278,7 @@ impl<I: Instrument> PresetsPanel<I> {
                     metadata.name,
                     Some(PresetOrigin::Factory(key)),
                 ),
-                Err(error) => self.show_error(&error.to_string()),
+                Err(error) => self.notice = Some(Notice::LoadError(PresetFileError::Preset(error))),
             }
         }
     }
@@ -193,30 +287,29 @@ impl<I: Instrument> PresetsPanel<I> {
     /// that names the directory when it holds none, and what could not be read or parsed.
     fn user_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
         ui.horizontal(|ui| {
-            ui.label(eyebrow("User presets", frame.palette));
+            ui.label(eyebrow(texts::USER_HEADING.text(), frame.palette));
             if describe(ui.button(texts::RESCAN.short()), &texts::RESCAN).clicked() {
                 self.rescan();
             }
         });
-        if let Some(error) = self.user.error.clone() {
+        if let Some(error) = &self.user.error {
             ui.label(
-                RichText::new(latin1(&format!("Could not list the presets: {error}")))
+                RichText::new(texts::PRESET_LIST_ERROR.fill(&[("error", &latin1(error))]))
                     .size(12.0)
                     .color(frame.palette.ink),
             );
         }
         if self.user.skipped > 0 {
-            let files = if self.user.skipped == 1 {
-                "file"
+            let template = if self.user.skipped == 1 {
+                texts::SKIPPED_ONE
             } else {
-                "files"
+                texts::SKIPPED_MANY
             };
             ui.label(
-                RichText::new(latin1(&format!(
-                    "{} invalid .{} {files} skipped",
-                    self.user.skipped,
-                    I::INFO.preset_extension
-                )))
+                RichText::new(template.fill(&[
+                    ("count", &self.user.skipped.to_string()),
+                    ("extension", I::INFO.preset_extension),
+                ]))
                 .size(12.0)
                 .color(frame.palette.secondary),
             );
@@ -224,12 +317,11 @@ impl<I: Instrument> PresetsPanel<I> {
         if self.user.entries.is_empty() && self.user.error.is_none() {
             ui.label(
                 RichText::new(match &self.directory {
-                    Some(directory) => latin1(&format!(
-                        "No .{} presets in {} yet",
-                        I::INFO.preset_extension,
-                        directory.display()
-                    )),
-                    None => "No user data directory for presets".to_owned(),
+                    Some(directory) => texts::NO_PRESETS.fill(&[
+                        ("extension", I::INFO.preset_extension),
+                        ("path", &latin1(&directory.to_string_lossy())),
+                    ]),
+                    None => texts::NO_PRESET_DIRECTORY.text().into(),
                 })
                 .size(12.0)
                 .color(frame.palette.secondary),
@@ -265,14 +357,14 @@ impl<I: Instrument> PresetsPanel<I> {
                     metadata.name,
                     Some(PresetOrigin::File(path)),
                 ),
-                Err(error) => self.show_error(&error),
+                Err(error) => self.notice = Some(Notice::LoadError(error)),
             }
         }
     }
 
     /// Import from an arbitrary preset path.
     fn import_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
-        ui.label(eyebrow("Import from file", frame.palette));
+        ui.label(eyebrow(texts::IMPORT_HEADING.text(), frame.palette));
         ui.horizontal(|ui| {
             let path = ui.add(
                 egui::TextEdit::singleline(&mut self.import_path)
@@ -288,7 +380,7 @@ impl<I: Instrument> PresetsPanel<I> {
 
     /// Metadata, export path and the *Export* button, with the overwrite confirmation.
     fn export_section(&mut self, ui: &mut Ui, frame: &Frame<'_, I>) {
-        ui.label(eyebrow("Export to file", frame.palette));
+        ui.label(eyebrow(texts::EXPORT_HEADING.text(), frame.palette));
         field_row(ui, &texts::EXPORT_NAME, &mut self.export_name);
         field_row(ui, &texts::EXPORT_CREATOR, &mut self.export_creator);
         field_row(ui, &texts::EXPORT_DESCRIPTION, &mut self.export_description);
@@ -316,7 +408,7 @@ impl<I: Instrument> PresetsPanel<I> {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            ui.label(latin1(&format!("File {name} exists. Overwrite?")));
+            ui.label(texts::OVERWRITE_QUESTION.fill(&[("name", &latin1(&name))]));
             ui.horizontal(|ui| {
                 if describe(ui.button(texts::OVERWRITE.short()), &texts::OVERWRITE).clicked() {
                     self.overwrite = None;
@@ -339,16 +431,13 @@ impl<I: Instrument> PresetsPanel<I> {
     fn import_from_file(&mut self, frame: &Frame<'_, I>) {
         self.overwrite = None;
         if self.import_path.trim().is_empty() {
-            self.show_error(&format!(
-                "Enter the path of a .{} file.",
-                I::INFO.preset_extension
-            ));
+            self.notice = Some(Notice::MissingImportPath(I::INFO.preset_extension));
             return;
         }
         let path = match presets::resolve_user_path(&self.import_path, self.directory.as_deref()) {
             Ok(path) => path,
             Err(error) => {
-                self.show_error(&error);
+                self.notice = Some(Notice::LoadError(error));
                 return;
             }
         };
@@ -369,7 +458,7 @@ impl<I: Instrument> PresetsPanel<I> {
                 metadata.name,
                 Some(PresetOrigin::File(loaded_path)),
             ),
-            Err(error) => self.show_error(&error),
+            Err(error) => self.notice = Some(Notice::LoadError(error)),
         }
     }
 
@@ -384,7 +473,7 @@ impl<I: Instrument> PresetsPanel<I> {
     ) {
         self.overwrite = None;
         if let Err(error) = I::validate_preset(&snapshot) {
-            self.show_error(&error);
+            self.notice = Some(Notice::LoadError(PresetFileError::Validation(error)));
             return;
         }
         finish_gestures(frame.instrument.store().cells(), frame.host);
@@ -394,14 +483,13 @@ impl<I: Instrument> PresetsPanel<I> {
             origin,
         });
         frame.host.request_callback();
-        self.notice = Some(latin1(&format!("Loading {label}...")));
-        self.notice_warnings.clear();
+        self.notice = Some(Notice::Loading(label));
     }
 
     /// The resolved export target of the current fields: the *File* path (or the one derived
     /// from the name), with `~` expanded, relative paths inside the user presets directory,
     /// and the instrument’s preset extension added when missing.
-    fn export_target(&self) -> Result<PathBuf, String> {
+    fn export_target(&self) -> Result<PathBuf, PresetFileError> {
         let raw = if self.export_path.trim().is_empty() {
             self.auto_path()
         } else {
@@ -414,23 +502,23 @@ impl<I: Instrument> PresetsPanel<I> {
     /// The normalized export target, asking before an existing file is overwritten (D6).
     fn start_export(&mut self, frame: &Frame<'_, I>) {
         if self.export_name.trim().is_empty() {
-            self.show_error("Enter a preset name.");
+            self.notice = Some(Notice::MissingName);
             return;
         }
         let target = match self.export_target() {
             Ok(target) => target,
             Err(error) => {
-                self.show_error(&error);
+                self.notice = Some(Notice::SaveError(error));
                 return;
             }
         };
         match std::fs::symlink_metadata(&target) {
             Ok(meta) if meta.file_type().is_file() => self.overwrite = Some(target),
-            Ok(_) => self.show_error("Target is not a regular file."),
+            Ok(_) => self.notice = Some(Notice::SaveError(PresetFileError::NotRegularTarget)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 self.write(frame, &target);
             }
-            Err(error) => self.show_error(&error.to_string()),
+            Err(error) => self.notice = Some(Notice::SaveError(error.into())),
         }
     }
 
@@ -444,11 +532,10 @@ impl<I: Instrument> PresetsPanel<I> {
         };
         match presets::write_preset_file::<I>(target, &snapshot, &metadata) {
             Ok(()) => {
-                self.notice = Some(latin1(&format!("Saved to {}", target.display())));
-                self.notice_warnings.clear();
+                self.notice = Some(Notice::Saved(target.to_owned()));
                 self.rescan();
             }
-            Err(error) => self.show_error(&error),
+            Err(error) => self.notice = Some(Notice::SaveError(error)),
         }
     }
 
@@ -470,11 +557,6 @@ impl<I: Instrument> PresetsPanel<I> {
             .unwrap_or_default();
     }
 
-    fn show_error(&mut self, error: &str) {
-        self.notice = Some(label_bounded(latin1(error), ERROR_MAX_CHARS));
-        self.notice_warnings.clear();
-    }
-
     /// Shows the newest applied import's report: a confirmation with its compatibility
     /// warnings, or the error (D5). The panel keeps it until the next import reports.
     fn poll_feedback(&mut self, feedback: &Mutex<Option<ImportFeedback>>) {
@@ -483,13 +565,10 @@ impl<I: Instrument> PresetsPanel<I> {
             && self.feedback_seq != Some(feedback.seq)
         {
             self.feedback_seq = Some(feedback.seq);
-            match &feedback.result {
-                Ok(report) => {
-                    self.notice = Some(latin1(&format!("Loaded {}.", feedback.label)));
-                    self.notice_warnings = report.warnings();
-                }
-                Err(error) => self.show_error(error),
-            }
+            self.notice = Some(match &feedback.result {
+                Ok(report) => Notice::Loaded(feedback.label.clone(), report.clone()),
+                Err(error) => Notice::LoadError(PresetFileError::Validation(error.clone())),
+            });
         }
     }
 }

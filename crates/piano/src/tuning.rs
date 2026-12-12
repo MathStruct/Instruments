@@ -151,8 +151,14 @@ pub fn list(directory: &Path) -> (Vec<String>, Vec<String>) {
     (scl, kbm)
 }
 
+#[derive(Debug)]
+pub enum ReadError {
+    Io(std::io::Error),
+    TooLarge,
+}
+
 /// Reads one tuning file, refusing anything over the Scala size limit.
-pub fn read(directory: &Path, name: &str) -> Result<String, String> {
+pub fn read(directory: &Path, name: &str) -> Result<String, ReadError> {
     use std::io::Read as _;
     let mut text = String::new();
     std::fs::File::open(directory.join(name))
@@ -160,9 +166,9 @@ pub fn read(directory: &Path, name: &str) -> Result<String, String> {
             file.take(TuningFiles::MAX_FILE_BYTES as u64 + 1)
                 .read_to_string(&mut text)
         })
-        .map_err(|e| format!("{name}: {e}"))?;
+        .map_err(ReadError::Io)?;
     if text.len() > TuningFiles::MAX_FILE_BYTES {
-        return Err(format!("{name}: larger than 16 KiB"));
+        return Err(ReadError::TooLarge);
     }
     Ok(text)
 }

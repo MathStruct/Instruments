@@ -663,7 +663,11 @@ fn applied_import_feedback_renders_confirmation_and_warnings() {
         label: "Broken".into(),
         result: Err("Invalid Scala tuning".into()),
     });
-    assert!(drawn(&mut h).iter().any(|t| t == "Invalid Scala tuning"));
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|t| t == "Could not load preset: Invalid Scala tuning")
+    );
 }
 
 /// Spec 003: every warning of an import report and every text the Presets view draws stays
@@ -1066,6 +1070,7 @@ fn the_second_instruments_play_tab_draws_in_the_shell() {
 
 #[test]
 fn editor_controls_are_described_across_views_and_overlays() {
+    check_value_text(Language::English);
     check_control_descriptions();
 }
 
@@ -1086,6 +1091,7 @@ fn check_localised_control_descriptions(language: Language) {
     if std::env::var(CHILD).as_deref() == Ok(language.tag()) {
         i18n::set_language(language);
         check_header_fits(language);
+        check_value_text(language);
         check_control_descriptions();
         return;
     }
@@ -1129,15 +1135,17 @@ fn check_control_descriptions() {
     click_label(&mut h, label("ui.piano.zoom_four.short", "4 oct"));
     click_label(&mut h, label("ui.piano.zoom_two.short", "2 oct"));
     click_label(&mut h, label("ui.piano.zoom_all.short", "88"));
-    type_into(&mut h, "440.00 Hz", "440", egui::Key::Enter);
+    let a4 = &params::DESCRIPTIONS[params::A4];
+    let a4_value = instruments_gui::texts::format_value("param", a4, 440.0);
+    type_into(&mut h, &a4_value, "440", egui::Key::Enter);
     click_label(&mut h, "C");
     // Root has twelve options, so its popup also exercises the nested scrollbar.
     h.frame(vec![]);
     h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
 
     click_label(&mut h, label("ui.plugin.edit.short", "Edit"));
-    click_label(&mut h, "Ultra");
-    click_label(&mut h, "Custom");
+    click_label(&mut h, label("param.quality.value.0", "Ultra"));
+    click_label(&mut h, label("param.quality.value.4", "Custom"));
     assert_eq!(
         h.editor.instrument.store().cells()[params::QUALITY_LEVEL].value(),
         4.0
@@ -1198,7 +1206,7 @@ fn check_control_descriptions() {
     assert!(
         drawn(&mut h)
             .iter()
-            .any(|text| text == "File my-piano.inpiano exists. Overwrite?")
+            .any(|text| *text == texts::OVERWRITE_QUESTION.fill(&[("name", "my-piano.inpiano")]))
     );
     click_label(&mut h, label("ui.plugin.cancel.short", "Cancel"));
 }
@@ -1207,7 +1215,7 @@ fn check_control_descriptions() {
 fn editor_catalogues_have_unique_keys_and_valid_text() {
     use std::collections::BTreeMap;
 
-    let placeholders = [
+    let description_fields = [
         ("ui.piano.string_pick.description", "{name}"),
         ("ui.piano.note_row.description", "{name}"),
         ("ui.piano.scale_file.description", "{name}"),
@@ -1224,43 +1232,56 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
         .chain(texts::text_pairs())
     {
         assert!(catalogue.insert(key.clone(), text).is_none(), "{key}");
-        let mut parts = key.split('.');
-        let mut slug = parts.next().unwrap();
-        if slug == "ui" {
-            assert!(matches!(parts.next(), Some("gui" | "piano" | "plugin")));
-        } else {
-            assert!(matches!(slug, "param" | "note" | "string"));
-        }
-        slug = parts.next().unwrap();
+        let parts: Vec<_> = key.split('.').collect();
         assert!(
-            !slug.is_empty()
-                && slug
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'),
+            parts.iter().all(|slug| !slug.is_empty()
+                && slug.bytes().all(|byte| byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || byte == b'_')),
             "{key}"
         );
         assert!(!text.trim().is_empty(), "{key}");
-        // The editor's default egui fonts cover Latin-1, not symbols such as ♯ or − (T-018).
+        assert!(placeholders(text).is_some(), "{key}: {text}");
+        let field = match parts.as_slice() {
+            [
+                "ui",
+                "gui" | "piano" | "plugin",
+                _,
+                field @ ("short" | "description"),
+            ]
+            | [
+                "param" | "note" | "string",
+                _,
+                field @ ("short" | "description"),
+            ] => *field,
+            ["ui", "piano" | "plugin", ..] | ["unit", _] => continue,
+            ["param" | "note" | "string", _, "value", index] => {
+                assert!(index.parse::<usize>().is_ok(), "{key}");
+                continue;
+            }
+            _ => panic!("invalid catalogue key {key}"),
+        };
+        // The original control labels and descriptions use Latin-1.
         assert!(
             text.chars().all(|c| u32::from(c) <= 0xFF),
-            "{key}: {text:?} has a character outside Latin-1"
+            "{key}: {text:?}"
         );
-        match parts.next() {
-            Some("short") => assert!(text.chars().count() <= 18, "{key}: {text}"),
-            Some("description") => {
+        match field {
+            "short" => assert!(text.chars().count() <= 18, "{key}: {text}"),
+            "description" => {
                 assert!(text.ends_with('.'), "{key}: {text}");
                 let mut remainder = text.to_owned();
-                for (_, placeholder) in placeholders.iter().filter(|(entry, _)| *entry == key) {
+                for (_, placeholder) in description_fields.iter().filter(|(entry, _)| *entry == key)
+                {
                     assert_eq!(remainder.matches(placeholder).count(), 1, "{key}");
                     remainder = remainder.replace(placeholder, "");
                 }
                 assert!(!remainder.contains(['{', '}']), "{key}: {remainder}");
             }
-            _ => panic!("missing text type in {key}"),
+            _ => unreachable!(),
         }
-        assert!(parts.next().is_none(), "{key}");
     }
-    for (key, _) in placeholders {
+    for (key, _) in description_fields {
         assert!(catalogue.contains_key(key), "{key}");
     }
 
@@ -1280,22 +1301,28 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
     configure(&ctx);
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         for (key, english) in &catalogue {
-            if !key.ends_with(".short") {
+            let value = key.contains(".value.");
+            let max_width = if key.ends_with(".short") {
+                106.0
+            } else if value {
+                instruments_gui::texts::VALUE_LABEL_WIDTH
+            } else {
                 continue;
-            }
+            };
             for language in Language::ALL {
                 let label = i18n::lookup(language, key, english);
+                let font = if value {
+                    egui::TextStyle::Button.resolve(ui.style())
+                } else {
+                    egui::TextStyle::Body.resolve(ui.style())
+                };
                 let width = ui
                     .painter()
-                    .layout_no_wrap(
-                        label.to_owned(),
-                        egui::TextStyle::Body.resolve(ui.style()),
-                        egui::Color32::WHITE,
-                    )
+                    .layout_no_wrap(label.to_owned(), font, egui::Color32::WHITE)
                     .size()
                     .x;
                 assert!(
-                    width <= 106.0,
+                    width <= max_width,
                     "{} {key}: {label:?} is {width} points wide",
                     language.tag()
                 );
@@ -1365,5 +1392,64 @@ fn catalogue_checker_rejects_missing_extra_and_mismatched_text() {
                 .unwrap_err()
                 .starts_with("invalid placeholders")
         );
+    }
+}
+
+fn check_value_text(language: Language) {
+    use instruments_gui::texts::{format_value, parse_value, unit_key};
+    use instruments_piano::params::{
+        DESCRIPTIONS, NOTE_FIELD_DESCRIPTIONS, STRING_FIELD_DESCRIPTIONS,
+    };
+
+    assert_eq!(unit_key("x"), unit_key("×"));
+    for (namespace, table) in [
+        ("param", &DESCRIPTIONS[..]),
+        ("note", &NOTE_FIELD_DESCRIPTIONS[..]),
+        ("string", &STRING_FIELD_DESCRIPTIONS[..]),
+    ] {
+        for desc in table {
+            let catalogue = i18n::catalogue(language);
+            let unit = if desc.unit.is_empty() {
+                ""
+            } else {
+                let key = unit_key(desc.unit).expect(desc.unit);
+                catalogue.map_or(desc.unit, |entries| entries.get(key).expect(key))
+            };
+            if desc.labels.is_empty() {
+                for value in [desc.default, desc.min - 1.0, desc.max + 1.0] {
+                    let value = f64::from(value);
+                    let mut english = String::new();
+                    desc.format(value, &mut english).unwrap();
+                    let localized = format_value(namespace, desc, value);
+                    let number = english.strip_suffix(desc.unit).unwrap();
+                    assert_eq!(localized, format!("{number}{unit}"), "{}", desc.key);
+                    let expected = desc.parse(&english);
+                    assert!(expected.is_some());
+                    assert_eq!(
+                        parse_value(namespace, desc, &english),
+                        expected,
+                        "{english}"
+                    );
+                    assert_eq!(
+                        parse_value(namespace, desc, &localized),
+                        expected,
+                        "{localized}"
+                    );
+                }
+            }
+            for (index, english) in desc.labels.iter().enumerate() {
+                let key = format!("{namespace}.{}.value.{index}", desc.key);
+                let value = index as f64;
+                let expected = catalogue.map_or(*english, |entries| entries.get(&key).expect(&key));
+                let localized = format_value(namespace, desc, value);
+                assert_eq!(localized, expected, "{key}");
+                assert_eq!(parse_value(namespace, desc, english), Some(value), "{key}");
+                assert_eq!(
+                    parse_value(namespace, desc, &localized),
+                    Some(value),
+                    "{key}"
+                );
+            }
+        }
     }
 }

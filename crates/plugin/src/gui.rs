@@ -233,7 +233,7 @@ struct EditorApp<I> {
     tab: Tab,
     details_open: bool,
     language: Option<Arc<Mutex<language::Settings>>>,
-    language_error: Option<std::io::Error>,
+    language_error: Option<language::SaveError>,
     /// The Presets overlay (T-030 D3), opened from the header beside *Details*.
     presets_open: bool,
     wordmark: Option<Wordmark>,
@@ -539,7 +539,7 @@ impl<I: Editor> EditorApp<I> {
             .show(ui, |ui| {
                 language::chooser(ui, self.language.as_deref(), &mut self.language_error);
                 ui.separator();
-                ui.label(eyebrow("Model", palette));
+                ui.label(eyebrow(texts::MODEL.text(), palette));
                 ui.label(self.editor.details());
                 ui.separator();
                 for (credit, licence) in CREDITS {

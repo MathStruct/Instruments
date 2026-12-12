@@ -23,6 +23,103 @@ impl UiText {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct UiString {
+    pub namespace: &'static str,
+    pub key: &'static str,
+    pub english: &'static str,
+}
+
+impl UiString {
+    pub fn text(&self) -> &'static str {
+        crate::i18n::lookup_key(self.namespace, self.key, self.english)
+    }
+
+    pub fn fill(&self, fields: &[(&str, &str)]) -> String {
+        fill_template(self.text(), fields)
+    }
+}
+
+/// Declare standalone strings and their catalogue entries.
+#[macro_export]
+macro_rules! ui_strings {
+    ($namespace:literal; $($entry:ident, $key:literal, $english:literal;)*) => {
+        $(
+            pub const $entry: $crate::UiString = $crate::UiString {
+                namespace: concat!("ui.", $namespace),
+                key: $key,
+                english: $english,
+            };
+        )*
+
+        pub const STRINGS: &[$crate::UiString] = &[$($entry),*];
+
+        pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
+            STRINGS.iter().map(|text| (format!("{}.{}", text.namespace, text.key), text.english))
+        }
+    };
+}
+
+const UNITS: [(&str, &str); 6] = [
+    ("unit.percent", "%"),
+    ("unit.hz", "Hz"),
+    ("unit.cents", "cents"),
+    ("unit.db", "dB"),
+    ("unit.db_per_oct", "dB/oct"),
+    ("unit.times", "×"),
+];
+
+pub fn unit_key(unit: &str) -> Option<&'static str> {
+    let unit = if unit == "x" { "×" } else { unit };
+    UNITS
+        .iter()
+        .find(|(_, english)| *english == unit)
+        .map(|(key, _)| *key)
+}
+
+fn translated_unit(unit: &'static str) -> &'static str {
+    unit_key(unit).map_or(unit, |key| {
+        crate::i18n::lookup(crate::i18n::current_language(), key, unit)
+    })
+}
+
+pub fn value_label(namespace: &str, desc: &ParamDesc, index: usize) -> &'static str {
+    lookup_field(
+        namespace,
+        desc.key,
+        &format!("value.{index}"),
+        desc.labels[index],
+    )
+}
+
+/// Width budget for the text in a parameter combo box.
+pub const VALUE_LABEL_WIDTH: f32 = 150.0;
+
+pub fn format_value(namespace: &str, desc: &ParamDesc, value: f64) -> String {
+    if !desc.labels.is_empty() {
+        return value_label(namespace, desc, desc.clamp(value as f32) as usize).to_owned();
+    }
+    let mut text = String::new();
+    desc.format(value, &mut text)
+        .expect("formatting into a String");
+    text.truncate(text.len() - desc.unit.len());
+    text.push_str(translated_unit(desc.unit));
+    text
+}
+
+pub fn parse_value(namespace: &str, desc: &ParamDesc, text: &str) -> Option<f64> {
+    desc.parse(text).or_else(|| {
+        let text = text.trim();
+        if desc.labels.is_empty() {
+            desc.parse(text.strip_suffix(translated_unit(desc.unit))?)
+        } else {
+            (0..desc.labels.len())
+                .position(|index| value_label(namespace, desc, index) == text)
+                .map(|index| index as f64)
+        }
+    })
+}
+
 /// Look up the editor label using the same namespace as ParamDesc::text_pairs.
 pub fn param_short(namespace: &str, desc: &ParamDesc) -> &'static str {
     lookup_field(namespace, desc.key, "short", desc.short)
@@ -52,14 +149,22 @@ macro_rules! ui_texts {
     };
 }
 
-ui_texts! { "gui";
-    HORIZONTAL_SCROLL, "horizontal_scroll", "Scroll sideways", "Drag the scrollbar to see content to the left or right.";
-    VERTICAL_SCROLL, "vertical_scroll", "Scroll vertically", "Drag the scrollbar to see content above or below.";
-    THEME, "theme", "Theme", "Switches the editor between the light and dark themes.";
-    LEFT_METER, "left_meter", "L", "Shows the left output peak and held peak from -60 to +6 dB.";
-    RIGHT_METER, "right_meter", "R", "Shows the right output peak and held peak from -60 to +6 dB.";
-    LEFT_CLIP, "left_clip", "CLIP", "Clears the left channel's clipping indicator, which lights when the peak exceeds 0 dB.";
-    RIGHT_CLIP, "right_clip", "CLIP", "Clears the right channel's clipping indicator, which lights when the peak exceeds 0 dB.";
+pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
+    controls::text_pairs().chain(UNITS.into_iter().map(|(key, text)| (key.to_owned(), text)))
+}
+
+pub use controls::*;
+
+mod controls {
+    ui_texts! { "gui";
+        HORIZONTAL_SCROLL, "horizontal_scroll", "Scroll sideways", "Drag the scrollbar to see content to the left or right.";
+        VERTICAL_SCROLL, "vertical_scroll", "Scroll vertically", "Drag the scrollbar to see content above or below.";
+        THEME, "theme", "Theme", "Switches the editor between the light and dark themes.";
+        LEFT_METER, "left_meter", "L", "Shows the left output peak and held peak from -60 to +6 dB.";
+        RIGHT_METER, "right_meter", "R", "Shows the right output peak and held peak from -60 to +6 dB.";
+        LEFT_CLIP, "left_clip", "CLIP", "Clears the left channel's clipping indicator, which lights when the peak exceeds 0 dB.";
+        RIGHT_CLIP, "right_clip", "CLIP", "Clears the right channel's clipping indicator, which lights when the peak exceeds 0 dB.";
+    }
 }
 
 /// Attach a control's description to its response.
@@ -86,8 +191,11 @@ pub fn describe_template_fields(
     text: &UiText,
     fields: &[(&str, &str)],
 ) -> Response {
+    describe_text(response, fill_template(text.description(), fields))
+}
+
+fn fill_template(mut rest: &str, fields: &[(&str, &str)]) -> String {
     let mut formatted = String::new();
-    let mut rest = text.description();
     while let Some((before, placeholder)) = rest.split_once('{') {
         let Some((key, after)) = placeholder.split_once('}') else {
             break;
@@ -99,7 +207,7 @@ pub fn describe_template_fields(
         rest = after;
     }
     formatted.push_str(rest);
-    describe_text(response, formatted)
+    formatted
 }
 
 fn describe_text(response: Response, description: impl AsRef<str>) -> Response {

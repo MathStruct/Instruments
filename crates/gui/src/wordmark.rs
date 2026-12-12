@@ -111,7 +111,7 @@ pub const CREDITS: [(&str, &str); 3] = [
         include_str!("../assets/fonts/OFL-NotoMusic.txt"),
     ),
     (
-        "Chinese fallback: Noto Sans SC subset (© 2014-2021 Adobe)",
-        include_str!("../assets/fonts/OFL-NotoSansSC.txt"),
+        "Chinese text: subset of LXGW WenKai Screen, renamed Instruments Kai SC (© 2021-2026 LXGW)",
+        include_str!("../assets/fonts/OFL-LXGWWenKaiScreen.txt"),
     ),
 ];

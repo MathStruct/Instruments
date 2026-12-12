@@ -8,17 +8,17 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-081-localisation|T-081]] is done. The editor is in English, German and Simplified Chinese. `instruments_gui::i18n` holds the language, one value per process. The TOML catalogues in `crates/gui/assets/i18n/` are checked against T-080's `text_pairs()` for keys, placeholders, characters and the 106-point label width. **Details → Language** stores the choice in `<data directory>/Instruments/settings.toml`. `INSTRUMENTS_LANGUAGE` overrides that choice, and without either the system locale decides. A Noto Sans SC subset of 1.8 MB is the fallback font, and its OFL text is in the release archive. Codex implemented and translated. GLM reviewed the code and found no defect. It reviewed the wording too, and 7 of its 8 points were applied. Value labels, group headings, pedal states and messages are still English: [[t-089-translate-the-remaining-editor-text|T-089]].
+[[t-089-translate-the-remaining-editor-text|T-089]] is done: the editor shows no English in German or Chinese except names, the host's parameter names and value text, and OS or parser error details. One-string texts use `ui_strings!` (`UiString::text`/`fill`), value labels are `<ns>.<key>.value.<n>`, units `unit.<slug>`; both catalogues have 364 keys. German now fits the Edit dock at 480 × 360, guarded by a layout test per language. At the maintainer's request the Chinese font is now a calligraphic one: a subset of LXGW WenKai Screen, renamed *Instruments Kai SC* because its OFL reserves the name. Codex implemented, GLM reviewed twice.
 
 ## Next task
 
-[[t-082-midi-mapping-per-control|T-082]] MIDI mapping per control: right click to learn, forget, invert or limit, with a lock-free CC table. All decisions are made. T-089 (the remaining English) is the alternative. If the Pi 3 is reachable (`ssh pi true`), [[t-078-room-in-the-products|T-078]] part C's measurement can go first.
+[[t-082-midi-mapping-per-control|T-082]] MIDI mapping per control: right click to learn, forget, invert or limit, with a lock-free CC table. All decisions are made. If the Pi 3 is reachable (`ssh pi true`), [[t-078-room-in-the-products|T-078]] part C's measurement can go first.
 
 **Read for that:** [[t-082-midi-mapping-per-control|T-082]] and the pages under its *Read for that*.
 
 ## Hints for the next session
 
-- The language is process-wide (`i18n::set_language`). Tests that need another language run in a child process (`check_localised_control_descriptions` in `crates/plugin/src/gui/tests.rs`).
-- After any change to `zh-Hans.toml`, a character outside GB 2312 level 1 fails `the_subset_covers_chinese_text_and_native_name`. Rerun `scripts/subset-cjk-font.sh /usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc`.
-- German labels are tight at 106 points (*Alle Saiten rücks.*); the width test names the offender.
-- `../Instruments-t080-review` holds review probes, and `../Instruments-codex` and `../Instruments-vibe` hold old uncommitted changes.
+- New editor text: a label with a description goes in `ui_texts!`, any other visible string in `ui_strings!` in the showing crate's namespace; add both translations or the catalogue test fails. A heading needs a `group_text` entry.
+- After a change to `zh-Hans.toml`, a character outside GB 2312 level 1 fails `the_subset_covers_chinese_text_and_native_name`: download `LXGWWenKaiScreen.ttf` (github.com/lxgw/LxgwWenKai-Screen releases) and run `scripts/subset-cjk-font.sh <path>`.
+- German is tight: 106 points for labels, 150 for value labels, and the 480 px Edit dock; the tests name the offender.
+- Codex's sandbox cannot run X11, the Nix daemon or clap-validator's subprocess mode; run the smoke test and the validator yourself.

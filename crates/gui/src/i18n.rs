@@ -91,6 +91,14 @@ pub fn lookup(language: Language, key: &str, english: &'static str) -> &'static 
         .map_or(english, String::as_str)
 }
 
+pub(crate) fn lookup_key(namespace: &str, key: &str, english: &'static str) -> &'static str {
+    let language = current_language();
+    if language == Language::English {
+        return english;
+    }
+    lookup(language, &format!("{namespace}.{key}"), english)
+}
+
 pub(crate) fn lookup_field(
     namespace: &str,
     key: &str,
@@ -104,11 +112,11 @@ pub(crate) fn lookup_field(
     lookup(language, &format!("{namespace}.{key}.{field}"), english)
 }
 
-pub const CJK_FONT: &[u8] = include_bytes!("../assets/fonts/NotoSansSC-Subset.otf");
+pub const CJK_FONT: &[u8] = include_bytes!("../assets/fonts/InstrumentsKaiSC-Subset.ttf");
 
 pub(crate) fn install_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
-    let name = "Noto Sans SC";
+    let name = "Instruments Kai SC";
     fonts.font_data.insert(
         name.to_owned(),
         Arc::new(FontData::from_static(CJK_FONT).tweak(FontTweak {

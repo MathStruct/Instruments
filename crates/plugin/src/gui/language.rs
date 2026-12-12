@@ -9,7 +9,7 @@ use instruments_gui::{
     i18n::{self, Language},
     texts::show_combo,
 };
-use instruments_instrument::presets::{data_directory, write_atomic};
+use instruments_instrument::presets::{PresetFileError, data_directory, write_atomic};
 
 use crate::texts;
 
@@ -18,6 +18,18 @@ pub(super) struct Settings {
     environment: Option<String>,
     system: Language,
     saved: Option<Language>,
+}
+
+#[derive(Debug)]
+pub(super) enum SaveError {
+    NoDirectory,
+    File(PresetFileError),
+}
+
+impl From<io::Error> for SaveError {
+    fn from(error: io::Error) -> Self {
+        Self::File(error.into())
+    }
 }
 
 impl Settings {
@@ -49,11 +61,8 @@ impl Settings {
         self.choice().unwrap_or(self.system)
     }
 
-    fn save(&mut self, choice: Option<Language>) -> io::Result<()> {
-        let path = self
-            .path
-            .as_deref()
-            .ok_or_else(|| io::Error::other("No user data directory"))?;
+    fn save(&mut self, choice: Option<Language>) -> Result<(), SaveError> {
+        let path = self.path.as_deref().ok_or(SaveError::NoDirectory)?;
         let mut table = read_settings(path)?;
         if let Some(language) = choice {
             table.insert("language".to_owned(), language.tag().into());
@@ -61,7 +70,7 @@ impl Settings {
             table.remove("language");
         }
         let text = toml::to_string(&table).map_err(io::Error::other)?;
-        write_atomic(path, text.as_bytes(), "settings")?;
+        write_atomic(path, text.as_bytes(), "settings").map_err(SaveError::File)?;
         self.saved = choice;
         Ok(())
     }
@@ -91,7 +100,7 @@ pub(super) fn process_settings() -> Arc<Mutex<Settings>> {
 pub(super) fn chooser(
     ui: &mut egui::Ui,
     settings: Option<&Mutex<Settings>>,
-    error: &mut Option<io::Error>,
+    error: &mut Option<SaveError>,
 ) {
     let (choice, overridden) = settings.map_or((None, false), |settings| {
         let settings = settings.lock().unwrap();
@@ -130,7 +139,10 @@ pub(super) fn chooser(
         }
     }
     if let Some(error) = error {
-        ui.label(format!("Could not save language: {error}"));
+        ui.label(match error {
+            SaveError::NoDirectory => texts::LANGUAGE_NO_DIRECTORY.text().into(),
+            SaveError::File(error) => super::presets::file_error(error, texts::LANGUAGE_SAVE_ERROR),
+        });
     }
 }
 

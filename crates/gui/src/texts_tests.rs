@@ -100,3 +100,16 @@ fn pointer_focus_does_not_keep_the_description_open() {
         }
     }
 }
+
+#[test]
+fn ui_string_fills_repeated_fields_and_keeps_inserted_braces() {
+    let template = crate::UiString {
+        namespace: "ui.gui",
+        key: "test",
+        english: "{name} / {missing} / {name}",
+    };
+    assert_eq!(
+        template.fill(&[("name", "{missing}")]),
+        "{missing} /  / {missing}"
+    );
+}

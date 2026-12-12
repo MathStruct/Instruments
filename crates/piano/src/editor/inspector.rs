@@ -10,11 +10,11 @@ use crate::dsp::{NoteEdits, NoteField, StringEdits, StringField};
 use egui::{RichText, Ui, vec2};
 use instruments_params::{ParamCell, ParamDesc, note_name};
 
-use super::texts;
+use super::{group_heading, texts};
 use crate::params::{SharedParams, instrument_index, note_desc, string_desc};
 use instruments_gui::palette::Palette;
 use instruments_gui::size::WidthClass;
-use instruments_gui::texts::describe_scrollbars;
+use instruments_gui::texts::{describe_scrollbars, format_value, param_short, parse_value};
 use instruments_gui::{
     EditorHost, control_section, control_sections, describe, describe_param, describe_template,
     eyebrow, pill, slider,
@@ -24,6 +24,7 @@ use instruments_gui::{
 pub(super) const INSTRUMENT_GROUPS: [&str; 2] = ["Strings", "Voicing"];
 /// Width of the note list (D7).
 pub(super) const LIST_WIDTH: f32 = 168.0;
+pub(super) const LIST_ROW_WIDTH: f32 = LIST_WIDTH - 12.0;
 const ROW_HEIGHT: f32 = 18.0;
 /// The value field: wide enough for `-1.50 dB/oct`.
 const VALUE_WIDTH: f32 = 96.0;
@@ -90,27 +91,20 @@ impl Inspector {
 /// The note the rows edit: *C4 · MIDI 60*.
 fn target_name(ui: &mut Ui, palette: Palette, note: u8) {
     ui.label(
-        RichText::new(format!("{} · MIDI {note}", note_name(note)))
-            .strong()
-            .color(palette.ink),
+        RichText::new(
+            texts::NOTE_HEADER.fill(&[("note", &note_name(note)), ("midi", &note.to_string())]),
+        )
+        .strong()
+        .color(palette.ink),
     );
 }
 
 fn edit_count(count: u32) -> String {
     match count {
         0 => String::new(),
-        1 => "1 edit".into(),
-        n => format!("{n} edits"),
+        1 => texts::EDITS_ONE.text().into(),
+        n => texts::EDITS_MANY.fill(&[("count", &n.to_string())]),
     }
-}
-
-/// `value` formatted with the field's unit.
-fn format(cell_or_desc: &instruments_params::ParamDesc, value: f32) -> String {
-    let mut text = String::new();
-    cell_or_desc
-        .format(f64::from(value), &mut text)
-        .expect("formatting into a String");
-    text
 }
 
 /// The instrument-scope parameters `modified_only` keeps: those away from their default.
@@ -124,7 +118,7 @@ impl Inspector {
         let palette = frame.palette;
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
-            ui.label(eyebrow("Inspector", palette));
+            ui.label(eyebrow(texts::INSPECTOR.text(), palette));
             ui.add_space(4.0);
             for (scope, label) in [
                 (Scope::Instrument, &texts::INSTRUMENT),
@@ -181,9 +175,10 @@ impl Inspector {
     fn matches(&self, namespace: &str, desc: &ParamDesc) -> bool {
         let term = self.search.to_lowercase();
         [
-            instruments_gui::texts::param_short(namespace, desc),
+            param_short(namespace, desc),
             desc.name,
             desc.group,
+            group_heading(desc.group),
         ]
         .iter()
         .any(|text| text.to_lowercase().contains(&term))
@@ -203,14 +198,22 @@ impl Inspector {
                 continue;
             }
             shown = true;
-            control_section(ui, group, controls, frame.host, frame.palette, &|_| true);
+            control_section(
+                ui,
+                group,
+                group_heading(group),
+                controls,
+                frame.host,
+                frame.palette,
+                &|_| true,
+            );
         }
         if !shown {
             ui.label(
                 RichText::new(if self.search.is_empty() {
-                    "No instrument value differs from its default."
+                    texts::NO_INSTRUMENT_EDITS.text()
                 } else {
-                    "No matching instrument controls."
+                    texts::NO_INSTRUMENT_MATCHES.text()
                 })
                 .color(frame.palette.secondary),
             );
@@ -268,12 +271,7 @@ impl Inspector {
 
     fn string(&mut self, ui: &mut Ui, frame: &Frame, note: u8) -> Option<u8> {
         let Some(counts) = frame.string_counts else {
-            ui.label(
-                RichText::new(
-                    "String edits require a physical model; this model uses fitted modal components.",
-                )
-                .color(frame.palette.secondary),
-            );
+            ui.label(RichText::new(texts::PHYSICAL_REQUIRED.text()).color(frame.palette.secondary));
             return None;
         };
         let note = note.clamp(LOWEST, HIGHEST);
@@ -289,11 +287,12 @@ impl Inspector {
             &|m| before.count_note(m),
             |inspector, ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.strong(format!(
-                        "{} · MIDI {note} · String {} of {n}",
-                        note_name(note),
-                        string + 1
-                    ));
+                    ui.strong(texts::STRING_HEADER.fill(&[
+                        ("note", &note_name(note)),
+                        ("midi", &note.to_string()),
+                        ("string", &(string + 1).to_string()),
+                        ("total", &n.to_string()),
+                    ]));
                     for s in 0..n {
                         let number = (s + 1).to_string();
                         let response = describe_template(
@@ -345,7 +344,7 @@ impl Inspector {
                         inspector.string_drafts.retain(|&(m, _, _), _| m != note);
                     }
                     if inspector.confirm_reset_all {
-                        ui.label("Reset all strings?");
+                        ui.label(texts::ASK_RESET_STRINGS.text());
                         if describe(
                             ui.button(texts::CONFIRM_STRINGS.short()),
                             &texts::CONFIRM_STRINGS,
@@ -384,7 +383,7 @@ impl Inspector {
                         continue;
                     }
                     if last_group != Some(desc.group) {
-                        ui.label(eyebrow(desc.group, frame.palette));
+                        ui.label(eyebrow(group_heading(desc.group), frame.palette));
                         last_group = Some(desc.group);
                     }
                     ui.push_id((note, "string_field", string, field as usize), |ui| {
@@ -411,9 +410,9 @@ impl Inspector {
                 if last_group.is_none() {
                     ui.label(
                         RichText::new(if inspector.search.is_empty() {
-                            "This string has no edits."
+                            texts::NO_STRING_EDITS.text()
                         } else {
-                            "No matching fields."
+                            texts::NO_FIELDS.text()
                         })
                         .color(frame.palette.secondary),
                     );
@@ -473,7 +472,7 @@ impl Inspector {
     }
 
     /// The note list (D7): name, MIDI number and how many fields are edited, per row.
-    fn list(
+    pub(super) fn list(
         &mut self,
         ui: &mut Ui,
         frame: &Frame,
@@ -502,7 +501,7 @@ impl Inspector {
             for &note in &notes[range] {
                 let count = count(note);
                 let edited = edit_count(count);
-                let text = format!("{:<4}{:>4}  {:<8}", note_name(note), note, edited);
+                let text = format!("{:<4}{:>4}  {edited}", note_name(note), note);
                 let on = note == selected;
                 let (fill, colour) = if on {
                     (palette.ink, palette.surface)
@@ -511,11 +510,12 @@ impl Inspector {
                 };
                 let button =
                     egui::Button::new(RichText::new(text).monospace().size(12.0).color(colour))
+                        .truncate()
                         .fill(fill)
                         .stroke(egui::Stroke::NONE)
                         .corner_radius(instruments_gui::palette::PILL);
                 if describe_template(
-                    ui.add_sized(vec2(LIST_WIDTH - 12.0, ROW_HEIGHT), button),
+                    ui.add_sized(vec2(LIST_ROW_WIDTH, ROW_HEIGHT), button),
                     &texts::NOTE_ROW,
                     &note_name(note),
                 )
@@ -559,7 +559,7 @@ impl Inspector {
                 self.drafts.retain(|(note, _), _| *note != selected);
             }
             if self.confirm_reset_all {
-                ui.label("Reset all notes?");
+                ui.label(texts::ASK_RESET_NOTES.text());
                 if describe(
                     ui.button(texts::CONFIRM_NOTES.short()),
                     &texts::CONFIRM_NOTES,
@@ -606,9 +606,9 @@ impl Inspector {
         if !shown {
             ui.label(
                 RichText::new(if self.search.is_empty() {
-                    "This note has no edits."
+                    texts::NO_NOTE_EDITS.text()
                 } else {
-                    "No matching fields."
+                    texts::NO_FIELDS.text()
                 })
                 .color(frame.palette.secondary),
             );
@@ -659,37 +659,51 @@ impl Inspector {
     ) -> (&'static str, String) {
         let desc = note_desc(field);
         let overridden = edits.get(note, field).is_some();
-        let scope = if overridden { "Note" } else { "Instrument" };
+        let scope = if overridden {
+            texts::NOTE.short()
+        } else {
+            texts::INSTRUMENT.short()
+        };
         let text = match instrument_index(field) {
-            None => {
-                let inherited = if field == NoteField::Tune {
-                    "the tuning"
+            None if field == NoteField::Tune => {
+                let template = if overridden {
+                    texts::ON_TOP_OF_TUNING
                 } else {
-                    "Gain"
+                    texts::INHERITS_TUNING
                 };
-                if overridden {
-                    format!("on top of {inherited}")
+                template.text().into()
+            }
+            None => {
+                let template = if overridden {
+                    texts::ON_TOP_OF_GAIN
                 } else {
-                    format!("inherits {inherited}")
-                }
+                    texts::INHERITS_GAIN
+                };
+                template.fill(&[(
+                    "name",
+                    param_short("param", &crate::params::DESCRIPTIONS[crate::params::GAIN]),
+                )])
             }
             Some(index) => {
                 let cell = &frame.params.store.cells()[index];
                 let instrument = cell.value();
-                let effective = field.compose(instrument, edits.value(note, field));
+                let effective = format_value(
+                    "note",
+                    desc,
+                    f64::from(field.compose(instrument, edits.value(note, field))),
+                );
+                let name = param_short("param", cell.desc());
                 if overridden {
-                    format!(
-                        "effective {} with {} {}",
-                        format(desc, effective),
-                        cell.desc().name,
-                        format(cell.desc(), instrument)
-                    )
+                    texts::EFFECTIVE.fill(&[
+                        ("effective", &effective),
+                        ("name", name),
+                        (
+                            "value",
+                            &format_value("param", cell.desc(), f64::from(instrument)),
+                        ),
+                    ])
                 } else {
-                    format!(
-                        "inherits {} from {}",
-                        format(desc, effective),
-                        cell.desc().name
-                    )
+                    texts::INHERITS.fill(&[("value", &effective), ("name", name)])
                 }
             }
         };
@@ -719,7 +733,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     ui.set_min_width(LABEL_WIDTH);
-                    ui.label(instruments_gui::texts::param_short(namespace, desc))
+                    ui.label(param_short(namespace, desc))
                 },
             )
             .inner;
@@ -739,7 +753,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
             drafts.remove(&key);
         }
         let mut text = drafts.get(&key).map_or_else(
-            || format(desc, current.unwrap_or(desc.default)),
+            || format_value(namespace, desc, f64::from(current.unwrap_or(desc.default))),
             |d| d.text.clone(),
         );
         let response = ui
@@ -762,7 +776,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
             if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
                 drafts.remove(&key);
             } else if let Some(draft) = drafts.get_mut(&key) {
-                match desc.parse(&draft.text) {
+                match parse_value(namespace, desc, &draft.text) {
                     Some(parsed) => {
                         *current = Some(parsed as f32);
                         drafts.remove(&key);
@@ -789,11 +803,10 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
         ui.horizontal(|ui| {
             ui.add_space(8.0 + ui.spacing().item_spacing.x);
             ui.label(
-                RichText::new(format!(
-                    "Not a number: type a value from {} to {}; Escape restores.",
-                    format(desc, desc.min),
-                    format(desc, desc.max)
-                ))
+                RichText::new(texts::INVALID_NUMBER.fill(&[
+                    ("min", &format_value(namespace, desc, f64::from(desc.min))),
+                    ("max", &format_value(namespace, desc, f64::from(desc.max))),
+                ]))
                 .size(12.0)
                 .color(palette.ink),
             );
@@ -824,55 +837,74 @@ fn string_source(
 ) -> (&'static str, String) {
     let Some(parent_field) = field.note_counterpart() else {
         return if value.is_some() {
-            ("String", "on top of the fitted model".into())
+            (texts::STRING.short(), texts::MODEL_OVERRIDE.text().into())
         } else {
-            ("Model", "model baseline".into())
+            (
+                texts::MODEL_SCOPE.text(),
+                texts::MODEL_BASELINE.text().into(),
+            )
         };
     };
     let parent = parents.get(note, parent_field);
     let scope = if value.is_some() {
-        "String"
+        texts::STRING.short()
     } else if parent.is_some() {
-        "Note"
+        texts::NOTE.short()
     } else {
-        "Instrument"
+        texts::INSTRUMENT.short()
     };
     let desc = string_desc(field);
+    let parent_desc = note_desc(parent_field);
+    let parent_name = param_short("note", parent_desc);
+    let string_value = |value| format_value("string", desc, f64::from(value));
+    let note_value = |value| format_value("note", parent_desc, f64::from(value));
     let text = if let Some(index) = instrument_index(parent_field) {
         let inst = &frame.params.store.cells()[index];
         let base = parent_field.compose(inst.value(), parent.unwrap_or(parent_field.neutral()));
-        let parent_name = format!("Note {}", note_desc(parent_field).name);
-        let inst_name = inst.desc().name;
-        match value {
-            Some(v) => {
-                let eff = format(desc, field.compose(base, v));
-                let source = parent.map_or_else(String::new, |p| {
-                    format!("{parent_name} {} and ", format(desc, p))
-                });
-                format!(
-                    "effective {eff} with {source}{inst_name} {}",
-                    format(inst.desc(), inst.value())
-                )
+        let inst_name = param_short("param", inst.desc());
+        let inst_value = format_value("param", inst.desc(), f64::from(inst.value()));
+        match (value, parent) {
+            (Some(v), Some(p)) => texts::EFFECTIVE_WITH_NOTE.fill(&[
+                ("effective", &string_value(field.compose(base, v))),
+                ("note_name", parent_name),
+                ("note_value", &note_value(p)),
+                ("name", inst_name),
+                ("value", &inst_value),
+            ]),
+            (Some(v), None) => texts::EFFECTIVE.fill(&[
+                ("effective", &string_value(field.compose(base, v))),
+                ("name", inst_name),
+                ("value", &inst_value),
+            ]),
+            (None, Some(_)) => {
+                texts::INHERITS_NOTE.fill(&[("value", &string_value(base)), ("name", parent_name)])
             }
-            None => format!(
-                "inherits {} from {}",
-                format(desc, base),
-                if parent.is_some() {
-                    &parent_name
-                } else {
-                    inst_name
-                }
-            ),
+            (None, None) => {
+                texts::INHERITS.fill(&[("value", &string_value(base)), ("name", inst_name)])
+            }
         }
     } else {
+        // Detune adds a signed offset to the tuning, including any per-note offset.
+        let signed = |value: f32, format: &dyn Fn(f32) -> String| {
+            let text = format(value);
+            if value.is_sign_negative() {
+                text
+            } else {
+                format!("+{text}")
+            }
+        };
         match (value, parent) {
-            (Some(v), Some(p)) => format!(
-                "effective {:+.1} cents (Note Tune {p:+.1} cents, on top of the tuning)",
-                field.compose(p, v)
-            ),
-            (Some(v), None) => format!("effective {v:+.1} cents on top of the tuning"),
-            (None, Some(p)) => format!("inherits {p:+.1} cents from Note Tune"),
-            (None, None) => "inherits the tuning".into(),
+            (Some(v), Some(p)) => texts::EFFECTIVE_TUNING_WITH_NOTE.fill(&[
+                ("effective", &signed(field.compose(p, v), &string_value)),
+                ("name", parent_name),
+                ("value", &signed(p, &note_value)),
+            ]),
+            (Some(v), None) => {
+                texts::EFFECTIVE_TUNING.fill(&[("effective", &signed(v, &string_value))])
+            }
+            (None, Some(p)) => texts::INHERITS_NOTE
+                .fill(&[("value", &signed(p, &note_value)), ("name", parent_name)]),
+            (None, None) => texts::INHERITS_TUNING.text().into(),
         }
     };
     (scope, text)

@@ -135,7 +135,7 @@ fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> 
     let mut preset_has_room = false;
     if let Some(preset) = &settings.preset {
         let (snapshot, _) = if let Some(key) = factory_key(&I::INFO, preset) {
-            read_factory_preset::<I>(key)?
+            read_factory_preset::<I>(key).map_err(|error| error.to_string())?
         } else {
             read_preset_file::<I>(preset.as_ref()).map_err(|e| format!("{preset}: {e}"))?
         };

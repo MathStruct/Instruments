@@ -58,12 +58,19 @@ pub struct ParamDesc {
 
 impl ParamDesc {
     /// Editor catalogue entries in the given namespace.
-    pub fn text_pairs(&self, namespace: &str) -> [(String, &'static str); 2] {
+    pub fn text_pairs(&self, namespace: &str) -> impl Iterator<Item = (String, &'static str)> {
         let key = self.key;
         [
             (format!("{namespace}.{key}.short"), self.short),
             (format!("{namespace}.{key}.description"), self.description),
         ]
+        .into_iter()
+        .chain(
+            self.labels
+                .iter()
+                .enumerate()
+                .map(move |(index, label)| (format!("{namespace}.{key}.value.{index}"), *label)),
+        )
     }
 
     pub fn clamp(&self, value: f32) -> f32 {

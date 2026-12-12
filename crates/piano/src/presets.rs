@@ -51,7 +51,7 @@ pub fn list_user_presets(dir: &Path) -> UserPresetScan {
 }
 
 pub fn read_preset_file(path: &Path) -> Result<(Snapshot, PresetMetadata), String> {
-    shared::read_preset_file::<Piano>(path)
+    shared::read_preset_file::<Piano>(path).map_err(|error| error.to_string())
 }
 
 pub fn write_preset_file(
@@ -59,11 +59,11 @@ pub fn write_preset_file(
     snapshot: &Snapshot,
     metadata: &PresetMetadata,
 ) -> Result<(), String> {
-    shared::write_preset_file::<Piano>(path, snapshot, metadata)
+    shared::write_preset_file::<Piano>(path, snapshot, metadata).map_err(|error| error.to_string())
 }
 
 pub fn read_factory_preset(key: &CStr) -> Result<(Snapshot, PresetMetadata), String> {
-    shared::read_factory_preset::<Piano>(key)
+    shared::read_factory_preset::<Piano>(key).map_err(|error| error.to_string())
 }
 
 pub fn export_snapshot(params: &SharedParams, model: &PianoModelV8) -> Snapshot {

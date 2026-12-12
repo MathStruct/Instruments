@@ -8,7 +8,7 @@ use instruments_params::TuningFiles;
 
 use super::texts;
 use crate::params::{SharedParams, TUNING};
-use crate::tuning::{self, ScalaView};
+use crate::tuning::{self, ReadError, ScalaView};
 use instruments_gui::palette::Palette;
 use instruments_gui::texts::show_combo;
 use instruments_gui::{EditorHost, UiText, describe, describe_template};
@@ -19,7 +19,29 @@ pub(super) struct TuningsPanel {
     directory: Option<PathBuf>,
     scl: Vec<String>,
     kbm: Vec<String>,
-    error: Option<String>,
+    error: Option<TuningError>,
+}
+
+enum TuningError {
+    NoDirectory,
+    Read(String, ReadError),
+    Parse(String),
+}
+
+impl TuningError {
+    fn text(&self) -> String {
+        match self {
+            Self::NoDirectory => texts::SCALA_NO_DIRECTORY.text().into(),
+            Self::Read(name, ReadError::Io(error)) => {
+                texts::SCALA_READ_ERROR.fill(&[("name", name), ("error", &error.to_string())])
+            }
+            Self::Read(name, ReadError::TooLarge) => texts::SCALA_TOO_LARGE.fill(&[
+                ("name", name),
+                ("size", &(TuningFiles::MAX_FILE_BYTES / 1024).to_string()),
+            ]),
+            Self::Parse(error) => texts::SCALA_LOAD_ERROR.fill(&[("error", error)]),
+        }
+    }
 }
 
 impl TuningsPanel {
@@ -144,20 +166,22 @@ impl TuningsPanel {
                     }
                     host.mark_dirty();
                 }
-                Err(error) => self.error = Some(error),
+                Err(error) => self.error = Some(TuningError::Parse(error)),
             }
         }
 
         let note = |text: String| RichText::new(text).size(12.0).color(palette.secondary);
         ui.label(note(mts_status(params)));
         if let Some(error) = &self.error {
-            ui.label(RichText::new(error).size(12.0).color(palette.ink));
+            ui.label(RichText::new(error.text()).size(12.0).color(palette.ink));
         } else if !view.description.is_empty() {
             ui.label(note(view.description.clone()));
         } else if self.scl.is_empty() && view.files.is_none() {
             ui.label(note(match &self.directory {
-                Some(directory) => format!("Scala files go in {}", directory.display()),
-                None => "No user data directory for Scala files".into(),
+                Some(directory) => {
+                    texts::SCALA_DIRECTORY.fill(&[("path", &directory.to_string_lossy())])
+                }
+                None => texts::SCALA_NO_DIRECTORY.text().into(),
             }));
         }
     }
@@ -166,8 +190,11 @@ impl TuningsPanel {
         let result = self
             .directory
             .as_deref()
-            .ok_or_else(|| "No user data directory".to_owned())
-            .and_then(|directory| tuning::read(directory, name));
+            .ok_or(TuningError::NoDirectory)
+            .and_then(|directory| {
+                tuning::read(directory, name)
+                    .map_err(|error| TuningError::Read(name.to_owned(), error))
+            });
         result.map_err(|error| self.error = Some(error)).ok()
     }
 }
@@ -201,13 +228,13 @@ fn row(ui: &mut Ui, text: &UiText, add: impl FnOnce(&mut Ui)) {
 /// "MTS-ESP: …" for the editor (T-049 D4).
 pub(super) fn mts_status(params: &SharedParams) -> String {
     let Some(source) = params.recompute.external().filter(|s| s.has_master()) else {
-        return "MTS-ESP: no master".into();
+        return texts::MTS_NO_MASTER.text().into();
     };
     let name = source.scale_name().filter(|name| !name.is_empty());
     let followed = params.recompute.settings().mts;
     match (followed, name) {
-        (true, Some(name)) => format!("MTS-ESP: following the master — {name}"),
-        (true, None) => "MTS-ESP: following the master".into(),
-        (false, _) => "MTS-ESP: master connected, not followed".into(),
+        (true, Some(name)) => texts::MTS_NAMED.fill(&[("name", &name)]),
+        (true, None) => texts::MTS_FOLLOWING.text().into(),
+        (false, _) => texts::MTS_IGNORED.text().into(),
     }
 }

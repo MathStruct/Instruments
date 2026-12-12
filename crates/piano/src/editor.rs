@@ -43,6 +43,34 @@ const GROUPS: [&str; 7] = [
 /// settings (T-010) are set up once, not played, and the default Play view has no room left.
 const EDIT_GROUPS: [&str; 3] = ["Microtuning", "Resonance & noises", "Quality"];
 
+mod group_text {
+
+    instruments_gui::ui_strings! { "piano";
+        TUNING, "group.tuning", "Tuning";
+        HAMMER, "group.hammer", "Hammer";
+        STRINGS_HEADING, "group.strings", "Strings";
+        SOUNDBOARD, "group.soundboard", "Soundboard & mics";
+        RESONANCE, "group.resonance", "Resonance & noises";
+        OUTPUT, "group.output", "Output";
+        ROOM, "group.room", "Room";
+        MICROTUNING, "group.microtuning", "Microtuning";
+        QUALITY, "group.quality", "Quality";
+        VOICING, "group.voicing", "Voicing";
+        NOTE, "group.note", "Note";
+        TUNING_UNISON, "group.tuning_unison", "Tuning & unison";
+        LOSSES_DECAY, "group.losses_decay", "Losses & decay";
+        DISPERSION, "group.dispersion", "Dispersion";
+        COUPLING, "group.coupling", "Coupling";
+    }
+}
+
+fn group_heading(group: &str) -> &str {
+    group_text::STRINGS
+        .iter()
+        .find(|text| text.english == group)
+        .map_or(group, |text| text.text())
+}
+
 /// The Play tab's controls: [`GROUPS`] without the ones on the Edit tab.
 fn play_sections(
     cells: &[ParamCell],
@@ -206,7 +234,15 @@ impl InstrumentEditor for PianoEditor {
                         ui.set_width(controls_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
                         for (group, controls) in play_sections(cells) {
-                            control_section(ui, group, controls, host, palette, &enabled);
+                            control_section(
+                                ui,
+                                group,
+                                group_heading(group),
+                                controls,
+                                host,
+                                palette,
+                                &enabled,
+                            );
                         }
                     });
                 } else {
@@ -219,11 +255,27 @@ impl InstrumentEditor for PianoEditor {
                         for (group, controls) in
                             play_sections(cells).filter(|(group, _)| on_left(*group))
                         {
-                            control_section(ui, group, controls, host, palette, &enabled);
+                            control_section(
+                                ui,
+                                group,
+                                group_heading(group),
+                                controls,
+                                host,
+                                palette,
+                                &enabled,
+                            );
                         }
                         if class == WidthClass::Wide {
                             for (group, controls) in control_sections(cells, &EDIT_GROUPS) {
-                                control_section(ui, group, controls, host, palette, &|_| true);
+                                control_section(
+                                    ui,
+                                    group,
+                                    group_heading(group),
+                                    controls,
+                                    host,
+                                    palette,
+                                    &|_| true,
+                                );
                                 // the Scala choosers belong to Microtuning
                                 if group == EDIT_GROUPS[0] {
                                     tunings.show(ui, params, host, palette);
@@ -237,7 +289,15 @@ impl InstrumentEditor for PianoEditor {
                         for (group, controls) in
                             play_sections(cells).filter(|(group, _)| !on_left(*group))
                         {
-                            control_section(ui, group, controls, host, palette, &enabled);
+                            control_section(
+                                ui,
+                                group,
+                                group_heading(group),
+                                controls,
+                                host,
+                                palette,
+                                &enabled,
+                            );
                         }
                     });
                 }
@@ -303,7 +363,15 @@ impl InstrumentEditor for PianoEditor {
             }
             ui.separator();
             for (group, controls) in control_sections(cells, &EDIT_GROUPS) {
-                control_section(ui, group, controls, host, palette, &|_| true);
+                control_section(
+                    ui,
+                    group,
+                    group_heading(group),
+                    controls,
+                    host,
+                    palette,
+                    &|_| true,
+                );
                 // the Scala choosers belong to Microtuning
                 if group == EDIT_GROUPS[0] {
                     self.tunings.show(ui, &self.params, host, palette);
@@ -320,9 +388,9 @@ const METER_COLUMN: f32 = 240.0;
 /// The meters' caption: what they measure and their unit.
 fn meter_caption(ui: &mut Ui, palette: Palette) {
     ui.horizontal(|ui| {
-        ui.label(eyebrow("Output after Gain", palette));
+        ui.label(eyebrow(texts::OUTPUT_GAIN.text(), palette));
         ui.label(
-            RichText::new("dBFS")
+            RichText::new(texts::DBFS.text())
                 .monospace()
                 .size(10.5)
                 .color(palette.secondary),
@@ -347,5 +415,7 @@ mod tests;
 
 /// English catalogue for the piano parameters and editor controls.
 pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
-    crate::params::text_pairs().chain(texts::text_pairs())
+    crate::params::text_pairs()
+        .chain(texts::text_pairs())
+        .chain(group_text::text_pairs())
 }

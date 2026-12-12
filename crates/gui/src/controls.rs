@@ -3,7 +3,7 @@ use instruments_params::{ParamCell, Scale, Theme};
 
 use crate::palette::{PILL, Palette};
 use crate::slider;
-use crate::texts::param_short;
+use crate::texts::{format_value, param_short, parse_value, value_label};
 use crate::{EditorHost, describe, describe_param, texts};
 
 pub(crate) const SLIDER_WIDTH: f32 = 125.0;
@@ -43,6 +43,7 @@ pub fn control_sections<'a>(
 pub fn control_section<'a>(
     ui: &mut Ui,
     group: &'static str,
+    heading: &str,
     controls: impl Iterator<Item = &'a ParamCell>,
     host: &dyn EditorHost,
     palette: Palette,
@@ -50,7 +51,7 @@ pub fn control_section<'a>(
 ) {
     ui.push_id(group, |ui| {
         ui.add_space(2.0);
-        ui.label(eyebrow(group, palette));
+        ui.label(eyebrow(heading, palette));
         for param in controls {
             ui.push_id(param.desc().id, |ui| {
                 ui.add_enabled_ui(enabled(param), |ui| control(ui, param, host, palette));
@@ -78,13 +79,15 @@ pub fn control(ui: &mut Ui, param: &ParamCell, host: &dyn EditorHost, palette: P
             let label = describe_param(label, "param", desc);
             if !desc.labels.is_empty() {
                 let mut selected = original as usize;
+                let selected_text = value_label("param", desc, selected);
                 let combo = egui::ComboBox::from_id_salt(desc.id)
                     .width(165.0)
-                    .selected_text(desc.labels[selected]);
+                    .selected_text(selected_text);
                 let combo = texts::show_combo(ui, combo, |ui| {
-                    for (index, label) in desc.labels.iter().enumerate() {
+                    for index in 0..desc.labels.len() {
+                        let option = value_label("param", desc, index);
                         describe_param(
-                            ui.selectable_value(&mut selected, index, *label),
+                            ui.selectable_value(&mut selected, index, option),
                             "param",
                             desc,
                         );
@@ -120,13 +123,8 @@ pub fn control(ui: &mut Ui, param: &ParamCell, host: &dyn EditorHost, palette: P
                         .speed((desc.max - desc.min) / ui.spacing().slider_width)
                         .fixed_decimals(desc.decimals)
                         .update_while_editing(false)
-                        .custom_formatter(|value, _| {
-                            let mut text = String::new();
-                            desc.format(value, &mut text)
-                                .expect("formatting into a String");
-                            text
-                        })
-                        .custom_parser(|text| desc.parse(text)),
+                        .custom_formatter(|value, _| format_value("param", desc, value))
+                        .custom_parser(|text| parse_value("param", desc, text)),
                 )
                 .labelled_by(label.id);
             let field = describe_param(field, "param", desc);

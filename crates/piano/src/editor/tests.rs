@@ -318,9 +318,9 @@ fn pedal_slots_follow_the_view_with_travel() {
         assert_eq!(
             keyboard::pedal_slots(&view.keys()),
             [
-                ("Sustain", slots[0]),
-                ("Sostenuto", slots[1]),
-                ("Soft", slots[2]),
+                (keyboard::PedalKind::Sustain, slots[0]),
+                (keyboard::PedalKind::Sostenuto, slots[1]),
+                (keyboard::PedalKind::Soft, slots[2]),
             ]
         );
     }
@@ -564,6 +564,217 @@ impl PanelHarness {
 
 fn test_editor(tab: Tab) -> PanelHarness {
     panel_editor(tab, crate::model::model().unwrap(), Arc::default())
+}
+
+#[test]
+fn every_editor_group_has_a_heading_translation_key() {
+    use crate::params::{DESCRIPTIONS, NOTE_FIELD_DESCRIPTIONS, STRING_FIELD_DESCRIPTIONS};
+
+    let descriptor_groups = [
+        DESCRIPTIONS.as_slice(),
+        NOTE_FIELD_DESCRIPTIONS.as_slice(),
+        STRING_FIELD_DESCRIPTIONS.as_slice(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|desc| desc.group);
+    for group in descriptor_groups
+        .chain(GROUPS)
+        .chain(EDIT_GROUPS)
+        .chain(inspector::INSTRUMENT_GROUPS)
+    {
+        assert!(
+            group_text::STRINGS.iter().any(|text| text.english == group),
+            "missing group_text entry for {group:?}"
+        );
+    }
+}
+
+#[test]
+fn localized_edit_rows_fit_at_minimum_width() {
+    use instruments_gui::i18n::{self, Language};
+
+    // The global language must not change in the process running the English editor tests.
+    const CHILD: &str = "INSTRUMENTS_TEST_EDIT_LAYOUT_LANGUAGE";
+    if let Ok(tag) = std::env::var(CHILD) {
+        let language = Language::from_tag(&tag).unwrap();
+        i18n::set_language(language);
+        check_edit_rows_at_minimum_width();
+        return;
+    }
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let test = format!("{module}::localized_edit_rows_fit_at_minimum_width");
+    let mut failures = Vec::new();
+    for language in Language::ALL {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &test, "--nocapture"])
+            .env(CHILD, language.tag())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = format!(
+            "{}\n{stdout}\n{}",
+            language.tag(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if !output.status.success() || !stdout.contains("1 passed") {
+            failures.push(detail);
+        } else {
+            println!("{detail}");
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn check_edit_rows_at_minimum_width() {
+    use crate::dsp::{NoteEdits, NoteField};
+    use egui::{Color32, FontId, Pos2, RawInput, Rect, vec2};
+    use instruments_dsp::Event;
+
+    let mut editor = test_editor(Tab::Edit);
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(480.0, 360.0));
+    let input = || RawInput {
+        screen_rect: Some(screen),
+        ..Default::default()
+    };
+    let mut pedals = [keyboard::Pedal::Up; 3];
+    let mut output = ctx.run_ui(input(), |ui| {
+        for (index, pedal) in pedals.iter_mut().enumerate() {
+            let candidates = [keyboard::Pedal::Up, keyboard::Pedal::Down]
+                .into_iter()
+                .chain((1..=99).filter(|_| index != 1).map(keyboard::Pedal::Half));
+            *pedal = candidates
+                .max_by_key(|pedal| {
+                    ui.painter()
+                        .layout_no_wrap(pedal.text(), FontId::proportional(12.0), Color32::WHITE)
+                        .size()
+                        .x
+                        .to_bits()
+                })
+                .unwrap();
+        }
+    });
+    output.textures_delta.clear();
+    let travel = |state| match state {
+        keyboard::Pedal::Up => 0.0,
+        keyboard::Pedal::Down => 1.0,
+        keyboard::Pedal::Half(value) => f32::from(value) / 100.0,
+    };
+    let mut engine = crate::PianoEngine::new(crate::model::model().unwrap()).unwrap();
+    for event in [
+        Event::Sustain(travel(pedals[0])),
+        Event::Sostenuto(pedals[1] == keyboard::Pedal::Down),
+        Event::Soft(travel(pedals[2])),
+    ] {
+        engine.event(event);
+    }
+    editor.state.publish(&engine);
+    let note = 60;
+    let mut edits = NoteEdits::default();
+    for field in NoteField::ALL {
+        edits.set(note, field, crate::params::note_desc(field).max);
+    }
+    editor.params.recompute.set_note_edits(&edits);
+
+    // The standalone note list is shown at wider sizes only. Draw that same list separately,
+    // at its production column width, inside the 480-point frame.
+    let mut list = inspector::Inspector::new(1);
+    let mut output = ctx.run_ui(input(), |ui| editor.draw(ui));
+    output.textures_delta.clear();
+    let mut output = ctx.run_ui(input(), |ui| editor.draw(ui));
+    output.textures_delta.clear();
+    let mut list_output = ctx.run_ui(input(), |ui| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 8)))
+            .show(ui, |ui| {
+                let frame = inspector::Frame {
+                    params: &editor.params,
+                    selected_string: &editor.state.selected_string,
+                    string_counts: None,
+                    host: editor.host.as_ref(),
+                    palette: Palette::LIGHT,
+                    class: WidthClass::Standard,
+                    list_height: 120.0,
+                };
+                ui.vertical(|ui| {
+                    ui.set_width(inspector::LIST_WIDTH);
+                    list.list(ui, &frame, &|n| edits.count(n), note);
+                });
+            });
+    });
+    list_output.textures_delta.clear();
+
+    let mut failures = Vec::new();
+    let mut check = |shapes: &[egui::epaint::ClippedShape], labels: &[String], limit: f32| {
+        for label in labels {
+            let found: Vec<_> = shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => {
+                        Some((text, shape.clip_rect))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if found.is_empty() {
+                failures.push(format!("{label:?} was not drawn"));
+            }
+            for (text, clip) in found {
+                let rect = text.visual_bounding_rect();
+                println!(
+                    "{label:?}: x {:.1}–{:.1}, limit {limit:.1}",
+                    rect.left(),
+                    rect.right()
+                );
+                if text.galley.elided
+                    || text.galley.rows.len() != 1
+                    || rect.left() < clip.left().max(16.0) - 0.5
+                    || rect.right() > clip.right().min(limit) + 0.5
+                {
+                    failures.push(format!(
+                        "{label:?}: {rect:?}, clip {clip:?}, right edge {limit}"
+                    ));
+                }
+            }
+        }
+    };
+    let dock_right = screen.right() - 16.0;
+    check(
+        &output.shapes,
+        &[
+            texts::PEDAL_SUSTAIN.text().to_owned(),
+            texts::PEDAL_SOSTENUTO.text().to_owned(),
+            texts::PEDAL_SOFT.text().to_owned(),
+            pedals[0].text(),
+            pedals[1].text(),
+            pedals[2].text(),
+            texts::ZOOM_ALL.short().to_owned(),
+            texts::ZOOM_FOUR.short().to_owned(),
+            texts::ZOOM_TWO.short().to_owned(),
+            texts::NOTE_PICKER.short().to_owned(),
+            "C4".to_owned(),
+            texts::AUDITION.short().to_owned(),
+        ],
+        dock_right,
+    );
+    check(
+        &output.shapes,
+        &[texts::RESET_FIELD.short().to_owned()],
+        dock_right,
+    );
+    check(
+        &list_output.shapes,
+        &[format!(
+            "{:<4}{:>4}  {}",
+            "C4",
+            note,
+            texts::EDITS_MANY.fill(&[("count", &edits.count(note).to_string())])
+        )],
+        16.0 + inspector::LIST_ROW_WIDTH,
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 fn panel_editor(

@@ -183,8 +183,9 @@ mod tests {
         let stage = tempfile::tempdir().unwrap();
         stage_font_licences(&workspace_root(), stage.path()).unwrap();
         let licence =
-            fs::read_to_string(stage.path().join("licenses/fonts/OFL-NotoSansSC.txt")).unwrap();
-        assert!(licence.contains("Copyright 2014-2021 Adobe"));
+            fs::read_to_string(stage.path().join("licenses/fonts/OFL-LXGWWenKaiScreen.txt"))
+                .unwrap();
+        assert!(licence.contains("Copyright 2021-2026 LXGW"));
         assert!(licence.contains("SIL OPEN FONT LICENSE Version 1.1"));
     }
 

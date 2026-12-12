@@ -110,16 +110,76 @@ pub fn normalize_preset_path(info: &InstrumentInfo, path: &Path) -> PathBuf {
     }
 }
 
+#[derive(Debug)]
+pub enum PresetFileError {
+    EmptyPath,
+    TrailingSeparator,
+    NoHomeDirectory,
+    AbsolutePathRequired,
+    NotRegularPreset,
+    MissingTargetName,
+    NotRegularTarget,
+    UnknownFactoryKey,
+    Io(io::Error),
+    Preset(PresetError),
+    Validation(String),
+}
+
+impl std::fmt::Display for PresetFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::EmptyPath => f.write_str("Enter a file path."),
+            Self::TrailingSeparator => f.write_str("A file path cannot end with a path separator."),
+            Self::NoHomeDirectory => f.write_str("The home directory is not set."),
+            Self::AbsolutePathRequired => {
+                f.write_str("Enter an absolute file path (no user presets directory).")
+            }
+            Self::NotRegularPreset => f.write_str("Select a regular preset file"),
+            Self::MissingTargetName => f.write_str("Target has no file name"),
+            Self::NotRegularTarget => f.write_str("Target is not a regular file"),
+            Self::UnknownFactoryKey => f.write_str("Unknown factory preset key"),
+            Self::Io(error) => error.fmt(f),
+            Self::Preset(error) => error.fmt(f),
+            Self::Validation(error) => f.write_str(error),
+        }
+    }
+}
+
+impl std::error::Error for PresetFileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Preset(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for PresetFileError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<PresetFileError> for io::Error {
+    fn from(error: PresetFileError) -> Self {
+        match error {
+            PresetFileError::Io(error) => error,
+            error => Self::new(io::ErrorKind::InvalidInput, error),
+        }
+    }
+}
+
 /// Resolves a path the user typed into `base_dir` (the user presets directory), so a relative
 /// path never lands in the host process's working directory. A leading `~/` expands to the
 /// home directory; an empty path or one ending in a separator is refused.
-pub fn resolve_user_path(raw: &str, base_dir: Option<&Path>) -> Result<PathBuf, String> {
+pub fn resolve_user_path(raw: &str, base_dir: Option<&Path>) -> Result<PathBuf, PresetFileError> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err("Enter a file path.".into());
+        return Err(PresetFileError::EmptyPath);
     }
     if raw.ends_with('/') || raw.ends_with('\\') {
-        return Err("A file path cannot end with a path separator.".into());
+        return Err(PresetFileError::TrailingSeparator);
     }
     let path = if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
         let home = if cfg!(windows) {
@@ -127,7 +187,7 @@ pub fn resolve_user_path(raw: &str, base_dir: Option<&Path>) -> Result<PathBuf, 
         } else {
             env::var_os("HOME")
         };
-        let home = home.ok_or_else(|| "The home directory is not set.".to_string())?;
+        let home = home.ok_or(PresetFileError::NoHomeDirectory)?;
         PathBuf::from(home).join(rest)
     } else {
         PathBuf::from(raw)
@@ -139,7 +199,7 @@ pub fn resolve_user_path(raw: &str, base_dir: Option<&Path>) -> Result<PathBuf, 
         // user presets directory, and without one there is nowhere for it to go.
         base_dir
             .map(|dir| dir.join(path))
-            .ok_or_else(|| "Enter an absolute file path (no user presets directory).".into())
+            .ok_or(PresetFileError::AbsolutePathRequired)
     }
 }
 
@@ -229,12 +289,9 @@ pub fn list_user_presets<I: Instrument>(dir: &Path) -> UserPresetScan {
     }
 }
 
-pub fn read_text(path: &Path) -> io::Result<String> {
+pub fn read_text(path: &Path) -> Result<String, PresetFileError> {
     if !path.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Select a regular preset file",
-        ));
+        return Err(PresetFileError::NotRegularPreset);
     }
     let mut text = String::new();
     File::open(path)?
@@ -243,10 +300,12 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     Ok(text)
 }
 
-pub fn read_preset_file<I: Instrument>(path: &Path) -> Result<(Snapshot, PresetMetadata), String> {
-    let text = read_text(path).map_err(|e| e.to_string())?;
-    let (snapshot, metadata) = parse::<I>(&text).map_err(|e| e.to_string())?;
-    I::validate_preset(&snapshot)?;
+pub fn read_preset_file<I: Instrument>(
+    path: &Path,
+) -> Result<(Snapshot, PresetMetadata), PresetFileError> {
+    let text = read_text(path)?;
+    let (snapshot, metadata) = parse::<I>(&text).map_err(PresetFileError::Preset)?;
+    I::validate_preset(&snapshot).map_err(PresetFileError::Validation)?;
     Ok((snapshot, metadata))
 }
 
@@ -254,7 +313,7 @@ pub fn write_preset_file<I: Instrument>(
     path: &Path,
     snapshot: &Snapshot,
     metadata: &PresetMetadata,
-) -> Result<(), String> {
+) -> Result<(), PresetFileError> {
     let text = snapshot
         .to_preset(
             I::INFO.preset_format(),
@@ -264,30 +323,24 @@ pub fn write_preset_file<I: Instrument>(
             I::NOTE_FIELDS,
             I::STRING_FIELDS,
         )
-        .map_err(|e| e.to_string())?;
-    write_atomic(path, text.as_bytes(), I::INFO.preset_extension).map_err(|e| e.to_string())
+        .map_err(PresetFileError::Preset)?;
+    write_atomic(path, text.as_bytes(), I::INFO.preset_extension)
 }
 
 /// Atomically replace a regular file with bytes staged in the same directory.
-pub fn write_atomic(path: &Path, bytes: &[u8], extension: &str) -> io::Result<()> {
+pub fn write_atomic(path: &Path, bytes: &[u8], extension: &str) -> Result<(), PresetFileError> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     if path.file_name().is_none() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Target has no file name",
-        ));
+        return Err(PresetFileError::MissingTargetName);
     }
     // A symlink (to a file or dangling), directory, FIFO or socket is never replaced.
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.file_type().is_file() => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Target is not a regular file",
-            ));
+            return Err(PresetFileError::NotRegularTarget);
         }
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     }
     let parent = path
         .parent()
@@ -306,7 +359,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], extension: &str) -> io::Result<()
         match OpenOptions::new().write(true).create_new(true).open(&tmp) {
             Ok(file) => break (tmp, file),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
+            Err(e) => return Err(e.into()),
         }
     };
     let written = file.write_all(bytes).and_then(|_| file.sync_all());
@@ -316,7 +369,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], extension: &str) -> io::Result<()
         // Best effort: the cleanup must not mask the error that caused it.
         let _ = fs::remove_file(tmp);
     }
-    result
+    result.map_err(PresetFileError::Io)
 }
 
 pub fn user_preset_directory(info: &InstrumentInfo) -> Option<PathBuf> {
@@ -361,9 +414,9 @@ pub fn factory_key(info: &InstrumentInfo, name: &str) -> Option<&'static CStr> {
 /// Parses a compiled-in preset by its load key.
 pub fn read_factory_preset<I: Instrument>(
     key: &CStr,
-) -> Result<(Snapshot, PresetMetadata), String> {
-    let text = factory_text(&I::INFO, key).ok_or("Unknown factory preset key")?;
-    parse::<I>(text).map_err(|e| e.to_string())
+) -> Result<(Snapshot, PresetMetadata), PresetFileError> {
+    let text = factory_text(&I::INFO, key).ok_or(PresetFileError::UnknownFactoryKey)?;
+    parse::<I>(text).map_err(PresetFileError::Preset)
 }
 
 pub fn parse<I: Instrument>(text: &str) -> Result<(Snapshot, PresetMetadata), PresetError> {
