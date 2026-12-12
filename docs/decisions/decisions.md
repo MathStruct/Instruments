@@ -22,3 +22,4 @@ One row per ADR; the next free number is **0010**.
 | [[adr-0007-licences-of-data-and-fitted-parameters\|0007]] | Recordings are never redistributed; fitted parameters carry the licence of the data they come from | accepted |
 | [[adr-0008-standalone-instrument-with-web-remote\|0008]] | A standalone instrument for PC and Raspberry Pi, controlled from a phone through a web UI; no mobile app | proposed |
 | [[adr-0009-one-plugin-and-one-app-for-all-instruments\|0009]] | One plugin and one standalone app for all instruments; shared Rust crates and Julia modules, each crate usable on its own | accepted |
+| [[adr-0010-interchangeable-model-kinds\|0010]] | Each instrument plays through interchangeable model kinds behind one engine interface; the physical model has a live and a reference tier and may teach cheaper kinds | proposed |
