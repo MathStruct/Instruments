@@ -223,6 +223,11 @@
             nixfmt
             self.packages.${system}.clap-validator # cargo xtask bundle + clap-validator validate
             vorbis-tools # oggenc: the demo renders (cargo xtask render-demos, T-040)
+            # Cross-build for the Raspberry Pi 3 (T-028 D1, T-078 part C): zig links against a
+            # pinned glibc, so the binary runs on Raspberry Pi OS (bookworm, glibc 2.36), e.g.
+            # cargo zigbuild --release --target aarch64-unknown-linux-gnu.2.36
+            cargo-zigbuild
+            zig
           ];
 
           # Store paths of the lazily realised packages' derivations. Building these directly
