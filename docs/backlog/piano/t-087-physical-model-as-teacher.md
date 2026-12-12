@@ -3,7 +3,7 @@ title: "T-087 — Plan: the physical model as a teacher — a reference tier for
 ---
 # T-087 — Plan: the physical model as a teacher — a reference tier for offline use, and cheaper model kinds fitted on its renders
 
-**Status:** open (planning; D1–D4 proposed, waiting for the maintainer) · **Area:** julia, rust, piano · **Depends on:** [[t-070-model-variants-and-selector|T-070]]; [[adr-0010-interchangeable-model-kinds|ADR-0010]] accepted
+**Status:** open (planning; D1–D4 proposed, waiting for the maintainer) · **Area:** julia, rust, piano · **Depends on:** [[t-070-model-variants-and-selector|T-070]]; [[adr-0010-interchangeable-model-kinds|ADR-0010]] (accepted)
 
 **Read for that:** [[adr-0010-interchangeable-model-kinds|ADR-0010]], [[t-070-model-variants-and-selector|T-070]], [[t-029-quality-levels-and-cost-settings|T-029]] (Ultra, offline render), [[t-067-rust-physical-engine|T-067]], [[t-061-fit-and-validate|T-061]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[piano-14-computational-cost|Piano 14]].
 

@@ -3,7 +3,7 @@ title: "ADR-0010 — Each instrument plays through interchangeable model kinds b
 ---
 # ADR-0010 — Each instrument plays through interchangeable model kinds behind one engine interface; the physical model is live-capable and may teach the others
 
-**Status:** proposed
+**Status:** accepted (2026-12-12)
 
 **Context:** the maintainer wants the code as modular as possible so that the way an instrument is simulated (physical modelling, spectral/modal modelling, a state-space model, or a variant of one) can be switched later, and the physical model to be usable for fitting cheaper kinds (2026-12-12). What exists: the `Instrument` and `Engine` traits in `crates/instrument` and the instrument-free `crates/plugin` (T-071); the piano's two kinds `measured-modal` and `physical`, chosen by the model file's `model` field and dispatched inside `PianoEngine` (T-067 D2); T-070's plan for model and engine variants; quality levels (T-029); an SSM reverb in planning (T-079).
 
