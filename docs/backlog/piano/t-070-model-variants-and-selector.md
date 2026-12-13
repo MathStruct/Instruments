@@ -3,7 +3,7 @@ title: "T-070 — Spike: build the turned-down piano model alternatives as selec
 ---
 # T-070 — Spike: build the turned-down piano model alternatives as selectable variants and compare them
 
-**Status:** in progress (D1–D6 decided 2026-12-13; WP1 implemented and WP2 review fixes applied; WP3 pending) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
+**Status:** done (2026-12-13; D1–D6 decided by the maintainer; blinded listening of the finalists and the Pi CPU column pending) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
 
 **Read for that:** [[t-058-physical-strings|T-058]] (*Decisions* D1–D5), [[t-067-rust-physical-engine|T-067]] (D2, D4: model dispatch inside `PianoEngine`), [[t-012-spike-soundboard-radiation-responses|T-012]] (*Why*: double counting; the recommendation), [[t-060-phantom-partials|T-060]] (D1), [[t-029-quality-levels-and-cost-settings|T-029]] (D3), [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[t061-validation|T-061 validation]], [[piano-14-computational-cost|Piano 14]], [[piano-model-file|Piano model file]], [[piano-notes|Piano notes]].
 
@@ -54,11 +54,11 @@ Every turned-down option in the piano tasks' *Decisions* tables that changes how
 | Attack | recorded attack sample per key/layer/mic (T-012 recommendation i) | 23–46 MB, recordings stay out (ADR-0007) | M | follow-up candidate |
 | Attack/noises | physical model without `[attack]`, `[noises]` (T-067 D5 b) | knock cut attack error 9.23 → 4.59 dB | E | = `no-attack` (+ noise amounts 0) |
 | Phantoms | off | — | E | **built: `no-phantom`** (`set_phantom_amount(0)`) |
-| Phantoms | with Kirchhoff–Carrier pitch glide (T-060 D1 b) | ≤ 2 cents, A0–C1 only | E (new per-sample work) | follow-up candidate |
+| Phantoms | with Kirchhoff–Carrier pitch glide (T-060 D1 b) | ≤ 2 cents, A0–C1 only | E (new per-sample work) | candidate, no task (≤ 2 cents) |
 | Phantoms | single sum, no parity split (T-060 D1 c); per-key slope before squaring (T-060 D2 c); hand-tuned curves (T-060 D4 b) | data show both parities; cross-string terms unphysical | M | low value |
 | Phantoms | separate longitudinal bank per unison string (T-060 D2 b) | equivalent, dearer | — | |
-| Strings | uncoupled strings with fitted fast/slow decays, bridge for sympathetics only (T-058 D2 b) | loses real una corda | M | follow-up candidate (CPU) |
-| Hammer | precomputed contact pulses per velocity (T-058 D3 b; T-042 D2 c) | single-width pulses fail above C4 | M + format | **next task if the Pi is short of CPU** (D4) |
+| Strings | uncoupled strings with fitted fast/slow decays, bridge for sympathetics only (T-058 D2 b) | loses real una corda | M | **[[t-092-uncoupled-strings\|T-092]]** (CPU) |
+| Hammer | precomputed contact pulses per velocity (T-058 D3 b; T-042 D2 c) | single-width pulses fail above C4 | M + format | **[[t-091-precomputed-hammer-pulses\|T-091]]** (if the Pi is short of CPU, D4) |
 | Hammer (measured) | half-sine pulse (T-042 D2 b); one contact time / literature law (T-042 D3 b, c) | Hann is smoothest; measured per sample | E | low value |
 | Hammer (measured) | felt law driving the timbre tilt (T-035 D2 b) | only if it fits v1–v16 as well as the free tilt | M | low value |
 | Sympathetics (measured) | partials 1–8 < 4 kHz / < 2 kHz (T-056 D2 b, c) | already the quality setting (T-029) | E | exists |
@@ -157,6 +157,23 @@ On the Salamander-only T-022 objective, whole-note raw MRSTFT was 6.507 dB
 overall and 6.751 dB on the five frozen keys. Mean centroid bias was
 −56 and −48 cents respectively. The overall raw score improved on
 `board-ff` (6.56 dB) and trailed coupled modal `fitted` (6.00 dB).
+
+## WP3: scorecard and D6 outcomes (2026-12-13)
+
+The D5 scorecard is [[t070-variants|T-070 variants]]. It has the Salamander notes, the ten frozen MAESTRO performances with T-066 contexts, and desktop CPU; the Pi column waits for the Pi. The finalists' blinded pack is `data/t022/t070-2026-12-13/` (`fitted`, `attack-t063`, `board-conv`, `no-phantom`). `t022_eval.jl listening` now takes `NAME=DIR@VARIANT`.
+
+| Variant | Wins on | Loses on | D6 outcome |
+| --- | --- | --- | --- |
+| `fitted` | note decay 0.3–2 s, centroid bias | MAESTRO onset/after-release contexts | default, unchanged |
+| `attack-t063` | raw and aligned note error (5.80 vs 6.00 dB; 3 of 4 registers, held-out keys), MAESTRO aligned | centroid bias (−73 cents) | **kept; finalist.** If listening confirms, T-063's attack replaces the refitted one in the physical model; the refit over-attenuates the mid registers |
+| `no-phantom` | CPU (−10 % at 1 thread, −17 % at 4) at equal sound (overall within 0.01 dB; A0–B1 +0.03 dB) | — | **kept; finalist.** If listening hears no loss, it is offered on CPU, as the low quality setting's phantom amount 0 on the Pi |
+| `board-conv` | MAESTRO raw (7.12 vs 7.41 dB) and band MAE, onset/silent contexts | notes, 0.3–2 s envelope +1 dB | **kept; finalist.** Not offered unless listening prefers it: no CPU saving (the strings dominate), plus a 4.8 MB model directory |
+| `board-ff` | note envelope 0–0.3 s, MAESTRO band MAE, after-release context | notes overall +0.56 dB | **kept** as a tools-only engine variant; not offered. It measures what the reactive coupling is worth: about 0.5 dB |
+| `no-attack` | nothing (only band bias) | treble (G5–C8 7.42 vs 6.12 dB), bias +79 cents | **removed** from the candidates. The switch stays in the tools as the ablation that prices the attack |
+
+No variant saves CPU apart from `no-phantom`, so the CPU follow-ups are the turned-down options that touch the strings and the hammer: [[t-091-precomputed-hammer-pulses|T-091]] (precomputed contact pulses) and [[t-092-uncoupled-strings|T-092]] (uncoupled strings). Both wait for the Pi measurement. The recorded attack sample and the phantom pitch glide stay candidates in the inventory, without tasks: the first is barred by ADR-0007's size and licence, the second is worth at most 2 cents.
+
+[[t-017-partitioned-convolution|T-017]]'s convolver is used for the room (T-078) and for `board-conv`.
 
 ## Done when
 

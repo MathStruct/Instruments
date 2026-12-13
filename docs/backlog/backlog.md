@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-091**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-093**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -21,11 +21,11 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-- **T-070** Spike: the turned-down model alternatives as selectable variants (engine and renders), scored with T-022/T-066; first the ablations and the convolution soundboard (*in progress*: WP1 implemented and WP2 review fixes applied; WP3 pending)
-
 - [[t-085-models-from-maps-and-maestro|T-085]] Piano models from MAPS and MAESTRO, unrecorded keys filled in by the physical fit (proposed)
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
 - [[t-087-physical-model-as-teacher|T-087]] Plan: physical reference tier for offline use; cheaper kinds fitted on its renders — after T-070 (proposed)
+- [[t-091-precomputed-hammer-pulses|T-091]] Physical piano variant: precomputed hammer pulses (CPU) — if the Pi is short (open)
+- [[t-092-uncoupled-strings|T-092]] Physical piano variant: uncoupled strings (CPU) — if the Pi is short (open)
 
 ## [[backlog-electric-piano|Electric piano]]
 

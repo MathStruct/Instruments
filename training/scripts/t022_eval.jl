@@ -380,10 +380,17 @@ function listening22(args)
     opts, _ = arguments([args[1:at-1]; args[stop:end]];
                          options = ("--out", "--seed", "--bin", "--abx-model", "--variant"))
     isempty(model_args) && error("provide one or more NAME=DIR models")
+    # NAME=DIR[@VARIANT]: a variant after the directory overrides --variant for that model.
+    variant = get(opts, "--variant", "fitted")
+    variants = Dict{String,String}()
     models = map(model_args) do arg
         entry = split(arg, '='; limit = 2)
-        length(entry) == 2 || error("model must be NAME=DIR")
-        return safe_label(entry[1]) => abspath(entry[2])
+        length(entry) == 2 || error("model must be NAME=DIR[@VARIANT]")
+        name = safe_label(entry[1])
+        dir, at_variant = occursin('@', entry[2]) ? split(entry[2], '@'; limit = 2) : (entry[2], variant)
+        isempty(at_variant) && error("empty variant in $arg")
+        variants[name] = String(at_variant)
+        return name => abspath(dir)
     end
     names = first.(models)
     all(n -> n ∉ ("reference", "anchor", "all"), names) && length(unique(names)) == length(names) ||
@@ -398,8 +405,7 @@ function listening22(args)
     abx_models = choice == "all" ? names : [choice]
     all(in(names), abx_models) || error("unknown ABX model $choice")
     pieces = maestro_pieces(6)
-    variant = get(opts, "--variant", "fitted")
-    stamps = Dict(name => model_stamp(model, bin, variant) for (name, model) in models)
+    stamps = Dict(name => model_stamp(model, bin, variants[name]) for (name, model) in models)
     keys = [30, 45, 69, 90] # one sampled key per frozen register
     vels = layer_velocities()
     rows = [(; id = note_id(key, layer), key, layer, velocity = vels[layer], duration_s = 3.2)
@@ -407,7 +413,7 @@ function listening22(args)
     dry_items = [(30, 3), (30, 14), (45, 6), (69, 10), (90, 3), (90, 14)]
     dirs = Dict(name => joinpath(DATA22, "renders", name, "listening-notes") for name in names)
     for (name, model) in models
-        render_notes(rows, dirs[name], model, bin, variant, stamps[name]; reuse = true)
+        render_notes(rows, dirs[name], model, bin, variants[name], stamps[name]; reuse = true)
     end
     abx, mushra = NamedTuple[], NamedTuple[]
     for row in rows
@@ -426,7 +432,7 @@ function listening22(args)
     for piece in pieces
         ref = read_48k(piece.recording)
         files = Dict(name => render_maestro(piece, joinpath(DATA22, "renders", name, "maestro"),
-                                           model, bin, variant, stamps[name]) for (name, model) in models)
+                                           model, bin, variants[name], stamps[name]) for (name, model) in models)
         # Use the same recording excerpt for every candidate. Choose the most
         # active 7-second chunk within the first 35 seconds by reference RMS.
         n = 7FS22
@@ -494,7 +500,7 @@ function main22(args)
     usage: t022_eval.jl objective --model DIR --name LABEL [--maestro 10|50|0]
                  [--out DIR] [--renders-dir DIR] [--reuse-renders] [--bin PATH] [--variant TEXT]
            t022_eval.jl compare RUN_TOML RUN_TOML [...]
-           t022_eval.jl listening --models NAME=DIR [NAME=DIR ...] --out DIR
+           t022_eval.jl listening --models NAME=DIR[@VARIANT] [NAME=DIR[@VARIANT] ...] --out DIR
                  [--seed 20261210] [--abx-model NAME|all] [--bin PATH] [--variant TEXT]
            t022_eval.jl report PACK_DIR RESULTS_JSON [...] [--out PATH]
     """

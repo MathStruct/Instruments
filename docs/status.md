@@ -8,26 +8,22 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-070-model-variants-and-selector|T-070]] WP2 refitted the v9 convolution
-soundboard and D5 strike knock from whole Salamander training notes. The
-review fixes preserve the live board tail across same-rate quality swaps,
-speed up rate conversion, and cap the offline oracle at 10 seconds.
-Both model readers now reject a convolution-fitted attack without its board
-response, and the Julia tests cover the correction bounds and gain anchor.
+[[t-070-model-variants-and-selector|T-070]] is done (2026-12-13). The physical piano has engine variants (`--variant` in the render tools) and format v9 with a convolution soundboard. The scorecard is [[t070-variants|T-070 variants]]: `attack-t063` is best on notes; `no-phantom` saves 10–17% CPU at equal scores; `board-conv` is best on MAESTRO raw error but worse on notes; no soundboard variant saves CPU. Two items are pending: the maintainer's blinded listening of the finalists (`data/t022/t070-2026-12-13/`) and the Pi CPU column.
 
 ## Next task
 
-T-070 WP3 runs the scorecard and prepares the blinded listening pack. T-078
-part C still awaits the Pi 3 measurement.
+The Pi 3 measurements: T-078 part C, T-055 part B and T-070's Pi column (`pi_passage --variant`). They need the Pi to be reachable (`ssh pi`). If the Pi is short of CPU, go on to [[t-092-uncoupled-strings|T-092]] or [[t-091-precomputed-hammer-pulses|T-091]].
 
-**Read for that:** [[t-070-model-variants-and-selector|T-070]] Decisions D5–D6,
-Implementation design I8, and WP2 implementation, then
-[[t-022-evaluation-protocol|T-022]] and [[t-066-performance-error-measure|T-066]].
+**Read for that:** [[t-055-profiling-on-the-raspberry-pi-3|T-055]], [[t-078-room-in-the-products|T-078]] part C, [[t070-variants|T-070 variants]] (the CPU section).
 
 ## Hints for the next session
 
-- The convolution model is `models/piano/salamander-c5-physical-conv/2026-12-13/`.
-  Its `fitted` and `board-conv` selections use the same path.
-- Score the original model and its ablations from `salamander-c5-physical/2026-12-10/`.
-  Use the frozen keys and layers for evaluation. The WP2 fit used only the training split.
-- The T-090 DAW check of the editor keyboard’s right-click and Enter popup is with the maintainer.
+- After the listening answers: if `attack-t063` wins, T-063's attack replaces the refitted one in the physical model; if `no-phantom` shows no loss, it becomes the low quality setting's phantom amount on the Pi (T-070 D6 table).
+- `t022_eval.jl listening --models NAME=DIR@VARIANT` gives each model its own variant. Ten MAESTRO pieces is the protocol; `--maestro 50` takes about an hour.
+- New editor text: a label with a description goes in `ui_texts!`, any other visible string in `ui_strings!` in the showing crate's namespace; add both translations or the catalogue test fails. Catalogue texts (English too) must be Latin-1: no `…`, no `−`.
+- After a change to `zh-Hans.toml`, a character outside GB 2312 level 1 fails `the_subset_covers_chinese_text_and_native_name`: download `LXGWWenKaiScreen.ttf` (github.com/lxgw/LxgwWenKai-Screen releases) and run `scripts/subset-cjk-font.sh <path>`.
+- The header is full: anything new in it must pass `the_header_fits_at_every_size_and_shows_the_model_name_only_when_wide`.
+- `release-test` holds a throwaway commit with version `20261213.1.0` (T-084's check); never tag it.
+- egui `Area` popups: the first frame is an invisible sizing pass; GUI tests must run one more frame before clicking into one.
+- Codex's sandbox cannot run X11, the Nix daemon or clap-validator's subprocess mode; run the gates in nix, the smoke test and the validator yourself.
+- The T-090 DAW check of the editor keyboard's right-click and Enter popup is with the maintainer.
