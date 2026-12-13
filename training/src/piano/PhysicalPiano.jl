@@ -13,11 +13,15 @@ export FIRST_KEY, NKEYS, MAX_STRINGS, NPOL, DEFAULT_BRIDGE_Y0,
     yamaha_c5_string_count, yamaha_c5_modal_mass, yamaha_c5_hammer_mass, build_key_physical,
     hammer_speed, soundboard_from_t012, board_admittance, board_transfer, PhysicalState,
     apply_event!, step_sample!, mechanical_energy, string_energies, hammer_state, set_mode_state!,
-    set_phantom_amount!,
+    set_phantom_amount!, set_sympathetic_amount!, SYMPATHETIC_PARTIALS, SYMPATHETIC_FMAX_HZ,
     una_corda_weights, solve_hammer_force, simulate_physical, render_physical, fit_hammer_params
 
 const FIRST_KEY, NKEYS, MAX_STRINGS, NPOL = 21, 88, 3, 2
 const DEFAULT_BRIDGE_Y0 = 0.002
+"""Highest partial number that couples to the sympathetic bridge of an uncoupled piano (T-092)."""
+const SYMPATHETIC_PARTIALS = 16
+"""Frequency (Hz) below which a mode couples to the sympathetic bridge (T-092)."""
+const SYMPATHETIC_FMAX_HZ = 4000.0
 const PHYS_ON, PHYS_OFF, PHYS_SUSTAIN, PHYS_SOFT, PHYS_SOSTENUTO = 1, 2, 3, 4, 5
 """Parity of a longitudinal phantom mode driven by the even (sum of squares) part of the
 transverse slope, i.e. the frequencies `2f`, `f + f'` of the string's motion."""
@@ -221,14 +225,18 @@ struct PhysicalPianoModel
     half_pedal_start::Float64
     half_pedal_end::Float64
     phantom::Union{Nothing,PhantomConfig}
-    function PhysicalPianoModel(keys,sb,law,lo,hi,phantom)
+    strings::Symbol
+    function PhysicalPianoModel(keys,sb,law,lo,hi,phantom,strings::Symbol=:coupled)
         require(allunique(k.midi for k in keys) && 0<=lo<=1 && 0<=hi<=1, "duplicate key or invalid pedal limits")
-        new(keys,sb,law,lo,hi,phantom)
+        require(strings === :coupled || strings === :uncoupled, "strings must be :coupled or :uncoupled")
+        require(strings === :coupled || (sb.n_coupled == 0 && all(iszero, sb.bridge_mu)),
+            "uncoupled strings need a board with no bridge-coupled mode")
+        new(keys,sb,law,lo,hi,phantom,strings)
     end
 end
 PhysicalPianoModel(keys,sb,law,lo,hi) = PhysicalPianoModel(keys,sb,law,lo,hi,nothing)
-PhysicalPianoModel(keys,sb,law;half_pedal_start=0.35,half_pedal_end=0.65,phantom=nothing) =
-    PhysicalPianoModel(keys,sb,law,half_pedal_start,half_pedal_end,phantom)
+PhysicalPianoModel(keys,sb,law;half_pedal_start=0.35,half_pedal_end=0.65,phantom=nothing,strings=:coupled) =
+    PhysicalPianoModel(keys,sb,law,half_pedal_start,half_pedal_end,phantom,strings)
 
 function una_corda_weights(n::Int,soft::Real)
     require(1<=n<=3,"invalid string count")
@@ -304,6 +312,16 @@ mutable struct StringBank
     Gs::Float64
     cross::Float64
     compliance::Float64
+    # T-092 (uncoupled strings): the damper weight, the modes of the sympathetic bridge (indices
+    # into the bank), the coefficients that bridge advances them with (the plain ones for every
+    # other mode) and the passivity-capped coupling of its modes (zero elsewhere).
+    w::Float64
+    sidx::Vector{Int}
+    ea::Vector{Float64}
+    eb::Vector{Float64}
+    ec::Vector{Float64}
+    alpha::Vector{Float64}
+    qfree::Vector{Float64}
 end
 function StringBank(k,fs)
     ind = findall(<(0.49fs),vec(k.freq_hz))
@@ -314,7 +332,13 @@ function StringBank(k,fs)
         s,q,n = Tuple(CartesianIndices(k.freq_hz)[i])
         sinpi(n*H.strike_pos)*sinc(n*H.width_ratio)*(q==1 ? cos(H.pol_angle) : sin(H.pol_angle))/sqrt(k.modal_mass_kg)
     end
-    StringBank(k,m,ind,γ,g,zero(g),zero(g),false,false,false,false,0,0,0,0,H.felt_k,0,0,0)
+    sidx = findall(eachindex(ind)) do j
+        s,q,n = Tuple(CartesianIndices(k.freq_hz)[ind[j]])
+        s == 1 && q == 1 && n <= SYMPATHETIC_PARTIALS && k.freq_hz[ind[j]] < SYMPATHETIC_FMAX_HZ &&
+            k.bridge_gamma[ind[j]] > 0
+    end
+    StringBank(k,m,ind,γ,g,zero(g),zero(g),false,false,false,false,0,0,0,0,H.felt_k,0,0,0,
+        1.0,sidx,zero(g),zero(g),zero(g),zero(g),zero(g))
 end
 
 struct BoardBank
@@ -420,14 +444,21 @@ mutable struct PhysicalState
     phantom_amount::Float64
     phantoms::Vector{PhantomBank}
     phantom_keys::Vector{Int}
+    sympathetic_amount::Float64
+    n_undamped::Int
 end
 
 function refresh!(st)
     empty!(st.active)
     lo,hi = minmax(st.model.half_pedal_start,st.model.half_pedal_end)
     rest = hi==lo ? Float64(st.sustain<hi) : clamp((hi-st.sustain)/(hi-lo),0,1)
+    uncoupled = st.model.strings === :uncoupled
+    y0 = st.model.soundboard.y0
+    st.n_undamped = 0
     for (k,b) in enumerate(st.banks)
         w = b.held || b.caught || !b.key.has_damper ? 0.0 : rest
+        b.w = w
+        w<1 && (st.n_undamped += 1)
         if b.live || w<1
             push!(st.active,k)
             for (j,i) in enumerate(b.ind)
@@ -437,7 +468,35 @@ function refresh!(st)
             b.Gs = sum(b.m.c .* b.γ.^2)
             b.cross = sum(b.m.c .* b.γ .* b.g)
             b.compliance = sum(b.m.c .* b.g.^2)
+            uncoupled && sympathetic_coefficients!(b,st.h,y0,st.sympathetic_amount)
         end
+    end
+end
+
+# The self-term-subtracted coefficients of key `b`'s sympathetic modes (T-092). The coupling is
+# capped so that 0.9 of the mode's own damping covers the bridge's self term, which the damping
+# then gives back (d_eff = d - h/2 Y0 α̃² >= 0.1 d); that keeps the discrete update passive.
+function sympathetic_coefficients!(b,h,y0,amount)
+    m = b.m
+    @inbounds for j in eachindex(m.a)
+        b.ea[j],b.eb[j],b.ec[j],b.alpha[j] = m.a[j],m.b[j],m.c[j],0.0
+    end
+    hy = h * y0
+    (amount > 0 && hy > 0) || return
+    @inbounds for j in b.sidx
+        i = b.ind[j]
+        σ = b.key.sigma_int[i]+b.w*(b.key.sigma_damped[i]-b.key.sigma_int[i])
+        σ > 0 || continue
+        z = tanh(h*σ)
+        θ = m.θ[j]
+        cap = sqrt(0.9*2z/hy)
+        α = min(b.key.bridge_gamma[i]*sqrt(amount), cap)
+        αt = α*sqrt(1+θ^2)
+        deff = max(0.0, (1+θ^2)*z-hy/2*αt^2)
+        (isfinite(αt) && isfinite(deff)) || continue
+        invden = inv(1+θ^2+deff)
+        b.ea[j],b.eb[j],b.ec[j] = -(deff+θ^2)*invden,-θ*invden,h/2*invden
+        b.alpha[j] = αt
     end
 end
 function PhysicalState(model::PhysicalPianoModel,fs::Real)
@@ -459,7 +518,7 @@ function PhysicalState(model::PhysicalPianoModel,fs::Real)
         end
     end
     st = PhysicalState(model,1/fs,ceil(Int,0.025fs),banks,key_index,
-        Int[],Int[],BoardBank(model.soundboard,fs),0,0,false,0,1.0,phantoms,phantom_keys)
+        Int[],Int[],BoardBank(model.soundboard,fs),0,0,false,0,1.0,phantoms,phantom_keys,1.0,0)
     refresh!(st)
     st
 end
@@ -511,6 +570,14 @@ function set_phantom_amount!(st::PhysicalState, amount::Real)
             pb.dc_mean = 0.0
         end
     end
+    st
+end
+
+"""Sets the sympathetic amount of an uncoupled piano (T-092), `NaN` as 0 clamped to `0..2`: the
+strength of the bridge through which undamped keys excite each other."""
+function set_sympathetic_amount!(st::PhysicalState, amount::Real)
+    st.sympathetic_amount = isnan(amount) ? 0.0 : clamp(Float64(amount), 0.0, 2.0)
+    refresh!(st)
     st
 end
 
@@ -634,7 +701,10 @@ end
     end
     l,r
 end
-function step_sample!(st::PhysicalState)
+step_sample!(st::PhysicalState) =
+    st.model.strings === :uncoupled ? step_uncoupled!(st) : step_coupled!(st)
+
+function step_coupled!(st::PhysicalState)
     board = st.board
     m = board.m
     vfree = Ffree = G = 0.0
@@ -671,6 +741,12 @@ function step_sample!(st::PhysicalState)
     @inbounds for k in st.active
         advance_strings!(st.banks[k],v)
     end
+    finish_sample!(st,F)
+end
+
+# The end of every sample: the hammers' motion, the phantoms, and the feed-forward board.
+function finish_sample!(st::PhysicalState,F)
+    board = st.board
     @inbounds for i in length(st.contacts):-1:1
         b = st.banks[st.contacts[i]]
         dv = -st.h*b.force/b.key.hammer.mass_kg
@@ -691,6 +767,75 @@ function step_sample!(st::PhysicalState)
         F_long *= st.phantom_amount
     end
     advance_board!(board,F,F_long,st.model.soundboard.direct_gain)
+end
+
+# Uncoupled strings (T-092): every key advances on its own with no bridge velocity, and each
+# hammer contact is a scalar solve with the compliance h/(2 m_H) + Σ c g². Only the sympathetic
+# bridge couples the strings, and only the q = 1 modes of undamped keys (`sympathetic_coefficients!`).
+function step_uncoupled!(st::PhysicalState)
+    h = st.h
+    y0 = st.model.soundboard.y0
+    on = false
+    if st.sympathetic_amount > 0 && y0 > 0 && st.n_undamped >= 2
+        @inbounds for k in st.active
+            b = st.banks[k]
+            b.w < 1 && b.live && (on = true; break)
+        end
+    end
+    num = den = 0.0
+    @inbounds for k in st.active
+        b = st.banks[k]
+        m = b.m
+        eff = on && b.w < 1
+        ca,cb,cc = eff ? (b.ea,b.eb,b.ec) : (m.a,m.b,m.c)
+        @simd for j in eachindex(m.p)
+            m.delta[j] = ca[j]*m.p[j]+cb[j]*m.u[j]
+        end
+        if b.contact
+            H = b.key.hammer
+            v = y = comp = 0.0
+            @simd for j in eachindex(m.p)
+                v += b.g[j]*(m.p[j]+m.delta[j])
+                y += b.gdisp[j]*m.u[j]
+                comp += cc[j]*b.g[j]^2
+            end
+            dv = b.vel-v
+            δ = b.pos-y+h/2*dv
+            B = h/(2H.mass_kg)+comp
+            b.force = first(solve_hammer_force(δ,dv,h/2*B,B,b.stiffness,H.felt_p,H.felt_alpha))
+        end
+        if b.force != 0
+            @simd for j in eachindex(m.p)
+                m.delta[j] += cc[j]*b.g[j]*b.force
+            end
+        end
+        if eff
+            for j in b.sidx
+                num += b.alpha[j]*(m.p[j]+m.delta[j])
+                den += cc[j]*b.alpha[j]^2
+            end
+        end
+    end
+    vb = on ? y0/(1+y0*den)*num : 0.0
+    F = 0.0
+    @inbounds for k in st.active
+        b = st.banks[k]
+        m = b.m
+        if on && b.w < 1 && vb != 0 && !isempty(b.sidx)
+            for j in b.sidx
+                m.delta[j] -= b.ec[j]*b.alpha[j]*vb
+            end
+            b.live = true
+        end
+        @simd for j in eachindex(m.p)
+            w = m.p[j]+m.delta[j]
+            F += b.γ[j]*w
+            m.u[j] += 2m.θ[j]*w
+            m.p[j] += 2m.delta[j]
+        end
+    end
+    st.bridge_force = F
+    finish_sample!(st,F)
 end
 
 energy(m,j) = (m.u[j]^2+m.p[j]^2)/2

@@ -2,7 +2,7 @@
 //! the soundboard, rate-independent and independent of the settings. Built off the audio thread
 //! from `crate::model_file::PianoModelV8`, which has already validated it.
 
-use crate::model_file::{FIRST_MIDI, KEYS, ModelData, PianoModelV8};
+use crate::model_file::{FIRST_MIDI, KEYS, ModelData, PhysicalStrings, PianoModelV8};
 
 use super::super::attack::{AttackModel, NoisesModel};
 use super::super::model::ModelError;
@@ -138,6 +138,8 @@ pub struct PhantomModelData {
 /// The rate-independent physical model the engine plays.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhysicalModelData {
+    /// Whether the strings are coupled through the bridge or uncoupled (T-092, format v10).
+    pub strings: PhysicalStrings,
     /// 88 keys, key `k` is MIDI `21 + k`.
     pub keys: Vec<PhysicalKeyModel>,
     /// Fitted log10 inharmonicity at each MIDI key, when supplied.
@@ -159,6 +161,18 @@ pub struct PhysicalModelData {
 }
 
 impl PhysicalModelData {
+    /// The bank lanes key `k` can need at most: its modes padded to [`PAD`], plus one more pad
+    /// for the sympathetic prefix of uncoupled strings (T-092), which is padded on its own.
+    pub fn key_capacity(&self, k: usize) -> usize {
+        let pad = super::super::resonator::PAD;
+        let n = self.keys[k].modes.len().div_ceil(pad) * pad;
+        if self.strings == PhysicalStrings::Uncoupled {
+            n + pad
+        } else {
+            n
+        }
+    }
+
     /// Copies a validated v8 `physical` model into the engine's layout. Allocates.
     pub fn new(m: &PianoModelV8) -> Result<Self, ModelError> {
         let man = m.manifest();
@@ -269,6 +283,7 @@ impl PhysicalModelData {
         });
         let attack = AttackModel::from_model(m);
         Ok(Self {
+            strings: pm.strings,
             keys,
             log10_b: m.curves().get("log10_B").map(|curve| {
                 std::array::from_fn(|key| curve_at(curve, f32::from(FIRST_MIDI) + key as f32))

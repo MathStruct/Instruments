@@ -120,4 +120,5 @@ end
     include("micmodel.jl")
     include("roommodel.jl")
     include("t076_calibration.jl")
+    include("uncoupled_spec.jl")
 end

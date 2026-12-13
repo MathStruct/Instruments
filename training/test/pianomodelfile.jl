@@ -1,4 +1,4 @@
-# Tests of the v8 and v9 piano model file (T-015, T-042, T-050, T-035, T-063, T-057, T-060, InstrumentsTraining.Piano.PianoModelFile): a small valid
+# Tests of the v8, v9 and v10 piano model file (T-015, T-042, T-050, T-035, T-063, T-057, T-060, InstrumentsTraining.Piano.PianoModelFile): a small valid
 # model round-trips; every validation rule refuses one broken fixture and writes nothing.
 using InstrumentsTraining.Piano.PianoModelFile
 using InstrumentsTraining.Piano.PhysicalPiano: PHANTOM_EVEN, PHANTOM_ODD
@@ -564,8 +564,8 @@ end
     end
 end
 
-@testset "Piano model format: versions 1–7 refused naming 8 and 9" begin
-    for v in 1:7
+@testset "Piano model format: versions 1–7 and 11 refused naming 8, 9 and 10" begin
+    for v in (1:7..., 11)
         t, m, g = v8_physical()
         m2 = pcopy(m); m2["format_version"] = v
         mktempdir() do dir
@@ -575,7 +575,7 @@ end
                 e
             end
             @test err isa ArgumentError
-            @test err isa ArgumentError && err.msg == "piano model v9: format_version must be 8 or 9, got $v"
+            @test err isa ArgumentError && err.msg == "piano model v10: format_version must be 8, 9 or 10, got $v"
             @test isempty(readdir(dir))
         end
     end
@@ -672,7 +672,7 @@ end
     t, m, g = v8_physical()
     m["format_version"] = 9
     m["attack"]["fitted_for_board"] = "convolution"
-    err = ArgumentError("piano model v9: attack.fitted_for_board = \"convolution\" requires [board_response]")
+    err = ArgumentError("piano model v10: attack.fitted_for_board = \"convolution\" requires [board_response]")
     mktempdir() do dir
         @test_throws err write_piano_model(dir; tensors = t, manifest = m, golden = g)
         write_model(dir; tensors = t, manifest = m, golden = g)
@@ -686,7 +686,7 @@ end
     m["board_response"] = Dict("rate_hz" => 48000, "seconds" => 3 / 48000)
     t["board_response.ir"] = zeros(Float32, 2, 2)
     mktempdir() do dir
-        err = ArgumentError("piano model v9: board_response.ir must have dtype F32 and shape [3, 2]")
+        err = ArgumentError("piano model v10: board_response.ir must have dtype F32 and shape [3, 2]")
         @test_throws err write_piano_model(dir; tensors = t, manifest = m, golden = g)
         m["board_response"]["seconds"] = 1e20
         @test_throws ArgumentError write_piano_model(dir; tensors = t, manifest = m, golden = g)

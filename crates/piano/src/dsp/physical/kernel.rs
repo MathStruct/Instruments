@@ -294,6 +294,342 @@ fn ff_group<S: pulp::Simd, const N: usize>(
     p[i..i + N].copy_from_slice(&p_vec);
 }
 
+/// `delta = a p + b u` over a padded range (the uncoupled strings' free update).
+#[inline(always)]
+pub(super) fn delta_simd<S: Simd>(
+    s: S,
+    a: &[f32],
+    b: &[f32],
+    u: &[f32],
+    p: &[f32],
+    delta: &mut [f32],
+) {
+    let (a, _) = S::as_simd_f32s(a);
+    let (b, _) = S::as_simd_f32s(b);
+    let (u, _) = S::as_simd_f32s(u);
+    let (p, _) = S::as_simd_f32s(p);
+    let (delta, _) = S::as_mut_simd_f32s(delta);
+    for i in 0..p.len() {
+        delta[i] = s.mul_add_e_f32s(a[i], p[i], s.mul_f32s(b[i], u[i]));
+    }
+}
+
+/// `Σ α (p + delta)` over a padded range: the sympathetic bridge's numerator share.
+#[inline(always)]
+pub(super) fn bridge_sum_simd<S: Simd>(s: S, alpha: &[f32], p: &[f32], delta: &[f32]) -> f64 {
+    let (alpha, _) = S::as_simd_f32s(alpha);
+    let (p, _) = S::as_simd_f32s(p);
+    let (delta, _) = S::as_simd_f32s(delta);
+    let mut sum = s.splat_f32s(0.0);
+    for i in 0..p.len() {
+        sum = s.mul_add_e_f32s(alpha[i], s.add_f32s(p[i], delta[i]), sum);
+    }
+    f64::from(s.reduce_sum_f32s(sum))
+}
+
+/// `delta -= c_alpha · vb` (the bridge's velocity drives the sympathetic modes).
+#[inline(always)]
+pub(super) fn bridge_apply_simd<S: Simd>(s: S, c_alpha: &[f32], vb: f32, delta: &mut [f32]) {
+    let (c_alpha, _) = S::as_simd_f32s(c_alpha);
+    let (delta, _) = S::as_mut_simd_f32s(delta);
+    let neg = s.splat_f32s(-vb);
+    for i in 0..delta.len() {
+        delta[i] = s.mul_add_e_f32s(c_alpha[i], neg, delta[i]);
+    }
+}
+
+/// `delta += c_g · force` (the felt force's drive of the strings).
+#[inline(always)]
+pub(super) fn force_add_simd<S: Simd>(s: S, c_g: &[f32], force: f32, delta: &mut [f32]) {
+    let (c_g, _) = S::as_simd_f32s(c_g);
+    let (delta, _) = S::as_mut_simd_f32s(delta);
+    let force = s.splat_f32s(force);
+    for i in 0..delta.len() {
+        delta[i] = s.mul_add_e_f32s(c_g[i], force, delta[i]);
+    }
+}
+
+/// The uncoupled advance of one sample: `w = p + delta`, `u += 2θ w`, `p += 2 delta`, and
+/// returns `Σ γ w`, the strings' transverse force on the bridge.
+#[inline(always)]
+pub(super) fn advance_uncoupled_simd<S: Simd>(
+    s: S,
+    two_theta: &[f32],
+    gamma: &[f32],
+    delta: &[f32],
+    u: &mut [f32],
+    p: &mut [f32],
+) -> f32 {
+    let (tt, _) = S::as_simd_f32s(two_theta);
+    let (gamma, _) = S::as_simd_f32s(gamma);
+    let (delta, _) = S::as_simd_f32s(delta);
+    let (u, _) = S::as_mut_simd_f32s(u);
+    let (p, _) = S::as_mut_simd_f32s(p);
+    let mut acc = s.splat_f32s(0.0);
+    for i in 0..p.len() {
+        let w = s.add_f32s(p[i], delta[i]);
+        acc = s.mul_add_e_f32s(gamma[i], w, acc);
+        u[i] = s.mul_add_e_f32s(tt[i], w, u[i]);
+        p[i] = s.add_f32s(p[i], s.add_f32s(delta[i], delta[i]));
+    }
+    s.reduce_sum_f32s(acc)
+}
+
+/// Fused `delta = a p + b u` and `acc += α (p + delta)` over a padded sympathetic prefix.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn bridge_free_simd<S: Simd>(
+    s: S,
+    a: &[f32],
+    b: &[f32],
+    alpha: &[f32],
+    u: &[f32],
+    p: &[f32],
+    delta: &mut [f32],
+    acc: &mut S::f32s,
+) {
+    let (a, _) = S::as_simd_f32s(a);
+    let (b, _) = S::as_simd_f32s(b);
+    let (alpha, _) = S::as_simd_f32s(alpha);
+    let (u, _) = S::as_simd_f32s(u);
+    let (p, _) = S::as_simd_f32s(p);
+    let (delta, _) = S::as_mut_simd_f32s(delta);
+    let mut sum = *acc;
+    for i in 0..p.len() {
+        let dp = s.mul_add_e_f32s(a[i], p[i], s.mul_f32s(b[i], u[i]));
+        delta[i] = dp;
+        sum = s.mul_add_e_f32s(alpha[i], s.add_f32s(p[i], dp), sum);
+    }
+    *acc = sum;
+}
+
+/// Fused bridge apply + uncoupled advance on a live sympathetic prefix:
+/// `dp = delta - c_alpha * vb`, `w = p + dp`, `f_acc += gamma * w`, `u += 2θ w`, `p += 2 dp`.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn bridge_advance_simd<S: Simd>(
+    s: S,
+    two_theta: &[f32],
+    gamma: &[f32],
+    c_alpha: &[f32],
+    delta: &[f32],
+    u: &mut [f32],
+    p: &mut [f32],
+    vb: f32,
+    f_acc: &mut S::f32s,
+) {
+    let (tt, _) = S::as_simd_f32s(two_theta);
+    let (gamma, _) = S::as_simd_f32s(gamma);
+    let (ca, _) = S::as_simd_f32s(c_alpha);
+    let (delta, _) = S::as_simd_f32s(delta);
+    let (u, _) = S::as_mut_simd_f32s(u);
+    let (p, _) = S::as_mut_simd_f32s(p);
+    let neg_vb = s.splat_f32s(-vb);
+    let mut acc = *f_acc;
+    for i in 0..p.len() {
+        let dp = s.mul_add_e_f32s(ca[i], neg_vb, delta[i]);
+        let w = s.add_f32s(p[i], dp);
+        acc = s.mul_add_e_f32s(gamma[i], w, acc);
+        u[i] = s.mul_add_e_f32s(tt[i], w, u[i]);
+        p[i] = s.add_f32s(p[i], s.add_f32s(dp, dp));
+    }
+    *f_acc = acc;
+}
+
+/// First-sample wake of a previously silent sympathetic prefix (`u = p = delta = 0`):
+/// `dp = -c_alpha * vb`, `u = 2θ dp`, `p = 2 dp`, `f_acc += gamma * dp`.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn bridge_wake_advance_simd<S: Simd>(
+    s: S,
+    two_theta: &[f32],
+    gamma: &[f32],
+    c_alpha: &[f32],
+    u: &mut [f32],
+    p: &mut [f32],
+    vb: f32,
+    f_acc: &mut S::f32s,
+) {
+    let (tt, _) = S::as_simd_f32s(two_theta);
+    let (gamma, _) = S::as_simd_f32s(gamma);
+    let (ca, _) = S::as_simd_f32s(c_alpha);
+    let (u, _) = S::as_mut_simd_f32s(u);
+    let (p, _) = S::as_mut_simd_f32s(p);
+    let neg_vb = s.splat_f32s(-vb);
+    let mut acc = *f_acc;
+    for i in 0..p.len() {
+        let dp = s.mul_f32s(ca[i], neg_vb);
+        acc = s.mul_add_e_f32s(gamma[i], dp, acc);
+        u[i] = s.mul_f32s(tt[i], dp);
+        p[i] = s.add_f32s(dp, dp);
+    }
+    *f_acc = acc;
+}
+
+/// Two-slot (`q = 0` even/odd) SIMD dot product for an uncoupled bass key's sympathetic prefix.
+#[inline(always)]
+pub(super) fn phantom_slope_2_simd<S: Simd>(s: S, u: &[f32], w0: &[f32], w1: &[f32]) -> (f32, f32) {
+    let (u, _) = S::as_simd_f32s(u);
+    let (w0, _) = S::as_simd_f32s(w0);
+    let (w1, _) = S::as_simd_f32s(w1);
+    let mut a0 = s.splat_f32s(0.0);
+    let mut a1 = s.splat_f32s(0.0);
+    for i in 0..u.len() {
+        a0 = s.mul_add_e_f32s(w0[i], u[i], a0);
+        a1 = s.mul_add_e_f32s(w1[i], u[i], a1);
+    }
+    (s.reduce_sum_f32s(a0), s.reduce_sum_f32s(a1))
+}
+
+/// Block-outer SIMD kernel for an uncoupled single-string bass phantom key: advances `(u, p)`
+/// in registers while accumulating `f[t] += Σ γ w` and the four slope slots `slots[t][0..4]`.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn uncoupled_block_phantom_simd<S: Simd>(
+    s: S,
+    a: &[f32],
+    b: &[f32],
+    two_theta: &[f32],
+    gamma: &[f32],
+    w4: [&[f32]; 4],
+    u: &mut [f32],
+    p: &mut [f32],
+    f: &mut [f32],
+    slots: &mut [[f32; 4]],
+) {
+    let n = f.len();
+    if n == 0 || p.is_empty() {
+        return;
+    }
+    let zero = s.splat_f32s(0.0);
+    let mut acc_f = [zero; MAX_BLOCK];
+    let mut acc_s0 = [zero; MAX_BLOCK];
+    let mut acc_s1 = [zero; MAX_BLOCK];
+    let mut acc_s2 = [zero; MAX_BLOCK];
+    let mut acc_s3 = [zero; MAX_BLOCK];
+    let (u, _) = S::as_mut_simd_f32s(u);
+    let (p, _) = S::as_mut_simd_f32s(p);
+    let a = S::as_simd_f32s(a).0;
+    let b = S::as_simd_f32s(b).0;
+    let tt = S::as_simd_f32s(two_theta).0;
+    let gamma = S::as_simd_f32s(gamma).0;
+    let w0 = S::as_simd_f32s(w4[0]).0;
+    let w1 = S::as_simd_f32s(w4[1]).0;
+    let w2 = S::as_simd_f32s(w4[2]).0;
+    let w3 = S::as_simd_f32s(w4[3]).0;
+    for i in 0..p.len() {
+        let mut uv = u[i];
+        let mut pv = p[i];
+        let av = a[i];
+        let bv = b[i];
+        let ttv = tt[i];
+        let gv = gamma[i];
+        let sw0 = w0[i];
+        let sw1 = w1[i];
+        let sw2 = w2[i];
+        let sw3 = w3[i];
+        for t in 0..n {
+            let delta = s.mul_add_e_f32s(av, pv, s.mul_f32s(bv, uv));
+            let w = s.add_f32s(pv, delta);
+            acc_f[t] = s.mul_add_e_f32s(gv, w, acc_f[t]);
+            uv = s.mul_add_e_f32s(ttv, w, uv);
+            pv = s.add_f32s(pv, s.add_f32s(delta, delta));
+            acc_s0[t] = s.mul_add_e_f32s(sw0, uv, acc_s0[t]);
+            acc_s1[t] = s.mul_add_e_f32s(sw1, uv, acc_s1[t]);
+            acc_s2[t] = s.mul_add_e_f32s(sw2, uv, acc_s2[t]);
+            acc_s3[t] = s.mul_add_e_f32s(sw3, uv, acc_s3[t]);
+        }
+        u[i] = uv;
+        p[i] = pv;
+    }
+    for t in 0..n {
+        f[t] += s.reduce_sum_f32s(acc_f[t]);
+        slots[t][0] += s.reduce_sum_f32s(acc_s0[t]);
+        slots[t][1] += s.reduce_sum_f32s(acc_s1[t]);
+        slots[t][2] += s.reduce_sum_f32s(acc_s2[t]);
+        slots[t][3] += s.reduce_sum_f32s(acc_s3[t]);
+    }
+}
+
+/// The block-outer kernel of independent uncoupled modes: groups of [`K`] vectors keep their
+/// `u`, `p` and coefficients in registers for the whole chunk, and `f[t] += Σ γ w` is
+/// accumulated per sample in vector accumulators that reduce once per block (the same shape as
+/// [`ff_board_block_simd`] and the measured core's resonator kernel).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn uncoupled_block_simd<S: Simd>(
+    s: S,
+    a: &[f32],
+    b: &[f32],
+    two_theta: &[f32],
+    gamma: &[f32],
+    u: &mut [f32],
+    p: &mut [f32],
+    f: &mut [f32],
+) {
+    let n = f.len();
+    if n == 0 || p.is_empty() {
+        return;
+    }
+    let zero = s.splat_f32s(0.0);
+    let mut acc = [zero; MAX_BLOCK];
+    let acc = &mut acc[..n];
+    let (u, _) = S::as_mut_simd_f32s(u);
+    let (p, _) = S::as_mut_simd_f32s(p);
+    let c = [
+        S::as_simd_f32s(a).0,
+        S::as_simd_f32s(b).0,
+        S::as_simd_f32s(two_theta).0,
+        S::as_simd_f32s(gamma).0,
+    ];
+    let len = p.len();
+    let mut i = 0;
+    while i + K <= len {
+        uncoupled_group::<S, K>(s, c, u, p, i, acc);
+        i += K;
+    }
+    while i < len {
+        uncoupled_group::<S, 1>(s, c, u, p, i, acc);
+        i += 1;
+    }
+    for (o, &a) in f.iter_mut().zip(acc.iter()) {
+        *o += s.reduce_sum_f32s(a);
+    }
+}
+
+/// One group's block step for `N` vectors held in registers (a generic `#[inline(always)]`
+/// function, not a closure, so it inlines into the `#[target_feature]` context).
+#[inline(always)]
+fn uncoupled_group<S: Simd, const N: usize>(
+    s: S,
+    c: [&[S::f32s]; 4],
+    u: &mut [S::f32s],
+    p: &mut [S::f32s],
+    i: usize,
+    acc: &mut [S::f32s],
+) {
+    let [a, b, tt, gamma] = c;
+    let mut u_vec: [S::f32s; N] = core::array::from_fn(|j| u[i + j]);
+    let mut p_vec: [S::f32s; N] = core::array::from_fn(|j| p[i + j]);
+    let a: [S::f32s; N] = core::array::from_fn(|j| a[i + j]);
+    let b: [S::f32s; N] = core::array::from_fn(|j| b[i + j]);
+    let tt: [S::f32s; N] = core::array::from_fn(|j| tt[i + j]);
+    let gamma: [S::f32s; N] = core::array::from_fn(|j| gamma[i + j]);
+    for slot in acc.iter_mut() {
+        let mut out = *slot;
+        for j in 0..N {
+            let delta = s.mul_add_e_f32s(a[j], p_vec[j], s.mul_f32s(b[j], u_vec[j]));
+            let w = s.add_f32s(p_vec[j], delta);
+            out = s.mul_add_e_f32s(gamma[j], w, out);
+            u_vec[j] = s.mul_add_e_f32s(tt[j], w, u_vec[j]);
+            p_vec[j] = s.add_f32s(p_vec[j], s.add_f32s(delta, delta));
+        }
+        *slot = out;
+    }
+    u[i..i + N].copy_from_slice(&u_vec);
+    p[i..i + N].copy_from_slice(&p_vec);
+}
+
 #[cfg(test)]
 mod tests {
     use pulp::{Arch, WithSimd};
@@ -470,6 +806,97 @@ mod tests {
             0.5 * invden / fs,
             theta,
         )
+    }
+
+    /// The block-outer uncoupled kernel (state in registers over the whole chunk) against a
+    /// scalar `f64` oracle stepped sample by sample, and against the per-sample kernels the
+    /// serial keys use, at block sizes that exercise the full groups and the single-vector tail.
+    #[test]
+    fn uncoupled_block_matches_the_scalar_oracle_at_every_block_size() {
+        const LEN: usize = 144; // nine vectors of 16: two groups of K and a single
+        let arch = Arch::new();
+        for n in [1usize, 2, 7, 33, 64] {
+            let u0 = random(LEN, 11);
+            let p0 = random(LEN, 12);
+            let (mut a, mut b, mut gamma, mut two_theta) = (vec![], vec![], vec![], vec![]);
+            for i in 0..LEN {
+                let (ai, bi, _, theta) = trapezoid(i);
+                a.push(ai as f32);
+                b.push(bi as f32);
+                gamma.push((0.01 * (1 + i % 9) as f64) as f32);
+                two_theta.push((2.0 * theta) as f32);
+            }
+            // block-outer
+            let (mut u, mut p, mut f) = (u0.clone(), p0.clone(), vec![0.25f32; n]);
+            {
+                struct Run<'a>([&'a [f32]; 4], &'a mut [f32], &'a mut [f32], &'a mut [f32]);
+                impl WithSimd for Run<'_> {
+                    type Output = ();
+                    #[inline(always)]
+                    fn with_simd<S: Simd>(self, s: S) {
+                        let [a, b, tt, gamma] = self.0;
+                        uncoupled_block_simd(s, a, b, tt, gamma, self.1, self.2, self.3);
+                    }
+                }
+                arch.dispatch(Run([&a, &b, &two_theta, &gamma], &mut u, &mut p, &mut f));
+            }
+            // per-sample kernels
+            let (mut u_ps, mut p_ps, mut f_ps) = (u0.clone(), p0.clone(), vec![0.25f32; n]);
+            let mut delta = vec![0.0f32; LEN];
+            for out in f_ps.iter_mut() {
+                struct Step<'a>([&'a [f32]; 4], &'a mut [f32], &'a mut [f32], &'a mut [f32]);
+                impl WithSimd for Step<'_> {
+                    type Output = f32;
+                    #[inline(always)]
+                    fn with_simd<S: Simd>(self, s: S) -> f32 {
+                        let [a, b, tt, gamma] = self.0;
+                        delta_simd(s, a, b, self.1, self.2, self.3);
+                        advance_uncoupled_simd(s, tt, gamma, self.3, self.1, self.2)
+                    }
+                }
+                *out += arch.dispatch(Step(
+                    [&a, &b, &two_theta, &gamma],
+                    &mut u_ps,
+                    &mut p_ps,
+                    &mut delta,
+                ));
+            }
+            // scalar oracle
+            let (mut uo, mut po): (Vec<f64>, Vec<f64>) = (
+                u0.iter().map(|&x| f64::from(x)).collect(),
+                p0.iter().map(|&x| f64::from(x)).collect(),
+            );
+            for t in 0..n {
+                let mut force = 0.25f64;
+                for i in 0..LEN {
+                    let delta = f64::from(a[i]) * po[i] + f64::from(b[i]) * uo[i];
+                    let w = po[i] + delta;
+                    force += f64::from(gamma[i]) * w;
+                    uo[i] += f64::from(two_theta[i]) * w;
+                    po[i] += 2.0 * delta;
+                }
+                let close = |got: f32, want: f64, what: &str| {
+                    assert!(
+                        (f64::from(got) - want).abs() <= 1e-4 * want.abs().max(1.0),
+                        "n={n} {what}: {got} vs {want}"
+                    );
+                };
+                close(f[t], force, "block force");
+                close(f_ps[t], force, "per-sample force");
+            }
+            for i in 0..LEN {
+                for (got, want, what) in [(&u, &uo, "u"), (&p, &po, "p")] {
+                    assert!(
+                        (f64::from(got[i]) - want[i]).abs() <= 1e-4 * want[i].abs().max(1.0),
+                        "n={n} block {what}[{i}]: {} vs {}",
+                        got[i],
+                        want[i]
+                    );
+                }
+                assert_eq!(u[i].to_bits(), u_ps[i].to_bits(), "n={n} u[{i}] bits");
+                assert_eq!(p[i].to_bits(), p_ps[i].to_bits(), "n={n} p[{i}] bits");
+            }
+        }
     }
 
     /// The scalar oracle of [`free_force`] and [`advance_strings_free`] in `f64`.

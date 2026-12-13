@@ -1777,6 +1777,7 @@ impl PianoEngine {
                     sustain,
                     settings,
                     sympathetic,
+                    f64::from(self.sympathetic_amount),
                     phantom,
                     executor,
                     self.parallel_min_work,

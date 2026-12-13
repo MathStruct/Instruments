@@ -86,11 +86,18 @@ function restore!(s,i,b,board)
     end
     b.pos,b.vel,b.contact = s.pos[i],s.vel[i],s.contact[i]
 end
-function init(key,sb,law,vel,fs,soft)
-    st = PhysicalState(PhysicalPianoModel([key],sb,law),fs)
+function init(key,sb,law,vel,fs,soft,strings=:coupled)
+    st = PhysicalState(PhysicalPianoModel([key],sb,law;strings),fs)
     st.soft = soft
     apply_event!(st,PhysicalEvent(1,PHYS_ON,key.midi,vel))
-    only(st.banks),st.board
+    board = st.board
+    if strings === :uncoupled
+        # no bridge admittance: the strings meet no bridge velocity, so the Schur solve of
+        # `step!` collapses to `bridge = ff + cross*F` (T-092)
+        board = PP.BoardBank(board.m,board.feedback,board.drive,board.re1,board.re2,board.im1,
+            board.im2,0.0,board.nc)
+    end
+    only(st.banks),board
 end
 
 # One contact reduces the bridge solve to two scalar Schur complements.
@@ -117,10 +124,10 @@ end
     l,r = PP.advance_board!(board,bridge,direct)
     (;l,r,vf,ff,v0,F,bridge,v)
 end
-function render_single_note_trace(key,sb,law,vel,n::Int,fs;soft=0.,checkpoint=1024)
+function render_single_note_trace(key,sb,law,vel,n::Int,fs;soft=0.,checkpoint=1024,strings=:coupled)
     n>0 && isfinite(fs) && fs>0 && 0<=vel<=127 && 0<=soft<=1 &&
         checkpoint isa Integer && checkpoint>0 || throw(ArgumentError("invalid note arguments"))
-    b,board = init(key,sb,law,vel,fs,soft)
+    b,board = init(key,sb,law,vel,fs,soft,strings)
     history = History(b,board,cld(n,checkpoint))
     audio,force = zeros(n,2),zeros(n)
     limit = ceil(Int,0.025fs)
@@ -129,7 +136,7 @@ function render_single_note_trace(key,sb,law,vel,n::Int,fs;soft=0.,checkpoint=10
         a = step!(b,board,sb.direct_gain,1/fs,t,limit)
         audio[t,1],audio[t,2],force[t] = a.l,a.r,a.bridge
     end
-    (;audio,bridge_force=force,trace=(;key,sb,law,vel,n,fs,soft,checkpoint,history))
+    (;audio,bridge_force=force,trace=(;key,sb,law,vel,n,fs,soft,checkpoint,history,strings))
 end
 
 # Adjoint of the oscillator coefficients, after accumulation across time.
@@ -277,10 +284,12 @@ end
 
 function backprop_single_note(tr,dy)
     (;key,sb,law,vel,n,fs,soft,checkpoint,history) = tr
+    strings = hasproperty(tr,:strings) ? tr.strings : :coupled
+    uncoupled = strings === :uncoupled
     size(dy)==(n,2) && all(isfinite,dy) || throw(ArgumentError("invalid stereo adjoint"))
     g = NoteGrad(key,sb)
     vel==0 && return g
-    b,board = init(key,sb,law,vel,fs,soft)
+    b,board = init(key,sb,law,vel,fs,soft,strings)
     H,m,h = key.hammer,b.m,1/fs
     G,Y,cross = b.Gs,board.Y,b.cross
     D = 1+G*Y
@@ -400,6 +409,7 @@ function backprop_single_note(tr,dy)
             end
         end
     end
+    uncoupled && (dY = 0.)   # the bridge admittance does not enter the uncoupled strings
     finish_board!(g,db,board,sb,fs,dY)
     g.dy0 = dY
     w = una_corda_weights(key.n_strings,soft)
@@ -474,11 +484,26 @@ function PhysicalCurveParam(base;knots=[21,28,36,44,52,60,68,76,84,96,108],n_dev
     all(k->all(>(0),k.sigma_damped),base.keys) || throw(ArgumentError("positive damper rates required"))
     PhysicalCurveParam(base,collect(knots),n_dev_partials)
 end
+# Curve columns per knot: 10 geometry, 4 rate/coupling offsets and tilts, then per-partial
+# deviations. An uncoupled base (T-092) has a separate slow-stage (q = 2) decay offset and tilt
+# (columns 15, 16) and a third family of deviations, so both stages fit independently.
+uncoupled(p) = p.base.strings === :uncoupled
+ncolumns(p) = uncoupled(p) ? 16+3p.n_dev_partials : 14+2p.n_dev_partials
+function decay_columns(p,q,n)
+    nd = p.n_dev_partials
+    if uncoupled(p) && q==2
+        (offset=15,tilt=16,dev=n<=nd ? 16+2nd+n : 0)
+    else
+        base = uncoupled(p) ? 16 : 14
+        (offset=11,tilt=12,dev=n<=nd ? base+n : 0)
+    end
+end
+coupling_dev_column(p,n) = n<=p.n_dev_partials ? (uncoupled(p) ? 16 : 14)+p.n_dev_partials+n : 0
 function layout(p)
     nc = p.base.soundboard.n_coupled
     modes = length(p.base.soundboard.freq_hz)
     nk = length(p.knots)
-    stop = 4+nk*(14+2p.n_dev_partials)
+    stop = 4+nk*ncolumns(p)
     mu = stop+1:stop+nc
     sigma = last(mu)+1:last(mu)+nc
     direct = last(sigma)+1:last(sigma)+2
@@ -530,14 +555,15 @@ function modeparams(p,k,z,v,s,q,n)
     spread = log(k.freq_hz[s,1,n]/f0)
     freq = f0*exp(v[8]*spread+(q-1)*v[9]*log(2)/1200)
     tilt = log2(f0/1000)/4
-    dev = n<=p.n_dev_partials
-    a = modulate(z[11])+tilt*modulate(z[12])+(dev ? modulate(z[14+n]) : 0.)
-    b = modulate(z[13])+tilt*modulate(z[14])+(dev ? modulate(z[14+p.n_dev_partials+n]) : 0.)
+    cols = decay_columns(p,q,n)
+    cdev = coupling_dev_column(p,n)
+    a = modulate(z[cols.offset])+tilt*modulate(z[cols.tilt])+(cols.dev>0 ? modulate(z[cols.dev]) : 0.)
+    b = modulate(z[13])+tilt*modulate(z[14])+(cdev>0 ? modulate(z[cdev]) : 0.)
     cap = k.sigma_damped[s,q,n]
     prior = unbox(k.sigma_int[s,q,n],(0.,cap))
     sigma = cap*fraction(prior+a)
     coupling = max(1e-8,k.bridge_gamma[s,1,n])*exp(b)*(q==2 ? v[10] : 1.)
-    (;freq,sigma,coupling,spread,tilt,dsigma=boxgrad(prior+a,(0.,cap)))
+    (;freq,sigma,coupling,spread,tilt,dsigma=boxgrad(prior+a,(0.,cap)),cols,cdev)
 end
 function unpack_key(p,curves,k)
     (;z,vals) = keycurves(p,curves,k)
@@ -569,7 +595,8 @@ function unpack_physical_model(p,x)
     end
     sb = SoundboardModal(y0,b.n_coupled,b.freq_hz,sigma,mu,gainmap(b.out_re,x[a.re]),
         gainmap(b.out_im,x[a.im]),gainmap(b.direct_gain,x[a.direct]))
-    PhysicalPianoModel(keys,sb,VelocityLaw(lo,hi,gamma),p.base.half_pedal_start,p.base.half_pedal_end)
+    PhysicalPianoModel(keys,sb,VelocityLaw(lo,hi,gamma),p.base.half_pedal_start,p.base.half_pedal_end,
+        nothing,p.base.strings)
 end
 function pullback_physical_param(p,x,grads)
     out = zero(x)
@@ -593,14 +620,12 @@ function pullback_physical_param(p,x,grads)
             dg = g.dbridge_gamma[I]*m.coupling
             q==2 && (dv[10] += dg/vals[10])
             ds = g.dsigma_int[I]*m.dsigma
-            dz[11] += ds
-            dz[12] += ds*m.tilt
+            dz[m.cols.offset] += ds
+            dz[m.cols.tilt] += ds*m.tilt
             dz[13] += dg
             dz[14] += dg*m.tilt
-            if n<=p.n_dev_partials
-                dz[14+n] += ds
-                dz[14+p.n_dev_partials+n] += dg
-            end
+            m.cols.dev>0 && (dz[m.cols.dev] += ds)
+            m.cdev>0 && (dz[m.cdev] += dg)
         end
         dz[11:end] .*= modgrad.(z[11:end])
         dz[1:10] .= dv .* boxgrad.(Tuple(z[1:10]),CURVE_BOUNDS)
@@ -632,7 +657,7 @@ function regularization_loss_and_grad(p,x;w_smooth=1e-4,w_dev=1e-4,w_board=1e-5,
         d[i,j] -= 2de
         d[i+1,j] += de
     end
-    for j in 15:size(c,2), i in axes(c,1)
+    for j in (uncoupled(p) ? 17 : 15):size(c,2), i in axes(c,1)
         loss += w_dev*c[i,j]^2
         d[i,j] += 2w_dev*c[i,j]
     end

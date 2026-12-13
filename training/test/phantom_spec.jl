@@ -63,7 +63,7 @@ end
     @test PHANTOM_KIND == "longitudinal_modes"
     @test MAX_PHANTOM_MODES == 8
     @test MAX_PHANTOM_DC_BLOCK_HZ == 100.0
-    @test PIANO_FORMAT_VERSION == 9
+    @test PIANO_FORMAT_VERSION == 10
 
     # KeyPhantom: empty is fine, one mode is fine
     kp0 = KeyPhantom(Float64[], Float64[], Float64[], Int[])

@@ -257,6 +257,34 @@ impl RealTimePool {
         assert!(!failed, "a DSP worker panicked");
     }
 
+    /// Runs one pass like [`Self::run_bound`], and while the workers run, the caller first does
+    /// `own` (work that cannot be a [`Job`]) and then `jobs[0]`. One join per pass.
+    pub fn run_bound_with<J: Job, R>(&self, jobs: &[Arc<J>], own: impl FnOnce() -> R) -> R {
+        if jobs.is_empty() {
+            return own();
+        }
+        let workers = &self.workers[..jobs.len() - 1];
+        for w in workers {
+            w.signal(RUN);
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let r = own();
+            jobs[0].run();
+            r
+        }));
+        let mut failed = false;
+        for w in workers {
+            wait_until(|| w.slot.state.load(Acquire) != RUN);
+            failed |= w.slot.failed.swap(false, Relaxed);
+        }
+        let r = match result {
+            Ok(r) => r,
+            Err(payload) => resume_unwind(payload),
+        };
+        assert!(!failed, "a DSP worker panicked");
+        r
+    }
+
     /// Clears the worker assignments for a batch of `count` jobs.
     pub fn unbind(&self, count: usize) {
         for w in &self.workers[..count - 1] {

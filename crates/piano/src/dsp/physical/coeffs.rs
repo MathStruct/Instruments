@@ -13,7 +13,7 @@ use core::ops::Range;
 use std::f64::consts::PI;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::model_file::KEYS;
+use crate::model_file::{KEYS, PhysicalStrings};
 
 use super::super::coeffs::Settings;
 use super::super::edits::{MAX_STRINGS, NoteEdits, NoteField, StringEdits, StringField};
@@ -37,7 +37,19 @@ pub struct PhysicalCoeffSet {
     pub replacement_noise: Option<Box<AttackBank>>,
     /// Built for offline rendering: installed at once, without the real-time crossfade (D7).
     pub offline: bool,
+    /// Per key, the padded length of the leading sympathetic prefix (coupled: the first
+    /// modes that join the bridge; uncoupled: exactly the eligible modes, laid out first).
     pub symp_len: [usize; KEYS],
+    /// Whether the strings are uncoupled (T-092): each key's span is its sympathetic prefix
+    /// (`symp_len`, padded) followed by the rest of its modes.
+    pub uncoupled: bool,
+    /// Per mode, the bridge coupling before the `√(1 + θ²)` compensation (`f64`).
+    pub raw_gamma: Vec<f64>,
+    /// Modes that join the uncoupled sympathetic bridge: the first string's first polarisation
+    /// below the quality's partial and frequency limits, unmuted, with a positive coupling.
+    pub symp_mode: Vec<bool>,
+    /// Keys with at least one sympathetic mode.
+    pub has_symp: [bool; KEYS],
 
     /// Each key's padded span in the bank.
     pub spans: Vec<Range<usize>>,
@@ -213,6 +225,12 @@ pub struct PhantomCoeffs {
     pub slope_weight: Vec<f64>,
     /// `s · 4 + q · 2 + (partial mod 2)`, one of the 12 (string, polarisation, parity) slots.
     pub slope_slot: Vec<u8>,
+    /// For uncoupled single-string phantom keys (`T-092`): start offset of key `k`'s `spans[k]`
+    /// inside [`Self::slope_w4`], or `usize::MAX` if not applicable.
+    pub slope_w4_start: [usize; KEYS],
+    /// Contiguous `f32` per-slot slope weights `[q0_even, q0_odd, q1_even, q1_odd]` aligned 1-to-1
+    /// with each uncoupled single-string phantom key's span.
+    pub slope_w4: [Vec<f32>; 4],
 }
 
 impl Default for PhantomCoeffs {
@@ -236,6 +254,8 @@ impl Default for PhantomCoeffs {
             slope_mode_idx: Vec::new(),
             slope_weight: Vec::new(),
             slope_slot: Vec::new(),
+            slope_w4_start: [usize::MAX; KEYS],
+            slope_w4: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
         }
     }
 }
@@ -255,6 +275,23 @@ pub fn coeff_trapezoid(theta: f64, h: f64, sigma: f64) -> (f64, f64, f64) {
 #[inline]
 pub fn coeff_trapezoid_f32(theta: f64, h: f64, sigma: f64) -> (f32, f32, f64) {
     let (a, b, c) = coeff_trapezoid(theta, h, sigma);
+    let mut a32 = a as f32;
+    let b32 = b as f32;
+    let tt32 = (2.0 * theta) as f32;
+    while 1.0 + 2.0 * f64::from(a32) - f64::from(tt32) * f64::from(b32) > 1.0 {
+        a32 = a32.next_down();
+    }
+    (a32, b32, c)
+}
+
+/// The trapezoidal triple for a given effective damping term `d` (`f32`, contractive), the
+/// self-term-subtracted `d_eff` of an uncoupled sympathetic mode (T-092).
+#[inline]
+pub fn coeff_from_d_f32(theta: f64, h: f64, d: f64) -> (f32, f32, f64) {
+    let d = d.max(0.0);
+    let t2 = theta * theta;
+    let invden = 1.0 / (1.0 + t2 + d);
+    let (a, b, c) = (-(d + t2) * invden, -theta * invden, 0.5 * h * invden);
     let mut a32 = a as f32;
     let b32 = b as f32;
     let tt32 = (2.0 * theta) as f32;
@@ -299,6 +336,10 @@ impl Default for PhysicalCoeffSet {
             replacement_noise: Default::default(),
             offline: false,
             symp_len: [0; KEYS],
+            uncoupled: false,
+            raw_gamma: Vec::new(),
+            symp_mode: Vec::new(),
+            has_symp: [false; KEYS],
             spans: Vec::new(),
             n_modes: Vec::new(),
             total: 0,
@@ -465,9 +506,37 @@ impl PhysicalCoeffSet {
                 modes
             })
             .collect();
-        for modes in &packed {
+        // Uncoupled strings (T-092): each key's sympathetic modes lead its span, padded once,
+        // and the rest follows, so the bridge reads a short prefix and the block kernel runs
+        // over the rest. Unmuted and positive coupling are added per mode below.
+        let uncoupled = model.strings == PhysicalStrings::Uncoupled;
+        uncoupled.hash(&mut hash);
+        let eligible = |group: &Vec<PhysicalMode>| {
+            let m = &group[0];
+            m.string_idx == 0
+                && m.pol_idx == 0
+                && m.partial <= quality.sympathetic_partials
+                && group_hz(group) < f64::from(quality.sympathetic_fmax_hz)
+        };
+        let mut packed = packed;
+        let mut symp_count = [0usize; KEYS];
+        if uncoupled {
+            for (k, modes) in packed.iter_mut().enumerate() {
+                modes.sort_by_key(|group| !eligible(group));
+                symp_count[k] = modes.iter().filter(|group| eligible(group)).count();
+                for group in modes.iter() {
+                    let m = &group[0];
+                    (m.partial, m.pol_idx, m.string_idx, group.len()).hash(&mut hash);
+                }
+            }
+        }
+        for (k, modes) in packed.iter().enumerate() {
             let n = modes.len();
-            let padded = n.div_ceil(PAD) * PAD;
+            let padded = if uncoupled {
+                symp_count[k].div_ceil(PAD) * PAD + (n - symp_count[k]).div_ceil(PAD) * PAD
+            } else {
+                n.div_ceil(PAD) * PAD
+            };
             spans.push(total..total + padded);
             n_modes.push(n);
             total += padded;
@@ -484,6 +553,10 @@ impl PhysicalCoeffSet {
             symp_rate_div: 1,
             real_mode_count: n_modes.iter().sum(),
             symp_len: [0; KEYS],
+            uncoupled,
+            raw_gamma: vec![0.0; total],
+            symp_mode: vec![false; total],
+            has_symp: [false; KEYS],
             spans,
             n_modes,
             total,
@@ -554,6 +627,8 @@ impl PhysicalCoeffSet {
         let mut simd_u_spans: [Range<usize>; KEYS] = std::array::from_fn(|_| 0..0);
         let mut simd_w_spans: [Range<usize>; KEYS] = std::array::from_fn(|_| 0..0);
         let mut simd_w: Vec<f32> = Vec::new();
+        let mut slope_w4_start = [usize::MAX; KEYS];
+        let mut slope_w4: [Vec<f32>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
 
         for (k, key) in model.keys.iter().enumerate() {
             // The voicing (T-067 D4 a): neutral values keep the raw model exact.
@@ -589,26 +664,41 @@ impl PhysicalCoeffSet {
             let key_span_start = set.spans[k].start;
             let key_span_len = set.spans[k].len();
             let ns_k = usize::from(key.n_strings);
-            let mut regular = slope && (1..=3).contains(&ns_k);
+            let mut regular = slope && (1..=3).contains(&ns_k) && !uncoupled;
             let mut last_slope_rel = 0usize;
             let mut any_slope_mode = false;
             let mut f1 = [[0.0f64; 2]; MAX_STRINGS];
+            if slope {
+                for group in &packed[k] {
+                    let mode = &group[0];
+                    if mode.partial == 1 {
+                        let tuned = group_hz(group);
+                        if tuned < cap {
+                            f1[usize::from(mode.string_idx)][usize::from(mode.pol_idx)] = tuned;
+                        }
+                    }
+                }
+            }
             let mut i = key_span_start;
-            set.symp_len[k] =
-                if quality.sympathetic_partials == 16 && quality.sympathetic_fmax_hz >= 4000. {
-                    key_span_len
-                } else {
-                    packed[k]
-                        .iter()
-                        .take_while(|group| {
-                            group[0].partial <= quality.sympathetic_partials
-                                && group_hz(group) < f64::from(quality.sympathetic_fmax_hz)
-                        })
-                        .count()
-                        .div_ceil(PAD)
-                        * PAD
-                };
-            for group in &packed[k] {
+            set.symp_len[k] = if uncoupled {
+                symp_count[k].div_ceil(PAD) * PAD
+            } else if quality.sympathetic_partials == 16 && quality.sympathetic_fmax_hz >= 4000. {
+                key_span_len
+            } else {
+                packed[k]
+                    .iter()
+                    .take_while(|group| {
+                        group[0].partial <= quality.sympathetic_partials
+                            && group_hz(group) < f64::from(quality.sympathetic_fmax_hz)
+                    })
+                    .count()
+                    .div_ceil(PAD)
+                    * PAD
+            };
+            for (group_idx, group) in packed[k].iter().enumerate() {
+                if uncoupled && group_idx == symp_count[k] {
+                    i = key_span_start + set.symp_len[k];
+                }
                 let mode = &group[0];
                 let n_merged = group.len();
                 if regular {
@@ -625,8 +715,8 @@ impl PhysicalCoeffSet {
                 // tuning, decay and bridge coupling, then the group's mean frequency and decay
                 // and the root-sum-square of its couplings.
                 let (mut tuned_sum, mut sigma_int_sum, mut sigma_damped_sum) = (0.0, 0.0, 0.0);
-                let (mut gamma_sq_sum, mut single_gamma) = (0.0, 0.0);
-                for src in group {
+                let (mut gamma_sq_sum, mut single_gamma, mut first_gamma) = (0.0, 0.0, 0.0);
+                for (src_idx, src) in group.iter().enumerate() {
                     let s = usize::from(src.string_idx);
                     let local = |field: StringField| {
                         f64::from(
@@ -655,6 +745,9 @@ impl PhysicalCoeffSet {
                     sigma_damped_sum += sigma_damped;
                     gamma_sq_sum += raw_gamma * raw_gamma;
                     single_gamma = raw_gamma;
+                    if src_idx == 0 {
+                        first_gamma = raw_gamma;
+                    }
                 }
                 let count = n_merged as f64;
                 let tuned = tuned_sum / count;
@@ -685,6 +778,11 @@ impl PhysicalCoeffSet {
                 if muted {
                     i += 1;
                     continue;
+                }
+                set.raw_gamma[i] = first_gamma;
+                if uncoupled && group_idx < symp_count[k] && first_gamma > 0.0 {
+                    set.symp_mode[i] = true;
+                    set.has_symp[k] = true;
                 }
                 if slope {
                     let q = usize::from(mode.pol_idx);
@@ -725,6 +823,20 @@ impl PhysicalCoeffSet {
             }
             if slope {
                 slope_spans[k] = slope_start..slope_mode_idx.len();
+                if uncoupled && ns_k == 1 {
+                    let base = slope_w4[0].len();
+                    slope_w4_start[k] = base;
+                    for w in &mut slope_w4 {
+                        w.resize(base + key_span_len, 0.0);
+                    }
+                    for idx in slope_start..slope_mode_idx.len() {
+                        let rel = slope_mode_idx[idx] as usize - key_span_start;
+                        let slot = usize::from(slope_slot[idx]);
+                        if slot < 4 {
+                            slope_w4[slot][base + rel] = slope_weight[idx] as f32;
+                        }
+                    }
+                }
                 if regular && any_slope_mode {
                     let chunk = if ns_k == 3 { 12 } else { 16 };
                     let padded = (last_slope_rel + 1).div_ceil(chunk) * chunk;
@@ -764,9 +876,12 @@ impl PhysicalCoeffSet {
             slope_mode_idx,
             slope_weight,
             slope_slot,
+            slope_w4_start,
+            slope_w4,
         );
         phantom_n.hash(&mut hash);
         set.symp_len.hash(&mut hash);
+        symp_count.hash(&mut hash);
         set.board = board_coeffs(&model.soundboard, board, fs, cap, &mut hash);
         set.layout_hash = hash.finish();
         set
@@ -813,6 +928,8 @@ fn phantom_coeffs(
     slope_mode_idx: Vec<u32>,
     slope_weight: Vec<f64>,
     slope_slot: Vec<u8>,
+    slope_w4_start: [usize; KEYS],
+    slope_w4: [Vec<f32>; 4],
 ) -> PhantomCoeffs {
     let mut out = PhantomCoeffs {
         simd_stride,
@@ -823,6 +940,8 @@ fn phantom_coeffs(
         slope_mode_idx,
         slope_weight,
         slope_slot,
+        slope_w4_start,
+        slope_w4,
         ..PhantomCoeffs::default()
     };
     let Some(ph) = phantom else {
@@ -1374,5 +1493,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn coeff_from_d_f32_clamps_negative_d_without_stalling() {
+        let theta = (PI * 0.0001 / 48_000.0).tan();
+        let (a, b, c) = coeff_from_d_f32(theta, 1.0 / 48_000.0, -1e-12);
+        let tt = (2.0 * theta) as f32;
+        assert!(a.is_finite() && b.is_finite() && c.is_finite() && a <= 0.0);
+        assert!(1.0 + 2.0 * f64::from(a) - f64::from(tt) * f64::from(b) <= 1.0);
     }
 }

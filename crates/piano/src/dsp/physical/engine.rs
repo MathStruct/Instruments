@@ -12,9 +12,11 @@
 //! longitudinal (phantom) resonators of the bass (T-060, added to the direct and feed-forward
 //! radiation only), and the board's radiation.
 
+mod uncoupled;
+
 use std::sync::Arc;
 
-use crate::model_file::{FIRST_MIDI, KEYS};
+use crate::model_file::{FIRST_MIDI, KEYS, PhysicalStrings};
 
 use super::super::attack::AttackBank;
 use super::super::coeffs::Settings;
@@ -29,7 +31,7 @@ use super::coeffs::{MAX_PHANTOM_MODES, PhysicalCoeffSet, coeff_trapezoid_f32};
 use super::hammer;
 use super::kernel::{self, ActiveRun, RunDecay};
 use super::model::PhysicalModelData;
-use super::tasks::StringTasks;
+use super::tasks::{StringTasks, UncoupledTasks};
 
 /// A key's state falls silent when this bound on its modes' `|u| + |p|` is underrun and the
 /// bridge has nothing left to feed it (checked about every [`CHECK_INTERVAL`] samples).
@@ -83,6 +85,9 @@ pub struct PhysicalEngine {
     pub(in crate::dsp) board_response: Option<Arc<super::BoardResponse>>,
     board_convolutions: super::board::BoardConvolutions,
     tasks: StringTasks,
+    /// The uncoupled strings' state beside the coupled engine's (T-092); empty when coupled.
+    unc: uncoupled::UncoupledState,
+    utasks: UncoupledTasks,
     pub(crate) model: Arc<PhysicalModelData>,
     pub(crate) coeff: Arc<PhysicalCoeffSet>,
     pub(in crate::dsp) exchange: Option<AudioExchange<PhysicalCoeffSet>>,
@@ -159,6 +164,8 @@ impl Clone for PhysicalEngine {
             board_response: self.board_response.clone(),
             board_convolutions: self.board_convolutions.clone(),
             tasks: StringTasks::new(&self.model),
+            unc: self.unc.clone(),
+            utasks: UncoupledTasks::new(&self.model),
             model: Arc::clone(&self.model),
             coeff: Arc::new((*self.coeff).clone()),
             exchange: None,
@@ -214,6 +221,8 @@ impl PhysicalEngine {
             board_response: None,
             board_convolutions: Default::default(),
             tasks: StringTasks::new(&model),
+            unc: uncoupled::UncoupledState::default(),
+            utasks: UncoupledTasks::new(&model),
             model,
             coeff: Arc::default(),
             exchange: None,
@@ -280,14 +289,7 @@ impl PhysicalEngine {
             string_edits,
         ));
         self.h = 1. / self.coeff.engine_rate;
-        let total = self
-            .model
-            .keys
-            .iter()
-            .map(|k| {
-                k.modes.len().div_ceil(super::super::resonator::PAD) * super::super::resonator::PAD
-            })
-            .sum();
+        let total = (0..KEYS).map(|k| self.model.key_capacity(k)).sum();
         let zeros32 = |n: usize| vec![0.0f32; n];
         let zeros64 = |n: usize| vec![0.0f64; n];
         self.u = zeros32(total);
@@ -300,6 +302,7 @@ impl PhysicalEngine {
         self.b_blend = zeros32(total);
         self.c_blend = zeros32(total);
         self.c_gamma_blend = zeros32(total);
+        self.unc = uncoupled::UncoupledState::new(self.model.strings, total);
         let nc = if self.board == Board::Modal {
             self.model.soundboard.n_coupled
         } else {
@@ -398,6 +401,7 @@ impl PhysicalEngine {
         }
         self.coupled_u.fill(0.0);
         self.coupled_p.fill(0.0);
+        self.unc.invalidate();
         *self.phantom_u = [[0.0; MAX_PHANTOM_MODES]; KEYS];
         *self.phantom_p = [[0.0; MAX_PHANTOM_MODES]; KEYS];
         *self.phantom_dc = [0.0; KEYS];
@@ -647,6 +651,7 @@ impl PhysicalEngine {
             }
         }
         self.last_w.fill(-1.0);
+        self.unc.invalidate();
         for k in 0..KEYS {
             self.set_active_len(k, self.active_len[k]);
             if self.keys[k].hammer.in_contact {
@@ -768,10 +773,23 @@ impl PhysicalEngine {
         sustain: f32,
         pedal_settings: &PedalSettings,
         sympathetic: bool,
+        sympathetic_amount: f64,
         phantom_amount: f64,
         executor: &mut Executor,
         min_work: usize,
     ) {
+        if self.model.strings == PhysicalStrings::Uncoupled {
+            return self.render_chunk_uncoupled(
+                left,
+                right,
+                sustain,
+                pedal_settings,
+                sympathetic_amount,
+                phantom_amount,
+                executor,
+                min_work,
+            );
+        }
         let n = left.len();
         debug_assert_eq!(n, right.len());
         let rest = pedal_settings.rest(sustain);
@@ -1519,6 +1537,7 @@ mod tests {
             &PedalSettings::default(),
             false,
             1.0,
+            1.0,
             &mut Executor::Inline,
             384,
         );
@@ -1543,6 +1562,7 @@ mod tests {
                     0.0,
                     &PedalSettings::default(),
                     false,
+                    1.0,
                     phantom_amount,
                     &mut Executor::Inline,
                     384,
@@ -1592,6 +1612,7 @@ mod tests {
             &ps,
             false,
             1.0,
+            1.0,
             &mut Executor::Inline,
             384,
         );
@@ -1602,6 +1623,7 @@ mod tests {
             0.0,
             &ps,
             false,
+            1.0,
             1.0,
             &mut Executor::Inline,
             384,
@@ -1646,6 +1668,7 @@ mod tests {
             &ps,
             false,
             1.0,
+            1.0,
             &mut Executor::Inline,
             384,
         );
@@ -1673,6 +1696,7 @@ mod tests {
                 sustain,
                 &ps,
                 sympathetic,
+                1.0,
                 1.0,
                 &mut Executor::Inline,
                 384,

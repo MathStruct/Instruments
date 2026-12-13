@@ -1,8 +1,8 @@
-//! The piano model file, `format = "piano-modal"`, `format_version = 8`, supporting both
+//! The piano model file, `format = "piano-modal"`, `format_version = 8, 9 or 10`, supporting both
 //! `model = "measured-modal"` (T-015, v2: T-042, v3: T-050, v4: T-035, v5: T-063, v6: T-057)
 //! and `model = "physical"` (T-058 / T-067: coupled physical strings, nonlinear hammer, passive
 //! modal soundboard, optional refitted parametric knock and mechanical noises; T-060 / v8: the
-//! optional `[phantom]` longitudinal modes of the bass;
+//! optional `[phantom]` longitudinal modes of the bass; v10 / T-092: `strings = "uncoupled"`;
 //! `docs/architecture/piano-model-file.md`).
 //!
 //! The Julia writer (`InstrumentsTraining.PianoModelFile`) applies the same checks; keep the two
@@ -20,9 +20,11 @@ use instruments_model_format::{
 
 /// The format name this module reads.
 pub const FORMAT: &str = "piano-modal";
-/// The only `format_version` this module reads.
-pub const FORMAT_VERSION: i64 = 9;
+/// The newest `format_version` this module reads (8, 9 and 10 are accepted).
+pub const FORMAT_VERSION: i64 = 10;
 const LEGACY_FORMAT_VERSION: i64 = 8;
+/// The first `format_version` with the physical model's `strings` field (T-092).
+const STRINGS_FORMAT_VERSION: i64 = 10;
 const BOARD_RESPONSE_IR: &str = "board_response.ir";
 /// Upper bound of `below_first_layer_db_per_velocity` and `attack.below_first_db_per_velocity`.
 pub const MAX_BELOW_FIRST_DB_PER_VELOCITY: f64 = 10.0;
@@ -59,12 +61,12 @@ pub const KEYS: usize = 88;
 /// Maximum strings per key for a physical piano.
 pub const MAX_PHYSICAL_STRINGS: usize = 3;
 
-/// `manifest.toml` of a v8 or v9 piano model. Unknown fields are refused.
+/// `manifest.toml` of a v8, v9 or v10 piano model. Unknown fields are refused.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PianoManifest {
     /// `"piano-modal"`.
     pub format: String,
-    /// Format version, 8 or 9.
+    /// Format version, 8, 9 or 10.
     pub format_version: i64,
     /// `"measured-modal"` or `"physical"`.
     pub model: String,
@@ -153,9 +155,23 @@ pub struct MeasuredManifest {
     pub output: Output,
 }
 
+/// How a physical model's strings meet the bridge (T-092, format v10).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PhysicalStrings {
+    /// Every string is coupled through the bridge admittance (T-058, the default).
+    #[default]
+    Coupled,
+    /// The strings advance independently with fitted two-stage decays; only the undamped
+    /// keys' sympathetic bridge couples them (requires `coupled_soundboard_modes = 0`).
+    Uncoupled,
+}
+
 /// Manifest fields specific to `model = "physical"`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhysicalManifest {
+    /// `strings` (format v10; [`PhysicalStrings::Coupled`] when absent).
+    pub strings: PhysicalStrings,
     /// M: total soundboard modes.
     pub soundboard_modes: usize,
     /// Number of low soundboard modes two-way coupled to the bridge (`0..=M`).
@@ -263,6 +279,8 @@ struct RawPhysicalManifest {
     channel_names: Vec<String>,
     soundboard_modes: usize,
     coupled_soundboard_modes: usize,
+    #[serde(default)]
+    strings: Option<PhysicalStrings>,
     velocity: VelocitySpec,
     bridge: BridgeSpec,
     #[serde(default)]
@@ -742,10 +760,10 @@ pub struct PianoModelV8 {
 pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
     let table: toml::Table = decode_manifest(text)?;
     match table.get("format_version").and_then(|v| v.as_integer()) {
-        Some(LEGACY_FORMAT_VERSION | FORMAT_VERSION) => {}
+        Some(LEGACY_FORMAT_VERSION | 9 | FORMAT_VERSION) => {}
         other => {
             return invalid!(
-                "format_version must be {LEGACY_FORMAT_VERSION} or {FORMAT_VERSION}, got {other:?}"
+                "format_version must be {LEGACY_FORMAT_VERSION}, 9 or {FORMAT_VERSION}, got {other:?}"
             );
         }
     }
@@ -798,7 +816,24 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
             if let Some(t) = table.get("phantom") {
                 check_phantom_fields(t)?;
             }
+            if let Some(strings) = table.get("strings") {
+                if table.get("format_version").and_then(|v| v.as_integer())
+                    < Some(STRINGS_FORMAT_VERSION)
+                {
+                    return invalid!("strings requires format_version {STRINGS_FORMAT_VERSION}");
+                }
+                if !matches!(strings.as_str(), Some("coupled" | "uncoupled")) {
+                    return invalid!("strings must be \"coupled\" or \"uncoupled\", got {strings}");
+                }
+            }
             let raw: RawPhysicalManifest = decode_manifest(text)?;
+            if raw.strings == Some(PhysicalStrings::Uncoupled) && raw.coupled_soundboard_modes != 0
+            {
+                return invalid!(
+                    "strings = \"uncoupled\" requires coupled_soundboard_modes = 0, got {}",
+                    raw.coupled_soundboard_modes
+                );
+            }
             if raw.format_version == LEGACY_FORMAT_VERSION
                 && (raw.board_response.is_some()
                     || raw
@@ -825,6 +860,7 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
                 channels: raw.channels,
                 channel_names: raw.channel_names,
                 kind: ManifestKind::Physical(PhysicalManifest {
+                    strings: raw.strings.unwrap_or_default(),
                     soundboard_modes: raw.soundboard_modes,
                     coupled_soundboard_modes: raw.coupled_soundboard_modes,
                     velocity: raw.velocity,

@@ -757,7 +757,8 @@ function physical_from_f32_tensors(t, manifest)
         end
         ph = PhantomConfig(Float64(pm["max_partial_hz"]), Float64(pm["dc_block_hz"]), kt)
     end
-    PhysicalPianoModel(keys, sb, law; phantom = ph)
+    strings = Symbol(get(manifest, "strings", "coupled"))
+    PhysicalPianoModel(keys, sb, law; phantom = ph, strings = strings)
 end
 
 function interp_attack_db(velocities, keys_u8, power_db, slope_below, key, vel)
@@ -956,8 +957,8 @@ end
 
 function export_model(; dir=sample_directory(), model=load_physical(;with_phantom=true),
         key_rows=rows("t058_keys.csv"), attack_keys=MEASURED, version="2026-12-09",
-        extra_tasks=String[],
-        out_dir=joinpath(ROOT,"models/piano/salamander-c5-physical",version))
+        model_name="salamander-c5-physical", extra_tasks=String[],
+        out_dir=joinpath(ROOT,"models/piano",model_name,version))
     issorted(attack_keys) && allunique(attack_keys) && !isempty(attack_keys) &&
         issubset(attack_keys,MEASURED) || throw(ArgumentError("invalid attack fit grid"))
     noises_dir = joinpath(RESULTS, "t057_noises")
@@ -966,7 +967,7 @@ function export_model(; dir=sample_directory(), model=load_physical(;with_phanto
 
     (; power_db) = fit_residual_knock(model, dir, attack_keys, bands)
 
-    S, Q, P = 3, 2, maximum(k.n_partials for k in model.keys)
+    S, Q, P = maximum(k.n_strings for k in model.keys), 2, maximum(k.n_partials for k in model.keys)
     M, Mc, C = length(model.soundboard.freq_hz), model.soundboard.n_coupled, 2
     n_strings = UInt8[k.n_strings for k in model.keys]
     has_damper = UInt8[k.has_damper for k in model.keys]
@@ -1062,11 +1063,12 @@ function export_model(; dir=sample_directory(), model=load_physical(;with_phanto
         tensors["phantom.parity"] = ph_p
     end
     nm = noises_raw.manifest
+    uncoupled = model.strings === :uncoupled
     manifest = Dict{String,Any}(
         "format" => "piano-modal",
-        "format_version" => 8,
+        "format_version" => uncoupled ? 10 : 8,
         "model" => "physical",
-        "name" => "salamander-c5-physical",
+        "name" => model_name,
         "model_version" => version,
         "units" => "SI",
         "reference_rate_hz" => FS,
@@ -1122,6 +1124,9 @@ function export_model(; dir=sample_directory(), model=load_physical(;with_phanto
             "pedal_breath_rise_s" => Float64(nm["pedal_breath_rise_s"]),
         ),
     )
+    if uncoupled
+        manifest["strings"] = "uncoupled"
+    end
     if model.phantom !== nothing
         ph = model.phantom
         R = maximum(length(kp.freq_hz) for kp in values(ph.keys))
