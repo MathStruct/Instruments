@@ -28,6 +28,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | [[t-089-translate-the-remaining-editor-text\|T-089]] | The rest of the editor in German and Chinese: value labels and units, headings, pedals, legend, inspector readouts and messages as whole templates (`ui_strings!`); German fits the Edit dock at 480 × 360 (layout test per language); Chinese font now an LXGW WenKai Screen subset renamed *Instruments Kai SC* | rust, gui | T-081 | done |
 | [[t-082-midi-mapping-per-control\|T-082]] | Per-control MIDI learn, channel, range, switch mode and pick-up. Shared user map, optional project map and lock-free CLAP dispatch | rust, gui, plugin, standalone | — | done (real controller checks pending) |
 | [[t-083-transpose-and-octave\|T-083]] | Transpose −48…+48 and octave buttons in the header: a key remap before the instrument, note-offs to the key their note-on sounded, saved in the project (`TRNS`), `[midi] transpose` in the standalone app | rust, plugin, gui, standalone | — | done (DAW checks pending) |
+| [[t-084-date-release-tags\|T-084]] | Release tags `YYYYMMDD.N`: Cargo version `YYYYMMDD.N.0` shown as `YYYYMMDD.N`, `check-tag` checks the date and version, `cargo xtask release-version` | ci, rust | T-023 | done |
 
 ## Piano
 

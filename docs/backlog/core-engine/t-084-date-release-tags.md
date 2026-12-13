@@ -3,7 +3,7 @@ title: "T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>"
 ---
 # T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>
 
-**Status:** in progress (implementation complete, GitHub packaging and draft release checks pending) · **Area:** ci, rust, docs · **Depends on:** [[t-023-packaging-and-releases|T-023]] (done)
+**Status:** done (2026-12-13) · **Area:** ci, rust, docs · **Depends on:** [[t-023-packaging-and-releases|T-023]] (done)
 
 **Read for that:** [[releases|Releases]], [[t-023-packaging-and-releases|T-023]], `.github/workflows/release.yml`, `crates/xtask/src/package.rs` (`check_tag`, `package_names`), `crates/xtask/src/main.rs` (macOS `Info.plist`).
 
@@ -47,3 +47,4 @@ Built as designed. Codex implemented; GLM reviewed (no defects; it ran `release-
 - `instruments_instrument::version::{display_version, version}`; xtask includes the same file with `#[path]`. `check-tag` takes today's UTC date as an argument (`package::today_utc` in the binary).
 - `release-version` restores `Cargo.toml` if `cargo update --workspace` fails, and prints the commit, tag and push commands.
 - The workspace version stays `0.1.0` until the first release; the first tag is the maintainer's.
+- A push to `release-test` with `release-version`'s output (run 49086195754) built and checked `Instruments-20261213.1-<platform>` on all four platforms, including macOS `codesign --verify` with the date version in `Info.plist`.

@@ -8,7 +8,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-084-date-release-tags|T-084]] is implemented: release tags are `YYYYMMDD.N`, the workspace version `YYYYMMDD.N.0` is shown as `YYYYMMDD.N` (plugin descriptor, `--version`, archive names, `Info.plist`), `cargo xtask check-tag` checks format, a real date not after today (UTC) and the version, and `cargo xtask release-version` writes today's date and the next free N into `Cargo.toml` and `Cargo.lock`. Codex implemented, GLM reviewed (no defects). The workspace version is still `0.1.0`; cutting the first release ([[releases|Releases]]) is the maintainer's.
+[[t-084-date-release-tags|T-084]] is done: release tags are `YYYYMMDD.N`, the workspace version `YYYYMMDD.N.0` is shown as `YYYYMMDD.N` (plugin descriptor, `--version`, archive names, `Info.plist`), `cargo xtask check-tag` checks format, a real date not after today (UTC) and the version, and `cargo xtask release-version` writes today's date and the next free N into `Cargo.toml` and `Cargo.lock`. Codex implemented, GLM reviewed (no defects); a `release-test` run built date-named archives on all four platforms. `release-test` now holds a throwaway commit with version `20261213.1.0`; it is a scratch branch, never tag it. The workspace version is still `0.1.0`; cutting the first release ([[releases|Releases]]) is the maintainer's.
 
 ## Next task
 
