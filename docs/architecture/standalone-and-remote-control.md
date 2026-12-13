@@ -4,13 +4,13 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 # Standalone and remote control — the instrument without a DAW, adjusted from a phone
 
 > [!info] Status
-> [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (proposed). The headless app is built ([[t-026-standalone-app|T-026]]: how to run it is there); the web remote (T-027) and the Pi (T-028) are open.
+> [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (proposed). The headless app is built ([[t-026-standalone-app|T-026]]: how to run it is there); the web remote ([[t-027-egui-web-remote|T-027]]) and the Pi (T-028) are open.
 
 ## The picture
 
 ```text
  MIDI keyboard ──USB──┐                         ┌── phone / tablet / laptop (browser)
-                      ▼                         │      Dioxus web UI (WebAssembly)
+                      ▼                         │      egui editor (WebAssembly)
              ┌─────────────────────┐  Wi-Fi     │
              │ standalone          │◀──WebSocket┘
              │  midir  → engine ─→ cpal ──▶ audio interface ──▶ speakers
@@ -28,8 +28,8 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 | `crates/dsp` | Shared DSP, driven by events ([[adr-0002-dsp-core-independent-of-the-plugin-framework\|ADR-0002]]). |
 | `crates/instrument`, `crates/piano` | The instrument interface, and the piano behind it: engine, parameters, model, presets; no CLAP, and egui only with the feature `editor`. |
 | `crates/plugin` | The CLAP plugin, generic over the instrument. |
-| `crates/standalone` | Binary, meant for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]), so far the piano only (`--instrument piano`): audio via `cpal`, MIDI via `midir`, the engine on the audio callback. Headless; settings in a file (T-026). Later (T-027) a small web server (e.g. axum) serving the UI and a WebSocket. |
-| `web/` (or `crates/remote-ui`) | Dioxus web app, built to WebAssembly and embedded in the standalone binary. |
+| `crates/standalone` | Binary, meant for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]), so far the piano only (`--instrument piano`): audio via `cpal`, MIDI via `midir`, the engine on the audio callback. Headless; settings in a file (T-026); later optionally the egui editor in an eframe window where there is a screen. Later (T-027) a small web server (e.g. axum) serving the UI and a WebSocket. |
+| `crates/remote-ui` (planned) | The egui editor built for the browser (eframe web target, WebAssembly) with a WebSocket-backed parameter interface; embedded in the standalone binary. Dioxus only if the [[t-027-egui-web-remote\|T-027]] spike fails on touch. |
 
 ## Control protocol (sketch)
 
