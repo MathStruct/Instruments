@@ -1,6 +1,13 @@
 # Instruments
 
-Software instruments as **Rust audio plugins** (CLAP + VST3, standalone), with learned models (state-space models) **trained in Julia** and run in Rust on the audio thread.
+Physically modelled software instruments as **Rust audio plugins**: a CLAP plugin (VST3 and AU later, through clap-wrapper) and a standalone app for PC and Raspberry Pi. The models are **fitted in Julia** to recordings and run in Rust on the audio thread; the two share only a model file (safetensors + manifest) and golden test vectors.
+
+The first instrument is a **modal piano** fitted to the Salamander Grand Piano: modal strings, hammer, dampers, pedals, sympathetic resonance and a soundboard, with presets, microtuning (Scala files, MTS-ESP) and an editor in English, German and Simplified Chinese.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-editor-dark.png">
+  <img alt="The Instruments Piano editor: tuning, hammer and pedal parameters, output meters and the 88-key keyboard" src="docs/assets/readme-editor-light.png">
+</picture>
 
 Documentation is the vault in [`docs/`](docs/index.md), published at <https://mathstruct.github.io/Instruments/>.
 
@@ -37,11 +44,19 @@ cargo xtask bundle --release             # → target/bundled/Instruments.clap
 clap-validator validate target/bundled/Instruments.clap
 ```
 
-Install by copying the bundle to `~/.clap` (Linux), `~/Library/Audio/Plug-Ins/CLAP` (macOS) or `%COMMONPROGRAMFILES%\CLAP` (Windows). The piano is work in progress: it plays the stage-1 modal piano fitted to the Salamander Grand Piano (dampers fitted to its release samples).
+Install by copying the bundle to `~/.clap` (Linux), `~/Library/Audio/Plug-Ins/CLAP` (macOS) or `%COMMONPROGRAMFILES%\CLAP` (Windows). The piano is work in progress: the plugin plays the `salamander-c5` model (`models/piano/`); physical variants with a convolution soundboard are being compared in listening tests.
 
 ## Listening
 
 Demo renders of the current piano (a few MIDI pieces, refreshed by every task that changes the sound) are on the branch [`listening`](https://github.com/DanielBoigk/Instruments/tree/listening/demos): sources and licences in [`demos/README.md`](demos/README.md), what changed in [`demos/CHANGES.md`](demos/CHANGES.md).
+
+## Standalone app
+
+```bash
+cargo run --release -p instruments-standalone -- --instrument piano   # audio via cpal, MIDI via midir
+```
+
+Headless for now; a web remote for phones (the same egui editor in the browser) is planned ([ADR-0008](docs/decisions/adr-0008-standalone-instrument-with-web-remote.md)).
 
 ## Layout
 
@@ -50,9 +65,14 @@ Demo renders of the current piano (a few MIDI pieces, refreshed by every task th
 | `flake.nix`, `rust-toolchain.toml` | The toolchain ([docs](docs/architecture/toolchain.md)) |
 | `docs/` | Obsidian vault: spec, architecture, decisions, backlog |
 | `site/` | Builds the vault with Quartz |
-| `crates/dsp`, `crates/instrument`, `crates/piano`, `crates/plugin`, `crates/standalone`, `crates/demos`, `crates/xtask` | Shared DSP, the instrument interface, the piano engine, the CLAP plugin, the headless app (`instruments-standalone`), demo renders, bundling |
-| `demos/` | The demo set (MIDI, sources and licences) |
-| `training/`, `models/` | Planned: see [Overview](docs/architecture/overview.md) |
+| `crates/dsp`, `crates/convolution` | Framework-free DSP core; zero-latency partitioned convolution |
+| `crates/instrument`, `crates/params`, `crates/model-format`, `crates/tuning` | The instrument interface and presets; parameter descriptions and state; model file reader; microtuning |
+| `crates/piano` | The piano: engine, parameters, models, presets, its editor |
+| `crates/gui`, `crates/plugin`, `crates/standalone` | Shared egui widgets; the CLAP plugin; the app without a DAW (`instruments-standalone`) |
+| `crates/demos`, `crates/xtask` | Offline demo renders; bundling and releases |
+| `training/` | Julia: analysis of recordings, fitting, evaluation ([README](training/README.md)) |
+| `models/` | Fitted models that are shipped or compared (safetensors + manifest) |
+| `demos/`, `release/` | The demo set (MIDI, sources and licences); release files (install notes, icons) |
 
 ## License
 
