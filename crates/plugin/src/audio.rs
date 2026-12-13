@@ -27,6 +27,7 @@ pub(crate) struct InstrumentAudioProcessor<'a, I: Editor> {
     pool: Option<(HostThreadPool, &'a ExternalPoolHandle)>,
     engine: I::Engine,
     midi: AudioMidi,
+    transpose: i8,
     epochs: Box<[u32]>,
     /// The gain the processor currently uses, in dB (to detect changes from other threads).
     gain_db: f32,
@@ -79,6 +80,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             host,
             shared,
             engine,
+            transpose: 0,
             midi: shared.midi.activate(),
             epochs: vec![0; instrument.store().cells().len()].into_boxed_slice(),
             gain_db,
@@ -93,6 +95,10 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         mut audio: Audio,
         events: Events,
     ) -> Result<ProcessStatus, PluginError> {
+        self.transpose = self
+            .shared
+            .transpose
+            .load(std::sync::atomic::Ordering::Relaxed);
         if self.midi.swap_table() {
             self.host.request_callback();
         }
@@ -227,10 +233,15 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
     }
 
     fn strike(&mut self, key: u8, velocity: f32, address: Pckn) {
-        if !self.shared.instrument.accepts_key(key) || !self.notes.strike_host(key, address) {
-            return;
+        let next = self.shared.instrument.sounding_key(key, self.transpose);
+        self.notes.release_moved(address, next, |key| {
+            self.engine.event(Event::NoteOff { key })
+        });
+        if let Some(key) = next
+            && self.notes.strike_host(key, address)
+        {
+            self.strike_engine(key, velocity);
         }
-        self.strike_engine(key, velocity);
     }
 
     fn strike_engine(&mut self, key: u8, velocity: f32) {
@@ -378,6 +389,10 @@ struct ParamChanges {
 impl<I: Editor> PluginAudioProcessorParams for InstrumentAudioProcessor<'_, I> {
     /// Parameter changes while active but not processing.
     fn flush(&mut self, input: &InputEvents, output: &mut OutputEvents) {
+        self.transpose = self
+            .shared
+            .transpose
+            .load(std::sync::atomic::Ordering::Relaxed);
         self.sync_params(output);
         let mut changes = ParamChanges::default();
         for event in input {

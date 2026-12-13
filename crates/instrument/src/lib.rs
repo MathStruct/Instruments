@@ -71,6 +71,12 @@ pub trait Instrument: Send + Sync + Sized + 'static {
 
     /// Called on the audio thread, without allocation or locking.
     fn accepts_key(&self, key: u8) -> bool;
+    /// Maps a played key to a sounding MIDI key before applying the instrument's filter.
+    fn sounding_key(&self, played: u8, transpose: i8) -> Option<u8> {
+        played
+            .checked_add_signed(transpose)
+            .filter(|&key| key < 128 && self.accepts_key(key))
+    }
     /// Called on the audio thread, without allocation or locking.
     fn shape_velocity(&self, velocity: f32) -> f32;
     fn engine(&self) -> Result<Self::Engine, String>;

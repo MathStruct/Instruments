@@ -807,6 +807,7 @@ fn mismatched_model_loads_parameters_and_logs_once() {
     let state = handle.get_extension::<PluginState>().unwrap();
     let params = handle.get_extension::<PluginParams>().unwrap();
     let saved = Snapshot {
+        transpose: 0,
         midi: None,
         params: vec![(3, 415.0)],
         model: Some(ModelId {
@@ -1036,6 +1037,7 @@ fn new_parameters_round_trip_through_state_and_preset() {
     let state = handle.get_extension::<PluginState>().unwrap();
     let presets = handle.get_extension::<PluginPresetLoad>().unwrap();
     let snapshot = Snapshot {
+        transpose: 0,
         midi: None,
         params: vec![
             (4, -30.0),
@@ -1128,6 +1130,7 @@ fn project_theme_loads_saves_and_survives_preset_loads() {
 
     for theme in [Theme::Light, Theme::Dark] {
         let bytes = Snapshot {
+            transpose: 0,
             midi: None,
             params: vec![],
             model: None,
@@ -1219,6 +1222,7 @@ fn editor_size_is_resizable_kept_in_the_project_and_not_in_presets() {
     // Loading a project restores its size, or the default when it keeps none.
     let project = |editor_size| {
         Snapshot {
+            transpose: 0,
             midi: None,
             params: vec![],
             model: None,

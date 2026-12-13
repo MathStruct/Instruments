@@ -2,6 +2,9 @@
 
 mod controls {
     instruments_gui::ui_texts! { "plugin";
+        TRANSPOSE, "transpose", "Transpose", "Shifts incoming notes by semitones. The key that sounds lights on the keyboard.";
+        OCTAVE_DOWN, "octave_down", "Oct -", "Lowers incoming notes by one octave.";
+        OCTAVE_UP, "octave_up", "Oct +", "Raises incoming notes by one octave.";
         PLAY, "play", "Play", "Shows the performance controls, meters and playable piano keyboard.";
         EDIT, "edit", "Edit", "Shows the inspector, tuning and quality settings.";
         DETAILS, "details", "Details", "Toggles model details, language settings and font credits.";

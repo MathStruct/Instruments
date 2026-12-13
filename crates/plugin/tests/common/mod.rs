@@ -180,3 +180,30 @@ pub fn piano_payload(bytes: &[u8]) -> &[u8] {
     };
     payload
 }
+
+/// Change only the transpose setting through the host's project state.
+pub fn set_transpose(plugin: &mut PluginInstance<Host>, transpose: i8) {
+    use clack_extensions::state::PluginState;
+    use instruments_params::Snapshot;
+    use instruments_piano::params::EDIT_LIMITS;
+    let handle = plugin.plugin_handle();
+    let state = handle.get_extension::<PluginState>().unwrap();
+    let mut bytes = Vec::new();
+    state.save(&handle, &mut bytes).unwrap();
+    let mut snapshot = Snapshot::from_state(EDIT_LIMITS, piano_payload(&bytes), &[]).unwrap();
+    snapshot.transpose = transpose;
+    state
+        .load(
+            &handle,
+            &mut snapshot.to_state(EDIT_LIMITS).unwrap().as_slice(),
+        )
+        .unwrap();
+    bytes.clear();
+    state.save(&handle, &mut bytes).unwrap();
+    assert_eq!(
+        Snapshot::from_state(EDIT_LIMITS, piano_payload(&bytes), &[])
+            .unwrap()
+            .transpose,
+        transpose
+    );
+}

@@ -3,7 +3,7 @@ title: "T-083 — Transpose and octave buttons: shift incoming notes by semitone
 ---
 # T-083 — Transpose and octave buttons: shift incoming notes by semitones and octaves
 
-**Status:** open (D1–D4 decided by the maintainer 2026-12-12, as proposed) · **Area:** rust, plugin, gui, standalone · **Depends on:** —
+**Status:** done 2026-12-13 (D1–D4 decided by the maintainer 2026-12-12, as proposed; the DAW checks are pending) · **Area:** rust, plugin, gui, standalone · **Depends on:** —
 
 **Read for that:** `crates/plugin/src/audio.rs` (note and CC events), `crates/instrument/src/lib.rs` (`accepts_key`), [[t-046-keys-from-the-editor|T-046]] (the editor's keyboard), [[t-049-mts-esp-and-scala|T-049]] (tunings map keys to pitches), [[t-086-keys-outside-the-instruments-range|T-086]].
 
@@ -44,3 +44,13 @@ Instrument-free: it lives in `crates/plugin` and the standalone app's event path
 **I6 — The standalone app.** `[midi] transpose = 0` in its settings file (−48…48; outside that the app refuses to start with a message, like other bad settings); applied in `Midi::event` as I2/I3.
 
 **I7 — Tests** (Done when). `NoteTable`: a note-on at Transpose 0, a change to +2, then its note-off releases the key that sounded (60), and a new note-on on 60 sounds 62; the same with note ids and with MIDI 1.0 addresses; a re-strike of a held address after a change releases the old key; a wildcard note-off and a choke still end everything. The plugin (test host): a note shifted past 127 or below 0 or onto a filtered key is dropped; with sustain down, shifted notes ring on their sounding keys and the pedal's release ends them; the `TRNS` section round-trips and out-of-range or malformed values are ignored; `process` across a Transpose change allocates nothing (`tests/no_alloc.rs`). The standalone app: the same pairing across a change, per port and channel (`tests/player.rs` or `midi.rs` tests).
+
+## Outcome (2026-12-13)
+
+Built as designed. Codex implemented; Opus fixed the GUI test and the header; GLM reviewed (no verified defects, three suspicions: the standalone re-strike, below, was right; a race on `Player::set_transpose` is impossible, since it takes `&mut self`; the wider note-off scan, at most 97 × 32 slots, is accepted).
+
+- `Instrument::sounding_key(played, transpose)` (default method) shifts and filters; the plugin's `NoteTable::release_moved` releases an address that moved rows on a re-strike; `end_host` visits the rows ±48 of the played key.
+- The standalone app re-strikes a key that sounds the same key without a release, as before T-083 (`output_matches_engine` caught the first version, which released first); only a moved note releases its old key.
+- **The header:** with the transpose controls in it, the model's name stays only in *Wide* windows (≥ 1000 points; Details always has it), and the wordmark is hidden below 620 points of header width. `the_header_fits_at_every_size_and_shows_the_model_name_only_when_wide` now also checks that no two header texts overlap, at 480, 600, 699, 720, 999, 1100 and 2560 points, in every language.
+- Labels are *Oct -* / *Oct +* (catalogue texts must be Latin-1); the value shows a typographic minus (*−12*) and accepts both minus signs when typed.
+- Pending, by the maintainer: in a DAW, the octave buttons, a held chord while transposing, a Scala tuning transposed.

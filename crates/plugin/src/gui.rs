@@ -6,7 +6,7 @@ mod presets;
 mod system_theme;
 
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI8, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
@@ -286,6 +286,7 @@ struct EditorApp<I> {
     editor: Box<dyn InstrumentEditor>,
     peaks: Arc<OutputPeaks>,
     meters: [Meter; 2],
+    transpose: Arc<AtomicI8>,
     theme: Arc<AtomicU8>,
     system_theme: Arc<AtomicU8>,
     tab: Tab,
@@ -404,6 +405,7 @@ impl<I: Editor> EditorApp<I> {
             instrument: Arc::clone(&shared.instrument),
             peaks: Arc::clone(&shared.peaks),
             meters: Default::default(),
+            transpose: Arc::clone(&shared.transpose),
             theme: Arc::clone(&shared.theme),
             system_theme,
             tab,
@@ -532,10 +534,14 @@ impl<I: Editor> EditorApp<I> {
     fn header(&mut self, ui: &mut Ui, palette: Palette, effective: Theme) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            Wordmark::show(&mut self.wordmark, ui, 26.0, palette.ink);
-            ui.add_space(12.0);
-            // Narrow windows leave the model's name to Details.
-            if WidthClass::of(ui.ctx().content_rect().width()) != WidthClass::Narrow {
+            // Reserve room for all performance controls at the minimum editor width.
+            if ui.available_width() >= 620.0 {
+                Wordmark::show(&mut self.wordmark, ui, 26.0, palette.ink);
+                ui.add_space(12.0);
+            }
+            // Only wide windows have room for the model's name beside the transpose controls;
+            // the others leave it to Details.
+            if WidthClass::of(ui.ctx().content_rect().width()) == WidthClass::Wide {
                 ui.label(eyebrow(self.editor.title(), palette));
                 ui.add_space(12.0);
             }
@@ -550,6 +556,7 @@ impl<I: Editor> EditorApp<I> {
                     self.presets_open = false;
                 }
             }
+            self.transpose_controls(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if theme_toggle(ui, effective, palette).clicked() {
                     // Like the website: the first click leaves "System" for the opposite of
@@ -594,6 +601,44 @@ impl<I: Editor> EditorApp<I> {
                 self.editor.release_notes();
             }
         });
+    }
+
+    fn transpose_controls(&self, ui: &mut Ui) {
+        use instruments_params::MAX_TRANSPOSE;
+        let old = self.transpose.load(Ordering::Relaxed);
+        let mut shift = old;
+        let octave = |ui: &mut Ui, enabled, text: &instruments_gui::UiText| {
+            describe(
+                ui.add_enabled(enabled, egui::Button::new(text.short())),
+                text,
+            )
+            .clicked()
+        };
+        if octave(ui, old > -MAX_TRANSPOSE, &texts::OCTAVE_DOWN) {
+            shift = (shift - 12).max(-MAX_TRANSPOSE);
+        }
+        let value = egui::DragValue::new(&mut shift)
+            .range(-MAX_TRANSPOSE..=MAX_TRANSPOSE)
+            .speed(1.0)
+            .min_size(egui::vec2(32.0, 20.0))
+            .custom_formatter(|v, _| match v as i8 {
+                0 => "0".into(),
+                n if n < 0 => format!("−{}", -n),
+                n => format!("+{n}"),
+            })
+            .custom_parser(|s| s.trim().replace('−', "-").parse().ok());
+        let response = describe(ui.add(value), &texts::TRANSPOSE);
+        if response.double_clicked() {
+            shift = 0;
+            response.surrender_focus();
+        }
+        if octave(ui, old < MAX_TRANSPOSE, &texts::OCTAVE_UP) {
+            shift = (shift + 12).min(MAX_TRANSPOSE);
+        }
+        if shift != old {
+            self.transpose.store(shift, Ordering::Relaxed);
+            self.host.mark_dirty();
+        }
     }
 
     fn details(&mut self, ui: &mut Ui, palette: Palette) {

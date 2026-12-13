@@ -14,7 +14,7 @@ pub mod texts;
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI8, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use clack_extensions::audio_ports::*;
@@ -154,6 +154,7 @@ pub(crate) struct InstrumentShared<I: Editor> {
     instrument: Arc<I>,
     editor_state: Arc<I::EditorState>,
     peaks: Arc<OutputPeaks>,
+    transpose: Arc<AtomicI8>,
     theme: Arc<AtomicU8>,
     /// The editor's logical size, kept in the project (T-045).
     editor_size: Arc<EditorSize>,
@@ -179,6 +180,7 @@ impl<I: Editor> InstrumentShared<I> {
             editor_state: Arc::new(instrument.editor_state()),
             peaks: Arc::default(),
             instrument: Arc::new(instrument),
+            transpose: Arc::default(),
             theme: Arc::new(AtomicU8::new(Theme::System as u8)),
             editor_size: Arc::default(),
             grip_request: Arc::default(),

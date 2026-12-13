@@ -71,6 +71,7 @@ threads=3
 rt_priority=65
 [midi]
 input="keyboard"
+transpose=-48
 "#,
     );
     let s = config.load(&cli(&[])).unwrap();
@@ -81,6 +82,7 @@ input="keyboard"
     assert_eq!(s.model, Some(config.0.join("config/models/p")));
     assert_eq!(s.quality, Some(Quality::High));
     assert_eq!(s.audio.device.as_deref(), Some("out"));
+    assert_eq!(s.midi.transpose, -48);
     assert_eq!(s.midi.input.as_deref(), Some("keyboard"));
     assert_eq!(
         (
@@ -130,6 +132,8 @@ input="keyboard"
 fn invalid_keys_and_ranges() {
     let config = Config::new("invalid");
     for (text, key) in [
+        ("[midi]\ntranspose=-49", "midi.transpose"),
+        ("[midi]\ntranspose=49", "midi.transpose"),
         ("bad=1", "bad"),
         ("[audio]\nbad=1", "bad"),
         ("[midi]\nbad=1", "bad"),

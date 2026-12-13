@@ -416,6 +416,7 @@ fn state_is_keyed_and_legacy_loads_by_explicit_ids() {
 
 fn snapshot() -> Snapshot {
     Snapshot {
+        transpose: 0,
         midi: None,
         params: vec![(3, 415.0), (1, -6.0)],
         model: Some(ModelId {
@@ -728,6 +729,7 @@ fn stepped_parameters_round_on_every_write() {
     assert_eq!(cell.applied_value(), 2.0);
 
     let snapshot = Snapshot {
+        transpose: 0,
         midi: None,
         params: vec![(STEPPED.id, 0.6)],
         model: None,
@@ -1257,3 +1259,29 @@ const PIANO_PRESET_FORMAT: PresetFormat = PresetFormat {
     id: "piano",
     name: "Piano",
 };
+
+#[test]
+fn transpose_section_is_optional_signed_and_ignores_invalid_payloads() {
+    let base = snapshot();
+    let limits = EditLimits::default();
+    let bytes = base.to_state(limits).unwrap();
+    assert!(!bytes.windows(4).any(|tag| tag == b"TRNS"));
+    for transpose in [-48, -1, 1, 48] {
+        let expected = Snapshot {
+            transpose,
+            ..base.clone()
+        };
+        let bytes = expected.to_state(limits).unwrap();
+        assert_eq!(Snapshot::from_state(limits, &bytes, &[]), Some(expected));
+        let offset = bytes.windows(4).position(|tag| tag == b"TRNS").unwrap();
+        for payload in [&[][..], &[1], &[1, 49], &[1, 207], &[2, 12], &[1, 12, 0]] {
+            let mut invalid = bytes.clone();
+            invalid[offset + 4..offset + 8].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+            invalid.splice(offset + 8..offset + 10, payload.iter().copied());
+            assert_eq!(
+                Snapshot::from_state(limits, &invalid, &[]),
+                Some(base.clone())
+            );
+        }
+    }
+}

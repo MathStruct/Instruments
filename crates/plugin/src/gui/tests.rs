@@ -56,7 +56,7 @@ fn draw_at<I: Editor>(
 }
 
 #[test]
-fn the_header_fits_at_every_size_and_drops_the_model_name_when_narrow() {
+fn the_header_fits_at_every_size_and_shows_the_model_name_only_when_wide() {
     check_header_fits(Language::English);
 }
 
@@ -64,9 +64,34 @@ fn check_header_fits(language: Language) {
     let mut editor = test_editor::<Piano>(Tab::Play);
     let ctx = egui::Context::default();
     configure(&ctx);
-    for size in [size::MIN, size::DEFAULT, [1100, 600], size::MAX] {
+    for size in [
+        size::MIN,
+        [600, 400],
+        [699, 400],
+        size::DEFAULT,
+        [999, 400],
+        [1100, 600],
+        size::MAX,
+    ] {
         let texts = draw_at(&mut editor, &ctx, size);
-        for entry in [&texts::PLAY, &texts::EDIT, &texts::DETAILS, &texts::PRESETS] {
+        // No two texts of the header overlap.
+        let header: Vec<_> = texts.iter().filter(|(_, r)| r.top() < 50.0).collect();
+        for (i, (a, ra)) in header.iter().enumerate() {
+            for (b, rb) in &header[i + 1..] {
+                assert!(
+                    !ra.shrink(0.5).intersects(rb.shrink(0.5)),
+                    "{a:?} overlaps {b:?} at {size:?}: {ra:?} {rb:?}"
+                );
+            }
+        }
+        for entry in [
+            &texts::PLAY,
+            &texts::EDIT,
+            &texts::OCTAVE_DOWN,
+            &texts::OCTAVE_UP,
+            &texts::DETAILS,
+            &texts::PRESETS,
+        ] {
             let key = format!("{}.{}.short", entry.namespace, entry.key);
             let label = i18n::lookup(language, &key, entry.short);
             let rect = texts
@@ -79,10 +104,10 @@ fn check_header_fits(language: Language) {
                 "{label} clipped at {size:?}: {rect:?}"
             );
         }
-        let narrow = WidthClass::of(size[0] as f32) == WidthClass::Narrow;
+        let wide = WidthClass::of(size[0] as f32) == WidthClass::Wide;
         assert_eq!(
             texts.iter().any(|(text, _)| text.starts_with("PIANO · ")),
-            !narrow,
+            wide,
             "model name in the header at {size:?}"
         );
     }
@@ -250,6 +275,29 @@ fn click(h: &mut ShellHarness, pos: egui::Pos2) {
 fn click_label(h: &mut ShellHarness, label: &str) {
     let pos = button_rect(h, label).center();
     click(h, pos);
+}
+
+#[test]
+fn header_octaves_clamp_and_double_click_resets_typed_transpose() {
+    let mut h = ShellHarness::new(Tab::Play);
+    let shift = Arc::clone(&h.editor.transpose);
+    shift.store(43, Ordering::Relaxed);
+    click_label(&mut h, "Oct +");
+    assert_eq!(shift.load(Ordering::Relaxed), 48);
+    click_label(&mut h, "Oct +");
+    assert_eq!(shift.load(Ordering::Relaxed), 48);
+    click_label(&mut h, "Oct -");
+    assert_eq!(shift.load(Ordering::Relaxed), 36);
+    type_into(&mut h, "+36", "-47", egui::Key::Enter);
+    assert_eq!(shift.load(Ordering::Relaxed), -47);
+    click_label(&mut h, "Oct -");
+    assert_eq!(shift.load(Ordering::Relaxed), -48);
+    let pos = button_rect(&mut h, "−48").center();
+    h.time += 1.0;
+    click(&mut h, pos);
+    click(&mut h, pos);
+    h.frame(vec![]);
+    assert_eq!(shift.load(Ordering::Relaxed), 0);
 }
 
 fn key_event(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
@@ -1064,7 +1112,8 @@ fn the_second_instruments_play_tab_draws_in_the_shell() {
     let mut editor = test_editor::<Sine>(Tab::Play);
     let ctx = egui::Context::default();
     configure(&ctx);
-    let texts = draw_at(&mut editor, &ctx, size::DEFAULT);
+    // A wide window, where the header shows the instrument's title.
+    let texts = draw_at(&mut editor, &ctx, [1100, 600]);
     assert!(texts.iter().any(|(text, _)| text == "SINE"));
     assert!(texts.iter().any(|(text, _)| text == "Play"));
     assert!(texts.iter().any(|(text, _)| text == "Touch"));

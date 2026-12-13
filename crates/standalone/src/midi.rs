@@ -11,6 +11,7 @@ use std::sync::{
 };
 
 pub const MAX_PORTS: usize = 8;
+const NO_KEY: u8 = 255;
 const CAPACITY: usize = 1024;
 type Message = [u8; 3];
 
@@ -81,7 +82,10 @@ pub(crate) struct Midi {
     ports: [Option<Port>; MAX_PORTS],
     pending: Consumer<Port>,
     retired: Producer<Port>,
-    // A bit per channel, indexed by key and port.
+    pub(crate) transpose: i8,
+    // By port, channel and played key. NO_KEY means the address is free.
+    sounding: [[[u8; 128]; 16]; MAX_PORTS],
+    // A bit per channel, indexed by sounding key and port.
     held: [[u16; MAX_PORTS]; 128],
     // The travel of each pedal, by port. The furthest down counts.
     pedals: [[u8; MAX_PORTS]; 3],
@@ -97,6 +101,8 @@ impl Midi {
                 ports: Default::default(),
                 pending,
                 retired,
+                transpose: 0,
+                sounding: [[[NO_KEY; 128]; 16]; MAX_PORTS],
                 held: [[0; MAX_PORTS]; 128],
                 pedals: [[0; MAX_PORTS]; 3],
                 table: CcTable::new(map, params),
@@ -140,6 +146,7 @@ impl Midi {
         }
     }
     fn release_port(&mut self, slot: usize, engine: &mut impl Engine) {
+        self.sounding[slot].fill([NO_KEY; 128]);
         for (key, holders) in self.held.iter_mut().enumerate() {
             if std::mem::take(&mut holders[slot]) != 0 && holders.iter().all(|&h| h == 0) {
                 engine.event(Event::NoteOff { key: key as u8 });
@@ -160,6 +167,20 @@ impl Midi {
             _ => Event::Soft(travel(value)),
         });
     }
+    fn release(&mut self, slot: usize, channel: usize, played: u8, engine: &mut impl Engine) {
+        let keys = &mut self.sounding[slot][channel];
+        let key = std::mem::replace(&mut keys[usize::from(played)], NO_KEY);
+        // Two played keys may converge on one sounding key after a transpose change.
+        if key == NO_KEY || keys.contains(&key) {
+            return;
+        }
+        let holders = &mut self.held[usize::from(key)];
+        holders[slot] &= !(1 << channel);
+        if holders.iter().all(|&h| h == 0) {
+            engine.event(Event::NoteOff { key });
+        }
+    }
+
     fn event<I: Instrument>(
         &mut self,
         slot: usize,
@@ -167,25 +188,27 @@ impl Midi {
         instrument: &I,
         engine: &mut I::Engine,
     ) {
-        let holders = &mut self.held[key as usize];
-        let channel = 1u16 << (status & 15);
+        let channel = usize::from(status & 15);
         match status & 0xf0 {
             0x90 if value > 0 => {
-                if !instrument.accepts_key(key) {
-                    return;
+                let next = instrument.sounding_key(key, self.transpose);
+                // A re-strike on the key it already sounds strikes again without a release,
+                // as before; one that moved (a transpose change) releases the old key first.
+                if next != Some(self.sounding[slot][channel][usize::from(key)]) {
+                    self.release(slot, channel, key, engine);
                 }
-                holders[slot] |= channel;
+                let Some(sounding) = next else {
+                    return;
+                };
+                self.sounding[slot][channel][usize::from(key)] = sounding;
+                let key = sounding;
+                self.held[usize::from(key)][slot] |= 1 << channel;
                 let velocity = instrument
                     .shape_velocity(travel(value))
                     .max(f32::MIN_POSITIVE);
                 engine.event(Event::NoteOn { key, velocity });
             }
-            0x80 | 0x90 if holders[slot] & channel != 0 => {
-                holders[slot] &= !channel;
-                if holders.iter().all(|&h| h == 0) {
-                    engine.event(Event::NoteOff { key });
-                }
-            }
+            0x80 | 0x90 => self.release(slot, channel, key, engine),
             0xb0 => match key {
                 64 => self.pedal(slot, 0, value, engine),
                 66 => self.pedal(slot, 1, value, engine),
@@ -198,6 +221,7 @@ impl Midi {
                 }
                 120 | 123 => {
                     engine.event(Event::AllNotesOff);
+                    self.sounding.fill([[NO_KEY; 128]; 16]);
                     self.held.fill([0; MAX_PORTS]);
                     self.pedals.fill([0; MAX_PORTS]);
                 }
@@ -271,6 +295,34 @@ mod playing_tests {
             .unwrap()
             .held
     }
+    #[test]
+    fn transpose_remembers_each_port_channel_and_played_key() {
+        let (mut player, mut ports) = setup();
+        let mut a = ports.add().unwrap();
+        let mut b = ports.add().unwrap();
+        a.send(&[0x90, 60, 100]);
+        player.render(&mut [], 2);
+        player.set_transpose(2);
+        a.send(&[0x91, 60, 100]);
+        b.send(&[0x90, 60, 100]);
+        a.send(&[0x90, 58, 100]); // another address now shares sounding 60
+        player.render(&mut [], 2);
+        a.send(&[0x90, 60, 100]); // re-strike moves this holder to 62
+        player.render(&mut [], 2);
+        assert!(held(&player, 60) && held(&player, 62));
+        a.send(&[0x80, 58, 0]);
+        a.send(&[0x90, 60, 0]);
+        player.render(&mut [], 2);
+        assert!(!held(&player, 60) && held(&player, 62));
+        player.set_transpose(-12);
+        b.send(&[0x80, 60, 0]);
+        player.render(&mut [], 2);
+        assert!(held(&player, 62));
+        a.send(&[0x81, 60, 0]);
+        player.render(&mut [], 2);
+        assert!(!held(&player, 62));
+    }
+
     #[test]
     fn holders_across_ports_and_channels() {
         let (mut player, mut ports) = setup();

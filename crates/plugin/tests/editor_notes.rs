@@ -53,9 +53,20 @@ fn run(
 /// events and playing the editor before it.
 fn render(
     blocks: usize,
+    script: impl FnMut(usize, &EditorKeys) -> EventBuffer,
+) -> (Vec<f32>, ProcessStatus) {
+    render_shifted(blocks, 0, script)
+}
+
+fn render_shifted(
+    blocks: usize,
+    transpose: i8,
     mut script: impl FnMut(usize, &EditorKeys) -> EventBuffer,
 ) -> (Vec<f32>, ProcessStatus) {
     let (_entry, mut plugin) = load();
+    if transpose != 0 {
+        common::set_transpose(&mut plugin, transpose);
+    }
     let editor = EditorKeys::of_last_instance();
     let config = PluginAudioConfiguration {
         sample_rate: 48_000.0,
@@ -202,4 +213,58 @@ fn a_key_the_master_filters_ignores_the_editor_too() {
     };
     assert_eq!(peak(&played(62)), 0.0);
     assert!(peak(&played(64)) > 0.0, "an unfiltered key sounds");
+}
+
+#[test]
+fn transposed_pedalled_notes_match_playing_the_sounding_key() {
+    use clack_host::events::event_types::MidiEvent;
+    for pedal in [64, 66] {
+        let phrase = |shift, played: u16, lift| {
+            render_shifted(400, shift, |b, _| {
+                let mut e = EventBuffer::new();
+                match b {
+                    1 => host_on(played, 0.8)(&mut e),
+                    2 => e.push(&MidiEvent::new(0, 0, [0xb0, pedal, 127])),
+                    3 => host_off(Pckn::new(0u16, 0u16, played, Match::All))(&mut e),
+                    30 if lift => e.push(&MidiEvent::new(0, 0, [0xb0, pedal, 0])),
+                    _ => {}
+                }
+                e
+            })
+            .0
+        };
+        let shifted = phrase(2, 60, true);
+        assert!(peak(&shifted[4 * BLOCK..30 * BLOCK]) > 0.0);
+        assert_eq!(shifted, phrase(0, 62, true));
+        assert_ne!(shifted, phrase(0, 62, false));
+    }
+}
+
+#[test]
+fn shifted_notes_outside_midi_or_filtered_by_the_master_are_silent() {
+    let master = Arc::new(Master::default());
+    master.a4.store(440.0_f64.to_bits(), Ordering::Relaxed);
+    master.online.store(true, Ordering::Relaxed);
+    master.filtered.store(62, Ordering::Relaxed);
+    instruments_plugin::testing::use_external_tuning(master);
+    for (shift, key, silent) in [
+        (48, 100, true),
+        (-48, 30, true),
+        (2, 60, true),
+        (2, 62, false),
+    ] {
+        let (audio, _) = render_shifted(20, shift, |b, _| match b {
+            0 => events(&[&|e| {
+                e.push(&ParamValueEvent::new(
+                    0,
+                    ClapId::new(10),
+                    Pckn::match_all(),
+                    1.0,
+                ))
+            }]),
+            2 => events(&[&host_on(key, 0.8)]),
+            _ => EventBuffer::new(),
+        });
+        assert_eq!(peak(&audio) == 0.0, silent);
+    }
 }

@@ -164,6 +164,7 @@ fn editor_embeds_in_a_parent_window_and_draws() {
         .get_extension::<PluginState>()
         .expect("state extension");
     let bytes = Snapshot {
+        transpose: 0,
         midi: None,
         params: Vec::new(),
         model: None,

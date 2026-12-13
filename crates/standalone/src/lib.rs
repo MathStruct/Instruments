@@ -79,6 +79,11 @@ impl<I: Instrument> Player<I> {
             ports,
         ))
     }
+    /// Change the shift for subsequent MIDI strikes. Held notes keep their sounding keys.
+    pub fn set_transpose(&mut self, transpose: i8) {
+        use instruments_params::MAX_TRANSPOSE;
+        self.midi.transpose = transpose.clamp(-MAX_TRANSPOSE, MAX_TRANSPOSE);
+    }
     pub fn render(&mut self, out: &mut [f32], channels: usize) {
         self.render_into(out, channels, |x| x);
     }

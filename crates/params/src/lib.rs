@@ -12,7 +12,7 @@ mod preset;
 mod state;
 pub use note::{EditLimits, NoteRecord, StringRecord, field_key, note_name, parse_note};
 pub use preset::{PresetError, PresetFormat, PresetMetadata};
-pub use state::{ModelId, Snapshot, Theme, TuningFiles};
+pub use state::{MAX_TRANSPOSE, ModelId, Snapshot, Theme, TuningFiles};
 
 #[cfg(test)]
 mod review_tests;

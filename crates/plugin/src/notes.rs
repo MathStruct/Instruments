@@ -40,7 +40,45 @@ impl Default for NoteTable {
     }
 }
 
+fn sounding_rows(key: Match<u16>) -> std::ops::Range<usize> {
+    let limit = instruments_params::MAX_TRANSPOSE as usize;
+    match key {
+        Match::Specific(key @ 0..=127) => {
+            let key = usize::from(key);
+            key.saturating_sub(limit)..(key + limit + 1).min(128)
+        }
+        Match::Specific(_) => 0..0,
+        Match::All => 0..128,
+    }
+}
+
 impl NoteTable {
+    /// A re-strike starts a new lifetime for this exact address, even if filtered.
+    pub(crate) fn release_moved(
+        &mut self,
+        address: Pckn,
+        next: Option<u8>,
+        mut release: impl FnMut(u8),
+    ) {
+        for key in sounding_rows(address.key) {
+            if Some(key as u8) == next {
+                continue;
+            }
+            let notes = &mut self.host[key];
+            if let Some(note) = notes
+                .iter_mut()
+                .flatten()
+                .find(|note| note.held && note.address == address)
+            {
+                note.held = false;
+                if !self.editor[key] && !notes.iter().flatten().any(|note| note.held) {
+                    release(key as u8);
+                }
+                break;
+            }
+        }
+    }
+
     /// Records a host strike; false if the key is full of distinct held addresses (ignored).
     pub(crate) fn strike_host(&mut self, key: u8, address: Pckn) -> bool {
         let notes = &mut self.host[usize::from(key & 127)];
@@ -65,12 +103,7 @@ impl NoteTable {
     /// Ends the host notes matching `target`; `end` is called for each key the engine must
     /// release or choke (none while another holder, host or editor, still holds it).
     pub(crate) fn end_host(&mut self, target: Pckn, choke: bool, mut end: impl FnMut(u8, End)) {
-        let keys = match target.key {
-            Match::Specific(key @ 0..=127) => usize::from(key)..usize::from(key) + 1,
-            Match::Specific(_) => return,
-            Match::All => 0..self.host.len(),
-        };
-        for key in keys {
+        for key in sounding_rows(target.key) {
             let notes = &mut self.host[key];
             let mut matched = false;
             for slot in notes.iter_mut() {
@@ -130,6 +163,31 @@ mod tests {
         let mut out = Vec::new();
         table.end_host(target, choke, |key, end| out.push((key, end)));
         out
+    }
+
+    #[test]
+    fn shifted_addresses_release_their_sounding_key() {
+        for id in [Match::Specific(7), Match::All] {
+            let a = Pckn::new(0u16, 1u16, 60u16, id);
+            let mut notes = NoteTable::default();
+            assert!(notes.strike_host(60, a));
+            assert_eq!(ends(&mut notes, a, false), [(60, End::Release)]);
+            assert!(notes.strike_host(62, a));
+            assert_eq!(ends(&mut notes, a, false), [(62, End::Release)]);
+            assert!(notes.strike_host(60, a));
+            let mut released = Vec::new();
+            notes.release_moved(a, Some(62), |k| released.push(k));
+            assert_eq!(released, [60]);
+            assert!(notes.strike_host(62, a));
+            assert_eq!(
+                ends(&mut notes, Pckn::match_all(), false),
+                [(62, End::Release)]
+            );
+            assert_eq!(
+                ends(&mut notes, Pckn::match_all(), true),
+                [(60, End::Choke), (62, End::Choke)]
+            );
+        }
     }
 
     #[test]

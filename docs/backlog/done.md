@@ -27,6 +27,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | [[t-081-localisation\|T-081]] | Editor in English, German and Simplified Chinese: TOML catalogues checked against T-080's keys, per-user language with the system locale as default, Noto Sans SC subset as fallback font | rust, gui | T-080 | done (German and Chinese wording checks pending) |
 | [[t-089-translate-the-remaining-editor-text\|T-089]] | The rest of the editor in German and Chinese: value labels and units, headings, pedals, legend, inspector readouts and messages as whole templates (`ui_strings!`); German fits the Edit dock at 480 × 360 (layout test per language); Chinese font now an LXGW WenKai Screen subset renamed *Instruments Kai SC* | rust, gui | T-081 | done |
 | [[t-082-midi-mapping-per-control\|T-082]] | Per-control MIDI learn, channel, range, switch mode and pick-up. Shared user map, optional project map and lock-free CLAP dispatch | rust, gui, plugin, standalone | — | done (real controller checks pending) |
+| [[t-083-transpose-and-octave\|T-083]] | Transpose −48…+48 and octave buttons in the header: a key remap before the instrument, note-offs to the key their note-on sounded, saved in the project (`TRNS`), `[midi] transpose` in the standalone app | rust, plugin, gui, standalone | — | done (DAW checks pending) |
 
 ## Piano
 

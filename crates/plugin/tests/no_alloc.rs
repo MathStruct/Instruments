@@ -348,9 +348,12 @@ fn process_without_allocating(master: Option<&Master>, physical: bool) {
                 )
                 .unwrap();
         }
+        if b == 5 {
+            common::set_transpose(&mut plugin, 2);
+        }
         // Publish the chord with the pedal down in the first block and up in the second.
         let input = match b {
-            0 => &events,
+            0 | 5 => &events,
             1 => &pedal_up,
             12 => &sweep,
             _ => &empty,

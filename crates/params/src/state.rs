@@ -3,6 +3,9 @@ use std::collections::BTreeSet;
 use crate::midi_map::{Mapping, MidiMap, Source, SwitchMode};
 use crate::{EditLimits, NoteRecord, ParamStore, StringRecord};
 
+/// Maximum performance transpose in semitones, in either direction.
+pub const MAX_TRANSPOSE: i8 = 48;
+
 const VERSION: u8 = 4;
 pub(crate) const MAX_PARAMETERS: usize = 1024;
 const MAX_STATE_BYTES: usize = 64 * 1024;
@@ -89,6 +92,7 @@ pub struct Snapshot {
     /// Per-note edits (T-047), in the `NOTE` section; empty writes no section.
     pub notes: Vec<NoteRecord>,
     pub strings: Vec<StringRecord>,
+    pub transpose: i8,
     pub midi: Option<MidiMap>,
 }
 
@@ -113,7 +117,8 @@ impl Snapshot {
             + u16::from(self.tuning.is_some())
             + u16::from(!self.notes.is_empty())
             + u16::from(!self.strings.is_empty())
-            + u16::from(self.midi.is_some());
+            + u16::from(self.midi.is_some())
+            + u16::from(self.transpose != 0);
         let mut bytes = vec![VERSION];
         bytes.extend(count.to_le_bytes());
         bytes.extend(b"PARM");
@@ -169,6 +174,11 @@ impl Snapshot {
                 bytes.extend(note.field.to_le_bytes());
                 bytes.extend(note.value.to_le_bytes());
             }
+        }
+        if self.transpose != 0 {
+            bytes.extend(b"TRNS");
+            bytes.extend(2u32.to_le_bytes());
+            bytes.extend([1, self.transpose as u8]);
         }
         if let Some(map) = &self.midi {
             let count = map.values().filter(|mapping| mapping.is_valid()).count();
@@ -244,6 +254,7 @@ impl Snapshot {
         let mut tuning = None;
         let mut notes = Vec::new();
         let mut strings = Vec::new();
+        let mut transpose = 0;
         let mut midi = None;
         for _ in 0..u16::from_le_bytes(*count) {
             let (tag, rest) = sections.split_first_chunk::<4>()?;
@@ -280,6 +291,14 @@ impl Snapshot {
                 },
                 b"SCAL" => tuning = Some(decode_tuning(section)?),
                 b"STRG" => strings = decode_strings(section, limits.string_records)?,
+                b"TRNS" => {
+                    if let [1, value] = section {
+                        let shift = *value as i8;
+                        if (-MAX_TRANSPOSE..=MAX_TRANSPOSE).contains(&shift) {
+                            transpose = shift;
+                        }
+                    }
+                }
                 b"MIDI" => midi = decode_midi(section),
                 b"NOTE" => notes = decode_notes(section, limits.note_records)?,
                 _ => {}
@@ -296,6 +315,7 @@ impl Snapshot {
             tuning,
             notes,
             strings,
+            transpose,
             midi,
         })
     }

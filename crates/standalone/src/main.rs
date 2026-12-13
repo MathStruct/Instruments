@@ -72,13 +72,14 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
     } else {
         0
     };
-    let (player, mut ports) = Player::new(
+    let (mut player, mut ports) = Player::new(
         instrument,
         audio.config.sample_rate,
         settings.audio.buffer as usize,
         settings.audio.threads,
         rt_priority,
     )?;
+    player.set_transpose(settings.midi.transpose);
     if cfg!(target_os = "linux") && player.rt_priority != rt_priority {
         eprintln!("SCHED_FIFO refused; using normal scheduling");
     }

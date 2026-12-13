@@ -100,12 +100,19 @@ impl Default for Audio {
 #[serde(default, deny_unknown_fields)]
 pub struct Midi {
     pub input: Option<String>,
+    pub transpose: i8,
 }
 
 impl Settings {
     fn validate(&self) -> Result<(), String> {
+        use instruments_params::MAX_TRANSPOSE;
         let a = &self.audio;
         for (ok, key, range) in [
+            (
+                (-MAX_TRANSPOSE..=MAX_TRANSPOSE).contains(&self.midi.transpose),
+                "midi.transpose",
+                "-48..=48",
+            ),
             (
                 a.rate.is_none_or(|v| (8000..=192000).contains(&v)),
                 "audio.rate",
