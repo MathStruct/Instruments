@@ -27,3 +27,15 @@ title: "T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>"
 
 - Tests for `check-tag` (valid, malformed, N = 0, impossible date, version mismatch) and for the displayed version.
 - A push to `release-test` builds archives named with the date version; the first real tag makes the draft release.
+
+## Implementation design (2026-12-13)
+
+**I1 — The displayed version.** `crates/instrument/src/version.rs` (re-exported as `instruments_instrument::version`): `display_version(cargo: &str) -> &str` drops the `.0` from `YYYYMMDD.N.0` (eight digits, then N ≥ 1 without a leading zero, then `.0`) and returns any other version unchanged (`0.1.0` stays `0.1.0` until the first release), and `VERSION` / `version()` applies it to `env!("CARGO_PKG_VERSION")` (all crates share the workspace version). The plugin descriptor and `instruments-standalone --version` use it; xtask includes the same file with `#[path]` (no dependency on the instrument crate, one implementation) for archive names, `Info.plist` (`CFBundleShortVersionString` and `CFBundleVersion`) and `check-tag`.
+
+**I2 — `check-tag TAG`** (D1, D2). Accepts `^[0-9]{8}\.[1-9][0-9]*$` whose date is a real Gregorian date (leap years) not after today's UTC date, and equal to `display_version` of the workspace version; anything else fails with a message naming the tag and what is wrong. Today comes from `SystemTime` converted to a civil date without a new dependency; the check takes it as an argument so tests fix it.
+
+**I3 — `release-version`.** Takes today's UTC date, reads `git tag --list`, picks N = 1 + the largest N among tags `<today>.N` (1 if none), replaces the one `version = "…"` line in the root `Cargo.toml`'s `[workspace.package]` with `"<today>.N.0"` (an error, nothing written, unless exactly one such line), runs `cargo update --workspace` so `Cargo.lock` follows (the release workflow uses `--locked`), and prints the tag and the commands left (commit, `git tag <today>.N`, push both). The choice of N is a pure function tested on its own.
+
+**I4 — The workflow.** `release.yml` triggers on tags `[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*` (`check-tag` does the exact check); the draft's title stays `Instruments $GITHUB_REF_NAME`. `nix build` keeps Cargo's version (`YYYYMMDD.N.0`) as the derivation version.
+
+**I5 — Tests** (Done when). `display_version`: a date version with N = 1 and N = 12, `0.1.0`, `20261212.1.1`, seven or nine digits, N = 0. `check-tag`: valid; today; tomorrow; malformed (`v0.1.0`, `20261212`, `20261212.`, `20261212.01`, `20261212.1.0`, spaces); N = 0; impossible dates (`20261301`, `20260230`, `20250229`) and a leap day (`20280229`); a version mismatch. `release-version`'s N: no tags, other days' tags, `<today>.1` and `<today>.3`, junk tags like `<today>.x`. Archive names with a date version.
