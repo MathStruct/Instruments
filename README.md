@@ -25,6 +25,10 @@ just docs-serve      # preview the vault on http://localhost:8080
 
 Download the archive for your system from [GitHub Releases](https://github.com/MathStruct/Instruments/releases). Extract it and follow `INSTALL.txt` to install the CLAP plugin or run the standalone app.
 
+## Releases
+
+Run `cargo xtask release-version` to set the workspace version and update `Cargo.lock`. Commit both files, tag that commit with the printed `YYYYMMDD.N` tag, and push the commit and tag. GitHub Actions builds the archives and creates a draft release.
+
 ## Building the plugin
 
 ```bash

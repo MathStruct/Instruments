@@ -94,7 +94,7 @@ impl<I: Editor> DefaultPluginFactory for InstrumentPlugin<I> {
         PluginDescriptor::new(&plugin_id::<I>(), &plugin_name::<I>())
             .with_vendor("Instruments")
             .with_url("https://github.com/DanielBoigk/Instruments")
-            .with_version(env!("CARGO_PKG_VERSION"))
+            .with_version(instruments_instrument::version::version())
             .with_description(I::INFO.description)
             .with_features([INSTRUMENT, SYNTHESIZER, STEREO])
     }

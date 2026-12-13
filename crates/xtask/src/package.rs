@@ -1,21 +1,178 @@
 use super::{BUNDLE_NAME, PLUGIN_PACKAGE, library_file, make_clap, target_dir, workspace_root};
+use crate::version::{display_version, release_parts};
 use std::env;
 use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const APP: &str = "instruments-standalone";
 const MODEL: &str = "models/piano/salamander-c5/2026-12-09";
 
-pub fn check_tag(tag: &str, version: &str) -> Result<(), String> {
-    let expected = format!("v{version}");
-    if tag == expected {
-        Ok(())
-    } else {
-        Err(format!("tag {tag:?} must match {expected:?}"))
+pub fn check_tag(tag: &str, version: &str, today: u32) -> Result<(), String> {
+    let (date, _) = release_parts(tag).ok_or_else(|| {
+        format!("tag {tag:?} must use YYYYMMDD.N with a positive counter and no leading zero")
+    })?;
+    let date: u32 = date.parse().expect("eight ASCII digits");
+    let (year, month, day) = (date / 10_000, date / 100 % 100, date % 100);
+    if year == 0
+        || !days_in_month(year, month).is_some_and(|last_day| (1..=last_day).contains(&day))
+    {
+        return Err(format!("tag {tag:?} has an invalid Gregorian date"));
     }
+    if date > today {
+        return Err(format!(
+            "tag {tag:?} is dated in the future (today in UTC is {today:08})"
+        ));
+    }
+    let expected = display_version(version);
+    if tag != expected {
+        return Err(format!(
+            "tag {tag:?} must match workspace version {expected:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn days_in_month(year: u32, month: u32) -> Option<u32> {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
+        4 | 6 | 9 | 11 => Some(30),
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            Some(29)
+        }
+        2 => Some(28),
+        _ => None,
+    }
+}
+
+pub fn today_utc() -> Result<u32, String> {
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("cannot determine today's UTC date: {error}"))?;
+    date_from_unix_days(elapsed.as_secs() / 86_400)
+}
+
+fn date_from_unix_days(days: u64) -> Result<u32, String> {
+    // Every 400 consecutive Gregorian years have 146,097 days.
+    let year = 1970 + (days / 146_097) * 400;
+    if year > 9999 {
+        return Err("today's UTC year exceeds four digits".into());
+    }
+    let mut days = (days % 146_097) as u32;
+    for year in year as u32..=9999 {
+        for month in 1..=12 {
+            let length = days_in_month(year, month).expect("month in 1..=12");
+            if days < length {
+                return Ok(year * 10_000 + month * 100 + days + 1);
+            }
+            days -= length;
+        }
+    }
+    Err("today's UTC year exceeds four digits".into())
+}
+
+fn next_counter(today: u32, tags: &str) -> Result<u64, String> {
+    let date = format!("{today:08}");
+    let mut largest = 0;
+    for tag in tags.lines() {
+        if let Some((tag_date, counter)) = release_parts(tag)
+            && tag_date == date
+        {
+            let counter: u64 = counter
+                .parse()
+                .map_err(|_| format!("counter in tag {tag:?} exceeds Cargo's version range"))?;
+            largest = largest.max(counter);
+        }
+    }
+    largest
+        .checked_add(1)
+        .ok_or_else(|| format!("no Cargo version counter remains for {date}"))
+}
+
+fn replace_workspace_version(manifest: &str, version: &str) -> Result<String, String> {
+    let mut in_workspace_package = false;
+    let mut count = 0;
+    let mut updated = String::with_capacity(manifest.len());
+    for line in manifest.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('[') {
+            let heading = trimmed.split('#').next().unwrap_or_default().trim_end();
+            in_workspace_package = heading == "[workspace.package]";
+        }
+        if in_workspace_package
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "version"
+        {
+            count += 1;
+            let quoted = value.trim_start();
+            let Some((_, rest)) = quoted.strip_prefix('"').and_then(|s| s.split_once('"')) else {
+                return Err(
+                    "expected a quoted version in [workspace.package] in Cargo.toml".into(),
+                );
+            };
+            if !rest.trim().is_empty() && !rest.trim_start().starts_with('#') {
+                return Err(
+                    "expected one version string on its own line in [workspace.package]".into(),
+                );
+            }
+            let prefix = line.len() - quoted.len();
+            updated.push_str(&line[..prefix]);
+            updated.push('"');
+            updated.push_str(version);
+            updated.push('"');
+            updated.push_str(rest);
+        } else {
+            updated.push_str(line);
+        }
+    }
+    if count != 1 {
+        return Err(format!(
+            "expected one version line in [workspace.package] in Cargo.toml, found {count}"
+        ));
+    }
+    Ok(updated)
+}
+
+pub fn release_version() -> Result<(), String> {
+    let today = today_utc()?;
+    let root = workspace_root();
+    let tags = Command::new("git")
+        .current_dir(&root)
+        .args(["tag", "--list"])
+        .output()
+        .map_err(|error| format!("running git tag --list: {error}"))?;
+    if !tags.status.success() {
+        return Err(format!(
+            "git tag --list failed ({}): {}",
+            tags.status,
+            String::from_utf8_lossy(&tags.stderr).trim_end()
+        ));
+    }
+    let counter = next_counter(today, &String::from_utf8_lossy(&tags.stdout))?;
+    let tag = format!("{today:08}.{counter}");
+    let path = root.join("Cargo.toml");
+    let original =
+        fs::read_to_string(&path).map_err(|error| format!("reading Cargo.toml: {error}"))?;
+    let updated = replace_workspace_version(&original, &format!("{tag}.0"))?;
+    fs::write(&path, updated).map_err(|error| format!("writing Cargo.toml: {error}"))?;
+    let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    if let Err(error) = run(cargo.current_dir(&root).args(["update", "--workspace"])) {
+        fs::write(&path, original)
+            .map_err(|restore| format!("{error}; restoring Cargo.toml failed: {restore}"))?;
+        return Err(error.to_string());
+    }
+    println!(
+        "Release tag: {tag}\n\
+         git add Cargo.toml Cargo.lock\n\
+         git commit -m \"Release {tag}\"\n\
+         git tag {tag}\n\
+         git push\n\
+         git push origin {tag}"
+    );
+    Ok(())
 }
 
 fn platform_name(os: &str, arch: &str) -> Result<&'static str, String> {
@@ -29,6 +186,7 @@ fn platform_name(os: &str, arch: &str) -> Result<&'static str, String> {
 }
 
 fn package_names(version: &str, platform: &str) -> (String, String) {
+    let version = display_version(version);
     let dir = format!("{BUNDLE_NAME}-{version}-{platform}");
     let extension = if platform.starts_with("linux-") {
         "tar.gz"
@@ -213,11 +371,99 @@ mod tests {
     }
 
     #[test]
-    fn release_tag_is_exact() {
-        assert!(check_tag("v0.1.0", "0.1.0").is_ok());
-        for tag in ["", "0.1.0", "v0.1.1", "v0.1.0-rc1"] {
-            let error = check_tag(tag, "0.1.0").unwrap_err();
-            assert!(error.contains(&format!("{tag:?}")) && error.contains("v0.1.0"));
+    fn release_archives_use_the_date_version() {
+        assert_eq!(
+            package_names("20261212.1.0", "linux-x86_64"),
+            (
+                "Instruments-20261212.1-linux-x86_64".into(),
+                "Instruments-20261212.1-linux-x86_64.tar.gz".into()
+            )
+        );
+    }
+
+    #[test]
+    fn release_tag_accepts_past_dates_today_and_leap_days() {
+        assert!(check_tag("20261212.1", "20261212.1.0", 20261213).is_ok());
+        assert!(check_tag("20261213.12", "20261213.12.0", 20261213).is_ok());
+        assert!(check_tag("20280229.1", "20280229.1.0", 20280301).is_ok());
+        assert!(check_tag("20000229.1", "20000229.1.0", 20261213).is_ok());
+    }
+
+    #[test]
+    fn release_tag_rejects_malformed_tags() {
+        for tag in [
+            "",
+            "v0.1.0",
+            "20261212",
+            "20261212.",
+            "20261212.0",
+            "20261212.01",
+            "20261212.1.0",
+            " 20261212.1",
+            "20261212.1 ",
+            "20261212.１",
+        ] {
+            let error = check_tag(tag, "20261212.1.0", 20261213).unwrap_err();
+            assert!(error.contains(&format!("{tag:?}")) && error.contains("YYYYMMDD.N"));
         }
+    }
+
+    #[test]
+    fn release_tag_rejects_invalid_future_and_mismatched_dates() {
+        for (tag, version, reason) in [
+            ("20261301.1", "20261301.1.0", "Gregorian"),
+            ("20260230.1", "20260230.1.0", "Gregorian"),
+            ("20250229.1", "20250229.1.0", "Gregorian"),
+            ("19000229.1", "19000229.1.0", "Gregorian"),
+            ("00000101.1", "00000101.1.0", "Gregorian"),
+            ("20261214.1", "20261214.1.0", "future"),
+            ("20261212.1", "20261212.2.0", "20261212.2"),
+        ] {
+            let error = check_tag(tag, version, 20261213).unwrap_err();
+            assert!(error.contains(&format!("{tag:?}")) && error.contains(reason));
+        }
+    }
+
+    #[test]
+    fn next_counter_takes_the_largest_counter_on_that_day() {
+        let today = 20261212;
+        assert_eq!(next_counter(today, "").unwrap(), 1);
+        assert_eq!(next_counter(today, "20261211.14\n20261213.20").unwrap(), 1);
+        assert_eq!(
+            next_counter(today, "20261212.3\n20261212.1\n20261212.x\n20261212.09").unwrap(),
+            4
+        );
+        assert_eq!(next_counter(today, "20261212.9\n20261212.12").unwrap(), 13);
+        assert!(next_counter(today, "20261212.18446744073709551615").is_err());
+    }
+
+    #[test]
+    fn replaces_only_the_workspace_package_version() {
+        let manifest = concat!(
+            "[package]\r\nversion = \"9.8.7\"\r\n",
+            "[workspace.package] # inherited fields\r\n",
+            "  version = \"0.1.0\" # updated for releases\r\n",
+            "[workspace.dependencies]\r\nversion = \"1.2.3\"",
+        );
+        assert_eq!(
+            replace_workspace_version(manifest, "20261212.1.0").unwrap(),
+            manifest.replace("0.1.0", "20261212.1.0")
+        );
+        for malformed in [
+            "[package]\nversion = \"0.1.0\"",
+            "[workspace.package]\n# version = \"0.1.0\"",
+            "[workspace.package]\nversion = \"0.1.0\"\nversion = \"0.2.0\"",
+        ] {
+            assert!(replace_workspace_version(malformed, "20261212.1.0").is_err());
+        }
+    }
+
+    #[test]
+    fn utc_date_conversion_handles_the_epoch_and_leap_days() {
+        assert_eq!(date_from_unix_days(0).unwrap(), 19700101);
+        assert_eq!(date_from_unix_days(10957).unwrap(), 20000101);
+        assert_eq!(date_from_unix_days(11016).unwrap(), 20000229);
+        assert_eq!(date_from_unix_days(11017).unwrap(), 20000301);
+        assert_eq!(date_from_unix_days(146_097).unwrap(), 23700101);
     }
 }

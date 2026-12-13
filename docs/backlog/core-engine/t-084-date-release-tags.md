@@ -3,7 +3,7 @@ title: "T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>"
 ---
 # T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>
 
-**Status:** open (D1–D2 decided by the maintainer 2026-12-12, as proposed) · **Area:** ci, rust, docs · **Depends on:** [[t-023-packaging-and-releases|T-023]] (done)
+**Status:** in progress (implementation complete, GitHub packaging and draft release checks pending) · **Area:** ci, rust, docs · **Depends on:** [[t-023-packaging-and-releases|T-023]] (done)
 
 **Read for that:** [[releases|Releases]], [[t-023-packaging-and-releases|T-023]], `.github/workflows/release.yml`, `crates/xtask/src/package.rs` (`check_tag`, `package_names`), `crates/xtask/src/main.rs` (macOS `Info.plist`).
 
@@ -39,3 +39,11 @@ title: "T-084 — Release tags by date: YYYYMMDD.N instead of v<semver>"
 **I4 — The workflow.** `release.yml` triggers on tags `[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*` (`check-tag` does the exact check); the draft's title stays `Instruments $GITHUB_REF_NAME`. `nix build` keeps Cargo's version (`YYYYMMDD.N.0`) as the derivation version.
 
 **I5 — Tests** (Done when). `display_version`: a date version with N = 1 and N = 12, `0.1.0`, `20261212.1.1`, seven or nine digits, N = 0. `check-tag`: valid; today; tomorrow; malformed (`v0.1.0`, `20261212`, `20261212.`, `20261212.01`, `20261212.1.0`, spaces); N = 0; impossible dates (`20261301`, `20260230`, `20250229`) and a leap day (`20280229`); a version mismatch. `release-version`'s N: no tags, other days' tags, `<today>.1` and `<today>.3`, junk tags like `<today>.x`. Archive names with a date version.
+
+## Outcome (2026-12-13)
+
+Built as designed. Codex implemented; GLM reviewed (no defects; it ran `release-version` end to end in a scratch git repository, including the restore of `Cargo.toml` when `cargo update` fails). Gemini was out of quota.
+
+- `instruments_instrument::version::{display_version, version}`; xtask includes the same file with `#[path]`. `check-tag` takes today's UTC date as an argument (`package::today_utc` in the binary).
+- `release-version` restores `Cargo.toml` if `cargo update --workspace` fails, and prints the commit, tag and push commands.
+- The workspace version stays `0.1.0` until the first release; the first tag is the maintainer's.

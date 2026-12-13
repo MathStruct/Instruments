@@ -9,6 +9,7 @@ pub mod editor_notes;
 pub mod midi_map_file;
 pub mod presets;
 pub mod state;
+pub mod version;
 
 pub struct InstrumentInfo {
     /// Stable instrument identifier, in lowercase ASCII.

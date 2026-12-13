@@ -15,7 +15,7 @@ aliases: ["backlog/platform/t-023-packaging-and-releases"]
 - **D1 Platforms:** `linux-x86_64`, `linux-aarch64` (the Pi), `windows-x86_64`, `macos-universal` (arm64 + x86_64, joined with `lipo`). Linux is built on Ubuntu 22.04, so it needs glibc 2.35 or newer. Windows links the C runtime statically, so no redistributable is needed. macOS 11 or newer.
 - **D2 One archive per platform**, `Instruments-<version>-<platform>.tar.gz` (Linux) or `.zip`, holding one directory of the same name: `Instruments.clap`, `instruments-standalone`, `INSTALL.txt`, `LICENSE`, `NOTICE`, `THIRD-PARTY-LICENSES.txt`, and the model's and fonts' licence files in `licenses/`. `SHA256SUMS` beside the archives.
 - **D3 The packaging is in `cargo xtask package`**, so a platform's archive can be made and tried without CI.
-- **D4 Version:** a tag `v<version>` must equal the workspace version, else the run fails before building.
+- **D4 Version.** The tag must match the displayed workspace version. [[t-084-date-release-tags|T-084]] replaces the original `v<version>` convention.
 - **D5 A tag makes a *draft* release.** The maintainer reads it and publishes it by hand. A push to the scratch branch `release-test`, or a manual run, builds the same archives without a release.
 - **D6 Every archive is checked before it is released:** `clap-validator` (at the flake's revision) on the plugin from the archive, and `instruments-standalone --version`. This is the first check of macOS and Windows; the test suite itself stays on Linux.
 - **D7 Third-party licences** come from `cargo-about`, which fails on a licence that is not on its list. `NOTICE` is written by hand (ADR-0007, 6).
@@ -33,4 +33,4 @@ Built by Codex, read by Claude: `cargo xtask package` and `check-tag` (`crates/x
 
 Getting a macOS runner can fail for lack of capacity ("job was not acquired"): `gh run rerun <id> --failed`.
 
-**To cut a release:** check that the workspace version in `Cargo.toml` is right, then `git tag v<version> && git push origin v<version>`; read the draft on GitHub and publish it.
+See [[releases|Releases]] for the current release procedure.

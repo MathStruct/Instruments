@@ -8,6 +8,8 @@
 //!   `scripts/publish-demos.sh`.
 
 mod package;
+#[path = "../../instrument/src/version.rs"]
+mod version;
 
 use std::env;
 use std::fs;
@@ -20,9 +22,9 @@ const BUNDLE_NAME: &str = "Instruments";
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        Some("check-tag") if args.len() == 2 => {
-            package::check_tag(&args[1], env!("CARGO_PKG_VERSION"))
-        }
+        Some("check-tag") if args.len() == 2 => package::today_utc()
+            .and_then(|today| package::check_tag(&args[1], env!("CARGO_PKG_VERSION"), today)),
+        Some("release-version") if args.len() == 1 => package::release_version(),
         Some("package") => package::package(&args[1..])
             .map_err(|e| e.to_string())
             .map(print_path),
@@ -44,7 +46,7 @@ fn print_path(path: PathBuf) {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask bundle [--release]\n       cargo xtask package [--third-party FILE]\n       cargo xtask check-tag TAG\n       cargo xtask render-demos [--out DIR] [--no-ogg]"
+    "usage: cargo xtask bundle [--release]\n       cargo xtask package [--third-party FILE]\n       cargo xtask check-tag TAG\n       cargo xtask release-version\n       cargo xtask render-demos [--out DIR] [--no-ogg]"
         .into()
 }
 
@@ -182,7 +184,7 @@ fn make_macos_bundle(library: &Path, bundle: &Path) -> std::io::Result<()> {
 </plist>
 "#,
         name = BUNDLE_NAME,
-        version = env!("CARGO_PKG_VERSION"),
+        version = version::version(),
     );
     fs::write(contents.join("Info.plist"), plist)
 }

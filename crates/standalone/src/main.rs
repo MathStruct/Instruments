@@ -34,7 +34,10 @@ fn main() -> ExitCode {
     };
     match cli.action {
         Action::Help => println!("{HELP}"),
-        Action::Version => println!("instruments-standalone {}", env!("CARGO_PKG_VERSION")),
+        Action::Version => println!(
+            "instruments-standalone {}",
+            instruments_instrument::version::version()
+        ),
         Action::List => {
             output::list();
             inputs::list();
