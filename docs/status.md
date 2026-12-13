@@ -8,11 +8,11 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-070-model-variants-and-selector|T-070]] is done (2026-12-13). The physical piano has engine variants (`--variant` in the render tools) and format v9 with a convolution soundboard. The scorecard is [[t070-variants|T-070 variants]]: `attack-t063` is best on notes; `no-phantom` saves 10–17% CPU at equal scores; `board-conv` is best on MAESTRO raw error but worse on notes; no soundboard variant saves CPU. Two items are pending: the maintainer's blinded listening of the finalists (`data/t022/t070-2026-12-13/`) and the Pi CPU column.
+[[t-092-uncoupled-strings|T-092]] is done (2026-12-13). Format v10 adds `strings = "uncoupled"` (`coupled_soundboard_modes = 0`) with a block-outer SIMD, single-barrier multithreaded Rust core, fused 2-pass self-term-subtracted passive sympathetic bridge, and contiguous SIMD bass phantom slopes; `t092_uncoupled.jl` fits two-stage fast/slow decays on T-061's split and exports `models/piano/salamander-c5-physical-uncoupled/2026-12-13/`. In [[t070-variants|T-070 variants]], `uncoupled` is a clear D6 finalist: −65% 1T CPU (`0.098` RTF, `0.69 ms` worst block; `0.068` RTF without phantoms) and best Salamander raw (`5.72 dB`), aligned (`5.95 dB`), 0.3–2 s envelope (`6.11 dB`) and MAESTRO band MAE (`4.66 dB`), with darker bass centroid bias (`−148 c`) and expected soft-pedal regression (`+0.96 dB`). Pending: the maintainer's blinded listening (`data/t022/t092-2026-12-13/` and `t070-2026-12-13/`) and the Pi 3 CPU column.
 
 ## Next task
 
-The Pi 3 measurements: T-078 part C, T-055 part B and T-070's Pi column (`pi_passage --variant`). They need the Pi to be reachable (`ssh pi`). If the Pi is short of CPU, go on to [[t-092-uncoupled-strings|T-092]] or [[t-091-precomputed-hammer-pulses|T-091]].
+The Pi 3 measurements: T-078 part C, T-055 part B and the T-070 / T-092 Pi CPU column (`pi_passage --variant`, including `salamander-c5-physical-uncoupled/2026-12-13`). They need the Pi to be reachable (`ssh pi`). If the Pi is still unavailable or still short of CPU on block 0, go on to [[t-091-precomputed-hammer-pulses|T-091]].
 
 **Read for that:** [[t-055-profiling-on-the-raspberry-pi-3|T-055]], [[t-078-room-in-the-products|T-078]] part C, [[t070-variants|T-070 variants]] (the CPU section).
 

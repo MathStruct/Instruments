@@ -25,7 +25,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
 - [[t-087-physical-model-as-teacher|T-087]] Plan: physical reference tier for offline use; cheaper kinds fitted on its renders — after T-070 (proposed)
 - [[t-091-precomputed-hammer-pulses|T-091]] Physical piano variant: precomputed hammer pulses (CPU) — if the Pi is short (open)
-- [[t-092-uncoupled-strings|T-092]] Physical piano variant: uncoupled strings (CPU) — if the Pi is short (open)
 
 ## [[backlog-electric-piano|Electric piano]]
 
@@ -61,3 +60,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: test the editor's **Presets** overlay in a DAW ([[t-030-settings-export-import|T-030]]): export a setup with note edits and Scala tuning, confirm overwrite protection, import back, and verify the host's preset browser and dirty indicator update cleanly.
 - Maintainer: play `instruments-standalone` with a real MIDI keyboard ([[t-026-standalone-app|T-026]], *Using it*): pedals, unplugging and replugging the keyboard, and whether 128 frames feels immediate.
 - Maintainer: test **Quality** levels and offline Ultra bounce in a DAW ([[t-029-quality-levels-and-cost-settings|T-029]]): switch Ultra/High/Medium/Low/Custom while holding the sustain pedal, verify Custom activates the individual cost controls in the Edit tab's *Quality* group, and bounce a project set to Low to confirm the offline render upgrades transparently to Ultra.
+- Maintainer: take the T-070 (`data/t022/t070-2026-12-13/`) and T-092 (`python3 scripts/listening-test.py data/t022/t092-2026-12-13`, 16 ABX + 12 MUSHRA comparing `fitted`, `attack-t063`, `uncoupled`) blinded listening tests ([[t-070-model-variants-and-selector|T-070]], [[t-092-uncoupled-strings|T-092]], [[t070-variants|T-070 variants]]).

@@ -3,10 +3,11 @@ title: "T-070 variants — scorecard of the physical piano's ablations"
 ---
 # T-070 variants — scorecard of the physical piano's ablations
 
-The [[t-070-model-variants-and-selector|T-070]] D5 scorecard. Six rows ran through the Rust engine (`instruments-demos` and `pi_passage` built from T-070 WP2):
+The [[t-070-model-variants-and-selector|T-070]] D5 scorecard. Seven model/variant rows ran through the Rust engine (`instruments-demos` and `pi_passage` built from T-070 WP2 and [[t-092-uncoupled-strings|T-092]]):
 
 - `fitted`, `board-ff`, `no-attack`, `attack-t063` and `no-phantom` use `salamander-c5-physical/2026-12-10`.
 - `board-conv` uses `salamander-c5-physical-conv/2026-12-13` with the `fitted` variant. That model is the convolution soundboard, with its attack refitted for it.
+- `uncoupled` ([[t-092-uncoupled-strings|T-092]]) uses `salamander-c5-physical-uncoupled/2026-12-13` (format v10, `strings = "uncoupled"`, `n_strings = 1`, `Q = 2` fitted fast/slow decays, passive sympathetic bridge, feed-forward board, refitted bass phantoms and knock on T-061's split).
 
 Lower is better for every dB column. Bias is the spectral-centroid bias, in cents. All runs were taken on 2026-12-13 with the frozen [[t-022-evaluation-protocol|T-022]] protocol: the 116 held-out Salamander notes and the ten frozen MAESTRO performances. The raw TOMLs are not committed; the numbers below are copied from them and rounded.
 
@@ -14,21 +15,22 @@ Lower is better for every dB column. Bias is the spectral-centroid bias, in cent
 
 | variant | raw | aligned | env 0–0.3 s | env 0.3–2 s | bias | held-out keys raw | held-out keys bias |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| fitted | 6.00 | 6.20 | 5.66 | **6.50** | **−44** | 6.09 | +30 |
+| fitted | 6.00 | 6.20 | 5.66 | 6.50 | **−44** | 6.09 | +30 |
 | board-ff | 6.56 | 6.75 | **5.60** | 7.45 | −58 | 6.81 | −28 |
 | no-attack | 6.16 | 6.14 | 5.80 | 6.58 | +79 | 6.16 | +12 |
-| attack-t063 | **5.80** | **6.06** | 5.75 | 6.58 | −73 | **6.06** | **+5** |
+| attack-t063 | 5.80 | 6.06 | 5.75 | 6.58 | −73 | 6.06 | **+5** |
 | no-phantom | 5.99 | 6.20 | 5.65 | 6.51 | −52 | 6.09 | +28 |
 | board-conv | 6.51 | 6.68 | 5.75 | 7.56 | −56 | 6.75 | −48 |
+| uncoupled | **5.72** | **5.95** | 5.65 | **6.11** | −148 | **5.87** | −155 |
 
 Raw MRSTFT per register:
 
-| register | fitted | board-ff | no-attack | attack-t063 | no-phantom | board-conv |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| A0–B1 | 5.95 | 6.13 | 5.81 | **5.74** | 5.98 | 6.13 |
-| C2–F#3 | 5.95 | 6.77 | 5.49 | **5.48** | 5.91 | 6.60 |
-| A3–F#5 | 5.92 | 6.87 | 5.56 | **5.45** | 5.92 | 6.77 |
-| G5–C8 | **6.12** | 6.37 | 7.42 | 6.38 | **6.12** | 6.40 |
+| register | fitted | board-ff | no-attack | attack-t063 | no-phantom | board-conv | uncoupled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A0–B1 | 5.95 | 6.13 | 5.81 | **5.74** | 5.98 | 6.13 | 5.91 |
+| C2–F#3 | 5.95 | 6.77 | 5.49 | **5.48** | 5.91 | 6.60 | 5.54 |
+| A3–F#5 | 5.92 | 6.87 | 5.56 | **5.45** | 5.92 | 6.77 | 5.51 |
+| G5–C8 | 6.12 | 6.37 | 7.42 | 6.38 | 6.12 | 6.40 | **5.95** |
 
 ## MAESTRO, ten frozen performances · CC BY-NC-SA 4.0
 
@@ -39,21 +41,24 @@ Raw MRSTFT per register:
 | no-attack | 7.32 | 6.76 | 4.94 | −1.90 | −0.19 |
 | attack-t063 | 7.34 | **6.59** | 5.10 | −2.61 | −0.32 |
 | no-phantom | 7.39 | 6.60 | 5.10 | −2.52 | −0.68 |
-| board-conv | **7.12** | 6.84 | **4.79** | −2.17 | −1.54 |
+| board-conv | **7.12** | 6.84 | 4.79 | −2.17 | −1.54 |
+| uncoupled | 7.66 | **6.59** | **4.66** | −2.13 | −2.95 |
 
 T-066 contexts, signed cost in dB. A positive value means the context is worse than the piece's average.
 
-| context | fitted | board-ff | no-attack | attack-t063 | no-phantom | board-conv |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| onset | 4.05 | 2.63 | 2.99 | 3.84 | 4.09 | **2.62** |
-| after release | 3.63 | **2.53** | 2.81 | 2.82 | 3.65 | 2.54 |
-| silent | 2.83 | 2.04 | 2.41 | 2.74 | 2.83 | **2.03** |
-| restrike | 0.01 | −0.25 | 0.10 | 0.13 | 0.02 | −0.25 |
-| pedal down | −2.37 | −2.27 | −1.92 | −2.17 | −2.37 | −2.25 |
-| half pedal | −1.87 | −1.65 | −1.73 | −1.82 | −1.87 | −1.63 |
-| soft pedal | −0.61 | −0.18 | −0.90 | −0.81 | −0.64 | −0.16 |
+| context | fitted | board-ff | no-attack | attack-t063 | no-phantom | board-conv | uncoupled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| onset | 4.05 | 2.63 | 2.99 | 3.84 | 4.09 | 2.62 | **2.02** |
+| after release | 3.63 | 2.53 | 2.81 | 2.82 | 3.65 | 2.54 | **1.96** |
+| silent | 2.83 | 2.04 | 2.41 | 2.74 | 2.83 | **2.03** | 2.22 |
+| restrike | 0.01 | −0.25 | 0.10 | 0.13 | 0.02 | −0.25 | **−0.32** |
+| pedal down | −2.37 | −2.27 | −1.92 | −2.17 | −2.37 | −2.25 | −2.83 |
+| half pedal | −1.87 | −1.65 | −1.73 | −1.82 | −1.87 | −1.63 | −2.05 |
+| soft pedal | −0.61 | −0.18 | −0.90 | −0.81 | −0.64 | −0.16 | 0.96 |
 
 The feed-forward and convolution boards both reduce the onset, after-release and silent costs by about 1.4 dB, so the gap between those contexts and the rest of each piece narrows. Their notes are worse, though: the 0.3–2 s envelope is 1 dB above `fitted`. The modal board's reactive coupling with the strings is worth about 0.5 dB of raw note error. The convolution board measures about the same as feed-forward.
+
+`uncoupled` recovers and surpasses `fitted` on single notes because its two polarisations fit fast and slow decays directly without bridge coupling: it achieves the lowest Salamander raw (5.72 dB), aligned (5.95 dB), 0.3–2 s envelope (6.11 dB) and held-out-key raw (5.87 dB) errors, as well as the lowest MAESTRO band MAE (4.66 dB), onset (+2.02 dB), after-release (+1.96 dB) and restrike (−0.32 dB) context costs. Its two clear regressions are a darker bass centroid bias (−148 cents overall, −428 cents in A0–B1) and the expected soft-pedal regression (+0.96 vs −0.61 dB) from dropping real una corda (`n_strings = 1`).
 
 A `--maestro 50` run of `fitted` (58 min) gave aligned 6.70 and raw 7.22. It is not comparable with the ten-piece rows.
 
@@ -67,10 +72,12 @@ A `--maestro 50` run of `fitted` (58 min) gave aligned 6.70 and raw 7.22. It is 
 | board-ff | 0.284 | 1.59 ms | 0.159 | 1.13 ms |
 | no-attack | 0.278 | 1.48 ms | 0.157 | 1.00 ms |
 | attack-t063 | 0.277 | 1.56 ms | 0.162 | 1.15 ms |
-| no-phantom | **0.254** | 1.55 ms | **0.136** | 1.11 ms |
+| no-phantom | 0.254 | 1.55 ms | 0.136 | 1.11 ms |
 | board-conv | 0.286 | 1.60 ms | 0.168 | 1.16 ms |
+| uncoupled | 0.098 | 0.69 ms | 0.087 | 0.69 ms |
+| uncoupled + no-phantom | **0.068** | **0.60 ms** | **0.061** | **0.61 ms** |
 
-The block budget at 48 kHz and 64 samples is 1.333 ms. In every row the slowest block is block 0, where all 40 keys are struck at once, and it exceeds that budget at one thread; that was already true of `fitted` before T-070 ([[t-055-profiling-on-the-raspberry-pi-3|T-055]]'s concern). The soundboard choice hardly changes the cost, because the strings dominate it. Only dropping the phantoms saves CPU: about 10% at one thread and 17% at four.
+The block budget at 48 kHz and 64 samples is 1.333 ms. In every coupled row the slowest block is block 0, where all 40 keys are struck at once, and it exceeds that budget at one thread; that was already true of `fitted` before T-070 ([[t-055-profiling-on-the-raspberry-pi-3|T-055]]'s concern). The soundboard choice hardly changes the cost, because the strings dominate it. Among coupled variants, only dropping the phantoms saves CPU: about 10% at one thread and 17% at four. `uncoupled` cuts the struck resonators from 10,020 to 3,500 and runs a block-outer SIMD kernel with one thread barrier per block, cutting 1-thread CPU by 65% (0.282 → 0.098 RTF) and bringing the worst block well under the 1.333 ms budget even on one thread (0.69 ms, 51% of budget; 0.60 ms and 0.068 RTF without phantoms).
 
 **Pi 3:** pending. The Pi was unreachable on 2026-12-13 (T-078 part C).
 
@@ -80,4 +87,4 @@ Every variant has zero added latency. The convolution board uses T-017's zero-la
 
 ## Listening
 
-The finalists' blinded pack is in `data/t022/t070-2026-12-13/` and contains `fitted`, `attack-t063`, `board-conv` and `no-phantom`. The answers are the maintainer's.
+The T-070 finalists' blinded pack is in `data/t022/t070-2026-12-13/` and contains `fitted`, `attack-t063`, `board-conv` and `no-phantom`. The T-092 blinded pack is in `data/t022/t092-2026-12-13/` and compares `fitted`, `attack-t063` and `uncoupled` (16 ABX + 12 MUSHRA). The answers are the maintainer's.

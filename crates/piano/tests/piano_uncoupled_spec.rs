@@ -1427,3 +1427,62 @@ fn review_regressions_layout_hash_f1_merge_coeff_and_extreme_y0() {
     let empty: [Arc<EmptyJob>; 0] = [];
     assert_eq!(pool.run_bound_with(&empty, || 42), 42);
 }
+
+#[test]
+fn committed_uncoupled_model_matches_julia_golden() {
+    use instruments_piano::model_file::{EventKind, PianoGolden};
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical-uncoupled/2026-12-13");
+    let m = PianoModelV8::load(&dir).expect("committed uncoupled v10 model loads");
+    assert_eq!(m.manifest().format_version, 10);
+    assert_eq!(
+        m.manifest().physical().unwrap().strings,
+        PhysicalStrings::Uncoupled
+    );
+    let g = PianoGolden::load(&dir, &m).expect("golden loads");
+    let spec = m.manifest().golden.as_ref().expect("golden spec");
+    let n = g.output().shape()[0];
+    let want_l: Vec<f32> = (0..n).map(|i| g.output().at(&[i, 0])).collect();
+    let want_r: Vec<f32> = (0..n).map(|i| g.output().at(&[i, 1])).collect();
+    let want = [want_l, want_r];
+    let events: Vec<(usize, Event)> = g
+        .events()
+        .iter()
+        .map(|ev| {
+            let e = match ev.kind {
+                EventKind::NoteOn => Event::NoteOn {
+                    key: ev.key,
+                    velocity: ev.velocity / 127.0,
+                },
+                EventKind::NoteOff => Event::NoteOff { key: ev.key },
+                EventKind::PedalDown => Event::Sustain(1.0),
+                EventKind::PedalUp => Event::Sustain(0.0),
+                EventKind::SustainTravel => Event::Sustain(ev.velocity),
+                EventKind::SoftTravel => Event::Soft(ev.velocity),
+                EventKind::Sostenuto => Event::Sostenuto(ev.velocity >= 0.5),
+            };
+            (ev.sample as usize, e)
+        })
+        .collect();
+    for &block in &spec.block_sizes {
+        let mut e = PianoEngine::new(&m).expect("engine");
+        e.prepare(f64::from(spec.rate_hz), block);
+        let got = render_with(&mut e, block, n, &events);
+        assert_close(
+            &got,
+            &want,
+            spec.max_abs_error_rel_peak as f32,
+            &format!("committed uncoupled golden block {block}"),
+        );
+    }
+    let mut e4 = PianoEngine::new(&m).expect("engine");
+    e4.prepare(f64::from(spec.rate_hz), 64);
+    e4.set_threads(4).expect("4 threads");
+    let got4 = render_with(&mut e4, 64, n, &events);
+    assert_close(
+        &got4,
+        &want,
+        spec.max_abs_error_rel_peak as f32,
+        "committed uncoupled golden 4 threads",
+    );
+}
