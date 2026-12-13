@@ -1686,3 +1686,197 @@ fn string_slider_drag_edits_only_the_selected_string() {
     assert_ne!(strings.value(60, 1, StringField::Detune), 0.0);
     assert!(h.editor.host.state_dirty.load(Ordering::Acquire));
 }
+
+fn open_key_settings(h: &mut KeyboardHarness, note: u8) {
+    let pos = h.key(note, 0.9);
+    h.move_to(pos);
+    for pressed in [true, false] {
+        h.frame(vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(h.changes().is_empty(), "secondary button must not play");
+    }
+    // The popup's first frame is egui's invisible sizing pass; let it settle above the key.
+    h.frame(vec![]);
+    h.frame(vec![]);
+    assert_eq!(h.editor.dock.popup.map(|(note, _)| note), Some(note));
+}
+
+#[test]
+fn key_settings_edit_and_reset_the_clicked_note_in_play_and_edit() {
+    use crate::dsp::NoteField;
+
+    for tab in [Tab::Play, Tab::Edit] {
+        let mut h = KeyboardHarness::new(tab);
+        h.size.y = 760.0;
+        h.editor.inspector.modified_only = true;
+        h.frame(vec![]);
+        h.frame(vec![]);
+        open_key_settings(&mut h, 64);
+        assert_eq!(h.editor.dock.selected(), 60);
+        assert!(drawn(&mut h).iter().any(|text| text == "E4 · MIDI 64"));
+
+        type_into(&mut h, "0.0 dB", "6", egui::Key::Enter);
+        assert_eq!(edits(&h).get(64, NoteField::Level), Some(6.0));
+        assert_eq!(edits(&h).count(60), 0);
+        assert!(h.editor.host.state_dirty.swap(false, Ordering::AcqRel));
+
+        click_label(&mut h, "Reset note");
+        assert_eq!(edits(&h).count(64), 0);
+        assert!(h.editor.host.state_dirty.load(Ordering::Acquire));
+
+        open_key_settings(&mut h, 65);
+        assert_eq!(h.editor.dock.selected(), 60);
+    }
+}
+
+#[test]
+fn key_settings_stay_open_for_playing_keys_and_close_on_escape_close_or_tab_change() {
+    let mut h = KeyboardHarness::new(Tab::Play);
+    open_key_settings(&mut h, 64);
+
+    let pos = h.key(65, 0.9);
+    h.move_to(pos);
+    h.button(pos, true);
+    assert_eq!(
+        h.changes(),
+        vec![change(65, Some(keyboard::velocity(0.9)), true)]
+    );
+    h.button(pos, false);
+    assert_eq!(h.changes(), vec![change(65, None, false)]);
+    assert!(h.editor.dock.popup.is_some());
+
+    h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert!(h.editor.dock.popup.is_none());
+    open_key_settings(&mut h, 64);
+    click_label(&mut h, "Close");
+    assert!(h.editor.dock.popup.is_none());
+    open_key_settings(&mut h, 64);
+    click_label(&mut h, "Edit");
+    assert!(h.editor.dock.popup.is_none());
+}
+
+#[test]
+fn keyboard_and_picker_shortcuts_open_settings_for_the_selected_note_and_scroll_to_it() {
+    let mut h = KeyboardHarness::new(Tab::Play);
+    let pos = h.key(64, 0.9);
+    click(&mut h, pos);
+    h.changes();
+    h.editor.dock.set_zoom(keyboard::Zoom::TwoOctaves);
+    h.frame(vec![]);
+    for _ in 0..15 {
+        h.frame(vec![]);
+    }
+    h.editor.state.selected_note.store(100, Ordering::Relaxed);
+    assert!(h.key(100, 0.5).x > h.size.x);
+
+    h.frame(vec![key_event(egui::Key::F10, egui::Modifiers::SHIFT)]);
+    h.frame(vec![]);
+    let (note, anchor) = h.editor.dock.popup.expect("Shift+F10 opens the settings");
+    assert_eq!(note, 100);
+    assert_eq!(anchor.center().x, h.key(100, 0.5).x);
+    assert!((0.0..h.size.x).contains(&anchor.center().x));
+    assert!(h.changes().is_empty());
+
+    h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+    click_label(&mut h, "C4");
+    h.frame(vec![key_event(egui::Key::Menu, egui::Modifiers::NONE)]);
+    h.frame(vec![]);
+    assert_eq!(h.editor.dock.popup.map(|(note, _)| note), Some(100));
+}
+
+#[test]
+fn escape_in_a_value_field_restores_its_draft_and_keeps_the_key_settings_open() {
+    use crate::dsp::NoteField;
+
+    // The popup's own field (the inspector shows only modified notes, so none of its rows).
+    for tab in [Tab::Play, Tab::Edit] {
+        let mut h = KeyboardHarness::new(tab);
+        h.size.y = 760.0;
+        h.editor.inspector.modified_only = true;
+        h.frame(vec![]);
+        h.frame(vec![]);
+        open_key_settings(&mut h, 64);
+        type_into(&mut h, "0.0 dB", "9", egui::Key::Escape);
+        assert_eq!(edits(&h).get(64, NoteField::Level), None, "{tab:?}");
+        assert_eq!(
+            h.editor.dock.popup.map(|(note, _)| note),
+            Some(64),
+            "{tab:?}"
+        );
+
+        // A second Escape, with no field focused, closes it.
+        h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+        assert!(h.editor.dock.popup.is_none(), "{tab:?}");
+    }
+}
+
+#[test]
+fn enter_on_the_focused_keyboard_opens_settings_but_not_enter_in_the_picker() {
+    // egui-baseview 0.9 drops Menu and F10, so Enter is the shortcut that works in the plugin.
+    let mut h = KeyboardHarness::new(Tab::Edit);
+    let pos = h.key(64, 0.9);
+    click(&mut h, pos);
+    h.frame(vec![]);
+    assert!(h.editor.dock.popup.is_none());
+    h.frame(vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)]);
+    h.frame(vec![]);
+    assert_eq!(h.editor.dock.popup.map(|(note, _)| note), Some(64));
+
+    h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert!(h.editor.dock.popup.is_none());
+    click_label(&mut h, "C4");
+    h.frame(vec![key_event(egui::Key::Enter, egui::Modifiers::NONE)]);
+    h.frame(vec![]);
+    assert!(h.editor.dock.popup.is_none());
+}
+
+#[test]
+fn key_settings_can_open_the_note_in_the_inspector() {
+    for scope in [
+        inspector::Scope::Instrument,
+        inspector::Scope::Note,
+        inspector::Scope::String,
+    ] {
+        let mut h = KeyboardHarness::new(Tab::Play);
+        h.editor.inspector.scope = scope;
+        open_key_settings(&mut h, 64);
+        click_label(&mut h, "Open in the inspector");
+        assert_eq!(h.editor.dock.selected(), 64);
+        assert!(h.editor.dock.popup.is_none());
+        let expected = if scope == inspector::Scope::String {
+            inspector::Scope::String
+        } else {
+            inspector::Scope::Note
+        };
+        assert_eq!(h.editor.inspector.scope, expected);
+        assert!(h.editor.take_tab_request() == Some(Tab::Edit));
+        assert!(h.editor.take_tab_request().is_none());
+    }
+}
+
+#[test]
+fn key_settings_fit_above_edge_keys_at_minimum_and_maximum_widths() {
+    for width in [480.0, 2560.0] {
+        let mut h = KeyboardHarness::new(Tab::Play);
+        h.size = egui::vec2(width, 360.0);
+        h.frame(vec![]);
+        h.frame(vec![]);
+        for note in [21, 108] {
+            open_key_settings(&mut h, note);
+            let area = h
+                .ctx
+                .memory(|mem| mem.area_rect(egui::Id::unique("note_settings")))
+                .unwrap();
+            let window = egui::Rect::from_min_size(egui::Pos2::ZERO, h.size);
+            assert!(window.contains_rect(area), "{window:?} contains {area:?}");
+            assert!(
+                area.bottom() <= h.key(note, 0.0).y,
+                "{area:?} covers the keys"
+            );
+        }
+    }
+}

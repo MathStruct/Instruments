@@ -390,6 +390,9 @@ pub(super) struct Dock {
     /// Scroll the keyboard to the selected note in the next frame.
     follow: bool,
     picker: String,
+    pub(super) popup: Option<(u8, Rect)>,
+    open_selected_settings: bool,
+    last_tab: Option<Tab>,
     picker_invalid: bool,
     /// Where the keys were drawn in the last frame (for tests).
     pub(super) geometry: Option<Geometry>,
@@ -405,6 +408,9 @@ impl Dock {
             follow: true,
             picker,
             picker_invalid: false,
+            popup: None,
+            open_selected_settings: false,
+            last_tab: None,
             geometry: None,
         }
     }
@@ -443,6 +449,11 @@ impl Dock {
         tab: Tab,
         narrow: bool,
     ) {
+        if self.last_tab.replace(tab).is_some_and(|last| last != tab) {
+            self.popup = None;
+            self.open_selected_settings = false;
+        }
+        let open_selected = std::mem::take(&mut self.open_selected_settings);
         // Without the window's focus the pointer plays nothing (T-046 D3).
         let focused = ui.input(|input| input.focused);
         let now = Instant::now();
@@ -461,57 +472,78 @@ impl Dock {
         let strip = vec2(view_width, KEY_HEIGHT + 4.0 + 12.0);
         ui.allocate_ui_with_layout(strip, egui::Layout::top_down(egui::Align::Min), |ui| {
             ui.set_min_size(strip);
-            let area = egui::ScrollArea::horizontal()
-                .id_salt("keyboard")
-                .show(ui, |ui| {
-                    let origin = ui.cursor().min;
-                    let geometry = Geometry::new(origin, view_width, zoom);
-                    self.geometry = Some(geometry);
-                    let (response, painter) = ui.allocate_painter(
-                        vec2(geometry.width(), KEY_HEIGHT),
-                        Sense::click_and_drag(),
-                    );
-                    let text = match tab {
-                        Tab::Play => &texts::KEYBOARD_PLAY,
-                        Tab::Edit => &texts::KEYBOARD_EDIT,
-                    };
-                    response.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Slider, true, text.short())
-                    });
-                    let response = describe(response, text);
-                    let pointer = ui.input(|input| input.pointer.interact_pos());
-                    let hit = pointer.and_then(|pos| geometry.hit(pos));
-                    match tab {
-                        Tab::Play => {
-                            let down = focused && response.is_pointer_button_down_on();
-                            let key = hit
-                                .filter(|_| down)
-                                .map(|(index, depth)| (LOWEST + index as u8, velocity(depth)));
-                            self.player.hold(
-                                Source::Pointer,
-                                key.map(|(note, _)| note),
-                                key.map_or(FIXED_VELOCITY, |(_, velocity)| velocity),
-                            );
-                        }
-                        Tab::Edit => {
-                            self.player.hold(Source::Pointer, None, FIXED_VELOCITY);
-                            if response.clicked()
-                                && let Some((index, _)) = hit
-                            {
-                                self.select(LOWEST + index as u8);
-                            }
-                        }
-                    }
-                    let outline = (tab == Tab::Edit).then(|| usize::from(self.selected() - LOWEST));
-                    paint_keys(&painter, geometry, keys, palette, outline);
-                    let (labels, painter) =
-                        ui.allocate_painter(vec2(geometry.width(), 12.0), Sense::hover());
-                    paint_labels(&painter, geometry, labels.rect.center().y, palette);
-                    if follow {
-                        let rect = geometry.rect(usize::from(selected - LOWEST));
-                        ui.scroll_to_rect(rect, Some(egui::Align::Center));
-                    }
+            let mut scroll = egui::ScrollArea::horizontal().id_salt("keyboard");
+            if open_selected {
+                // Set the offset before drawing so the popup uses the visible key's rect.
+                let geometry = Geometry::new(Pos2::ZERO, view_width, zoom);
+                let key = geometry.rect(usize::from(selected - LOWEST));
+                let offset = (key.center().x - view_width / 2.0)
+                    .clamp(0.0, (geometry.width() - view_width).max(0.0));
+                scroll = scroll.horizontal_scroll_offset(offset);
+            }
+            let area = scroll.show(ui, |ui| {
+                let origin = ui.cursor().min;
+                let geometry = Geometry::new(origin, view_width, zoom);
+                self.geometry = Some(geometry);
+                let (response, painter) = ui
+                    .allocate_painter(vec2(geometry.width(), KEY_HEIGHT), Sense::click_and_drag());
+                let text = match tab {
+                    Tab::Play => &texts::KEYBOARD_PLAY,
+                    Tab::Edit => &texts::KEYBOARD_EDIT,
+                };
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Slider, true, text.short())
                 });
+                let response = describe(response, text);
+                let pointer = ui.input(|input| input.pointer.interact_pos());
+                let hit = pointer.and_then(|pos| geometry.hit(pos));
+                let primary_click = response.clicked_by(egui::PointerButton::Primary);
+                if primary_click {
+                    response.request_focus();
+                }
+                if open_selected {
+                    self.popup = Some((selected, geometry.rect(usize::from(selected - LOWEST))));
+                }
+                if response.secondary_clicked()
+                    && let Some((index, _)) = hit
+                {
+                    self.popup = Some((LOWEST + index as u8, geometry.rect(index)));
+                }
+                if let Some((note, rect)) = &mut self.popup {
+                    *rect = geometry.rect(usize::from(*note - LOWEST));
+                }
+                self.open_selected_settings = settings_shortcut(&response, ui, true);
+                match tab {
+                    Tab::Play => {
+                        let down = focused
+                            && response.is_pointer_button_down_on()
+                            && ui.input(|input| input.pointer.primary_down());
+                        let key = hit
+                            .filter(|_| down)
+                            .map(|(index, depth)| (LOWEST + index as u8, velocity(depth)));
+                        self.player.hold(
+                            Source::Pointer,
+                            key.map(|(note, _)| note),
+                            key.map_or(FIXED_VELOCITY, |(_, velocity)| velocity),
+                        );
+                    }
+                    Tab::Edit => {
+                        self.player.hold(Source::Pointer, None, FIXED_VELOCITY);
+                        if primary_click && let Some((index, _)) = hit {
+                            self.select(LOWEST + index as u8);
+                        }
+                    }
+                }
+                let outline = (tab == Tab::Edit).then(|| usize::from(self.selected() - LOWEST));
+                paint_keys(&painter, geometry, keys, palette, outline);
+                let (labels, painter) =
+                    ui.allocate_painter(vec2(geometry.width(), 12.0), Sense::hover());
+                paint_labels(&painter, geometry, labels.rect.center().y, palette);
+                if follow && !open_selected {
+                    let rect = geometry.rect(usize::from(selected - LOWEST));
+                    ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                }
+            });
             describe_scrollbars(ui, &area);
         });
         // A wide pedal row can expand the panel's max rect. Anchor these controls to the
@@ -537,6 +569,7 @@ impl Dock {
                         );
                         let held = focused
                             && (audition.is_pointer_button_down_on()
+                                && ui.input(|input| input.pointer.primary_down())
                                 || audition.has_focus()
                                     && ui.input(|input| {
                                         input.key_down(egui::Key::Space)
@@ -564,6 +597,7 @@ impl Dock {
                             &texts::NOTE_PICKER
                         },
                     );
+                    self.open_selected_settings |= settings_shortcut(&field, ui, false);
                     if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                         match parse_note(&self.picker) {
                             Some(note) => {
@@ -592,7 +626,34 @@ impl Dock {
                 });
             },
         );
+        if self.open_selected_settings {
+            ui.ctx().request_repaint();
+        }
     }
+}
+
+/// The keys that open the selected note's settings from a focused widget (T-090 D3): the Menu
+/// key and Shift+F10, and Enter on the keyboard itself (`with_enter`). egui-baseview 0.9 drops
+/// Menu and F10 before they reach egui, so in the plugin only Enter works for now.
+fn settings_shortcut(response: &egui::Response, ui: &Ui, with_enter: bool) -> bool {
+    response.has_focus()
+        && ui.input(|input| {
+            input.focused
+                && input.events.iter().any(|event| match event {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } => {
+                        *key == egui::Key::Menu
+                            || *key == egui::Key::F10 && *modifiers == egui::Modifiers::SHIFT
+                            || with_enter && *key == egui::Key::Enter && modifiers.is_none()
+                    }
+                    _ => false,
+                })
+        })
 }
 
 fn small_pill(ui: &mut Ui, label: &UiText, selected: bool, palette: Palette) -> egui::Response {

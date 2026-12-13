@@ -67,6 +67,13 @@ pub trait InstrumentEditor: Send {
     fn dock(&mut self, ui: &mut Ui, frame: Frame<'_>);
     fn play(&mut self, ui: &mut Ui, frame: Frame<'_>);
     fn edit(&mut self, ui: &mut Ui, frame: Frame<'_>);
+    /// Takes a tab switch requested while drawing the instrument's panels.
+    fn take_tab_request(&mut self) -> Option<Tab> {
+        None
+    }
+    /// The editor switched tab or opened or closed Details or Presets: close popups that belong
+    /// to the old view.
+    fn view_changed(&mut self) {}
     fn release_notes(&mut self);
 }
 

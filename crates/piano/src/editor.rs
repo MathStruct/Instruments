@@ -11,7 +11,7 @@ use std::sync::{Arc, atomic::AtomicU8};
 use egui::{RichText, Ui};
 use instruments_gui::texts::describe_scrollbars;
 use instruments_gui::{
-    EditorHost, Frame, InstrumentEditor, control_section, control_sections, eyebrow,
+    EditorHost, Frame, InstrumentEditor, Tab, control_section, control_sections, eyebrow,
     meter::{Channel, Meter},
     palette::Palette,
     size::WidthClass,
@@ -112,6 +112,7 @@ pub struct PianoEditor {
     /// The Edit tab's inspector (T-047).
     string_counts: Option<[u8; crate::model_file::KEYS]>,
     inspector: inspector::Inspector,
+    tab_request: Option<Tab>,
 }
 
 impl PianoEditor {
@@ -158,6 +159,7 @@ impl PianoEditor {
             dock,
             string_counts: crate::params::string_counts(model),
             inspector: inspector::Inspector::new(scope),
+            tab_request: None,
         }
     }
 }
@@ -188,6 +190,36 @@ impl InstrumentEditor for PianoEditor {
             frame.tab,
             frame.class == WidthClass::Narrow,
         );
+        if let Some((note, key)) = self.dock.popup {
+            let frame = inspector::Frame {
+                string_counts: self.string_counts.as_ref(),
+                selected_string: &self.state.selected_string,
+                params: &self.params,
+                host: frame.host,
+                palette: frame.palette,
+                class: frame.class,
+                list_height: 0.0,
+            };
+            if let Some(action) = self.inspector.note_popup(ui, &frame, note, key) {
+                self.dock.popup = None;
+                if matches!(action, inspector::PopupAction::OpenInspector) {
+                    self.dock.choose(note);
+                    if self.inspector.scope == inspector::Scope::Instrument {
+                        self.inspector.scope = inspector::Scope::Note;
+                    }
+                    self.tab_request = Some(Tab::Edit);
+                }
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+
+    fn take_tab_request(&mut self) -> Option<Tab> {
+        self.tab_request.take()
+    }
+
+    fn view_changed(&mut self) {
+        self.dock.popup = None;
     }
 
     fn release_notes(&mut self) {

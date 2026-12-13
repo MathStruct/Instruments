@@ -56,6 +56,8 @@ pub(super) struct Inspector {
     drafts: HashMap<(u8, NoteField), Draft>,
     /// The selection the note list last scrolled to.
     listed: Option<u8>,
+    /// A text field had the focus at the end of the last frame the note popup was drawn.
+    text_focused_before: bool,
 }
 
 /// What the inspector uses of the editor in one frame.
@@ -68,6 +70,11 @@ pub(super) struct Frame<'a> {
     pub class: WidthClass,
     /// Height for the note list, so that it scrolls on its own.
     pub list_height: f32,
+}
+
+pub(super) enum PopupAction {
+    Close,
+    OpenInspector,
 }
 
 impl Inspector {
@@ -84,6 +91,7 @@ impl Inspector {
             confirm_reset_all: false,
             drafts: HashMap::new(),
             listed: None,
+            text_focused_before: false,
         }
     }
 }
@@ -234,11 +242,91 @@ impl Inspector {
             );
             inspector.rows(ui, frame, &mut edits, selected);
         });
+        Self::commit_note_edits(frame, &before, &edits);
+        picked
+    }
+
+    pub(super) fn note_popup(
+        &mut self,
+        ui: &Ui,
+        frame: &Frame,
+        note: u8,
+        key: egui::Rect,
+    ) -> Option<PopupAction> {
+        let ctx = ui.ctx();
+        let bounds = ctx.content_rect().shrink(8.0);
+        let width = bounds.width().min(416.0);
+        let anchor = key.center_top() - vec2(0.0, 4.0);
+        let height = anchor.y - bounds.top();
+        let mut edits = frame.params.recompute.note_edits();
+        let before = edits.clone();
+        let area = egui::Area::new(egui::Id::unique("note_settings"))
+            .order(egui::Order::Foreground)
+            .sense(egui::Sense::hover())
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(anchor)
+            .constrain_to(bounds)
+            .default_width(width)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                let panel = egui::Frame::popup(ui.style()).inner_margin(8);
+                panel
+                    .show(ui, |ui| {
+                        ui.set_width(width - panel.total_margin().sum().x);
+                        target_name(ui, frame.palette, note);
+                        // Keep the actions visible in low windows; only the fields scroll.
+                        let reserved = panel.total_margin().sum().y
+                            + ui.spacing().interact_size.y * 2.0
+                            + ui.spacing().item_spacing.y * 3.0;
+                        let area = egui::ScrollArea::vertical()
+                            .max_height((height - reserved).max(0.0))
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for field in NoteField::ALL {
+                                    self.row(ui, frame, &mut edits, note, field);
+                                }
+                            });
+                        describe_scrollbars(ui, &area);
+                        ui.horizontal(|ui| {
+                            self.reset_note(ui, &mut edits, note);
+                            let open = describe(
+                                ui.button(texts::OPEN_INSPECTOR.short()),
+                                &texts::OPEN_INSPECTOR,
+                            )
+                            .clicked();
+                            let close =
+                                describe(ui.button(texts::CLOSE_NOTE.short()), &texts::CLOSE_NOTE)
+                                    .clicked();
+                            if open {
+                                Some(PopupAction::OpenInspector)
+                            } else if close {
+                                Some(PopupAction::Close)
+                            } else {
+                                None
+                            }
+                        })
+                        .inner
+                    })
+                    .inner
+            });
+        Self::commit_note_edits(frame, &before, &edits);
+        // An Escape that a text field took (to restore its draft) does not close the popup too;
+        // egui drops the focus on Escape before this frame, so look at the last frame's.
+        let escape =
+            ctx.input(|input| input.key_pressed(egui::Key::Escape)) && !self.text_focused_before;
+        self.text_focused_before = ctx.text_edit_focused();
+        if escape {
+            Some(PopupAction::Close)
+        } else {
+            area.inner
+        }
+    }
+
+    fn commit_note_edits(frame: &Frame, before: &NoteEdits, edits: &NoteEdits) {
         if edits != before {
-            frame.params.recompute.set_note_edits(&edits);
+            frame.params.recompute.set_note_edits(edits);
             frame.changed();
         }
-        picked
     }
 
     fn with_note_list(
@@ -544,20 +632,7 @@ impl Inspector {
                 target_name(ui, frame.palette, selected);
                 ui.add_space(8.0);
             }
-            let count = edits.count(selected);
-            if describe(
-                ui.add_enabled(
-                    count > 0,
-                    egui::Button::new(texts::RESET_NOTE.short())
-                        .corner_radius(instruments_gui::palette::PILL),
-                ),
-                &texts::RESET_NOTE,
-            )
-            .clicked()
-            {
-                edits.clear_note(selected);
-                self.drafts.retain(|(note, _), _| *note != selected);
-            }
+            self.reset_note(ui, edits, selected);
             if self.confirm_reset_all {
                 ui.label(texts::ASK_RESET_NOTES.text());
                 if describe(
@@ -590,6 +665,23 @@ impl Inspector {
         ui.add_space(2.0);
     }
 
+    fn reset_note(&mut self, ui: &mut Ui, edits: &mut NoteEdits, note: u8) {
+        if describe(
+            ui.add_enabled(
+                edits.count(note) > 0,
+                egui::Button::new(texts::RESET_NOTE.short())
+                    .corner_radius(instruments_gui::palette::PILL),
+            ),
+            &texts::RESET_NOTE,
+        )
+        .clicked()
+        {
+            edits.clear_note(note);
+            self.drafts
+                .retain(|(edited_note, _), _| *edited_note != note);
+        }
+    }
+
     fn rows(&mut self, ui: &mut Ui, frame: &Frame, edits: &mut NoteEdits, note: u8) {
         let mut shown = false;
         for field in NoteField::ALL {
@@ -599,9 +691,7 @@ impl Inspector {
                 continue;
             }
             shown = true;
-            ui.push_id(("note_field", field as usize), |ui| {
-                self.row(ui, frame, edits, note, field);
-            });
+            self.row(ui, frame, edits, note, field);
         }
         if !shown {
             ui.label(
@@ -629,15 +719,17 @@ impl Inspector {
         let desc = note_desc(field);
         let key = (note, field);
         let mut current = edits.get(note, field);
-        field_controls(
-            ui,
-            palette,
-            "note",
-            desc,
-            &mut self.drafts,
-            key,
-            &mut current,
-        );
+        ui.push_id(("note_field", key), |ui| {
+            field_controls(
+                ui,
+                palette,
+                "note",
+                desc,
+                &mut self.drafts,
+                key,
+                &mut current,
+            );
+        });
         match current {
             Some(v) => {
                 edits.set(note, field, v);

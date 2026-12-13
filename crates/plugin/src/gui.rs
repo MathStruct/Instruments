@@ -510,6 +510,12 @@ impl<I: Editor> EditorApp<I> {
                 }
             }
         });
+        if let Some(tab) = self.editor.take_tab_request() {
+            let previous = self.view();
+            self.select_tab(tab);
+            self.finish_view_change(previous);
+            ui.ctx().request_repaint();
+        }
         instruments_gui::finish_midi_frame(ui.ctx(), self.host.as_ref());
     }
 
@@ -545,15 +551,11 @@ impl<I: Editor> EditorApp<I> {
                 ui.label(eyebrow(self.editor.title(), palette));
                 ui.add_space(12.0);
             }
-            let old_tab = self.tab;
-            let details_were_open = self.details_open;
-            let presets_were_open = self.presets_open;
+            let previous = self.view();
             for (tab, label) in [(Tab::Play, &texts::PLAY), (Tab::Edit, &texts::EDIT)] {
                 let selected = self.tab == tab && !self.details_open && !self.presets_open;
                 if describe(pill(ui, label.short(), selected, palette), label).clicked() {
-                    self.tab = tab;
-                    self.details_open = false;
-                    self.presets_open = false;
+                    self.select_tab(tab);
                 }
             }
             self.transpose_controls(ui);
@@ -589,18 +591,31 @@ impl<I: Editor> EditorApp<I> {
                     self.details_open = false;
                 }
             });
-            if presets_were_open && !self.presets_open {
-                // Closing the overlay voids its pending overwrite confirmation.
-                self.presets_panel.close();
-            }
-            if old_tab != self.tab
-                || details_were_open != self.details_open
-                || presets_were_open != self.presets_open
-            {
-                finish_gestures(self.instrument.store().cells(), self.host.as_ref());
-                self.editor.release_notes();
-            }
+            self.finish_view_change(previous);
         });
+    }
+
+    fn view(&self) -> (Tab, bool, bool) {
+        (self.tab, self.details_open, self.presets_open)
+    }
+
+    fn select_tab(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.details_open = false;
+        self.presets_open = false;
+    }
+
+    fn finish_view_change(&mut self, previous: (Tab, bool, bool)) {
+        let (_, _, presets_were_open) = previous;
+        if presets_were_open && !self.presets_open {
+            // Closing the overlay voids its pending overwrite confirmation.
+            self.presets_panel.close();
+        }
+        if previous != self.view() {
+            finish_gestures(self.instrument.store().cells(), self.host.as_ref());
+            self.editor.release_notes();
+            self.editor.view_changed();
+        }
     }
 
     fn transpose_controls(&self, ui: &mut Ui) {

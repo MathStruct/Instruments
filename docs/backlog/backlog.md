@@ -26,7 +26,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-085-models-from-maps-and-maestro|T-085]] Piano models from MAPS and MAESTRO, unrecorded keys filled in by the physical fit (proposed)
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
 - [[t-087-physical-model-as-teacher|T-087]] Plan: physical reference tier for offline use; cheaper kinds fitted on its renders — after T-070 (proposed)
-- [[t-090-note-settings-from-a-right-click-on-a-key|T-090]] Note settings from a right click on a key — after T-082 (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 

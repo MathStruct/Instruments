@@ -2,8 +2,8 @@
 
 mod controls {
     instruments_gui::ui_texts! { "piano";
-        KEYBOARD_PLAY, "keyboard_play", "Piano keyboard", "Press and glide over the keys to play notes. Press closer to the front of a key to strike it harder.";
-        KEYBOARD_EDIT, "keyboard_edit", "Piano keyboard", "Selects the note to edit in the inspector.";
+        KEYBOARD_PLAY, "keyboard_play", "Piano keyboard", "Press and glide over the keys to play notes. Press closer to the front of a key to strike it harder. Right click a key, or press Enter while the keyboard has focus, for its settings.";
+        KEYBOARD_EDIT, "keyboard_edit", "Piano keyboard", "Selects the note to edit in the inspector. Right click a key, or press Enter while the keyboard has focus, for its settings.";
         AUDITION, "audition", "Audition", "Plays the selected note while pressed.";
         NOTE_PICKER, "note_picker", "Note", "Enter a note name such as C4, F#2 or Bb5, or a MIDI number from 21 to 108. Press Enter to select it in Edit or play it in Play.";
         INVALID_NOTE, "invalid_note", "Not a key:", "Enter a piano note from A0 through C8 or a MIDI number from 21 to 108.";
@@ -20,6 +20,8 @@ mod controls {
         RESET_STRING, "reset_string", "Reset string", "Removes every edit of the selected string.";
         RESET_NOTE_STRINGS, "reset_note_strings", "Reset all on key", "Removes every string edit on the selected note.";
         RESET_ALL_STRINGS, "reset_all_strings", "Reset all strings", "Asks for confirmation before removing the string edits of every note.";
+        OPEN_INSPECTOR, "open_inspector", "Open in the inspector", "Shows this note in Edit, with its per-string fields.";
+        CLOSE_NOTE, "close_note", "Close", "Closes the note's settings (Esc).";
         RESET_NOTE, "reset_note", "Reset note", "Removes every note edit of the selected note.";
         RESET_ALL_NOTES, "reset_all_notes", "Reset all notes", "Asks for confirmation before removing the note edits of every note.";
         CONFIRM_NOTES, "confirm_notes", "Yes", "Removes all note edits.";

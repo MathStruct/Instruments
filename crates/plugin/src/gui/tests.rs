@@ -241,6 +241,11 @@ impl ShellHarness {
 
 /// The rectangle of the text `label` drawn in the last frame.
 fn button_rect(h: &mut ShellHarness, label: &str) -> egui::Rect {
+    find_label(h, label).unwrap_or_else(|| panic!("{label} is drawn"))
+}
+
+/// Draws one frame and returns where `label` is drawn, if it is.
+fn find_label(h: &mut ShellHarness, label: &str) -> Option<egui::Rect> {
     let mut found = None;
     let editor = &mut h.editor;
     let mut output = h.ctx.run_ui(
@@ -261,7 +266,7 @@ fn button_rect(h: &mut ShellHarness, label: &str) -> egui::Rect {
             found = Some(text.visual_bounding_rect());
         }
     }
-    found.unwrap_or_else(|| panic!("{label} is drawn"))
+    found
 }
 
 /// The keyboard stays inside the window at every size and zoom step, spans its width, and a
@@ -1321,6 +1326,8 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
             "{key}: {text:?}"
         );
         match field {
+            // The note popup's action has room for the full label.
+            "short" if key == "ui.piano.open_inspector.short" => {}
             "short" => assert!(text.chars().count() <= 18, "{key}: {text}"),
             "description" => {
                 assert!(text.ends_with('.'), "{key}: {text}");
@@ -1356,12 +1363,11 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         for (key, english) in &catalogue {
             let value = key.contains(".value.");
-            let max_width = if key.ends_with(".short") {
-                106.0
-            } else if value {
-                instruments_gui::texts::VALUE_LABEL_WIDTH
-            } else {
-                continue;
+            let max_width = match key.as_str() {
+                "ui.piano.open_inspector.short" => 150.0,
+                short if short.ends_with(".short") => 106.0,
+                _ if value => instruments_gui::texts::VALUE_LABEL_WIDTH,
+                _ => continue,
             };
             for language in Language::ALL {
                 let label = i18n::lookup(language, key, english);
@@ -1591,4 +1597,37 @@ fn check_midi_control_menu() {
     click(&mut frame, use_pedal, PointerButton::Primary);
     let mapping = midi.mapping(GAIN_ID).unwrap();
     assert_eq!((mapping.source, mapping.channel), (Source::Cc(64), Some(3)));
+}
+
+#[test]
+fn key_settings_close_when_presets_or_details_open() {
+    for overlay in ["Presets", "Details"] {
+        let mut h = ShellHarness::new(Tab::Play);
+        click_label(&mut h, "C4");
+        h.frame(vec![key_event(egui::Key::F10, egui::Modifiers::SHIFT)]);
+        h.frame(vec![]);
+        assert!(find_label(&mut h, "Open in the inspector").is_some());
+        click_label(&mut h, overlay);
+        h.frame(vec![]);
+        assert!(
+            find_label(&mut h, "Open in the inspector").is_none(),
+            "the note's settings stay open over {overlay}"
+        );
+    }
+}
+
+#[test]
+fn opening_key_settings_in_the_inspector_switches_to_edit_and_closes_overlays() {
+    for overlay in ["Presets", "Details"] {
+        let mut h = ShellHarness::new(Tab::Play);
+        click_label(&mut h, overlay);
+        assert!(h.editor.details_open || h.editor.presets_open);
+        click_label(&mut h, "C4");
+        h.frame(vec![key_event(egui::Key::F10, egui::Modifiers::SHIFT)]);
+        h.frame(vec![]);
+        click_label(&mut h, "Open in the inspector");
+        assert!(h.editor.tab == Tab::Edit);
+        assert!(!h.editor.details_open);
+        assert!(!h.editor.presets_open);
+    }
 }
