@@ -3,7 +3,7 @@ title: "T-070 — Spike: build the turned-down piano model alternatives as selec
 ---
 # T-070 — Spike: build the turned-down piano model alternatives as selectable variants and compare them
 
-**Status:** open (D1–D6 proposed, waiting for the maintainer) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
+**Status:** in progress (D1–D6 decided by the maintainer 2026-12-13: the proposals; implementation design below) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
 
 **Read for that:** [[t-058-physical-strings|T-058]] (*Decisions* D1–D5), [[t-067-rust-physical-engine|T-067]] (D2, D4: model dispatch inside `PianoEngine`), [[t-012-spike-soundboard-radiation-responses|T-012]] (*Why*: double counting; the recommendation), [[t-060-phantom-partials|T-060]] (D1), [[t-029-quality-levels-and-cost-settings|T-029]] (D3), [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[t061-validation|T-061 validation]], [[piano-14-computational-cost|Piano 14]], [[piano-model-file|Piano model file]], [[piano-notes|Piano notes]].
 
@@ -11,7 +11,7 @@ title: "T-070 — Spike: build the turned-down piano model alternatives as selec
 
 ## What
 
-1. **Inventory** (D1): list every turned-down alternative in the piano tasks' *Decisions* tables that changes how the piano is simulated (not tooling or UI choices). For each: what it is, which task turned it down and why, whether it reuses today's fitted data or needs its own fit, the format change it needs, the cost estimate (Piano 14), and what it could improve (which T-066 context or T-022 measure). Starting list below, to be completed.
+1. **Inventory** (D1): list every turned-down alternative in the piano tasks' *Decisions* tables that changes how the piano is simulated (not tooling or UI choices). For each: what it is, which task turned it down and why, whether it reuses today's fitted data or needs its own fit, the format change it needs, the cost estimate (Piano 14), and what it could improve (which T-066 context or T-022 measure). Starting list below; the complete list is *Inventory* after the decisions.
 2. **The selector** (D2, D3): how a variant is chosen, in the engine and for renders, and which combinations are valid.
 3. **Build and measure the first group** (D4, D5): the cheap ablations first, then one real alternative, each scored the same way.
 4. **Decide what stays** (D6): each variant is kept, offered to players, or removed, and the result goes on this page and in `docs/evaluation/`.
@@ -29,7 +29,7 @@ title: "T-070 — Spike: build the turned-down piano model alternatives as selec
 | Sympathetic resonance (`measured-modal`) | resistive bridge, `prompt` modes up to 16 partials < 4 kHz (T-056 D1, D2) | fewer modes (D2 b, c) | yes | already a quality setting (T-029) |
 | Low notes' fast fundamental (P-007) | fourth fitted component on `measured-modal` (T-062); board coupling on `physical` | — | — | compared already by the whole-model switch |
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (decided by the maintainer 2026-12-13: the proposals)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |
@@ -39,6 +39,62 @@ title: "T-070 — Spike: build the turned-down piano model alternatives as selec
 | **D4** | Which alternatives to build first | (a) **ablations that reuse the data (board feed-forward only, no attack, no phantoms, T-063's unrefitted attack) on `physical`; then the convolution soundboard (T-058 D1 c): a stereo response fitted in Julia from the modal board and T-012's estimates, played by T-017's convolution, which this reactivates**; (b) ablations only; (c) the precomputed hammer first (T-058 D3 b), the biggest CPU saving on the Pi | **(a)**: the soundboard is the part P-005 called the largest risk, and the convolution is the one alternative whose infrastructure (T-017) other instruments need too (the pipe organ's room, Pipe organ 14). (c) is the strong candidate for the next task if the Pi stays short of CPU |
 | **D5** | Scorecard per variant | (a) **the same table for each: T-022 objective scores on the frozen keys and layers, T-066's 50-piece context table (`onset`, `after_release`, `pedal_down`, `soft_pedal`, `restrike`, `notes_8plus` …), attack error 0–0.3 s by register (T-012/T-036), CPU on the desktop and the Pi (T-024's dense passage and attack block), latency; blinded T-022 listening only for variants that are close on the numbers or win somewhere**; (b) objective numbers only; (c) listening only | **(a)**: the numbers already exist for today's variants (`docs/evaluation/t061-validation.md`), so each new row is comparable; listening is the expensive step and is kept for the finalists |
 | **D6** | What happens to a variant after scoring | (a) **kept as an engine/render variant if it wins on any axis (a T-066 context, the attack, CPU); offered to players (like `quality`) only if it wins on sound somewhere or on CPU at an acceptable sound loss; removed from the code if it wins nowhere, with its scores kept on this page**; (b) keep everything that was built | **(a)**: every variant kept must pass golden vectors, stay allocation-free and work with T-024's threads; variants that lose cost maintenance for nothing |
+
+## Inventory (D1, 2026-12-13)
+
+Every turned-down option in the piano tasks' *Decisions* tables that changes how the piano sounds or is fitted (tooling, UI, layout and process rows left out). *Kind*: **E** an engine variant on today's data (D2), **M** a model variant with its own fit, **—** not worth a variant (superseded, contradicted by data, or licence-barred). Pages without a Decisions table with options (T-006, T-011, T-013, T-024, T-029, T-041, T-043, T-051–T-054, T-062–T-066, T-075) contribute nothing; T-062/T-063 decided in prose.
+
+| Part | Turned down (task, D) | Why | Kind | Status here |
+| --- | --- | --- | --- | --- |
+| Soundboard | feed-forward only, no reactive board (T-058 D1 b) | two-way low modes give C3's fast fundamental | E | **built: `board-ff`** |
+| Soundboard | convolution with a rendered stereo response (T-058 D1 c) | modal needs no IR resampling; T-017 was deferred | M | **built: `board-conv`** |
+| Soundboard | per-mic board IR on top of the measured gains (T-007 H2 b; T-015 D1 b) | counts the board twice (T-012) | — | |
+| Attack | no attack (T-058 D5 c) | the knock is non-string energy the board does not make | E | **built: `no-attack`** |
+| Attack | T-063's unrefitted attack (T-058 D5 b) | the refit avoids counting the board ring twice | E (table from the measured model) | **built: `attack-t063`** |
+| Attack | recorded attack sample per key/layer/mic (T-012 recommendation i) | 23–46 MB, recordings stay out (ADR-0007) | M | follow-up candidate |
+| Attack/noises | physical model without `[attack]`, `[noises]` (T-067 D5 b) | knock cut attack error 9.23 → 4.59 dB | E | = `no-attack` (+ noise amounts 0) |
+| Phantoms | off | — | E | **built: `no-phantom`** (`set_phantom_amount(0)`) |
+| Phantoms | with Kirchhoff–Carrier pitch glide (T-060 D1 b) | ≤ 2 cents, A0–C1 only | E (new per-sample work) | follow-up candidate |
+| Phantoms | single sum, no parity split (T-060 D1 c); per-key slope before squaring (T-060 D2 c); hand-tuned curves (T-060 D4 b) | data show both parities; cross-string terms unphysical | M | low value |
+| Phantoms | separate longitudinal bank per unison string (T-060 D2 b) | equivalent, dearer | — | |
+| Strings | uncoupled strings with fitted fast/slow decays, bridge for sympathetics only (T-058 D2 b) | loses real una corda | M | follow-up candidate (CPU) |
+| Hammer | precomputed contact pulses per velocity (T-058 D3 b; T-042 D2 c) | single-width pulses fail above C4 | M + format | **next task if the Pi is short of CPU** (D4) |
+| Hammer (measured) | half-sine pulse (T-042 D2 b); one contact time / literature law (T-042 D3 b, c) | Hann is smoothest; measured per sample | E | low value |
+| Hammer (measured) | felt law driving the timbre tilt (T-035 D2 b) | only if it fits v1–v16 as well as the free tilt | M | low value |
+| Sympathetics (measured) | partials 1–8 < 4 kHz / < 2 kHz (T-056 D2 b, c) | already the quality setting (T-029) | E | exists |
+| Sympathetics (measured) | block-rate feed-forward bank (T-056 D1 b); pairwise table (D1 c); only with sustain (D3 b); η₀ = 0.50 (D4 b) | duplicate bank; misses silent-key holding | E | η₀ is the *Sympathetic resonance* control |
+| Dampers | on/off at 64 (T-010 D1 b); fixed landing ramp (T-010 D2 b; T-039 H2 c) | spec wants half-pedalling; delay not measurable | E | low value |
+| Dampers | second slow damped component (T-039 H2 b); one rate per key (H3 c); per-partial rates unsmoothed (H3 b); damper added to free rate (H4 b) | residual overlaps sympathetics; noisy | M | low value |
+| Pedals | rod-style sostenuto (T-010 D3 b) | freezes ringing keys in common pedalling | E | follow-up candidate (player option, not sound model) |
+| Pedals (measured) | una corda moves energy to slow components (T-010 D4 c) | no data; `physical` has real una corda | — | |
+| Measured fit | two mode pairs / three sinusoids per partial (T-036 D1 b, c); fourth slower component (T-038 G3 b); v1, v2 as excitation layers (T-035 D1 c, T-050 D1 c); tilt as a curve (T-035 D1 b) | fits well enough at today's size | M | superseded by `physical` work |
+| Fits from MAESTRO | damper zone (T-010 D1 c), η₀ (T-056 D4 c) | NC licence (ADR-0007) | — | |
+| Physical fit | Enzyme through the sample loop (T-061 D2 b); refit on all 29 keys (D3 b) | slow; keeps the frozen keys honest | — | |
+| Noises | downloadable recording pack (T-057 D1 b); hand-tuned synthesis (D1 c); breath as noise band (D2 b) | ADR-0007; Spec 001 Req 3 | — | |
+
+## Implementation design (2026-12-13)
+
+**I1 — The variant type** (D2, D3). `crates/piano/src/dsp/variant.rs`: `EngineVariant { board: Board, attack: AttackChoice, phantom: bool }` with `Board::{Modal, FeedForward, Convolution}`, `AttackChoice::{Fitted, Off, Table(Arc<AttackModel>)}`; `EngineVariant::default()` is the model as fitted. Text form for tools: `fitted` or `+`-joined names `board-ff`, `board-conv`, `no-attack`, `attack-t063`, `no-phantom` (`FromStr`; unknown or conflicting names, e.g. `no-attack+attack-t063`, are an error). The engine gets it at construction, off the audio thread: `PianoEngine::with_variant(&model, &variant) -> Result<Self, VariantError>`; `PianoEngine::new` is `with_variant(.., default)` and stays bit-identical (golden vectors unchanged). No plugin parameter; the plugin keeps calling `new`.
+
+**I2 — Valid combinations, refused with a test** (D3). `VariantError` for: any non-default variant on `measured-modal` (engine variants are for `physical`); `board-conv` on a model without a board response; a model's attack used with a board other than the one it was fitted for (`[attack] fitted_for_board`, I5) unless the attack is `Off` or an explicit `Table` (`attack-t063` is a named ablation, so it is allowed); a `Table` whose channel count differs from the model's outputs.
+
+**I3 — The ablations** (D4, first group), all in the physical core:
+- `board-ff`: every board mode in the feed-forward bank (`board_coeffs` in `physical/coeffs.rs` builds an empty coupled list; the 11 low modes get the feed-forward drive law of the other modes), the bridge admittance is `Y0` alone, no board term in `vfree`. The direct path stays.
+- `no-attack`: no strike knock (`note_on` skips the attack bank start); T-057's release and pedal noises stay.
+- `attack-t063`: the knock from the shipped measured model's `[attack]` (T-063's unrefitted table, which `instruments_piano::model::model()` embeds); the tools build the `AttackModel` and pass it as `Table`.
+- `no-phantom`: phantom amount fixed at 0 (as `set_phantom_amount(0)`).
+
+**I4 — The convolution soundboard** (D4, the real alternative). With `board-conv` the physical core runs no board modes (coupled or feed-forward), `y = Y0`, and the radiated force (`f_rad`, bridge force plus phantoms) is the mono input of an `instruments_convolution::Convolver<2>` whose kernel is the model's board response; it replaces both the board modes and the direct path. The kernel is stored at 48 kHz and resampled off the audio thread in `prepare` when the engine rate differs; latency stays zero (T-017). **Oracle:** a response rendered from the model's own feed-forward board (impulse into `f_rad` → direct path + all 334 modes as feed-forward, 48 kHz, long enough for −90 dB) played with `board-conv` must equal `board-ff` within the golden tolerance (1e-4 of peak) — this is the main correctness test of I4 and of the convolution path.
+
+**I5 — Format v9.** v8 plus, for `physical` models only, an optional `[board_response]` (`rate_hz`, `seconds`; tensor `board_response.ir` `[samples, 2]` f32) and `[attack] fitted_for_board = "modal" | "convolution"` (absent = `"modal"`). The loader accepts v8 and v9; a `[board_response]` on `measured-modal` is a load error. Julia writer and validator (`PianoModelFile.jl`) get the same fields with tests.
+
+**I6 — The fitted response and its model directory** (Julia, `training/scripts/t070_board_ir.jl`, building blocks in `training/src/` with tests). Start from the oracle response of I4 (the modal board rendered feed-forward) and shape it toward T-012's targets — per-mic band levels up to ~1 kHz (`t012_hrad.csv`, estimate (a)) and the measured L/R ratio — with a smooth minimum-phase correction per mic; above ~1 kHz keep the modal board's response (T-012: not identifiable there). Write `models/piano/salamander-c5-physical-conv/<date>/` (format v9): the strings, hammer, phantoms and noises of `salamander-c5-physical/2026-12-10` unchanged, the response, and the attack **refitted on the residual of this board** with T-058 D5's knock fit (`t058_physical.jl`), `fitted_for_board = "convolution"`, plus its golden vectors. Training keys and frozen keys as T-061 (the response is shaped on the 24 training keys only).
+
+**I7 — The tools.** `--variant <text>` in `instruments-demos render`, `measure`, `eval-notes`, and in `crates/piano/examples/pi_passage.rs` (next to `--physical`; also `--model DIR`). `training/scripts/t022_eval.jl` gets `--variant`, passes it to every render and puts it in the render stamp (so renders are not reused across variants); `t066_context.jl`'s `measure` call gains `--model`/`--variant` where the T-066 table is built for a model.
+
+**I8 — Scorecard** (D5), `docs/evaluation/t070-variants.md`, one row per variant on `salamander-c5-physical/2026-12-10` (`fitted` from T-061's run, `board-ff`, `no-attack`, `attack-t063`, `no-phantom`) and on the conv directory (`board-conv`): T-022 objective scores on the frozen keys and layers, the T-066 50-piece context table, attack error 0–0.3 s by register (the measure behind T-067 D5's 9.23 → 4.59 dB), desktop CPU from `pi_passage` (RTF and worst block, 1 and 4 threads), latency. The Pi column is filled when the Pi is reachable. Finalists (close on the numbers or winning a context) go into a blinded pack `data/t022/t070-<date>/`.
+
+**I9 — Work packages.** WP1 (Codex): I1–I3, I7 with tests. WP2 (Codex, after WP1): I4–I6. WP3: I8's runs (long renders; Codex or a sonnet subagent), then D6 by the maintainer's listening and this page. Reviews: GLM for each package; I5/I6 (format, fit) get a second reviewer.
 
 ## Done when
 
