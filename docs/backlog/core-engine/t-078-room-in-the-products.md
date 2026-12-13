@@ -3,7 +3,7 @@ title: "T-078 — The room reverb in the demos, the plugin and the standalone ap
 ---
 # T-078 — The room reverb in the demos, the plugin and the standalone app
 
-**Status:** in progress (parts A and B done; C implemented, waiting for the Pi 3 measurement) · **Scope:** rust, dsp, plugin, standalone · **Depends on:** [[t-076-room-response|T-076]]; parts B and C on [[t-017-partitioned-convolution|T-017]]
+**Status:** done (2026-12-14) · **Scope:** rust, dsp, plugin, standalone · **Depends on:** [[t-076-room-response|T-076]]; parts B and C on [[t-017-partitioned-convolution|T-017]]
 
 **Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*), [[t-029-quality-levels-and-cost-settings|T-029]] (quality levels), [[t-040-demo-renders|T-040]], [[t-026-standalone-app|T-026]], [[plugin-formats|Plugin formats]].
 
@@ -81,7 +81,7 @@ Gates: fmt, clippy, `cargo nextest run` (738 passed, 3 skipped), Julia tests (22
 
 - `instruments_dsp::room::RoomTail` (`Full`, `Cut60`, `Cut40`; `full`, `60db`, `40db`) and `RoomSetup::octave_wet_kernel_with_tail`. `octave_wet_kernel` is the `Full` case, and a test checks it bit for bit against the previous builder. Only the late response is cut. Its envelope is a **trailing** 10 ms average of $(l^2+r^2)/2$, so the first 10 ms average only the samples so far. The cut falls one past the last sample at or above peak·10^(−X/10). A raised-cosine fade covers the last 10 ms, and the last sample is exactly 0.
 - `Instrument::ROOM`, the room switch's index, and `Instrument::set_room_tail`, which applies at the next activation. `Piano` keeps the tail in an atomic, and `Engine::activate` hands it to `PianoEngine::set_room_tail`. Nothing else calls it, so the plugin always builds `Full`.
-- The standalone has a `[room]` table (`enabled`, `tail`) and `--room off|on|full|60db|40db`. `on` and `off` set only the switch, and a tail also switches the room on. For the switch, an explicit setting wins over a `--preset` that contains *Room*, and that wins over the default, which is on. The per-target default tail is `default_room_tail()` in `crates/standalone/src/settings.rs`: `Cut40` on `aarch64`, which is provisional, and `Full` elsewhere. Setting the room for an instrument without one is an error. The usage is in [[t-026-standalone-app|T-026]] *Using it*.
+- The standalone has a `[room]` table (`enabled`, `tail`) and `--room off|on|full|60db|40db`. `on` and `off` set only the switch, and a tail also switches the room on. For the switch, an explicit setting wins over a `--preset` that contains *Room*, and that wins over the default, which was initially on everywhere. The per-target default tail is `default_room_tail()` in `crates/standalone/src/settings.rs`: `Cut40` on `aarch64`, initially provisional, and `Full` elsewhere. Setting the room for an instrument without one is an error. The usage is in [[t-026-standalone-app|T-026]] *Using it*.
 - `room_cost` now loops over the tails. For each it prints the room alone and the whole engine at Medium playing T-055's passage (40 keys over C2..C6, sustain down, 10 s), with a room-off baseline. The model and the setup are embedded, so the test binary is self-contained.
 
 **Desktop measurement** (release, Ryzen 7 7800X3D, 48 kHz, 128 frames, budget 2.67 ms, one run):
@@ -97,4 +97,21 @@ On the desktop the tail length barely matters. The convolver's per-sample cost i
 
 **Review (GLM-5.3).** No defects. It made six probes: the gates, the suite, the room_cost run and reading against the requirements. Notes: the `aarch64` default cannot run on the x86 host, which is accepted because it is provisional. The `--room` error message omits the list of allowed values, which is kept. The envelope's head uses a partial window, which is self-consistent with the cut rule and is kept. Opus changed one thing before the review: Codex's `--room on|off` dropped a tail set in the config file, and it now sets only the switch, with a test.
 
-**Left for part C:** the Pi 3 run (prerequisite 1, then the measurement steps above with the zigbuild command), the choice by the rule above, `default_room_tail()` set to the chosen `aarch64` tail, and a *Part C result* section.
+## Part C result (2026-12-14)
+
+**Default off on aarch64.** Even the shortest tail fails the 2.667 ms deadline with the piano. A positive safety margin cannot change the choice. The standalone keeps −40 dB for opt-in (`--room on`) unless another tail is selected. Other targets start with the full room. Explicit settings still override presets, which override the target default. Plugin behaviour is unchanged.
+
+Pi 3 Model B Rev 1.2, 6.18.65 RT, isolated core 3, performance governor. Three consecutive release runs of `room_cost` from `9c6c9fb` at 48 kHz and 128 frames. All clock samples were 1.2 GHz within 2 kHz, maximum 52.6 °C, no throttling. Ranges across runs from `spikes/modal-bench/results/2026-12-14-pi3-room-{1,2,3}-{clock.log,output.md}` follow.
+
+| Tail | Room mean (ns/sample) | Room p99.9 (ms) | Room peak (ms) | Medium engine p99.9 (ms) | Medium engine peak (ms) |
+|---|---|---|---|---|---|
+| Off | — | — | — | 17.294–17.399 | 20.525–20.631 |
+| Full | 4214.5–4234.9 | 2.620–2.637 | 2.653–2.671 | 17.783–17.919 | 20.724–20.928 |
+| −60 dB | 3758.1–3780.2 | 2.551–2.613 | 2.567–2.639 | 17.827–17.990 | 20.693–20.737 |
+| −40 dB | 3433.8–3453.2 | 2.586–2.629 | 2.593–2.653 | 17.797–17.832 | 20.644–20.842 |
+
+Shortening the tail reduces mean work but leaves peaks near a whole block. The dry piano alone exceeds the deadline by over 7× at peak. Each single-thread passage includes the initial attack and 3,750 renders with the pedal down. All reached 30 dB of adaptive boost. Room-only timings follow 1,024 warm-up blocks. The separate switch-on test uses one note and cannot predict passage peaks.
+
+**Latency.** The room adds zero samples on both targets. The kernel shift compensates the existing 24 microphone samples (0.50 ms at 48 kHz). The dry bit-identity and independent convolution tests check sample alignment. These offline render timings exclude note dispatch, device buffering and xruns. [[t-055-profiling-on-the-raspberry-pi-3|T-055 B]] covers live audio.
+
+**Review.** Claude flagged the distinction between render timing and latency, the startup and adaptive conditions, and the separate switch workload. These are recorded above. Gemini verified the ranges and switch precedence. Vibe stopped at its turn limit. All five standalone binary tests and both alignment checks passed on the Pi.

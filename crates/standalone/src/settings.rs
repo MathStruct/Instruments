@@ -58,7 +58,7 @@ impl Room {
 }
 
 fn default_room_tail() -> RoomTail {
-    // The aarch64 choice is provisional until the Pi 3 measurement (T-078 part C).
+    // On the Pi 3 even Cut40 exceeds the engine budget. Use it only on opt-in (T-078 C).
     if cfg!(target_arch = "aarch64") {
         RoomTail::Cut40
     } else {

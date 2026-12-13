@@ -9,6 +9,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
+| [[t-078-room-in-the-products\|T-078]] | Room demos, plugin switch and measured standalone defaults | rust, dsp, plugin, standalone | T-076, T-017 | done |
 | T-002 | Decide ADR-0002 and 0003 | decisions | — | done |
 | [[t-003-cargo-workspace-and-first-clap-plugin\|T-003]] | Cargo workspace, `crates/dsp`, a first CLAP plugin on clack with an egui GUI, `xtask bundle`, `clap-validator` in the flake | rust | — | done |
 | [[t-004-julia-project-and-model-file-export\|T-004]] | Julia project in `training/` with the generic model-file export (safetensors + manifest + golden vectors) | julia | — | done |

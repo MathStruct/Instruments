@@ -1,0 +1,6 @@
+# pi-clock-log start 2026-12-14T00:28:53+01:00 governor=performance cmd=[taskset -c 3 ./room room_cost --ignored --nocapture]
+2026-12-14T00:28:53+01:00 clock=1200000000 temp=49.9'C throttled=0x0
+2026-12-14T00:29:23+01:00 clock=1200000000 temp=49.9'C throttled=0x0
+2026-12-14T00:29:44+01:00 clock=1200000000 temp=51.5'C throttled=0x0
+# pi-clock-log end 2026-12-14T00:29:44+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none

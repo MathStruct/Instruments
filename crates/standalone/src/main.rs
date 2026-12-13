@@ -154,10 +154,13 @@ fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> 
         instrument.store().cells()[index].set_from_host(quality as u8 as f32);
     }
     if let Some(cell) = room_cell {
-        let enabled = settings
-            .room
-            .enabled
-            .unwrap_or_else(|| !preset_has_room || cell.applied_value() >= 0.5);
+        let enabled = settings.room.enabled.unwrap_or_else(|| {
+            if preset_has_room {
+                cell.applied_value() >= 0.5
+            } else {
+                !cfg!(target_arch = "aarch64")
+            }
+        });
         cell.set_from_host(f32::from(u8::from(enabled)));
         instrument.set_room_tail(settings.room.effective_tail())?;
     } else if settings.room.enabled.is_some() || settings.room.tail.is_some() {
@@ -200,7 +203,11 @@ mod tests {
             creator: String::new(),
             description: String::new(),
         };
-        for (label, record) in [("with-room", Some((id, 0.))), ("without-room", None)] {
+        for (label, record, expected) in [
+            ("off", Some((id, 0.)), false),
+            ("on", Some((id, 1.)), true),
+            ("without-room", None, !cfg!(target_arch = "aarch64")),
+        ] {
             snapshot.params.retain(|(param_id, _)| *param_id != id);
             snapshot.params.extend(record);
             let path = dir.join(format!(
@@ -218,7 +225,7 @@ mod tests {
                 parameters(&settings, &piano).unwrap();
                 assert_eq!(
                     piano.store().cells()[index].value(),
-                    f32::from(u8::from(enabled.unwrap_or(record.is_none())))
+                    f32::from(u8::from(enabled.unwrap_or(expected)))
                 );
             }
             std::fs::remove_file(path).unwrap();
@@ -226,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn standalone_enables_room_and_builds_selected_tail() {
+    fn standalone_applies_room_default_and_builds_selected_tail() {
         use instruments_dsp::{
             mic::LATENCY,
             room::{RoomSetup, RoomTail, SELECTED_SETUP},
@@ -234,9 +241,11 @@ mod tests {
         use instruments_instrument::Engine;
 
         const RATE: f64 = 48_000.;
-        for (args, tail) in [
-            (vec![], Settings::default().room.effective_tail()),
-            (vec!["--room=60db".into()], RoomTail::Cut60),
+        let default_tail = Settings::default().room.effective_tail();
+        for (args, enabled, tail) in [
+            (vec![], !cfg!(target_arch = "aarch64"), default_tail),
+            (vec!["--room=on".into()], true, default_tail),
+            (vec!["--room=60db".into()], true, RoomTail::Cut60),
         ] {
             let settings = Cli::parse(args).unwrap().load(None, ".".as_ref()).unwrap();
             let piano = Piano::new().unwrap();
@@ -250,7 +259,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 engine.room_configuration(),
-                Some((true, kernel.len() - LATENCY))
+                Some((enabled, kernel.len() - LATENCY))
             );
         }
     }
