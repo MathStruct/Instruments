@@ -114,6 +114,7 @@ end
     include("t051_soft_layers.jl")
     include("physicalpiano.jl")
     include("phantom_spec.jl")
+    include("board_response.jl")
     include("evalprotocol_spec.jl")
     include("physicalfit_spec.jl")
     include("micmodel.jl")

@@ -8,29 +8,26 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-070-model-variants-and-selector|T-070]] WP1 implemented the physical engine
-selector, feed-forward board, strike-knock and phantom ablations, and render
-tool options. The WP1 review fixed low-mode radiation and phantom routing in
-`board-ff` and added validation for replacement attack velocity knots. The fitted
-path still uses the committed golden vectors.
+[[t-070-model-variants-and-selector|T-070]] WP2 refitted the v9 convolution
+soundboard and D5 strike knock from whole Salamander training notes. The
+review fixes preserve the live board tail across same-rate quality swaps,
+speed up rate conversion, and cap the offline oracle at 10 seconds.
+Both model readers now reject a convolution-fitted attack without its board
+response, and the Julia tests cover the correction bounds and gain anchor.
 
 ## Next task
 
-T-070 WP2 adds the convolution soundboard and its fitted response (I4–I6).
-WP3 records the scorecard and listening results. T-078 part C is still waiting
-for the Pi 3 measurement.
+T-070 WP3 runs the scorecard and prepares the blinded listening pack. T-078
+part C still awaits the Pi 3 measurement.
 
-**Read for that:** [[t-070-model-variants-and-selector|T-070]] Decisions D3–D4 and
-Implementation design I4–I6, including the feed-forward impulse-response oracle,
-plus the task’s *Read for that* references.
+**Read for that:** [[t-070-model-variants-and-selector|T-070]] Decisions D5–D6,
+Implementation design I8, and WP2 implementation, then
+[[t-022-evaluation-protocol|T-022]] and [[t-066-performance-error-measure|T-066]].
 
 ## Hints for the next session
 
-- `board-conv` already parses and is refused at construction. Add the board response
-  and `fitted_for_board` validation when implementing format v9.
-- Run the WP2 impulse-response comparison with phantoms off. The formerly
-  coupled `board-ff` modes receive transverse bridge force only.
-- The plugin calls `PianoEngine::new` for the fitted path. The tools choose variants
-  before preparing or rendering with the engine.
-- The T-090 DAW check of the editor keyboard’s right-click and Enter popup is
-  still with the maintainer.
+- The convolution model is `models/piano/salamander-c5-physical-conv/2026-12-13/`.
+  Its `fitted` and `board-conv` selections use the same path.
+- Score the original model and its ablations from `salamander-c5-physical/2026-12-10/`.
+  Use the frozen keys and layers for evaluation. The WP2 fit used only the training split.
+- The T-090 DAW check of the editor keyboard’s right-click and Enter popup is with the maintainer.

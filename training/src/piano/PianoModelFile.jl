@@ -1,12 +1,12 @@
 """
     PianoModelFile
 
-The piano model file, `format = "piano-modal"`, `format_version = 8`, supporting both
+The piano model file, `format = "piano-modal"`, `format_version = 8 or 9`, supporting both
 `model = "measured-modal"` (T-015, v2: T-042, v3: T-050, v4: T-035, v5: T-063, v6: T-057)
 and `model = "physical"` (T-058 / T-067: coupled physical strings, nonlinear hammer, passive
 modal soundboard, optional refitted parametric knock and mechanical noises; v8 / T-060: the
 optional `[phantom]` longitudinal modes of the bass; spec on
-docs/architecture/piano-model-file.md). Only v8 is accepted. [`write_piano_model`](@ref)
+docs/architecture/piano-model-file.md). v9 adds the physical board response and attack-board metadata. [`write_piano_model`](@ref)
 validates and writes a directory through `write_model`; [`validate_piano_model`](@ref) checks
 one on disk. The Rust reader (`crates/model-format`) applies the same rules; keep the two
 lists equal.
@@ -19,7 +19,8 @@ export write_piano_model, validate_piano_model, validate_piano, PIANO_FORMAT_VER
     PHANTOM_KIND, MAX_PHANTOM_MODES, MAX_PHANTOM_DC_BLOCK_HZ
 
 const PIANO_FORMAT = "piano-modal"
-const PIANO_FORMAT_VERSION = 8
+const PIANO_FORMAT_VERSION = 9
+const BOARD_RESPONSE_IR = "board_response.ir"
 const MAX_CONTACT_S = 0.010
 # Sanity bounds on the excitation / attack extrapolation slopes (dB per velocity step).
 const MAX_BELOW_FIRST_DB_PER_VELOCITY = 10.0
@@ -70,7 +71,7 @@ const TOP_FIELDS_MEASURED = merge(COMMON_TOP_FIELDS, Dict(
 const TOP_FIELDS_PHYSICAL = merge(COMMON_TOP_FIELDS, Dict(
     "soundboard_modes" => true, "coupled_soundboard_modes" => true,
     "velocity" => true, "bridge" => true,
-    "phantom" => false,
+    "phantom" => false, "board_response" => false,
 ))
 
 const COMMON_SUB_FIELDS = Dict(
@@ -94,7 +95,8 @@ const SUB_FIELDS_MEASURED = merge(COMMON_SUB_FIELDS, Dict(
 const SUB_FIELDS_PHYSICAL = merge(COMMON_SUB_FIELDS, Dict(
     "velocity" => Dict("v_min" => true, "v_max" => true, "gamma" => true),
     "bridge" => Dict("y0" => true, "direct_gain" => true),
-    "attack" => Dict("kind" => true, "step_s" => true, "below_first_db_per_velocity" => true),
+    "attack" => Dict("kind" => true, "step_s" => true, "below_first_db_per_velocity" => true, "fitted_for_board" => false),
+    "board_response" => Dict("rate_hz" => true, "seconds" => true),
     "phantom" => Dict("kind" => true, "max_modes" => true, "max_partial_hz" => true,
                       "dc_block_hz" => true),
 ))
@@ -128,8 +130,8 @@ function check_manifest(m)
     m isa AbstractDict || invalid("the manifest must be a table")
     # the version first, so a manifest of another version is refused for that, not for its fields
     v = get(m, "format_version", nothing)
-    v isa Integer && !(v isa Bool) && v == PIANO_FORMAT_VERSION ||
-        invalid("format_version must be $PIANO_FORMAT_VERSION, got $(repr(v))")
+    v isa Integer && !(v isa Bool) && v in (8, PIANO_FORMAT_VERSION) ||
+        invalid("format_version must be 8 or $PIANO_FORMAT_VERSION, got $(repr(v))")
     fmt = get(m, "format", nothing)
     fmt == PIANO_FORMAT || invalid("format must be \"$PIANO_FORMAT\", got $(repr(fmt))")
     kind = get(m, "model", nothing)
@@ -219,8 +221,24 @@ function check_manifest(m)
     f = m["fit"]
     str(f["commit"]) && str(f["julia_manifest_sha256"]) || invalid("fit.commit and fit.julia_manifest_sha256 must be strings")
     f["tasks"] isa AbstractVector && all(str, f["tasks"]) || invalid("fit.tasks must be a list of strings")
+    if haskey(m, "board_response")
+        v == 9 || invalid("board_response requires format_version 9")
+        b = m["board_response"]
+        fs, secs = b["rate_hz"], b["seconds"]
+        fs isa Integer && !(fs isa Bool) && 0 < fs <= typemax(UInt32) &&
+            posreal(secs) && 1 <= round(fs * secs, RoundNearestTiesAway) <= typemax(Int) ||
+            invalid("board_response rate_hz and seconds must describe a nonempty IR")
+    end
     if haskey(m, "attack")
         a = m["attack"]
+        if haskey(a, "fitted_for_board")
+            v == 9 || invalid("attack.fitted_for_board requires format_version 9")
+            a["fitted_for_board"] in ("modal", "convolution") ||
+                invalid("attack.fitted_for_board must be modal or convolution")
+            if a["fitted_for_board"] == "convolution" && !haskey(m, "board_response")
+                invalid("attack.fitted_for_board = \"convolution\" requires [board_response]")
+            end
+        end
         a["kind"] == "noise_bands" || invalid("attack.kind must be \"noise_bands\"")
         posreal(a["step_s"]) && a["step_s"] <= MAX_ATTACK_STEP_S || invalid("attack.step_s must be in (0, $MAX_ATTACK_STEP_S]")
         if kind == MODEL_PHYSICAL
@@ -330,6 +348,17 @@ function check_structure(m, tensors)
         eltype(A) == T || invalid("tensor `$name` has dtype $(DTYPE_NAMES[eltype(A)]), expected $(DTYPE_NAMES[T])")
         size(A) == shape || invalid("tensor `$name` has shape $(collect(size(A))), expected $(collect(shape))")
     end
+    if haskey(m, "board_response")
+        haskey(tensors, BOARD_RESPONSE_IR) || invalid("missing tensor `$BOARD_RESPONSE_IR`")
+        b = m["board_response"]
+        n = round(Int, b["rate_hz"] * b["seconds"], RoundNearestTiesAway)
+        ir = tensors[BOARD_RESPONSE_IR]
+        eltype(ir) == Float32 && size(ir) == (n, 2) ||
+            invalid("board_response.ir must have dtype F32 and shape [$n, 2]")
+        all(isfinite, ir) || invalid("board_response.ir must contain finite values")
+    elseif haskey(tensors, BOARD_RESPONSE_IR)
+        invalid("tensor `$BOARD_RESPONSE_IR` without [board_response]")
+    end
     if haskey(m, "attack")
         for name in attack_tensors
             haskey(tensors, name) || invalid("missing tensor `$name` (the manifest has [attack])")
@@ -381,7 +410,7 @@ function check_structure(m, tensors)
     end
     curves = Dict{String,Dict{String,Any}}()
     for (name, A) in tensors
-        (haskey(exp, name) || name in attack_tensors || name in NOISE_TENSORS) && continue
+        (haskey(exp, name) || name in attack_tensors || name in NOISE_TENSORS || name == BOARD_RESPONSE_IR) && continue
         c = curve_part(name)
         c === nothing && invalid("unexpected tensor `$name`")
         get!(curves, c[1], Dict{String,Any}())[c[2]] = A
@@ -633,7 +662,7 @@ end
 """
     validate_piano(manifest, tensors, golden = nothing)
 
-Check a v8 piano model (manifest with its `[tensors]` table, model tensors, optional golden
+Check a v8 or v9 piano model (manifest with its `[tensors]` table, model tensors, optional golden
 tensors) against the format; throws `ArgumentError` on the first violation.
 """
 function validate_piano(manifest, tensors, golden = nothing)
@@ -648,7 +677,7 @@ end
 """
     write_piano_model(dir; tensors, manifest, golden = nothing)
 
-Validate and write a v8 piano model directory. `manifest` is without `[tensors]`
+Validate and write a v8 or v9 piano model directory. `manifest` is without `[tensors]`
 (generated); `golden` holds `events.sample` (U32, 0-based), `events.kind` (U8: 1 note-on,
 2 note-off, 3 pedal down, 4 pedal up, 5 sustain travel, 6 soft travel, 7 sostenuto),
 `events.key` (U8, MIDI; 0 for pedal events), `events.velocity` (F32) and `output` [N, C] (F32).
@@ -665,7 +694,7 @@ end
 """
     validate_piano_model(dir) -> (; tensors, manifest, golden)
 
-Read a model directory and validate it as a v8 piano model (also that the manifest's
+Read a model directory and validate it as a v8 or v9 piano model (also that the manifest's
 `[tensors]` table equals the file's header); throws `ArgumentError` if it fails.
 """
 function validate_piano_model(dir::AbstractString)

@@ -1367,3 +1367,124 @@ fn committed_physical_salamander_model_loads() {
     let peak = g.output().data().iter().fold(0.0f32, |a, x| a.max(x.abs()));
     assert!(peak > 0.5 && peak < 5.0, "physical golden peak {peak}");
 }
+
+#[test]
+fn v9_board_response_validation() {
+    fn v9(physical: bool) -> Fixture {
+        let mut f = if physical {
+            physical_fixture()
+        } else {
+            Fixture::small()
+        };
+        f.manifest.insert("format_version".into(), 9.into());
+        f
+    }
+
+    assert!(v9(true).model().unwrap().board_response().is_none());
+    let board: toml::Table = "rate_hz = 48000\nseconds = 0.000041666666666666665"
+        .parse()
+        .unwrap();
+    let mut f = v9(false);
+    f.manifest
+        .insert("board_response".into(), board.clone().into());
+    assert!(f.model().is_err());
+
+    let mut f = v9(true);
+    f.manifest.insert("board_response".into(), board.into());
+    assert!(f.model().is_err());
+    for (shape, samples) in [
+        (vec![4], vec![0.0; 4]),
+        (vec![1, 2], vec![0.0; 2]),
+        (vec![2, 1], vec![0.0; 2]),
+        (vec![0, 2], vec![]),
+        (vec![2, 2], vec![0.0, f32::NAN, 0.0, 0.0]),
+    ] {
+        f.model
+            .insert("board_response.ir".into(), f32s(&shape, &samples));
+        assert!(f.model().is_err(), "{shape:?} {samples:?}");
+    }
+    f.model
+        .insert("board_response.ir".into(), f32s(&[2, 2], &[1.0; 4]));
+    assert_eq!(
+        f.model().unwrap().board_response().unwrap().shape(),
+        &[2, 2]
+    );
+    for rate in [
+        toml::Value::from(0),
+        toml::Value::from(-1),
+        toml::Value::from(48000.5),
+    ] {
+        f.manifest["board_response"]
+            .as_table_mut()
+            .unwrap()
+            .insert("rate_hz".into(), rate);
+        assert!(f.model().is_err());
+    }
+}
+
+#[test]
+fn v9_convolution_attack_requires_board_response() {
+    let mut f = physical_fixture();
+    f.manifest.insert("format_version".into(), 9.into());
+    f.manifest["attack"]
+        .as_table_mut()
+        .unwrap()
+        .insert("fitted_for_board".into(), "convolution".into());
+    assert!(matches!(
+        f.model(),
+        Err(Error::Invalid(message))
+            if message == "attack.fitted_for_board = \"convolution\" requires [board_response]"
+    ));
+}
+
+#[test]
+fn v9_physical_attack_board_metadata() {
+    use instruments_piano::model_file::FittedBoard;
+
+    let mut f = physical_fixture();
+    assert_eq!(
+        f.model()
+            .unwrap()
+            .manifest()
+            .attack
+            .as_ref()
+            .unwrap()
+            .fitted_for_board,
+        FittedBoard::Modal
+    );
+    f.manifest.insert("format_version".into(), 9.into());
+    f.manifest.insert(
+        "board_response".into(),
+        toml::Table::from_iter([
+            ("rate_hz".into(), 48000.into()),
+            ("seconds".into(), (2.0 / 48000.0).into()),
+        ])
+        .into(),
+    );
+    f.model
+        .insert("board_response.ir".into(), f32s(&[2, 2], &[1.0; 4]));
+    for (value, board) in [
+        ("modal", FittedBoard::Modal),
+        ("convolution", FittedBoard::Convolution),
+    ] {
+        f.manifest["attack"]
+            .as_table_mut()
+            .unwrap()
+            .insert("fitted_for_board".into(), value.into());
+        assert_eq!(
+            f.model()
+                .unwrap()
+                .manifest()
+                .attack
+                .as_ref()
+                .unwrap()
+                .fitted_for_board,
+            board
+        );
+    }
+    f.manifest["attack"]
+        .as_table_mut()
+        .unwrap()
+        .insert("fitted_for_board".into(), "feed-forward".into());
+    assert!(f.model().is_err());
+}

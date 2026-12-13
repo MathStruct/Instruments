@@ -16,7 +16,7 @@ use super::key::KeyState;
 use super::measured_tasks::{MeasuredTasks, Unit};
 use super::model::{KeyModel, ModelError, PianoModel};
 use super::parallel::{DEFAULT_MIN_WORK_PER_TASK, Executor, ExternalPoolHandle, RealTimePool};
-use super::physical::{PhysicalCoeffSet, PhysicalEngine, PhysicalModelData};
+use super::physical::{BoardResponse, PhysicalCoeffSet, PhysicalEngine, PhysicalModelData};
 use super::quality::{AdaptiveController, QualityProfile};
 use super::resample::{self, QuarterRateUpsampler, Upsampler};
 use super::resonator::PAD;
@@ -298,6 +298,7 @@ impl PianoEngine {
         match Self::with_variant(model, &EngineVariant::default()) {
             Ok(engine) => Ok(engine),
             Err(VariantError::Model(error)) => Err(error),
+            Err(VariantError::MissingBoardResponse) => Err(ModelError::MissingBoardResponse),
             Err(error) => unreachable!("the fitted variant is always compatible: {error}"),
         }
     }
@@ -313,8 +314,24 @@ impl PianoEngine {
             }
             return Ok(Self::from_model(PianoModel::new(model)?));
         }
-        if variant.board == Board::Convolution {
-            return Err(VariantError::MissingBoardResponse);
+        use crate::model_file::FittedBoard;
+
+        let fitted = model.manifest().attack.as_ref().map(|a| a.fitted_for_board);
+        let board = match (variant.board, fitted) {
+            (Board::Fitted, Some(FittedBoard::Convolution)) => Board::Convolution,
+            (Board::Fitted, _) => Board::Modal,
+            (board, _) => board,
+        };
+        let convolution = board == Board::Convolution;
+        let response = if convolution {
+            Some(BoardResponse::from_model(model).ok_or(VariantError::MissingBoardResponse)?)
+        } else {
+            None
+        };
+        if variant.attack == AttackChoice::Fitted
+            && fitted.is_some_and(|board| (board == FittedBoard::Convolution) != convolution)
+        {
+            return Err(VariantError::AttackBoardMismatch);
         }
         let mut data = PhysicalModelData::new(model)?;
         match &variant.attack {
@@ -343,7 +360,12 @@ impl PianoEngine {
                 data.attack = Some((**table).clone());
             }
         }
-        Ok(Self::from_physical_variant(data, variant.clone()))
+        Ok(Self::from_physical_variant(
+            data,
+            variant.clone(),
+            board,
+            response,
+        ))
     }
 
     /// The variant chosen when constructing the engine.
@@ -405,15 +427,19 @@ impl PianoEngine {
     /// An engine for a physical model already in the engine's layout (for instance one whose
     /// `attack` was set to `None`), prepared for 48 kHz. Allocates.
     pub fn from_physical(model: PhysicalModelData) -> Self {
-        Self::from_physical_variant(model, EngineVariant::default())
+        Self::from_physical_variant(model, EngineVariant::default(), Board::Modal, None)
     }
 
-    fn from_physical_variant(model: PhysicalModelData, variant: EngineVariant) -> Self {
+    fn from_physical_variant(
+        model: PhysicalModelData,
+        variant: EngineVariant,
+        board: Board,
+        response: Option<BoardResponse>,
+    ) -> Self {
         let mut e = Self::from_model(empty_measured_model());
-        e.physical = Some(Box::new(PhysicalEngine::new(
-            Arc::new(model),
-            variant.board,
-        )));
+        let mut core = Box::new(PhysicalEngine::new(Arc::new(model), board));
+        core.board_response = response.map(Arc::new);
+        e.physical = Some(core);
         e.variant = variant;
         e.set_phantom_amount(Self::PHANTOM_DEFAULT);
         e.prepare(DEFAULT_RATE, MAX_BLOCK);
@@ -452,7 +478,8 @@ impl PianoEngine {
         };
         if let Some(core) = &mut self.physical {
             let model = Arc::clone(&core.model);
-            let board = self.variant.board;
+            let board = core.board;
+            let mut board_worker = core.board_worker();
             let rate = sample_rate;
             let (worker, exchange) = Worker::start(
                 requests,
@@ -472,6 +499,9 @@ impl PianoEngine {
                         Some(req.edits),
                         Some(req.string_edits),
                     );
+                    if let Some(worker) = &mut board_worker {
+                        worker.prepare(next.engine_rate, next.rate_factor);
+                    }
                     next.offline = req.offline;
                     Arc::new(next)
                 },
@@ -873,7 +903,13 @@ impl PianoEngine {
                     }
                     if self.fade_pos == 0 {
                         self.fade = Fade::Idle;
+                        let old_rate = self.engine_sample_rate();
                         self.install(true);
+                        if self.physical.as_ref().is_some_and(|core| {
+                            core.keeps_board_tail(self.engine_sample_rate() / old_rate)
+                        }) {
+                            self.fade = Fade::In;
+                        }
                     }
                 }
                 Fade::In => {

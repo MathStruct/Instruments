@@ -17,6 +17,7 @@
 //! rebuilt off-thread by the [`Worker`](super::exchange::Worker) and swapped wait-free in
 //! [`PianoEngine::begin_block`](super::engine::PianoEngine::begin_block).
 
+mod board;
 mod coeffs;
 mod engine;
 mod hammer;
@@ -24,6 +25,8 @@ mod kernel;
 mod model;
 mod tasks;
 
+pub(in crate::dsp) use board::BoardResponse;
+pub use board::feed_forward_board_ir;
 pub use coeffs::PhysicalCoeffSet;
 pub use engine::PhysicalEngine;
 pub use model::{

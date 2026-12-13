@@ -21,7 +21,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-piano|Piano]]
 
-- **T-070** Spike: the turned-down model alternatives as selectable variants (engine and renders), scored with T-022/T-066; first the ablations and the convolution soundboard (*in progress*: WP1 implemented; WP2 pending)
+- **T-070** Spike: the turned-down model alternatives as selectable variants (engine and renders), scored with T-022/T-066; first the ablations and the convolution soundboard (*in progress*: WP1 implemented and WP2 review fixes applied; WP3 pending)
 
 - [[t-085-models-from-maps-and-maestro|T-085]] Piano models from MAPS and MAESTRO, unrecorded keys filled in by the physical fit (proposed)
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)

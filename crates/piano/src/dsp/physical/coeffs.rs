@@ -862,7 +862,7 @@ fn phantom_coeffs(
 /// `n_coupled` ones two-way coupled with their radiation compensated by `√(1 + θ²)`, the rest
 /// feed-forward. The feed-forward variant puts the low modes in a separate padded prefix
 /// of the SIMD bank, keeping their modal radiation gain and transverse-only force input.
-fn board_coeffs(
+pub(super) fn board_coeffs(
     board: &super::model::SoundboardData,
     variant: Board,
     fs: f64,
@@ -871,14 +871,14 @@ fn board_coeffs(
 ) -> BoardCoeffs {
     let h = 1.0 / fs;
     let keep: Vec<usize> = (0..board.modes.len())
-        .filter(|&j| board.modes[j].freq_hz < 0.49 * fs)
+        .filter(|&j| variant != Board::Convolution && board.modes[j].freq_hz < 0.49 * fs)
         .collect();
     let low = keep.partition_point(|&j| j < board.n_coupled);
     let (low, high) = keep.split_at(low);
     let (coupled, transverse): (&[usize], &[usize]) = match variant {
-        Board::Modal => (low, &[]),
+        Board::Fitted | Board::Modal => (low, &[]),
         Board::FeedForward => (&[], low),
-        Board::Convolution => unreachable!("convolution requires a board response"),
+        Board::Convolution => (&[], &[]),
     };
     let feed: Vec<usize> = high
         .iter()
@@ -890,7 +890,11 @@ fn board_coeffs(
     let nc = coupled.len();
     let mut out = BoardCoeffs {
         y: board.y0,
-        direct_gain: board.direct_gain,
+        direct_gain: if variant == Board::Convolution {
+            [0.0; 2]
+        } else {
+            board.direct_gain
+        },
         nc,
         theta: vec![0.0; nc],
         a: vec![0.0; nc],

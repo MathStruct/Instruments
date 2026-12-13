@@ -317,8 +317,11 @@ fn sounding_keys(e: &PianoEngine) -> Vec<usize> {
 // ---------------------------------------------------------------------------------------------
 
 fn golden_events() -> Vec<(usize, Event)> {
-    model()
-        .1
+    events_from_golden(&model().1)
+}
+
+fn events_from_golden(golden: &PianoGolden) -> Vec<(usize, Event)> {
+    golden
         .events()
         .iter()
         .map(|g| {
@@ -337,7 +340,11 @@ fn golden_events() -> Vec<(usize, Event)> {
 }
 
 fn golden_output() -> Stereo {
-    let out = model().1.output();
+    stereo_from_golden(&model().1)
+}
+
+fn stereo_from_golden(golden: &PianoGolden) -> Stereo {
+    let out = golden.output();
     assert_eq!(out.shape()[1], 2);
     let n = out.shape()[0];
     [0, 1].map(|ch| (0..n).map(|t| out.at(&[t, ch])).collect())
@@ -1483,5 +1490,283 @@ mod variants {
     #[test]
     fn default_variant_is_fitted() {
         assert_eq!(EngineVariant::default().to_string(), "fitted");
+    }
+}
+
+mod convolution_board {
+    use super::*;
+    use instruments_piano::dsp::{VariantError, physical::feed_forward_board_ir};
+    use safetensors::{Dtype, SafeTensors, tensor::TensorView};
+
+    fn fitted_directory() -> PathBuf {
+        repo_dir("models/piano/salamander-c5-physical-conv/2026-12-13")
+    }
+
+    #[test]
+    #[ignore = "release timing probe"]
+    fn convolution_prepare_and_rebuild_timing() {
+        let fitted = PianoModelV8::load(&fitted_directory()).unwrap();
+        for rate in RATES {
+            let mut prepare = Vec::new();
+            for _ in 0..5 {
+                let mut e = PianoEngine::new(&fitted).unwrap();
+                // Force a cold prepare even at the constructor's default rate.
+                e.prepare(if rate == RATE { 44_100.0 } else { RATE }, 512);
+                let start = Instant::now();
+                e.prepare(rate, 512);
+                prepare.push(start.elapsed());
+            }
+            let mut e = PianoEngine::new(&fitted).unwrap();
+            let requests = Arc::new(SettingsRequests::default());
+            e.activate(rate, requests.clone()).unwrap();
+            let mut rebuild = Vec::new();
+            for i in 0..5 {
+                let start = Instant::now();
+                requests.set_a4_hz(441.0 + i as f32);
+                assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+                rebuild.push(start.elapsed());
+                assert_no_alloc(|| e.begin_block());
+            }
+            prepare.sort_unstable();
+            rebuild.sort_unstable();
+            eprintln!(
+                "{rate} Hz: prepare {:?}, rebuild {:?}",
+                prepare[2], rebuild[2]
+            );
+        }
+    }
+
+    #[test]
+    fn convolution_tail_survives_a_same_rate_layout_swap_without_allocation() {
+        use instruments_piano::dsp::{QualityLevel, QualityProfile};
+        let fitted = PianoModelV8::load(&fitted_directory()).unwrap();
+        let mut e = variant(&fitted, "board-conv+no-attack+no-phantom").unwrap();
+        let requests = Arc::new(SettingsRequests::default());
+        e.activate(RATE, requests.clone()).unwrap();
+        e.set_room(false, 0.0);
+        assert!(
+            peak(&render_with(
+                &mut e,
+                128,
+                4096,
+                &[(0, note_on(60, 90.0))],
+                false
+            )) > 0.0
+        );
+
+        requests.set_quality_level(QualityLevel::High as usize);
+        assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+        let tail = render_with(&mut e, 128, 3072, &[], false);
+        assert_eq!(e.effective_quality(), QualityProfile::HIGH);
+        assert_eq!(e.engine_sample_rate(), RATE);
+        assert!(peak(&[tail[0][2048..].to_vec(), tail[1][2048..].to_vec()]) > 0.0);
+
+        assert_no_alloc(|| e.reset());
+        assert!(!e.is_active());
+        assert_eq!(peak(&render_with(&mut e, 128, 512, &[], false)), 0.0);
+    }
+
+    #[test]
+    fn convolution_rate_swaps_and_revisits_are_allocation_free() {
+        use instruments_piano::dsp::QualityLevel;
+
+        let fitted = PianoModelV8::load(&fitted_directory()).unwrap();
+        let mut e = variant(&fitted, "board-conv+no-attack+no-phantom").unwrap();
+        let requests = Arc::new(SettingsRequests::default());
+        let host_rate = 96_000.0;
+        e.activate(host_rate, requests.clone()).unwrap();
+        e.set_room(false, 0.0);
+        let events = [(0, note_on(60, 90.0))];
+        let first = render_with(&mut e, 128, 4096, &events, false);
+        assert!(peak(&first) > 0.0);
+
+        for (quality, rate) in [
+            (QualityLevel::Medium, RATE),
+            (QualityLevel::Ultra, host_rate),
+        ] {
+            requests.set_quality_level(quality as usize);
+            assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+            let after_fade = render_with(&mut e, 128, 4096, &[], false);
+            assert_eq!(e.engine_sample_rate(), rate);
+            assert_eq!(
+                peak(&[
+                    after_fade[0][3072..].to_vec(),
+                    after_fade[1][3072..].to_vec()
+                ]),
+                0.0
+            );
+            let fresh_strike = render_with(&mut e, 128, 4096, &events, false);
+            assert!(peak(&fresh_strike) > 0.0);
+            if rate == host_rate {
+                assert_eq!(fresh_strike, first);
+            }
+        }
+    }
+
+    #[test]
+    fn zero_decay_board_impulse_is_bounded() {
+        let mut board = PhysicalModelData::new(&model().0).unwrap().soundboard;
+        board.n_coupled = 0;
+        board.direct_gain = [0.0; 2];
+        board.modes.truncate(1);
+        board.modes[0].freq_hz = 123.0;
+        board.modes[0].sigma = 0.0;
+        board.modes[0].out = [1.0, 0.0, 0.5, 0.0];
+        let rate = 1000.0;
+        let ir = feed_forward_board_ir(&board, rate);
+        assert_eq!(ir.len(), 10_000);
+        assert!(ir.iter().flatten().all(|x| x.is_finite()));
+        assert!(ir[9_999][0].abs() > 0.0);
+    }
+
+    fn oracle_model() -> &'static (PianoModelV8, PianoModelV8, usize) {
+        static ORACLE: OnceLock<(PianoModelV8, PianoModelV8, usize)> = OnceLock::new();
+        ORACLE.get_or_init(|| {
+            let board = &PhysicalModelData::new(&model().0).unwrap().soundboard;
+            let ir = feed_forward_board_ir(board, RATE);
+            let dir = model_dir();
+            let raw = std::fs::read(dir.join("model.safetensors")).unwrap();
+            let mut tensors = SafeTensors::deserialize(&raw).unwrap().tensors();
+            let taps: Vec<u8> = ir.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+            tensors.push((
+                "board_response.ir".into(),
+                TensorView::new(Dtype::F32, vec![ir.len(), 2], &taps).unwrap(),
+            ));
+            let mut manifest: toml::Table = std::fs::read_to_string(dir.join("manifest.toml"))
+                .unwrap()
+                .parse()
+                .unwrap();
+            manifest.insert("format_version".into(), 9.into());
+            manifest.insert(
+                "board_response".into(),
+                toml::Table::from_iter([
+                    ("rate_hz".into(), 48_000.into()),
+                    ("seconds".into(), (ir.len() as f64 / RATE).into()),
+                ])
+                .into(),
+            );
+            manifest["tensors"].as_table_mut().unwrap().insert(
+                "board_response.ir".into(),
+                toml::Table::from_iter([
+                    ("dtype".into(), "F32".into()),
+                    ("shape".into(), vec![ir.len() as i64, 2].into()),
+                ])
+                .into(),
+            );
+            let bytes = safetensors::serialize(tensors, None).unwrap();
+            let injected =
+                PianoModelV8::from_bytes(&toml::to_string(&manifest).unwrap(), &bytes).unwrap();
+            manifest["attack"]
+                .as_table_mut()
+                .unwrap()
+                .insert("fitted_for_board".into(), "convolution".into());
+            let oracle =
+                PianoModelV8::from_bytes(&toml::to_string(&manifest).unwrap(), &bytes).unwrap();
+            (injected, oracle, ir.len())
+        })
+    }
+
+    fn variant(model: &PianoModelV8, text: &str) -> Result<PianoEngine, VariantError> {
+        PianoEngine::with_variant(model, &text.parse().unwrap())
+    }
+
+    #[test]
+    fn impulse_response_matches_feed_forward_at_golden_block_sizes() {
+        let (injected, oracle, taps) = oracle_model();
+        assert!(matches!(
+            variant(injected, "board-conv"),
+            Err(VariantError::AttackBoardMismatch)
+        ));
+        assert!(variant(injected, "board-conv+no-attack").is_ok());
+        assert!(
+            PianoEngine::with_variant(
+                injected,
+                &instruments_piano::dsp::variant::resolve_tool_variant("board-conv+attack-t063")
+                    .unwrap()
+            )
+            .is_ok()
+        );
+        for (rate, tolerance) in [(RATE, 1e-4), (44_100.0, 5e-4)] {
+            let events: Vec<_> = golden_events()
+                .into_iter()
+                .map(|(n, e)| ((n as f64 * rate / RATE).round() as usize, e))
+                .collect();
+            let mut ff = variant(&model().0, "board-ff+no-phantom").unwrap();
+            ff.prepare(rate, 513);
+            let expected = render_with(&mut ff, 64, samples(rate, 2.0), &events, false);
+            let mut baseline = None;
+            for block in [1, 64, 513] {
+                let mut conv = variant(oracle, "board-conv+no-phantom").unwrap();
+                conv.prepare(rate, 513);
+                let actual = render_with(&mut conv, block, samples(rate, 2.0), &events, false);
+                eprintln!(
+                    "{taps} taps, {rate} Hz, block {block}: {:e}",
+                    rel_error(&actual, &expected)
+                );
+                assert_close(&actual, &expected, tolerance, "feed-forward oracle");
+                if let Some(first) = &baseline {
+                    assert_close(&actual, first, 1e-6, "convolution block size");
+                } else {
+                    baseline = Some(actual);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn convolution_works_with_four_string_threads() {
+        let mut serial = variant(&oracle_model().0, "board-conv+no-attack").unwrap();
+        let mut threaded = serial.clone();
+        threaded.set_threads(4).unwrap();
+        threaded.set_parallel_min_work(1);
+        let events: Vec<_> = (36..72).map(|key| (0, note_on(key, 85.0))).collect();
+        let want = render_with(&mut serial, 64, 4096, &events, false);
+        let got = render_with(&mut threaded, 64, 4096, &events, false);
+        assert_close(&got, &want, 1e-4, "four string threads");
+    }
+    #[test]
+    fn julia_v9_golden_and_default_model_directory() {
+        use instruments_instrument::Instrument;
+        use instruments_piano::Piano;
+
+        let dir = fitted_directory();
+        let model = PianoModelV8::load(&dir).expect("Julia v9 writer output must load in Rust");
+        assert_eq!(model.manifest().format_version, 9);
+        assert!(model.board_response().is_some());
+        assert!(matches!(
+            variant(&model, "board-ff"),
+            Err(VariantError::AttackBoardMismatch)
+        ));
+        assert!(variant(&model, "board-ff+no-attack").is_ok());
+        let golden = PianoGolden::load(&dir, &model).unwrap();
+        let spec = golden.spec();
+        let events = events_from_golden(&golden);
+        let expected = stereo_from_golden(&golden);
+        for &block in &spec.block_sizes {
+            let mut fitted = PianoEngine::new(&model).unwrap();
+            let got = render_with(&mut fitted, block, expected[0].len(), &events, false);
+            eprintln!(
+                "Julia v9 golden, block {block}: {:e}",
+                rel_error(&got, &expected)
+            );
+            assert_close(
+                &got,
+                &expected,
+                spec.max_abs_error_rel_peak as f32,
+                "Julia v9 golden",
+            );
+            if block == 64 {
+                let mut explicit = variant(&model, "board-conv").unwrap();
+                assert_eq!(
+                    got,
+                    render_with(&mut explicit, block, expected[0].len(), &events, false)
+                );
+                let mut plugin = Piano::with_model_directory(&dir).unwrap().engine().unwrap();
+                assert_eq!(
+                    got,
+                    render_with(&mut plugin, block, expected[0].len(), &events, false)
+                );
+            }
+        }
     }
 }

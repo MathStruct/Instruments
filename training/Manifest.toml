@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "7b044e171ac0324e48e94d03d8da20f9f5073ce8"
+project_hash = "470fa9dad4cc47ba07b0978f16a41a6e48d960b9"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -233,7 +233,7 @@ uuid = "076d061b-32b6-4027-95e0-9a2c6f6d7e74"
 version = "0.2.0"
 
 [[deps.InstrumentsTraining]]
-deps = ["CodecXz", "CodecZlib", "Downloads", "Enzyme", "FFTW", "LinearAlgebra", "Optimisers", "Printf", "Random", "SHA", "SafeTensors", "TOML", "Tar", "TranscodingStreams", "Zlib_jll"]
+deps = ["CodecXz", "CodecZlib", "Downloads", "Enzyme", "FFTW", "LinearAlgebra", "Optimisers", "Printf", "Random", "SHA", "SafeTensors", "Statistics", "TOML", "Tar", "TranscodingStreams", "Zlib_jll"]
 path = "."
 uuid = "b7182936-4655-4276-9e90-06dc512bfbdd"
 version = "0.1.0"

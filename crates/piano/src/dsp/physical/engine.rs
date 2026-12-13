@@ -79,7 +79,9 @@ struct PhysicalKeyState {
 /// The physical piano engine, the core [`PianoEngine`](super::engine::PianoEngine) dispatches to.
 #[derive(Debug)]
 pub struct PhysicalEngine {
-    board: Board,
+    pub(in crate::dsp) board: Board,
+    pub(in crate::dsp) board_response: Option<Arc<super::BoardResponse>>,
+    board_convolutions: super::board::BoardConvolutions,
     tasks: StringTasks,
     pub(crate) model: Arc<PhysicalModelData>,
     pub(crate) coeff: Arc<PhysicalCoeffSet>,
@@ -154,6 +156,8 @@ impl Clone for PhysicalEngine {
     fn clone(&self) -> Self {
         Self {
             board: self.board,
+            board_response: self.board_response.clone(),
+            board_convolutions: self.board_convolutions.clone(),
             tasks: StringTasks::new(&self.model),
             model: Arc::clone(&self.model),
             coeff: Arc::new((*self.coeff).clone()),
@@ -207,6 +211,8 @@ impl PhysicalEngine {
     pub(crate) fn new(model: Arc<PhysicalModelData>, board: Board) -> Self {
         Self {
             board,
+            board_response: None,
+            board_convolutions: Default::default(),
             tasks: StringTasks::new(&model),
             model,
             coeff: Arc::default(),
@@ -311,8 +317,17 @@ impl PhysicalEngine {
             } else {
                 0
             };
+        let ff = if self.board == Board::Convolution {
+            0
+        } else {
+            ff
+        };
         self.ff_u = zeros32(ff);
         self.ff_p = zeros32(ff);
+        if let Some(response) = &self.board_response {
+            self.board_convolutions
+                .prepare(response, rate, self.coeff.rate_factor);
+        }
         self.noise_bank = Arc::get_mut(&mut self.coeff)
             .unwrap()
             .replacement_noise
@@ -320,8 +335,19 @@ impl PhysicalEngine {
         self.silence();
     }
 
+    pub(in crate::dsp) fn board_worker(&mut self) -> Option<super::board::BoardConvolutionWorker> {
+        self.board_response
+            .as_ref()
+            .map(|response| self.board_convolutions.worker(Arc::clone(response)))
+    }
+
     pub(crate) fn install_layout(&mut self) {
+        self.board_convolutions.receive();
         self.h = 1. / self.coeff.engine_rate;
+    }
+
+    pub(in crate::dsp) fn keeps_board_tail(&self, scale: f64) -> bool {
+        scale == 1.0 && self.board_response.is_some()
     }
     pub(crate) fn active_resonators(&self) -> usize {
         self.keys
@@ -350,6 +376,10 @@ impl PhysicalEngine {
     }
     /// Silences the strings, the hammers, the board and every noise voice. Never allocates.
     pub(crate) fn silence(&mut self) {
+        self.clear_state(false);
+    }
+
+    fn clear_state(&mut self, keep_board_tail: bool) {
         for array in [
             &mut self.u,
             &mut self.p,
@@ -379,7 +409,12 @@ impl PhysicalEngine {
         for k in 0..KEYS {
             self.set_active_len(k, self.coeff.spans[k].len());
         }
-        self.board_live = false;
+        if !keep_board_tail {
+            self.board_live = false;
+            if let Some(board) = self.board_convolutions.at(self.coeff.rate_factor) {
+                board.reset();
+            }
+        }
         self.since_check = 0;
         if let Some(bank) = &mut self.noise_bank {
             bank.silence();
@@ -392,7 +427,7 @@ impl PhysicalEngine {
     /// length. Never allocates.
     pub(crate) fn clear_for_layout_swap(&mut self, scale: f64) {
         let kept = self.keys;
-        self.silence();
+        self.clear_state(self.keeps_board_tail(scale));
         for (ks, old) in self.keys.iter_mut().zip(kept) {
             ks.held = old.held;
             ks.caught = old.caught;
@@ -937,10 +972,13 @@ impl PhysicalEngine {
             w,
             gsum,
             h: *h,
-            left,
-            right,
+            left: &mut *left,
+            right: &mut *right,
             board_live,
         });
+        if let Some(board) = self.board_convolutions.at(self.coeff.rate_factor) {
+            self.board_live = board.process(&self.f_board[..n], left, right);
+        }
         if let Some(pool) = pool {
             for &k in &self.active[..active_n] {
                 self.tasks.with_key(k, |key| {
@@ -1051,6 +1089,9 @@ impl PhysicalEngine {
                 self.phantom_dc[k] = 0.0;
                 self.phantom_live[k] = false;
             }
+        }
+        if self.board_response.is_some() {
+            return;
         }
         let mut board_bound = 0.0f64;
         for j in 0..self.coeff.board.nc {

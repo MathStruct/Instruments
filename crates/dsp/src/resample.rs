@@ -189,9 +189,168 @@ impl QuarterRateUpsampler {
     }
 }
 
+/// Resamples a causal, discrete impulse response off the audio thread. The instantaneous tap
+/// stays at time zero with its original gain. The remaining taps use a Kaiser-windowed sinc
+/// at the lower Nyquist limit, with unit tap sum even at the ends of the response.
+pub fn resample_impulse<const C: usize>(
+    taps: &[[f64; C]],
+    from_rate: f64,
+    to_rate: f64,
+) -> Vec<[f64; C]> {
+    if from_rate == to_rate || taps.len() <= 1 {
+        return taps.to_vec();
+    }
+
+    let ratio = to_rate / from_rate;
+    let cutoff = ratio.max(1.0).recip();
+    let radius = (OUTPUT_TAPS / 2) as f64 / cutoff;
+    let count = (taps.len() as f64 * ratio).ceil() as usize;
+    let mut out = vec![[0.0; C]; count];
+
+    // Common rate ratios repeat exactly after a small number of input taps. For other ratios
+    // use fractional-delay rows with interpolation between neighboring phases.
+    // A wider output stencil needs fewer phases for the same fractional-delay resolution.
+    let phase_count = (512.0 * cutoff).ceil() as usize;
+    let cycle = (1..=phase_count).find_map(|period| {
+        let advance = (ratio * period as f64).round() as usize;
+        (advance as f64 / period as f64 == ratio).then_some((period, advance))
+    });
+    let half_width = (radius.ceil() as usize).min(count);
+    let norm = bessel_i0(BETA);
+    let phases: Vec<Vec<f64>> = (0..cycle.map_or(phase_count + 1, |(period, _)| period))
+        .map(|p| {
+            let frac = match cycle {
+                Some((period, advance)) => (p * advance % period) as f64 / period as f64,
+                None => p as f64 / phase_count as f64,
+            };
+            let mut weights = Vec::with_capacity(2 * half_width + 1);
+            for j in 0..=2 * half_width {
+                let d = j as f64 - half_width as f64 - frac;
+                let r = d / radius;
+                let weight = if r.abs() > 1.0 {
+                    0.0
+                } else {
+                    let phase = PI * cutoff * d;
+                    let sinc = if d == 0.0 { 1.0 } else { phase.sin() / phase };
+                    sinc * bessel_i0(BETA * (1.0 - r * r).sqrt()) / norm
+                };
+                weights.push(weight);
+            }
+            let sum: f64 = weights.iter().sum();
+            weights.iter_mut().for_each(|weight| *weight /= sum);
+            weights
+        })
+        .collect();
+
+    for (i, tap) in taps.iter().enumerate().skip(1) {
+        let (centre, first_phase, second_phase, mix) = match cycle {
+            Some((period, advance)) => {
+                let p = i % period;
+                let centre = (i / period) * advance + p * advance / period;
+                (centre, p, p, 0.0)
+            }
+            None => {
+                let x = i as f64 * ratio;
+                let phase = x.fract() * phase_count as f64;
+                let p = (phase as usize).min(phase_count - 1);
+                (x as usize, p, p + 1, phase - p as f64)
+            }
+        };
+        let start = centre.saturating_sub(half_width);
+        let end = (centre + half_width + 1).min(count);
+        let skip = half_width.saturating_sub(centre);
+        let weights = &phases[first_phase][skip..skip + end - start];
+        let next = &phases[second_phase][skip..skip + end - start];
+        let weight = |(a, b): (&f64, &f64)| a + mix * (b - a);
+        // Keep unit DC gain when the finite causal response clips the interpolation window.
+        let gain: f64 = if weights.len() == phases[first_phase].len() {
+            1.0
+        } else {
+            weights.iter().zip(next).map(weight).sum()
+        };
+        let tap = tap.map(|v| v / gain);
+        for (frame, w) in out[start..end]
+            .iter_mut()
+            .zip(weights.iter().zip(next).map(weight))
+        {
+            for (dst, src) in frame.iter_mut().zip(tap) {
+                *dst += src * w;
+            }
+        }
+    }
+    for (dst, src) in out[0].iter_mut().zip(taps[0]) {
+        *dst += src;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn impulse_resampling_preserves_tap_sum() {
+        let taps = [[0.5, -0.5], [0.25, 0.125], [0.125, -0.25]];
+        for rate in [44_100.0, 44_100.125, 96_000.0] {
+            let out = resample_impulse(&taps, 48_000.0, rate);
+            let restored = resample_impulse(&out, rate, 48_000.0);
+            for channel in 0..2 {
+                let want: f64 = taps.iter().map(|t| t[channel]).sum();
+                for ir in [&out, &restored] {
+                    let got: f64 = ir.iter().map(|t| t[channel]).sum();
+                    assert!((got - want).abs() < 1e-12, "{rate} Hz: {got} vs {want}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn impulse_response_magnitude_survives_round_trips() {
+        let response = |ir: &[[f64; 1]], rate: f64, hz: f64| {
+            let (re, im) = ir.iter().enumerate().fold((0.0, 0.0), |(re, im), (i, t)| {
+                let (sin, cos) = (2.0 * PI * hz * i as f64 / rate).sin_cos();
+                (re + t[0] * cos, im + t[0] * sin)
+            });
+            re.hypot(im)
+        };
+        // A delayed Hann-windowed tone keeps the passband check clear of the FIR boundaries.
+        let taps: Vec<_> = (0..544)
+            .map(|i| {
+                let t = f64::from(i - 16) / 512.0;
+                let hann = if (0.0..=1.0).contains(&t) {
+                    0.5 - 0.5 * (2.0 * PI * t).cos()
+                } else {
+                    0.0
+                };
+                [hann * (2.0 * PI * 6_000.0 * f64::from(i) / 48_000.0).cos()]
+            })
+            .collect();
+        for rate in [44_100.0, 44_100.125, 96_000.0] {
+            let out = resample_impulse(&taps, 48_000.0, rate);
+            let restored = resample_impulse(&out, rate, 48_000.0);
+            for hz in [5_950.0, 6_000.0, 6_050.0] {
+                let want = response(&taps, 48_000.0, hz);
+                for (ir, fs) in [(&out, rate), (&restored, 48_000.0)] {
+                    let got = response(ir, fs, hz);
+                    assert!(
+                        (got / want - 1.0).abs() < 2e-4,
+                        "{rate} Hz at {hz} Hz: {got} vs {want}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn direct_tap_has_no_added_latency() {
+        let mut taps = [[0.0; 2]; 64];
+        taps[0] = [1.0, -0.25];
+        for rate in [44_100.0, 44_100.125, 96_000.0] {
+            let out = resample_impulse(&taps, 48_000.0, rate);
+            assert_eq!(out[0], taps[0]);
+            assert!(out[1..].iter().all(|t| *t == [0.0; 2]));
+        }
+    }
 
     /// Magnitude of `x` at `hz` (Hann window, Goertzel), normalised so a unit sine reads 1.
     fn magnitude(x: &[f64], rate: f64, hz: f64) -> f64 {

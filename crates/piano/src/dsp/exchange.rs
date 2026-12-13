@@ -631,7 +631,7 @@ impl<T: Send + Sync + 'static> Worker<T> {
         mut applied_edits: NoteEdits,
         mut applied_string_edits: StringEdits,
         watch_strings: bool,
-        build: impl Fn(&BuildRequest<'_>) -> Arc<T> + Send + 'static,
+        mut build: impl FnMut(&BuildRequest<'_>) -> Arc<T> + Send + 'static,
     ) -> io::Result<(Self, AudioExchange<T>)> {
         let (exchange, mut incoming, mut retired) = AudioExchange::new();
         let (shutdown, quit) = mpsc::channel::<Shutdown<T>>();

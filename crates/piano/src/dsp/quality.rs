@@ -68,6 +68,8 @@ impl SympatheticRate {
 }
 
 impl EngineRateCap {
+    pub(super) const MAX_FACTOR: usize = 4;
+
     pub fn max_hz(self) -> Option<f64> {
         match self {
             Self::Off => None,
@@ -77,7 +79,9 @@ impl EngineRateCap {
     }
     pub fn factor_for(self, host: f64) -> usize {
         match self.max_hz() {
-            Some(cap) if host > cap * 1.01 => (host / cap).ceil().clamp(1., 4.) as usize,
+            Some(cap) if host > cap * 1.01 => {
+                (host / cap).ceil().clamp(1., Self::MAX_FACTOR as f64) as usize
+            }
             _ => 1,
         }
     }

@@ -7,6 +7,7 @@ use super::{ModelError, attack::AttackModel};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Board {
     #[default]
+    Fitted,
     Modal,
     FeedForward,
     Convolution,
@@ -32,7 +33,7 @@ pub struct EngineVariant {
 impl Default for EngineVariant {
     fn default() -> Self {
         Self {
-            board: Board::Modal,
+            board: Board::Fitted,
             attack: AttackChoice::Fitted,
             phantom: true,
         }
@@ -49,8 +50,10 @@ impl FromStr for EngineVariant {
         }
         for name in text.split('+') {
             match name {
-                "board-ff" if variant.board == Board::Modal => variant.board = Board::FeedForward,
-                "board-conv" if variant.board == Board::Modal => variant.board = Board::Convolution,
+                "board-ff" if variant.board == Board::Fitted => variant.board = Board::FeedForward,
+                "board-conv" if variant.board == Board::Fitted => {
+                    variant.board = Board::Convolution
+                }
                 "no-attack" if variant.attack == AttackChoice::Fitted => {
                     variant.attack = AttackChoice::Off
                 }
@@ -73,7 +76,7 @@ impl FromStr for EngineVariant {
 impl fmt::Display for EngineVariant {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let board = match self.board {
-            Board::Modal => None,
+            Board::Fitted | Board::Modal => None,
             Board::FeedForward => Some("board-ff"),
             Board::Convolution => Some("board-conv"),
         };
@@ -99,6 +102,7 @@ pub enum VariantError {
     ConflictingName(String),
     MeasuredModal,
     MissingBoardResponse,
+    AttackBoardMismatch,
     UnresolvedAttack,
     InvalidAttackTable,
     MissingAttackGrid,
@@ -115,6 +119,9 @@ impl fmt::Display for VariantError {
                 write!(f, "repeated or conflicting variant name {name:?}")
             }
             Self::MeasuredModal => f.write_str("measured-modal supports only the fitted variant"),
+            Self::AttackBoardMismatch => {
+                f.write_str("model attack was fitted for a different board")
+            }
             Self::MissingBoardResponse => f.write_str("model has no board response"),
             Self::UnresolvedAttack => f.write_str("resolve attack-t063 to an attack table first"),
             Self::InvalidAttackTable => f.write_str("invalid attack table grid or power data"),

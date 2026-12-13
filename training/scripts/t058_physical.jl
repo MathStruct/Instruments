@@ -4,6 +4,7 @@ module T058
 using InstrumentsTraining: read_model
 using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model
 using InstrumentsTraining.Piano.PhysicalPiano
+using InstrumentsTraining.Piano.BoardResponse: force_model, apply_board
 import InstrumentsTraining.Piano.PhysicalPiano as PP
 import InstrumentsTraining.Piano.ReferencePiano as RP
 import InstrumentsTraining.Piano.Soundboard as SB
@@ -480,13 +481,15 @@ function knock_analysis(bands)
     end
     (;Q,W,noise,bands)
 end
-function add_knock(x,y,freq,K,c)
-    residual = x.-y
-    masked(z) = SB.masked_band_envelopes(z,FS,1,51,K.bands,freq;hop=480,win=2048,halfwidth=2FS/2048)
-    # Limit the waveform residual to missing power. Dephased string partials
-    # should never manufacture a second copy of the physical note as noise.
-    missing = min.(masked(residual),max.(masked(x).-masked(y),0.0))
-    power = Attack.fit_band_power([(missing,K.Q,K.W)];iters=60)
+function knock_power(x,y,freq,K)
+    residual = x .- y
+    masked(z) = SB.masked_band_envelopes(z, FS, 1, 51, K.bands, freq; hop=480, win=2048, halfwidth=2FS/2048)
+    # Limit the waveform residual to missing power so dephased partials do not become noise.
+    missing = min.(masked(residual), max.(masked(x) .- masked(y), 0.0))
+    Attack.fit_band_power([(missing,K.Q,K.W)]; iters=60)
+end
+
+function add_fitted_knock(y,power,K,c)
     z = copy(y)
     for b in axes(power,1), i in 1:min(length(z),size(K.noise,1))
         j,r = divrem(i-1,480)
@@ -495,6 +498,8 @@ function add_knock(x,y,freq,K,c)
     end
     z
 end
+
+add_knock(x,y,freq,K,c) = add_fitted_knock(y,knock_power(x,y,freq,K),K,c)
 
 function features(y,freq,bands)
     n = min(length(y),2FS)
@@ -790,8 +795,8 @@ function interp_release_db(N::RP.NoisesTable, key, vel, hold_s)
     return base .+ dyn_db
 end
 
-function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sample, ev_kind, ev_key, ev_vel, nsamples, fs)
-    st = PhysicalState(model, fs)
+function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sample, ev_kind, ev_key, ev_vel, nsamples, fs; board_ir = nothing)
+    st = PhysicalState(board_ir === nothing ? model : force_model(model), fs)
     A = RP.AttackTable(Int.(t["attack.keys"]), Float64.(t["attack.band_hz"]),
         Float64(manifest["attack"]["step_s"]), Float64.(t["attack.power_db"]))
     nspec = manifest["noises"]
@@ -808,6 +813,7 @@ function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sampl
     aslope = Float64(manifest["attack"]["below_first_db_per_velocity"])
 
     y = zeros(Float64, nsamples, 2)
+    force = zeros(board_ir === nothing ? 0 : nsamples)
     held = falses(88)
     strike_vel = zeros(Float64, 88)
     hold_samples = zeros(Int, 88)
@@ -878,8 +884,12 @@ function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sampl
             j += 1
         end
         l, r = step_sample!(st)
-        y[n + 1, 1] = l
-        y[n + 1, 2] = r
+        if board_ir === nothing
+            y[n + 1, 1] = l
+            y[n + 1, 2] = r
+        else
+            force[n + 1] = l
+        end
         RP.attack_span!(y, att, n + 1, n + 1)
         for i in 1:88
             held[i] && (hold_samples[i] += 1)
@@ -888,23 +898,22 @@ function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sampl
         since_down += 1
         since_up += 1
     end
+    if board_ir !== nothing
+        nfft = nextpow(2, nsamples + size(board_ir, 1) - 1)
+        f_ir = rfft(vcat(board_ir, zeros(nfft - size(board_ir, 1), 2)), 1)
+        y .+= apply_board(force, f_ir, nfft)
+    end
     Float32.(y)
 end
 
-function export_model(; dir=sample_directory(), model=load_physical(;with_phantom=true),
-        key_rows=rows("t058_keys.csv"), attack_keys=MEASURED, version="2026-12-09",
-        extra_tasks=String[],
-        out_dir=joinpath(ROOT,"models/piano/salamander-c5-physical",version))
-    issorted(attack_keys) && allunique(attack_keys) && !isempty(attack_keys) &&
-        issubset(attack_keys,MEASURED) || throw(ArgumentError("invalid attack fit grid"))
-    noises_dir = joinpath(RESULTS, "t057_noises")
-    noises_raw = read_model(noises_dir)
-    bands = Float64.(noises_raw.tensors["noise.band_hz"])
+function fit_residual_knock(model, dir, attack_keys, bands;
+        render_note=render_physical, score=false)
     K_an = knock_analysis(bands)
-
+    scores = fill(NaN, length(attack_keys), length(LAYERS), 2, 2, 2)
     println("Fitting D5 residual knock across $(length(attack_keys)) keys × $(length(LAYERS)) layers...")
     power_db = fill(-200.0f0, length(VELOCITIES), length(MEASURED), 2, length(bands), 51)
-    Threads.@threads for key in attack_keys
+    Threads.@threads for key_index in eachindex(attack_keys)
+        key = attack_keys[key_index]
         ki = searchsortedfirst(MEASURED,key)
         freq = model.keys[key - 20].freq_hz[1, 1, :]
         for v in eachindex(VELOCITIES)
@@ -912,18 +921,23 @@ function export_model(; dir=sample_directory(), model=load_physical(;with_phanto
             fs == FS || error("expected 48 kHz Salamander recordings")
             start = minimum(find_onset(view(x, :, c), fs) for c in 1:2)
             n = min(round(Int, 0.6 * fs), size(x, 1) - start + 1)
-            y = render_physical(model, [PhysicalEvent(1, PHYS_ON, key, VELOCITIES[v])], n, fs)
+            y = render_note(model, [PhysicalEvent(1, PHYS_ON, key, VELOCITIES[v])], n, fs)
             for c in 1:2
                 xc = x[start:start+n-1, c]
                 yc = y[:, c]
-                residual = xc .- yc
-                masked(z) = SB.masked_band_envelopes(z, FS, 1, 51, K_an.bands, freq; hop = 480, win = 2048, halfwidth = 2FS / 2048)
-                missing = min.(masked(residual), max.(masked(xc) .- masked(yc), 0.0))
-                pw = Attack.fit_band_power([(missing, K_an.Q, K_an.W)]; iters = 60)
+                pw = knock_power(xc, yc, freq, K_an)
                 for b in axes(pw, 1), t_idx in 1:50
                     power_db[v, ki, c, b, t_idx] = Float32(clamp(10 * log10(max(pw[b, t_idx], 1e-20)), -200.0, 60.0))
                 end
                 power_db[v, ki, c, :, 51] .= -200.0f0
+                if score
+                    fitted = add_fitted_knock(yc, exp10.(Float64.(power_db[v, ki, c, :, :]) ./ 10), K_an, c)
+                    envelope(z) = SB.band_envelopes(z, FS, 1, 15, bands; hop=960, win=4096)
+                    truth = envelope(xc)
+                    for (i, z) in enumerate((yc, fitted)), (w, weighted) in enumerate((true, false))
+                        scores[key_index, v, c, i, w] = SB.envelope_error(truth, envelope(z); weighted)
+                    end
+                end
             end
         end
     end
@@ -936,6 +950,21 @@ function export_model(; dir=sample_directory(), model=load_physical(;with_phanto
         i,l,r = searchsortedfirst.(Ref(MEASURED),(key,lo,hi))
         @views power_db[:,i,:,:,:] .= (1-w).*power_db[:,l,:,:,:] .+ w.*power_db[:,r,:,:,:]
     end
+
+    (; power_db, scores)
+end
+
+function export_model(; dir=sample_directory(), model=load_physical(;with_phantom=true),
+        key_rows=rows("t058_keys.csv"), attack_keys=MEASURED, version="2026-12-09",
+        extra_tasks=String[],
+        out_dir=joinpath(ROOT,"models/piano/salamander-c5-physical",version))
+    issorted(attack_keys) && allunique(attack_keys) && !isempty(attack_keys) &&
+        issubset(attack_keys,MEASURED) || throw(ArgumentError("invalid attack fit grid"))
+    noises_dir = joinpath(RESULTS, "t057_noises")
+    noises_raw = read_model(noises_dir)
+    bands = Float64.(noises_raw.tensors["noise.band_hz"])
+
+    (; power_db) = fit_residual_knock(model, dir, attack_keys, bands)
 
     S, Q, P = 3, 2, maximum(k.n_partials for k in model.keys)
     M, Mc, C = length(model.soundboard.freq_hz), model.soundboard.n_coupled, 2

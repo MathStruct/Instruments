@@ -13,6 +13,8 @@ pub enum ModelError {
     TooManyChannels(usize),
     /// Expected a `measured-modal` model where a `physical` model was supplied (or vice versa).
     WrongModelKind(&'static str),
+    /// A convolution attack requires a board response to play as fitted.
+    MissingBoardResponse,
 }
 
 impl core::fmt::Display for ModelError {
@@ -24,6 +26,7 @@ impl core::fmt::Display for ModelError {
                     "the piano engine plays 1 or 2 channels, the model has {c}"
                 )
             }
+            Self::MissingBoardResponse => f.write_str("model has no board response"),
             Self::WrongModelKind(expected) => {
                 write!(f, "expected a {expected} piano model")
             }
