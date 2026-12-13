@@ -200,7 +200,7 @@ pub(super) fn ff_board_block_simd<S: Simd>(
     ff: &FfBank,
     u: &mut [f32],
     p: &mut [f32],
-    f_board: &[f32],
+    forces: [&[f32]; 2],
     left: &mut [f32],
     right: &mut [f32],
 ) {
@@ -224,15 +224,17 @@ pub(super) fn ff_board_block_simd<S: Simd>(
         S::as_simd_f32s(&ff.re2).0,
         S::as_simd_f32s(&ff.im2).0,
     ];
-    let len = u.len();
+    let transverse_end = S::as_simd_f32s(&ff.a[..ff.transverse_len]).0.len();
     let mut i = 0;
-    while i + K <= len {
-        ff_group::<S, K>(s, a, u, p, i, f_board, acc_l, acc_r);
-        i += K;
-    }
-    while i < len {
-        ff_group::<S, 1>(s, a, u, p, i, f_board, acc_l, acc_r);
-        i += 1;
+    for (end, force) in [transverse_end, u.len()].into_iter().zip(forces) {
+        while i + K <= end {
+            ff_group::<S, K>(s, a, u, p, i, force, acc_l, acc_r);
+            i += K;
+        }
+        while i < end {
+            ff_group::<S, 1>(s, a, u, p, i, force, acc_l, acc_r);
+            i += 1;
+        }
     }
     for (o, &acc) in left.iter_mut().zip(acc_l.iter()) {
         *o += s.reduce_sum_f32s(acc);
@@ -428,7 +430,7 @@ mod tests {
             type Output = ();
             #[inline(always)]
             fn with_simd<S: Simd>(self, s: S) {
-                ff_board_block_simd(s, self.0, self.1, self.2, self.3, self.4, self.5);
+                ff_board_block_simd(s, self.0, self.1, self.2, [&[], self.3], self.4, self.5);
             }
         }
         arch.dispatch(Run(ff, u, p, f_board, left, right));
@@ -582,6 +584,7 @@ mod tests {
         let len = 5 * 16; // whole group of K=4 AVX-512 vectors plus a remainder vector (PAD = 16)
         let mut ff = FfBank {
             len,
+            transverse_len: 0,
             a: Vec::new(),
             b: Vec::new(),
             theta: Vec::new(),

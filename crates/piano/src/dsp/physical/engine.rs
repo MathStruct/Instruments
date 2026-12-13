@@ -24,6 +24,7 @@ use super::super::exchange::{AudioExchange, Worker};
 use super::super::parallel::{DEFAULT_MIN_WORK_PER_TASK, Executor, RealTimePool, chunk_min_work};
 use super::super::resonator::MAX_BLOCK;
 use super::super::tuning::KeyTargets;
+use super::super::variant::Board;
 use super::coeffs::{MAX_PHANTOM_MODES, PhysicalCoeffSet, coeff_trapezoid_f32};
 use super::hammer;
 use super::kernel::{self, ActiveRun, RunDecay};
@@ -78,6 +79,7 @@ struct PhysicalKeyState {
 /// The physical piano engine, the core [`PianoEngine`](super::engine::PianoEngine) dispatches to.
 #[derive(Debug)]
 pub struct PhysicalEngine {
+    board: Board,
     tasks: StringTasks,
     pub(crate) model: Arc<PhysicalModelData>,
     pub(crate) coeff: Arc<PhysicalCoeffSet>,
@@ -126,7 +128,9 @@ pub struct PhysicalEngine {
     phantom_dc: Box<[f64; KEYS]>,
     /// Whether a key's phantom resonators can still radiate (T-060).
     phantom_live: [bool; KEYS],
-    /// The bridge force of the chunk's samples.
+    /// The chunk's transverse bridge force, used by formerly coupled feed-forward modes.
+    f_transverse: [f32; MAX_BLOCK],
+    /// The chunk's radiated force, including phantoms.
     f_board: [f32; MAX_BLOCK],
     /// The chunk's active keys, merged runs and keys in hammer contact.
     active: [usize; KEYS],
@@ -149,6 +153,7 @@ pub struct PhysicalEngine {
 impl Clone for PhysicalEngine {
     fn clone(&self) -> Self {
         Self {
+            board: self.board,
             tasks: StringTasks::new(&self.model),
             model: Arc::clone(&self.model),
             coeff: Arc::new((*self.coeff).clone()),
@@ -181,6 +186,7 @@ impl Clone for PhysicalEngine {
             phantom_p: self.phantom_p.clone(),
             phantom_dc: self.phantom_dc.clone(),
             phantom_live: self.phantom_live,
+            f_transverse: self.f_transverse,
             f_board: self.f_board,
             active: self.active,
             force_runs: self.force_runs,
@@ -198,8 +204,9 @@ impl Clone for PhysicalEngine {
 
 impl PhysicalEngine {
     /// An engine for a model in the engine's layout, unprepared until [`Self::prepare`].
-    pub(crate) fn new(model: Arc<PhysicalModelData>) -> Self {
+    pub(crate) fn new(model: Arc<PhysicalModelData>, board: Board) -> Self {
         Self {
+            board,
             tasks: StringTasks::new(&model),
             model,
             coeff: Arc::default(),
@@ -232,6 +239,7 @@ impl PhysicalEngine {
             phantom_p: Box::new([[0.0; MAX_PHANTOM_MODES]; KEYS]),
             phantom_dc: Box::new([0.0; KEYS]),
             phantom_live: [false; KEYS],
+            f_transverse: [0.0; MAX_BLOCK],
             f_board: [0.0; MAX_BLOCK],
             active: [0; KEYS],
             force_runs: [ActiveRun::default(); KEYS],
@@ -256,8 +264,9 @@ impl PhysicalEngine {
         edits: Option<&NoteEdits>,
         string_edits: Option<&StringEdits>,
     ) {
-        self.coeff = Arc::new(PhysicalCoeffSet::build(
+        self.coeff = Arc::new(PhysicalCoeffSet::build_for_board(
             &self.model,
+            self.board,
             rate,
             settings,
             targets,
@@ -285,16 +294,23 @@ impl PhysicalEngine {
         self.b_blend = zeros32(total);
         self.c_blend = zeros32(total);
         self.c_gamma_blend = zeros32(total);
-        let nc = self.model.soundboard.n_coupled;
+        let nc = if self.board == Board::Modal {
+            self.model.soundboard.n_coupled
+        } else {
+            0
+        };
         self.coupled_u = zeros64(nc);
         self.coupled_p = zeros64(nc);
-        let ff = self
-            .model
-            .soundboard
-            .modes
-            .len()
-            .div_ceil(super::super::resonator::PAD)
-            * super::super::resonator::PAD;
+        // Reserve room for coefficient swaps at any cutoff, including each group's padding.
+        let pad = super::super::resonator::PAD;
+        let board = &self.model.soundboard;
+        let low = board.n_coupled.min(board.modes.len());
+        let ff = (board.modes.len() - low).next_multiple_of(pad)
+            + if self.board == Board::FeedForward {
+                low.next_multiple_of(pad)
+            } else {
+                0
+            };
         self.ff_u = zeros32(ff);
         self.ff_p = zeros32(ff);
         self.noise_bank = Arc::get_mut(&mut self.coeff)
@@ -874,6 +890,7 @@ impl PhysicalEngine {
             phantom_p,
             phantom_dc,
             phantom_live,
+            f_transverse,
             f_board,
             active,
             force_runs,
@@ -911,6 +928,7 @@ impl PhysicalEngine {
             phantom_p,
             phantom_dc,
             phantom_live,
+            f_transverse: &mut f_transverse[..n],
             f_board: &mut f_board[..n],
             active: &active[..active_n],
             force_runs: &force_runs[..force_runs_n],
@@ -1127,6 +1145,7 @@ struct StepChunk<'a> {
     phantom_p: &'a mut [[f64; MAX_PHANTOM_MODES]; KEYS],
     phantom_dc: &'a mut [f64; KEYS],
     phantom_live: &'a mut [bool; KEYS],
+    f_transverse: &'a mut [f32],
     f_board: &'a mut [f32],
     active: &'a [usize],
     force_runs: &'a [ActiveRun],
@@ -1154,13 +1173,7 @@ impl pulp::WithSimd for StepChunk<'_> {
         let mut next_force = self.first_force;
         let tasks = self.workers.map(|(tasks, _)| tasks);
         for t in 0..n {
-            // Coupled board modes' free velocity on the bridge.
-            let mut vfree = 0.0f64;
-            for j in 0..board.nc {
-                vfree += board.feedback[j]
-                    * (self.coupled_p[j]
-                        + (board.a[j] * self.coupled_p[j] + board.b[j] * self.coupled_u[j]));
-            }
+            let vfree = board.free_velocity(self.coupled_u, self.coupled_p);
             // Active string runs' free force into a single SIMD accumulator.
             // Not a closure: it would be compiled without the dispatched SIMD target.
             let ffree = if let Some(f) = next_force.take() {
@@ -1382,7 +1395,10 @@ impl pulp::WithSimd for StepChunk<'_> {
             }
             let f_rad = big_f + f_long;
             self.f_board[t] = f_rad as f32;
-            if f_rad != 0.0 {
+            if board.ff.transverse_len != 0 {
+                self.f_transverse[t] = big_f as f32;
+            }
+            if f_rad != 0.0 || (board.ff.transverse_len != 0 && big_f != 0.0) {
                 *self.board_live = true;
             }
             // Coupled board modes (transverse force only, exact passivity) and direct radiation.
@@ -1409,7 +1425,7 @@ impl pulp::WithSimd for StepChunk<'_> {
             &board.ff,
             &mut self.ff_u[..board.ff.len],
             &mut self.ff_p[..board.ff.len],
-            self.f_board,
+            [self.f_transverse, self.f_board],
             self.left,
             self.right,
         );
@@ -1423,13 +1439,99 @@ mod tests {
     use super::*;
 
     fn physical_engine() -> PhysicalEngine {
+        physical_engine_with_board(Board::Modal)
+    }
+
+    fn physical_engine_with_board(board: Board) -> PhysicalEngine {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../models/piano/salamander-c5-physical/2026-12-10");
         let file = crate::model_file::PianoModelV8::load(&dir).unwrap();
         let data = Arc::new(PhysicalModelData::new(&file).unwrap());
-        let mut e = PhysicalEngine::new(data);
+        let mut e = PhysicalEngine::new(data, board);
         e.prepare(48_000.0, &Settings::default(), None, None, None);
         e
+    }
+
+    #[test]
+    fn feed_forward_board_has_resistive_admittance_and_no_bridge_feedback() {
+        let mut e = physical_engine_with_board(Board::FeedForward);
+        let modal = physical_engine();
+        let board = &e.coeff.board;
+        assert_eq!(modal.coeff.board.nc, 11);
+        assert_eq!(board.nc, 0);
+        assert!(board.feedback.is_empty());
+        assert_eq!(board.y.to_bits(), e.model.soundboard.y0.to_bits());
+        assert_eq!(board.direct_gain, modal.coeff.board.direct_gain);
+        assert_eq!(board.ff.drive.iter().filter(|&&c| c != 0.0).count(), 334);
+        assert_eq!(
+            &board.ff.drive[board.ff.transverse_len..],
+            &modal.coeff.board.ff.drive
+        );
+
+        let k = 27; // C3
+        e.note_on(k, 90.0, 0.0);
+        let (mut l, mut r) = ([0.0; 64], [0.0; 64]);
+        e.render_chunk(
+            &mut l,
+            &mut r,
+            0.0,
+            &PedalSettings::default(),
+            false,
+            1.0,
+            &mut Executor::Inline,
+            384,
+        );
+        assert!(
+            e.f_board.iter().any(|&f| f != 0.0),
+            "string drives the board"
+        );
+        assert!(e.ff_p.iter().any(|&p| p != 0.0), "feed-forward modes ring");
+        assert_eq!(e.coeff.board.free_velocity(&e.coupled_u, &e.coupled_p), 0.0);
+    }
+
+    #[test]
+    fn feed_forward_phantoms_skip_the_formerly_coupled_modes() {
+        let render = |phantom_amount| {
+            let mut e = physical_engine_with_board(Board::FeedForward);
+            e.note_on(0, 115.0, 0.0); // A0
+            let (mut l, mut r) = ([0.0; 64], [0.0; 64]);
+            for _ in 0..32 {
+                e.render_chunk(
+                    &mut l,
+                    &mut r,
+                    0.0,
+                    &PedalSettings::default(),
+                    false,
+                    phantom_amount,
+                    &mut Executor::Inline,
+                    384,
+                );
+            }
+            e
+        };
+        let off = render(0.0);
+        let on = render(1.0);
+        let low = off.model.soundboard.n_coupled;
+        assert_ne!(
+            on.f_board, off.f_board,
+            "phantoms contribute to radiated force"
+        );
+        let high = off.coeff.board.ff.transverse_len;
+        assert_ne!(
+            on.ff_p[high..],
+            off.ff_p[high..],
+            "higher board modes receive phantoms"
+        );
+        assert_eq!(
+            on.ff_p[..low],
+            off.ff_p[..low],
+            "low modes receive transverse force only"
+        );
+        assert_eq!(
+            on.ff_u[..low],
+            off.ff_u[..low],
+            "low modes receive transverse force only"
+        );
     }
 
     /// Review regression (Opus #2): a same-sample NoteOn + NoteOff when `last_w` is already 1.0

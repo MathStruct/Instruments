@@ -126,11 +126,69 @@ pub struct AttackModel {
     pub channels: usize,
     /// Layers (V).
     pub layers: usize,
+    /// MIDI velocity knots, one per layer, strictly increasing.
+    pub velocity_knots: Vec<f64>,
     /// Power in dB, `[V, K', C, B, T]` row-major.
     pub power_db: Vec<f32>,
 }
 
 impl AttackModel {
+    pub(crate) fn from_model(model: &crate::model_file::PianoModelV8) -> Option<Self> {
+        let attack = model.attack()?;
+        let shape = attack.power_db().shape();
+        let velocities = match attack.velocities() {
+            Some(velocities) => velocities,
+            None => model.measured()?.velocity_layers(),
+        };
+        Some(Self {
+            keys: attack.keys().data().to_vec(),
+            bands: attack
+                .band_hz()
+                .data()
+                .iter()
+                .map(|&f| f64::from(f))
+                .collect(),
+            step_s: model
+                .manifest()
+                .attack
+                .as_ref()
+                .map_or(0.01, |spec| spec.step_s),
+            points: shape[4],
+            channels: shape[2],
+            layers: shape[0],
+            velocity_knots: velocities.data().iter().map(|&v| f64::from(v)).collect(),
+            power_db: attack.power_db().data().to_vec(),
+        })
+    }
+
+    pub(crate) fn is_valid(&self) -> bool {
+        let dimensions = [
+            self.layers,
+            self.keys.len(),
+            self.channels,
+            self.bands.len(),
+            self.points,
+        ];
+        self.layers > 0
+            && self.velocity_knots.len() == self.layers
+            && self.velocity_knots.iter().all(|&v| v > 0.0 && v <= 127.0)
+            && self.velocity_knots.windows(2).all(|pair| pair[0] < pair[1])
+            && !self.keys.is_empty()
+            && self.keys.windows(2).all(|pair| pair[0] < pair[1])
+            && !self.bands.is_empty()
+            && self.bands.iter().all(|f| f.is_finite() && *f > 0.0)
+            && self.bands.windows(2).all(|pair| pair[0] < pair[1])
+            && self.points >= 2
+            && self.step_s.is_finite()
+            && self.step_s > 0.0
+            && dimensions.into_iter().try_fold(1usize, usize::checked_mul)
+                == Some(self.power_db.len())
+            && self
+                .power_db
+                .iter()
+                .all(|&db| db.is_finite() && db <= crate::model_file::MAX_ATTACK_DB)
+    }
+
     fn at(&self, v: usize, k: usize, i: usize) -> f64 {
         let per_key = self.channels * self.bands.len() * self.points;
         f64::from(self.power_db[(v * self.keys.len() + k) * per_key + i])
@@ -338,6 +396,8 @@ impl<const N: usize> Voices<N> {
 /// Voice buffers, filters and generator state are allocated during preparation.
 #[derive(Debug, Clone)]
 pub struct AttackBank {
+    // When the strike uses a different band grid, its filters and RNG are independent.
+    separate_attack: Option<Box<Self>>,
     attack: Voices<KEYS>,
     release: Voices<KEYS>,
     pedal_down: Voices<1>,
@@ -357,6 +417,12 @@ impl AttackBank {
         noises: Option<&NoisesModel>,
         fs: f64,
     ) -> Option<Self> {
+        let (attack, separate_attack) = match (attack, noises) {
+            (Some(a), Some(n)) if a.bands != n.bands || a.channels != n.channels => {
+                (None, Self::new(Some(a), None, fs).map(Box::new))
+            }
+            _ => (attack, None),
+        };
         let (bands, channels) = attack
             .map(|a| (&a.bands, a.channels))
             .or_else(|| noises.map(|n| (&n.bands, n.channels)))?;
@@ -364,6 +430,7 @@ impl AttackBank {
         let rows = channels * nbands;
         let noise_step = noises.map_or(1.0, |n| n.step_s * fs);
         let mut bank = Self {
+            separate_attack,
             attack: Voices::new(
                 rows,
                 attack.map_or(0, |a| a.points),
@@ -401,13 +468,21 @@ impl AttackBank {
 
     /// Key `k`'s attack buffer `[C, B, T]`, to fill before starting the attack.
     pub fn powers_mut(&mut self, k: usize) -> &mut [f64] {
-        self.attack.powers_mut(k)
+        if let Some(bank) = &mut self.separate_attack {
+            bank.powers_mut(k)
+        } else {
+            self.attack.powers_mut(k)
+        }
     }
 
     /// Starts key `k`'s attack, rising over a hammer contact of `len` samples.
     pub fn start(&mut self, k: usize, len: f64) {
-        self.attack.n[k] = 0;
-        self.len[k] = len;
+        if let Some(bank) = &mut self.separate_attack {
+            bank.start(k, len);
+        } else {
+            self.attack.n[k] = 0;
+            self.len[k] = len;
+        }
     }
 
     pub(crate) fn start_release(
@@ -435,6 +510,9 @@ impl AttackBank {
 
     /// Silences every voice and restores the initial filter and generator states.
     pub fn silence(&mut self) {
+        if let Some(bank) = &mut self.separate_attack {
+            bank.silence();
+        }
         self.attack.n.fill(-1);
         self.release.n.fill(-1);
         self.pedal_down.n.fill(-1);
@@ -447,11 +525,16 @@ impl AttackBank {
 
     #[cfg(test)]
     pub(crate) fn contact_len(&self, k: usize) -> f64 {
-        self.len[k]
+        self.separate_attack
+            .as_ref()
+            .map_or(self.len[k], |bank| bank.contact_len(k))
     }
 
     /// Chokes the key's attack and release.
     pub fn stop_key(&mut self, k: usize) {
+        if let Some(bank) = &mut self.separate_attack {
+            bank.stop_key(k);
+        }
         self.attack.n[k] = -1;
         self.release.n[k] = -1;
     }
@@ -463,6 +546,10 @@ impl AttackBank {
     /// Whether any voice can contribute at the current noise amounts.
     pub fn is_active(&self, release_amount: f64, pedal_amount: f64) -> bool {
         self.attack.is_active()
+            || self
+                .separate_attack
+                .as_ref()
+                .is_some_and(|bank| bank.is_active(0.0, 0.0))
             || (release_amount > 0.0 && self.release.is_active())
             || (pedal_amount > 0.0 && (self.pedal_down.is_active() || self.pedal_up.is_active()))
     }
@@ -475,6 +562,9 @@ impl AttackBank {
         release_amount: f64,
         pedal_amount: f64,
     ) {
+        if let Some(bank) = &mut self.separate_attack {
+            bank.process(left, right, 0.0, 0.0);
+        }
         let release_gain = release_amount * release_amount;
         let pedal_gain = pedal_amount * pedal_amount;
         self.attack.collect_live();
@@ -605,6 +695,7 @@ pub(super) mod tests {
             points: t,
             channels: c,
             layers: v,
+            velocity_knots: vec![30.0, 100.0],
             power_db,
         }
     }

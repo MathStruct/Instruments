@@ -3,7 +3,7 @@ title: "T-070 — Spike: build the turned-down piano model alternatives as selec
 ---
 # T-070 — Spike: build the turned-down piano model alternatives as selectable variants and compare them
 
-**Status:** in progress (D1–D6 decided by the maintainer 2026-12-13: the proposals; implementation design below) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
+**Status:** in progress (D1–D6 decided 2026-12-13; WP1 implemented; WP2 pending) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
 
 **Read for that:** [[t-058-physical-strings|T-058]] (*Decisions* D1–D5), [[t-067-rust-physical-engine|T-067]] (D2, D4: model dispatch inside `PianoEngine`), [[t-012-spike-soundboard-radiation-responses|T-012]] (*Why*: double counting; the recommendation), [[t-060-phantom-partials|T-060]] (D1), [[t-029-quality-levels-and-cost-settings|T-029]] (D3), [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[t061-validation|T-061 validation]], [[piano-14-computational-cost|Piano 14]], [[piano-model-file|Piano model file]], [[piano-notes|Piano notes]].
 
@@ -47,7 +47,7 @@ Every turned-down option in the piano tasks' *Decisions* tables that changes how
 | Part | Turned down (task, D) | Why | Kind | Status here |
 | --- | --- | --- | --- | --- |
 | Soundboard | feed-forward only, no reactive board (T-058 D1 b) | two-way low modes give C3's fast fundamental | E | **built: `board-ff`** |
-| Soundboard | convolution with a rendered stereo response (T-058 D1 c) | modal needs no IR resampling; T-017 was deferred | M | **built: `board-conv`** |
+| Soundboard | convolution with a rendered stereo response (T-058 D1 c) | modal needs no IR resampling; T-017 was deferred | M | selector reserved; board response in WP2 |
 | Soundboard | per-mic board IR on top of the measured gains (T-007 H2 b; T-015 D1 b) | counts the board twice (T-012) | — | |
 | Attack | no attack (T-058 D5 c) | the knock is non-string energy the board does not make | E | **built: `no-attack`** |
 | Attack | T-063's unrefitted attack (T-058 D5 b) | the refit avoids counting the board ring twice | E (table from the measured model) | **built: `attack-t063`** |
@@ -76,15 +76,15 @@ Every turned-down option in the piano tasks' *Decisions* tables that changes how
 
 **I1 — The variant type** (D2, D3). `crates/piano/src/dsp/variant.rs`: `EngineVariant { board: Board, attack: AttackChoice, phantom: bool }` with `Board::{Modal, FeedForward, Convolution}`, `AttackChoice::{Fitted, Off, Table(Arc<AttackModel>)}`; `EngineVariant::default()` is the model as fitted. Text form for tools: `fitted` or `+`-joined names `board-ff`, `board-conv`, `no-attack`, `attack-t063`, `no-phantom` (`FromStr`; unknown or conflicting names, e.g. `no-attack+attack-t063`, are an error). The engine gets it at construction, off the audio thread: `PianoEngine::with_variant(&model, &variant) -> Result<Self, VariantError>`; `PianoEngine::new` is `with_variant(.., default)` and stays bit-identical (golden vectors unchanged). No plugin parameter; the plugin keeps calling `new`.
 
-**I2 — Valid combinations, refused with a test** (D3). `VariantError` for: any non-default variant on `measured-modal` (engine variants are for `physical`); `board-conv` on a model without a board response; a model's attack used with a board other than the one it was fitted for (`[attack] fitted_for_board`, I5) unless the attack is `Off` or an explicit `Table` (`attack-t063` is a named ablation, so it is allowed); a `Table` whose channel count differs from the model's outputs.
+**I2 — Valid combinations, refused with a test** (D3). `VariantError` for: any non-default variant on `measured-modal` (engine variants are for `physical`); `board-conv` on a model without a board response; a model's attack used with a board other than the one it was fitted for (`[attack] fitted_for_board`, I5) unless the attack is `Off` or an explicit `Table` (`attack-t063` is a named ablation, so it is allowed); a `Table` whose channel count differs from the model's outputs, a `Table` on a physical model without `[attack]`, or a `Table` whose velocity knots do not match the physical attack grid. Shorter tables may match an exact prefix and hold their final row above its knot.
 
 **I3 — The ablations** (D4, first group), all in the physical core:
-- `board-ff`: every board mode in the feed-forward bank (`board_coeffs` in `physical/coeffs.rs` builds an empty coupled list; the 11 low modes get the feed-forward drive law of the other modes), the bridge admittance is `Y0` alone, no board term in `vfree`. The direct path stays.
+- `board-ff`: all retained modes run feed-forward, with bridge admittance `Y0` and no board term in `vfree`. The formerly coupled modes keep their modal force-to-mic gain and receive transverse bridge force alone. The higher modes and the direct path receive transverse bridge force plus phantoms.
 - `no-attack`: no strike knock (`note_on` skips the attack bank start); T-057's release and pedal noises stay.
 - `attack-t063`: the knock from the shipped measured model's `[attack]` (T-063's unrefitted table, which `instruments_piano::model::model()` embeds); the tools build the `AttackModel` and pass it as `Table`.
 - `no-phantom`: phantom amount fixed at 0 (as `set_phantom_amount(0)`).
 
-**I4 — The convolution soundboard** (D4, the real alternative). With `board-conv` the physical core runs no board modes (coupled or feed-forward), `y = Y0`, and the radiated force (`f_rad`, bridge force plus phantoms) is the mono input of an `instruments_convolution::Convolver<2>` whose kernel is the model's board response; it replaces both the board modes and the direct path. The kernel is stored at 48 kHz and resampled off the audio thread in `prepare` when the engine rate differs; latency stays zero (T-017). **Oracle:** a response rendered from the model's own feed-forward board (impulse into `f_rad` → direct path + all 334 modes as feed-forward, 48 kHz, long enough for −90 dB) played with `board-conv` must equal `board-ff` within the golden tolerance (1e-4 of peak) — this is the main correctness test of I4 and of the convolution path.
+**I4 — The convolution soundboard** (D4, the real alternative). With `board-conv` the physical core runs no board modes (coupled or feed-forward), `y = Y0`, and the radiated force (`f_rad`, bridge force plus phantoms) is the mono input of an `instruments_convolution::Convolver<2>` whose kernel is the model's board response; it replaces both the board modes and the direct path. The kernel is stored at 48 kHz and resampled off the audio thread in `prepare` when the engine rate differs; latency stays zero (T-017). **Oracle:** a response rendered from the model's own feed-forward board (unit transverse bridge-force impulse → direct path + all 334 modes as feed-forward, 48 kHz, long enough for −90 dB) played with `board-conv` must equal `board-ff` within the golden tolerance (1e-4 of peak) — this is the main correctness test of I4 and of the convolution path. Run this comparison with phantoms off. With phantoms on, a single kernel driven by `f_rad` also applies the low-mode response to the phantom force, while `board-ff` routes that force through the higher modes and direct path.
 
 **I5 — Format v9.** v8 plus, for `physical` models only, an optional `[board_response]` (`rate_hz`, `seconds`; tensor `board_response.ir` `[samples, 2]` f32) and `[attack] fitted_for_board = "modal" | "convolution"` (absent = `"modal"`). The loader accepts v8 and v9; a `[board_response]` on `measured-modal` is a load error. Julia writer and validator (`PianoModelFile.jl`) get the same fields with tests.
 
@@ -95,6 +95,28 @@ Every turned-down option in the piano tasks' *Decisions* tables that changes how
 **I8 — Scorecard** (D5), `docs/evaluation/t070-variants.md`, one row per variant on `salamander-c5-physical/2026-12-10` (`fitted` from T-061's run, `board-ff`, `no-attack`, `attack-t063`, `no-phantom`) and on the conv directory (`board-conv`): T-022 objective scores on the frozen keys and layers, the T-066 50-piece context table, attack error 0–0.3 s by register (the measure behind T-067 D5's 9.23 → 4.59 dB), desktop CPU from `pi_passage` (RTF and worst block, 1 and 4 threads), latency. The Pi column is filled when the Pi is reachable. Finalists (close on the numbers or winning a context) go into a blinded pack `data/t022/t070-<date>/`.
 
 **I9 — Work packages.** WP1 (Codex): I1–I3, I7 with tests. WP2 (Codex, after WP1): I4–I6. WP3: I8's runs (long renders; Codex or a sonnet subagent), then D6 by the maintainer's listening and this page. Reviews: GLM for each package; I5/I6 (format, fit) get a second reviewer.
+
+## WP1 implementation
+
+The Rust engine and render tools implement I1–I3 and I7. The physical selector accepts
+`fitted` or `+`-joined options such as `board-ff+no-phantom`. The fitted physical attack
+can be used with the modal and feed-forward boards in WP1. A convolution selection
+returns “model has no board response” until WP2 supplies one and adds the
+`fitted_for_board` compatibility check.
+
+At the default quality and 48 kHz, all 334 modes in the committed physical model go
+through the feed-forward bank in `board-ff`. The 11 formerly coupled modes use
+`c·μ·(1+θ²)` drive with the raw mic gains, or `c·(1+θ²)` when `μ = 0`. They
+keep the modal sample-rate cutoff and use the feed-forward bank's f32 stability
+correction. The higher modes retain the quality cutoff.
+
+The built-in T-063 table carries the same six velocity knots as the physical
+attack. The swap uses the physical model’s existing velocity interpolation and
+low-velocity slope.
+
+For T-022, `--variant` is part of the render stamp. For T-066, pass `--model DIR` and
+`--variant TEXT` to the script’s `render` command, which renders each MIDI file with
+`instruments-demos measure`.
 
 ## Done when
 

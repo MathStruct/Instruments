@@ -227,18 +227,6 @@ impl PhysicalModelData {
                 })
                 .collect(),
         };
-        let attack = m.attack().map(|a| {
-            let shape = a.power_db().shape();
-            AttackModel {
-                keys: a.keys().data().to_vec(),
-                bands: a.band_hz().data().iter().map(|&f| f64::from(f)).collect(),
-                step_s: man.attack.as_ref().map_or(0.01, |s| s.step_s),
-                points: shape[4],
-                channels: shape[2],
-                layers: shape[0],
-                power_db: a.power_db().data().to_vec(),
-            }
-        });
         let noises = m
             .noises()
             .zip(man.noises.as_ref())
@@ -279,6 +267,7 @@ impl PhysicalModelData {
                 })
                 .collect(),
         });
+        let attack = AttackModel::from_model(m);
         Ok(Self {
             keys,
             log10_b: m.curves().get("log10_B").map(|curve| {
@@ -290,12 +279,9 @@ impl PhysicalModelData {
                 gamma: pm.velocity.gamma,
             },
             soundboard,
-            attack_layers: m
-                .attack()
-                .and_then(|a| a.velocities())
-                .map_or_else(Vec::new, |v| {
-                    v.data().iter().map(|&x| f64::from(x)).collect()
-                }),
+            attack_layers: attack
+                .as_ref()
+                .map_or_else(Vec::new, |table| table.velocity_knots.clone()),
             attack_below_first_db: man
                 .attack
                 .as_ref()

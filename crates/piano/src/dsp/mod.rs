@@ -24,6 +24,7 @@ pub mod physical;
 mod room;
 mod sympathetic;
 mod tuning;
+pub mod variant;
 
 pub use attack::NoisesModel;
 pub use coeffs::Settings;
@@ -36,3 +37,5 @@ pub use model::{ModelError, PianoModel};
 pub use parallel::{DEFAULT_MIN_WORK_PER_TASK, ExternalPoolHandle, MAX_THREADS, RealTimePool};
 pub use physical::{PhantomMode, PhantomModelData, PhantomParity, PhysicalModelData};
 pub use tuning::KeyTargets;
+
+pub use variant::{AttackChoice, Board, EngineVariant, VariantError};

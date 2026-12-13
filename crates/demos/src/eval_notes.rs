@@ -6,6 +6,7 @@ use std::path::Path;
 use instruments_demos::{SAMPLE_RATE, midi::Timed, render, wav};
 use instruments_dsp::{Event, Processor};
 use instruments_piano::PianoEngine;
+use instruments_piano::dsp::variant::resolve_tool_variant;
 
 const REQUIRED: [&str; 4] = ["id", "key", "velocity", "duration_s"];
 const OPTIONAL: [&str; 3] = ["release_s", "soft", "sustain"];
@@ -129,12 +130,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     };
     let mut rate = SAMPLE_RATE;
     let mut model = None;
+    let mut variant = "fitted";
     let mut options = options.iter();
     while let Some(flag) = options.next() {
         let value = options
             .next()
             .ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
+            "--variant" => variant = value,
             "--model" => model = Some(Path::new(value)),
             "--rate" => {
                 rate = value
@@ -146,10 +149,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("unknown argument {flag}")),
         }
     }
+    let variant = resolve_tool_variant(variant)?;
     let csv = fs::read_to_string(spec).map_err(|e| format!("{spec}: {e}"))?;
     let notes = parse_spec(&csv, rate).map_err(|e| format!("{spec}: {e}"))?;
     let model = super::load_model(model)?;
-    let mut engine = PianoEngine::new(&model).map_err(|e| format!("engine: {e:?}"))?;
+    let mut engine =
+        PianoEngine::with_variant(&model, &variant).map_err(|e| format!("engine: {e}"))?;
     engine.prepare(f64::from(rate), render::BLOCK);
     let out = Path::new(out);
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;

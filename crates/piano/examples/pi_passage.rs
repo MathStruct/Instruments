@@ -4,14 +4,18 @@
 //! bare string banks of `modal-bench`, this includes hammer contact, dampers, pedal, activity
 //! tracking and per-key overhead, and it reports the **slowest block**, not only the mean.
 //!
-//! `cargo run -p instruments-dsp --release --example pi_passage`
+//! `cargo run -p instruments-piano --release --example pi_passage -- [OPTIONS]`.
+//! Select the shipped physical model with `--physical` or a model directory with `--model DIR`.
+//! `--variant TEXT` defaults to `fitted` and selects physical ablations such as `board-ff`.
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Instant;
 
 use instruments_dsp::{Event, Processor};
 use instruments_piano::PianoEngine;
-use instruments_piano::model_file::PianoModelV8;
+use instruments_piano::dsp::variant::resolve_tool_variant;
+use instruments_piano::model_file::{ModelData, PianoModelV8};
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 64;
@@ -205,34 +209,65 @@ fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) -> f64 {
     1e6 * a
 }
 
-fn main() {
+const USAGE: &str =
+    "usage: pi_passage [--physical | --model DIR] [--variant TEXT] [--threads N] [--sweep]";
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("pi_passage: {error}\n{USAGE}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
     let mut threads = 1;
     let mut physical = false;
     let mut sweep = false;
+    let mut model_dir = None;
+    let mut variant = "fitted".to_owned();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--physical" => physical = true,
             "--sweep" => sweep = true,
+            "--model" => {
+                model_dir = Some(PathBuf::from(
+                    args.next().ok_or("--model needs a directory")?,
+                ))
+            }
+            "--variant" => variant = args.next().ok_or("--variant needs a value")?,
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
             "--threads" => {
                 threads = args
                     .next()
-                    .expect("--threads requires a count")
+                    .ok_or("--threads requires a count")?
                     .parse()
-                    .expect("invalid thread count")
+                    .map_err(|_| "invalid thread count")?
             }
-            _ => panic!("unknown argument {arg}"),
+            _ => return Err(format!("unknown argument {arg}")),
         }
     }
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano")
-        .join(if physical {
-            "salamander-c5-physical/2026-12-10"
-        } else {
-            "salamander-c5/2026-12-09"
-        });
-    let model = PianoModelV8::load(&dir).expect("model");
-    let spans = if physical {
+    if physical && model_dir.is_some() {
+        return Err("select either --physical or --model".into());
+    }
+    let variant = resolve_tool_variant(&variant)?;
+    let dir = model_dir.unwrap_or_else(|| {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../models/piano")
+            .join(if physical {
+                "salamander-c5-physical/2026-12-10"
+            } else {
+                "salamander-c5/2026-12-09"
+            })
+    });
+    let model = PianoModelV8::load(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let spans = if matches!(model.data(), ModelData::Physical(_)) {
         instruments_piano::dsp::PhysicalModelData::new(&model)
             .unwrap()
             .keys
@@ -251,7 +286,7 @@ fn main() {
     } else {
         std::slice::from_ref(&threads)
     } {
-        let mut engine = PianoEngine::new(&model).expect("engine");
+        let mut engine = PianoEngine::with_variant(&model, &variant).map_err(|e| e.to_string())?;
         engine.prepare(RATE, BLOCK);
         engine.set_threads(count).expect("workers");
         let (rtf, ns, block) = passage(&mut engine, &spans);
@@ -264,4 +299,5 @@ fn main() {
             println!("{threads:7} {rtf:7.3} {ns:16.3} {block:19.1} {attack:19.1}");
         }
     }
+    Ok(())
 }

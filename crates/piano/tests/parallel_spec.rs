@@ -1087,3 +1087,27 @@ fn clone_of_a_four_thread_engine_is_independent_and_single_threaded() {
         assert_finite(&more, "clone after the original dropped");
     }
 }
+
+#[test]
+fn feed_forward_board_matches_one_thread() {
+    let variant = "board-ff+no-phantom".parse().unwrap();
+    let mut serial = PianoEngine::with_variant(physical_model(), &variant).unwrap();
+    serial.prepare_with_settings(RATE, with_level(QualityLevel::Ultra));
+    let mut parallel = serial.clone();
+    parallel.set_threads(4).unwrap();
+    parallel.set_parallel_min_work(1);
+    let events = dense_passage();
+    let len = samples(0.08);
+    let want = render_with(&mut serial, 64, len, &events);
+    let got = render_with(&mut parallel, 64, len, &events);
+    assert_eq!(parallel.threads(), 4);
+    assert_finite(&got, "feed-forward board, four threads");
+    let reference_peak = peak(&want);
+    assert!(reference_peak > 1e-4);
+    // The full unnormalised feed-forward chord is much louder than the string-only control.
+    let relative_error = max_err(&got, &want) / reference_peak;
+    assert!(
+        relative_error <= TOL,
+        "feed-forward, four threads: relative error {relative_error:e}"
+    );
+}

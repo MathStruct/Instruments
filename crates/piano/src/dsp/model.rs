@@ -179,18 +179,7 @@ impl PianoModel {
                 .map(|&v| f64::from(v))
                 .collect(),
             below_first_db_per_velocity: mm.excitation.below_first_layer_db_per_velocity,
-            attack: m.attack().map(|a| {
-                let shape = a.power_db().shape();
-                AttackModel {
-                    keys: a.keys().data().to_vec(),
-                    bands: a.band_hz().data().iter().map(|&f| f64::from(f)).collect(),
-                    step_s: man.attack.as_ref().map_or(0.01, |s| s.step_s),
-                    points: shape[4],
-                    channels: shape[2],
-                    layers: shape[0],
-                    power_db: a.power_db().data().to_vec(),
-                }
-            }),
+            attack: AttackModel::from_model(m),
             noises: m
                 .noises()
                 .zip(man.noises.as_ref())

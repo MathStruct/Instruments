@@ -55,9 +55,9 @@ finite_avg(v) = EvalProtocol.avg(filter(isfinite, v))
 mono(x) = vec(sum(x; dims = 2))
 file_hash(path) = open(bytes2hex ∘ sha256, path)
 
-function model_stamp(model, bin)
+function model_stamp(model, bin, variant)
     files = [bin; [joinpath(model, f) for f in ("manifest.toml", "model.safetensors")]]
-    return join(file_hash.(files), "\n") * "\n"
+    return join(file_hash.(files), "\n") * "\nvariant=$variant\n"
 end
 
 function write_toml(path, content)
@@ -101,7 +101,7 @@ function note_path(key, layer)
     return joinpath(SALAMANDER22, "48khz24bit", "$(name)v$layer.wav")
 end
 
-function render_notes(rows, dir, model, bin, stamp; reuse = false)
+function render_notes(rows, dir, model, bin, variant, stamp; reuse = false)
     mkpath(dir)
     spec = joinpath(dir, "spec.csv")
     cache = joinpath(dir, "render.stamp")
@@ -114,7 +114,7 @@ function render_notes(rows, dir, model, bin, stamp; reuse = false)
     end
     isfile(cache) && rm(cache)
     write(spec, content)
-    run(`$bin eval-notes $spec $dir --model $model --rate $FS22`)
+    run(`$bin eval-notes $spec $dir --model $model --variant $variant --rate $FS22`)
     write(cache, stamp)
 end
 
@@ -143,14 +143,14 @@ function averages(rows, metrics)
     return Dict(string(k) => finite_avg([getproperty(r, k) for r in rows]) for k in metrics)
 end
 
-function evaluate_salamander(name, model, bin, stamp, dir, out; reuse)
+function evaluate_salamander(name, model, bin, variant, stamp, dir, out; reuse)
     velocities = layer_velocities()
     rows = [(; id = note_id(key, layer), key, layer, velocity = velocities[layer],
              duration_s = layer in SALAMANDER_HELD_OUT_LAYERS ? 2.5 : 0.65)
             for key in SALAMANDER_VALID_KEYS for layer in 1:16]
     all(r -> isfile(note_path(r.key, r.layer)), rows) ||
         error("Salamander samples are missing under $SALAMANDER22")
-    render_notes(rows, dir, model, bin, stamp; reuse)
+    render_notes(rows, dir, model, bin, variant, stamp; reuse)
     notes, centroids, curves = NamedTuple[], NamedTuple[], NamedTuple[]
     for key in SALAMANDER_VALID_KEYS
         reference, estimate = Float64[], Float64[]
@@ -210,14 +210,14 @@ function maestro_pieces(count)
     end
 end
 
-function render_maestro(piece, dir, model, bin, stamp)
+function render_maestro(piece, dir, model, bin, variant, stamp)
     files = joinpath(dir, piece.id)
     cache = joinpath(files, "render.stamp")
     signature = stamp * file_hash(piece.midi) * "\n-45.4,84.1\n"
     if !(isfile(cache) && read(cache, String) == signature &&
             all(f -> isfile(joinpath(files, f)), ("render.wav", "events.csv")))
         isfile(cache) && rm(cache)
-        run(`$bin measure $(piece.midi) $files --model $model --curve -45.4 --hardest 84.1`)
+        run(`$bin measure $(piece.midi) $files --model $model --variant $variant --curve -45.4 --hardest 84.1`)
         write(cache, signature)
     end
     return files
@@ -281,10 +281,10 @@ function measure_maestro(piece, files)
              frame_error = bands.err, frame_signed = bands.signed, contexts = NamedTuple{CONTEXT22}(cols))
 end
 
-function evaluate_maestro(pieces, name, model, bin, stamp, dir, out)
+function evaluate_maestro(pieces, name, model, bin, variant, stamp, dir, out)
     rows, results = NamedTuple[], NamedTuple[]
     for piece in pieces
-        files = render_maestro(piece, dir, model, bin, stamp)
+        files = render_maestro(piece, dir, model, bin, variant, stamp)
         result = measure_maestro(piece, files)
         push!(rows, result.row)
         push!(results, result)
@@ -306,19 +306,20 @@ function evaluate_maestro(pieces, name, model, bin, stamp, dir, out)
 end
 
 function objective22(args)
-    opts, _ = arguments(args; options = ("--name", "--model", "--maestro", "--out", "--renders-dir", "--bin"),
+    opts, _ = arguments(args; options = ("--name", "--model", "--maestro", "--out", "--renders-dir", "--bin", "--variant"),
                         flags = ("--reuse-renders",))
     name, model = safe_label(required(opts, "--name")), abspath(required(opts, "--model"))
     count = parse(Int, get(opts, "--maestro", "10"))
     count in (0, 10, 50) || error("--maestro must be 0, 10, or 50")
     bin = abspath(get(opts, "--bin", BIN66))
-    stamp = model_stamp(model, bin)
+    variant = get(opts, "--variant", "fitted")
+    stamp = model_stamp(model, bin, variant)
     renders = get(opts, "--renders-dir", joinpath(DATA22, "renders", name))
     results = joinpath(ROOT66, "training", "results")
     pieces = count == 0 ? [] : maestro_pieces(count)
-    evaluate_salamander(name, model, bin, stamp, joinpath(renders, "salamander"),
+    evaluate_salamander(name, model, bin, variant, stamp, joinpath(renders, "salamander"),
                         get(opts, "--out", joinpath(results, "salamander")); reuse = haskey(opts, "--reuse-renders"))
-    count == 0 || evaluate_maestro(pieces, name, model, bin, stamp, joinpath(renders, "maestro"),
+    count == 0 || evaluate_maestro(pieces, name, model, bin, variant, stamp, joinpath(renders, "maestro"),
                                    get(opts, "--out", joinpath(results, "maestro")))
 end
 
@@ -377,7 +378,7 @@ function listening22(args)
     stop = stop === nothing ? length(args) + 1 : stop
     model_args = args[at+1:stop-1]
     opts, _ = arguments([args[1:at-1]; args[stop:end]];
-                         options = ("--out", "--seed", "--bin", "--abx-model"))
+                         options = ("--out", "--seed", "--bin", "--abx-model", "--variant"))
     isempty(model_args) && error("provide one or more NAME=DIR models")
     models = map(model_args) do arg
         entry = split(arg, '='; limit = 2)
@@ -397,7 +398,8 @@ function listening22(args)
     abx_models = choice == "all" ? names : [choice]
     all(in(names), abx_models) || error("unknown ABX model $choice")
     pieces = maestro_pieces(6)
-    stamps = Dict(name => model_stamp(model, bin) for (name, model) in models)
+    variant = get(opts, "--variant", "fitted")
+    stamps = Dict(name => model_stamp(model, bin, variant) for (name, model) in models)
     keys = [30, 45, 69, 90] # one sampled key per frozen register
     vels = layer_velocities()
     rows = [(; id = note_id(key, layer), key, layer, velocity = vels[layer], duration_s = 3.2)
@@ -405,7 +407,7 @@ function listening22(args)
     dry_items = [(30, 3), (30, 14), (45, 6), (69, 10), (90, 3), (90, 14)]
     dirs = Dict(name => joinpath(DATA22, "renders", name, "listening-notes") for name in names)
     for (name, model) in models
-        render_notes(rows, dirs[name], model, bin, stamps[name]; reuse = true)
+        render_notes(rows, dirs[name], model, bin, variant, stamps[name]; reuse = true)
     end
     abx, mushra = NamedTuple[], NamedTuple[]
     for row in rows
@@ -424,7 +426,7 @@ function listening22(args)
     for piece in pieces
         ref = read_48k(piece.recording)
         files = Dict(name => render_maestro(piece, joinpath(DATA22, "renders", name, "maestro"),
-                                           model, bin, stamps[name]) for (name, model) in models)
+                                           model, bin, variant, stamps[name]) for (name, model) in models)
         # Use the same recording excerpt for every candidate. Choose the most
         # active 7-second chunk within the first 35 seconds by reference RMS.
         n = 7FS22
@@ -490,10 +492,10 @@ function main22(args)
     cmd == "report" && return report22(args[2:end])
     message = """
     usage: t022_eval.jl objective --model DIR --name LABEL [--maestro 10|50|0]
-                 [--out DIR] [--renders-dir DIR] [--reuse-renders] [--bin PATH]
+                 [--out DIR] [--renders-dir DIR] [--reuse-renders] [--bin PATH] [--variant TEXT]
            t022_eval.jl compare RUN_TOML RUN_TOML [...]
            t022_eval.jl listening --models NAME=DIR [NAME=DIR ...] --out DIR
-                 [--seed 20261210] [--abx-model NAME|all] [--bin PATH]
+                 [--seed 20261210] [--abx-model NAME|all] [--bin PATH] [--variant TEXT]
            t022_eval.jl report PACK_DIR RESULTS_JSON [...] [--out PATH]
     """
     cmd in ("--help", "-h") && return print(message)

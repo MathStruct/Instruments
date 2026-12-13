@@ -8,6 +8,7 @@
 
 use super::super::attack::AttackBank;
 use super::super::quality::QualityProfile;
+use super::super::variant::Board;
 use core::ops::Range;
 use std::f64::consts::PI;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -138,15 +139,29 @@ pub struct BoardCoeffs {
     pub ff: FfBank,
 }
 
+impl BoardCoeffs {
+    /// The coupled modes' free velocity at the bridge.
+    #[inline]
+    pub(crate) fn free_velocity(&self, u: &[f64], p: &[f64]) -> f64 {
+        let mut vfree = 0.0;
+        for j in 0..self.nc {
+            vfree += self.feedback[j] * (p[j] + (self.a[j] * p[j] + self.b[j] * u[j]));
+        }
+        vfree
+    }
+}
+
 /// The feed-forward soundboard modes in `f32` structure-of-arrays form.
 #[derive(Debug, Clone, Default)]
 pub struct FfBank {
     /// Padded length.
     pub len: usize,
+    /// Padded prefix driven by transverse bridge force alone.
+    pub transverse_len: usize,
     pub a: Vec<f32>,
     pub b: Vec<f32>,
     pub theta: Vec<f32>,
-    /// `c (1 + θ²)`.
+    /// `c (1 + θ²)`, with the modal bridge gain μ folded in for formerly coupled modes.
     pub drive: Vec<f32>,
     pub re1: Vec<f32>,
     pub im1: Vec<f32>,
@@ -328,6 +343,26 @@ impl PhysicalCoeffSet {
     /// Builds for `fs` and `settings`. Modes tuned down into band can extend the layout. With neutral settings every value equals the raw model's. Allocates.
     pub fn build(
         model: &PhysicalModelData,
+        fs: f64,
+        settings: &Settings,
+        targets: Option<&KeyTargets>,
+        edits: Option<&NoteEdits>,
+        string_edits: Option<&StringEdits>,
+    ) -> Self {
+        Self::build_for_board(
+            model,
+            Board::Modal,
+            fs,
+            settings,
+            targets,
+            edits,
+            string_edits,
+        )
+    }
+
+    pub(crate) fn build_for_board(
+        model: &PhysicalModelData,
+        board: Board,
         fs: f64,
         settings: &Settings,
         targets: Option<&KeyTargets>,
@@ -732,18 +767,7 @@ impl PhysicalCoeffSet {
         );
         phantom_n.hash(&mut hash);
         set.symp_len.hash(&mut hash);
-        set.board = board_coeffs(&model.soundboard, fs, cap);
-        for (i, m) in model
-            .soundboard
-            .modes
-            .iter()
-            .enumerate()
-            .skip(model.soundboard.n_coupled)
-        {
-            if m.freq_hz < cap {
-                i.hash(&mut hash)
-            }
-        }
+        set.board = board_coeffs(&model.soundboard, board, fs, cap, &mut hash);
         set.layout_hash = hash.finish();
         set
     }
@@ -836,22 +860,33 @@ fn phantom_coeffs(
 
 /// The soundboard's coefficients (`PhysicalPiano.BoardBank`): modes below `0.49 f_s`, the low
 /// `n_coupled` ones two-way coupled with their radiation compensated by `√(1 + θ²)`, the rest
-/// feed-forward, padded to [`PAD`].
-fn board_coeffs(board: &super::model::SoundboardData, fs: f64, cap: f64) -> BoardCoeffs {
+/// feed-forward. The feed-forward variant puts the low modes in a separate padded prefix
+/// of the SIMD bank, keeping their modal radiation gain and transverse-only force input.
+fn board_coeffs(
+    board: &super::model::SoundboardData,
+    variant: Board,
+    fs: f64,
+    cap: f64,
+    hash: &mut DefaultHasher,
+) -> BoardCoeffs {
     let h = 1.0 / fs;
     let keep: Vec<usize> = (0..board.modes.len())
         .filter(|&j| board.modes[j].freq_hz < 0.49 * fs)
         .collect();
-    let coupled: Vec<usize> = keep
+    let low = keep.partition_point(|&j| j < board.n_coupled);
+    let (low, high) = keep.split_at(low);
+    let (coupled, transverse): (&[usize], &[usize]) = match variant {
+        Board::Modal => (low, &[]),
+        Board::FeedForward => (&[], low),
+        Board::Convolution => unreachable!("convolution requires a board response"),
+    };
+    let feed: Vec<usize> = high
         .iter()
         .copied()
-        .filter(|&j| j < board.n_coupled)
+        .filter(|&j| board.modes[j].freq_hz < cap)
         .collect();
-    let feed: Vec<usize> = keep
-        .iter()
-        .copied()
-        .filter(|&j| j >= board.n_coupled && board.modes[j].freq_hz < cap)
-        .collect();
+    let transverse_len = transverse.len().next_multiple_of(PAD);
+    let len = transverse_len + feed.len().next_multiple_of(PAD);
     let nc = coupled.len();
     let mut out = BoardCoeffs {
         y: board.y0,
@@ -867,15 +902,16 @@ fn board_coeffs(board: &super::model::SoundboardData, fs: f64, cap: f64) -> Boar
         re2: vec![0.0; nc],
         im2: vec![0.0; nc],
         ff: FfBank {
-            len: feed.len().div_ceil(PAD) * PAD,
-            a: vec![0.0; feed.len().div_ceil(PAD) * PAD],
-            b: vec![0.0; feed.len().div_ceil(PAD) * PAD],
-            theta: vec![0.0; feed.len().div_ceil(PAD) * PAD],
-            drive: vec![0.0; feed.len().div_ceil(PAD) * PAD],
-            re1: vec![0.0; feed.len().div_ceil(PAD) * PAD],
-            im1: vec![0.0; feed.len().div_ceil(PAD) * PAD],
-            re2: vec![0.0; feed.len().div_ceil(PAD) * PAD],
-            im2: vec![0.0; feed.len().div_ceil(PAD) * PAD],
+            len,
+            transverse_len,
+            a: vec![0.0; len],
+            b: vec![0.0; len],
+            theta: vec![0.0; len],
+            drive: vec![0.0; len],
+            re1: vec![0.0; len],
+            im1: vec![0.0; len],
+            re2: vec![0.0; len],
+            im2: vec![0.0; len],
         },
     };
     for (i, &j) in coupled.iter().enumerate() {
@@ -905,7 +941,12 @@ fn board_coeffs(board: &super::model::SoundboardData, fs: f64, cap: f64) -> Boar
         }
         out.y += out.drive[i] * out.feedback[i];
     }
-    for (i, &j) in feed.iter().enumerate() {
+    transverse_len.hash(hash);
+    let indices = (0..transverse.len())
+        .zip(transverse)
+        .chain((transverse_len..).zip(&feed));
+    for (i, &j) in indices {
+        j.hash(hash);
         let mode = &board.modes[j];
         let theta = (PI * mode.freq_hz / fs).tan();
         let (a, b, c) = coeff_trapezoid_f32(theta, h, mode.sigma);
@@ -917,7 +958,12 @@ fn board_coeffs(board: &super::model::SoundboardData, fs: f64, cap: f64) -> Boar
         out.ff.a[i] = a32;
         out.ff.b[i] = b;
         out.ff.theta[i] = theta32;
-        out.ff.drive[i] = (c * (1.0 + theta * theta)) as f32;
+        let gain = if i < transverse_len && mode.bridge_mu > 0.0 {
+            mode.bridge_mu
+        } else {
+            1.0
+        };
+        out.ff.drive[i] = (gain * c * (1.0 + theta * theta)) as f32;
         out.ff.re1[i] = mode.out[0] as f32;
         out.ff.im1[i] = mode.out[1] as f32;
         out.ff.re2[i] = mode.out[2] as f32;
@@ -961,6 +1007,46 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../models/piano/salamander-c5-physical/2026-12-10");
         PhysicalModelData::new(&crate::model_file::PianoModelV8::load(&dir).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn feed_forward_preserves_each_low_mode_radiation() {
+        let mut soundboard = model().soundboard;
+        assert_eq!(soundboard.n_coupled, 11);
+        let bridge_mu = soundboard.modes[0].bridge_mu;
+        for fs in [44_100.0, 48_000.0, 96_000.0] {
+            for mu in [bridge_mu, 0.0] {
+                soundboard.modes[0].bridge_mu = mu;
+                let build = |variant| {
+                    board_coeffs(
+                        &soundboard,
+                        variant,
+                        fs,
+                        0.49 * fs,
+                        &mut DefaultHasher::new(),
+                    )
+                };
+                let modal = build(Board::Modal);
+                let ff = build(Board::FeedForward).ff;
+                for j in 0..modal.nc {
+                    // In each mic, compare the real and imaginary output components
+                    // multiplied by the drive from a unit bridge force.
+                    for (coupled_out, ff_out) in [
+                        (modal.re1[j], ff.re1[j]),
+                        (modal.im1[j], ff.im1[j]),
+                        (modal.re2[j], ff.re2[j]),
+                        (modal.im2[j], ff.im2[j]),
+                    ] {
+                        let want = modal.drive[j] * coupled_out;
+                        let got = f64::from(ff.drive[j]) * f64::from(ff_out);
+                        assert!(
+                            (got - want).abs() <= 2.0 * f64::from(f32::EPSILON) * want.abs(),
+                            "{fs} Hz, mode {j}: expected {want:e}, got {got:e}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

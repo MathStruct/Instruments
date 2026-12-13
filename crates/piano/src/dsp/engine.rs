@@ -24,6 +24,7 @@ use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
 use super::room::Room;
 use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
+use super::variant::{AttackChoice, Board, EngineVariant, VariantError};
 use instruments_dsp::{DenormalGuard, Event, Processor, room::RoomTail};
 
 /// A key stops being computed when an upper bound of its output, $\sum \lvert G\rvert\,
@@ -162,6 +163,7 @@ impl PedalNoiseTracker {
 /// measured-modal path is unchanged in either core's presence.
 #[derive(Debug)]
 pub struct PianoEngine {
+    variant: EngineVariant,
     pool: Option<Arc<RealTimePool>>,
     parallel_min_work: usize,
     measured_tasks: MeasuredTasks,
@@ -239,6 +241,7 @@ impl Clone for PianoEngine {
             sympathetic_amount: self.sympathetic_amount,
             release_noise_amount: self.release_noise_amount,
             pedal_noise_amount: self.pedal_noise_amount,
+            variant: self.variant.clone(),
             phantom_amount: self.phantom_amount,
             pedal_tracker: self.pedal_tracker,
             spans: self.spans,
@@ -292,10 +295,60 @@ impl PianoEngine {
 
     /// Copies the model into the engine's layout and prepares it for 48 kHz. Allocates.
     pub fn new(model: &PianoModelV8) -> Result<Self, ModelError> {
-        match model.data() {
-            ModelData::Measured(_) => Ok(Self::from_model(PianoModel::new(model)?)),
-            ModelData::Physical(_) => Ok(Self::from_physical(PhysicalModelData::new(model)?)),
+        match Self::with_variant(model, &EngineVariant::default()) {
+            Ok(engine) => Ok(engine),
+            Err(VariantError::Model(error)) => Err(error),
+            Err(error) => unreachable!("the fitted variant is always compatible: {error}"),
         }
+    }
+
+    /// Builds the selected variant at 48 kHz. Call off the audio thread.
+    pub fn with_variant(
+        model: &PianoModelV8,
+        variant: &EngineVariant,
+    ) -> Result<Self, VariantError> {
+        if matches!(model.data(), ModelData::Measured(_)) {
+            if *variant != EngineVariant::default() {
+                return Err(VariantError::MeasuredModal);
+            }
+            return Ok(Self::from_model(PianoModel::new(model)?));
+        }
+        if variant.board == Board::Convolution {
+            return Err(VariantError::MissingBoardResponse);
+        }
+        let mut data = PhysicalModelData::new(model)?;
+        match &variant.attack {
+            AttackChoice::Fitted => {}
+            AttackChoice::Off => data.attack = None,
+            AttackChoice::T063 => return Err(VariantError::UnresolvedAttack),
+            AttackChoice::Table(table) => {
+                let channels = model.manifest().channels;
+                if table.channels != channels {
+                    return Err(VariantError::AttackChannels {
+                        model: channels,
+                        table: table.channels,
+                    });
+                }
+                if !table.is_valid() {
+                    return Err(VariantError::InvalidAttackTable);
+                }
+                if data.attack_layers.is_empty() {
+                    return Err(VariantError::MissingAttackGrid);
+                }
+                if !data.attack_layers.starts_with(&table.velocity_knots) {
+                    return Err(VariantError::AttackVelocityKnots);
+                }
+                // A shorter table holds its last row above the last matching velocity knot.
+                data.attack_layers.truncate(table.layers);
+                data.attack = Some((**table).clone());
+            }
+        }
+        Ok(Self::from_physical_variant(data, variant.clone()))
+    }
+
+    /// The variant chosen when constructing the engine.
+    pub fn variant(&self) -> &EngineVariant {
+        &self.variant
     }
 
     /// An engine for a model already in the engine's layout (for instance one whose `attack`
@@ -317,6 +370,7 @@ impl PianoEngine {
             sympathetic_amount: Self::SYMPATHETIC_DEFAULT,
             release_noise_amount: Self::RELEASE_NOISE_DEFAULT,
             pedal_noise_amount: Self::PEDAL_NOISE_DEFAULT,
+            variant: EngineVariant::default(),
             phantom_amount: Self::PHANTOM_DEFAULT,
             pedal_tracker: PedalNoiseTracker::default(),
             spans: [Span::default(); 2 * KEYS],
@@ -351,8 +405,17 @@ impl PianoEngine {
     /// An engine for a physical model already in the engine's layout (for instance one whose
     /// `attack` was set to `None`), prepared for 48 kHz. Allocates.
     pub fn from_physical(model: PhysicalModelData) -> Self {
+        Self::from_physical_variant(model, EngineVariant::default())
+    }
+
+    fn from_physical_variant(model: PhysicalModelData, variant: EngineVariant) -> Self {
         let mut e = Self::from_model(empty_measured_model());
-        e.physical = Some(Box::new(PhysicalEngine::new(Arc::new(model))));
+        e.physical = Some(Box::new(PhysicalEngine::new(
+            Arc::new(model),
+            variant.board,
+        )));
+        e.variant = variant;
+        e.set_phantom_amount(Self::PHANTOM_DEFAULT);
         e.prepare(DEFAULT_RATE, MAX_BLOCK);
         e
     }
@@ -389,6 +452,7 @@ impl PianoEngine {
         };
         if let Some(core) = &mut self.physical {
             let model = Arc::clone(&core.model);
+            let board = self.variant.board;
             let rate = sample_rate;
             let (worker, exchange) = Worker::start(
                 requests,
@@ -399,8 +463,9 @@ impl PianoEngine {
                 string_edits,
                 true,
                 move |req| {
-                    let mut next = PhysicalCoeffSet::build(
+                    let mut next = PhysicalCoeffSet::build_for_board(
                         &model,
+                        board,
                         rate,
                         req.settings,
                         req.targets,
@@ -986,9 +1051,9 @@ impl PianoEngine {
     /// Sets the longitudinal (phantom) mode amount of the physical core (T-060): 0 silences
     /// the phantom path (its resonator states zero from the next chunk), 1 the model as
     /// fitted, 2 double its residual. `NaN` as 0, clamped to `0..=2`. Real-time safe; applies
-    /// from the next chunk.
+    /// from the next chunk. The no-phantom variant fixes the amount at zero.
     pub fn set_phantom_amount(&mut self, amount: f32) {
-        self.phantom_amount = if amount.is_nan() {
+        self.phantom_amount = if !self.variant.phantom || amount.is_nan() {
             Self::PHANTOM_MIN
         } else {
             amount.clamp(Self::PHANTOM_MIN, Self::PHANTOM_MAX)

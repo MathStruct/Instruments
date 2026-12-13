@@ -636,3 +636,55 @@ fn accepts_both_endpoint_keys() {
         assert!(rms(&samples) > 0.0);
     }
 }
+
+#[test]
+fn invalid_variant_is_reported_by_each_render_command() {
+    for (subcommand, inputs) in [
+        ("render", &[][..]),
+        ("measure", &["missing.mid", "unused"][..]),
+        ("eval-notes", &["missing.csv", "unused"][..]),
+    ] {
+        let output = Command::new(demo_bin())
+            .arg(subcommand)
+            .args(inputs)
+            .args(["--variant", "board-ff+board-conv"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("repeated or conflicting variant name \"board-conv\""),
+            "{subcommand}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn eval_notes_renders_feed_forward_board() {
+    let dir = scratch("board-ff");
+    let spec = write_csv(
+        &dir,
+        "spec.csv",
+        "id,key,velocity,duration_s\nC3,48,90,0.06\n",
+    );
+    let run = |variant: &str| {
+        let out = dir.join(variant);
+        let output = eval(
+            &spec,
+            &out,
+            &["--variant", variant, "--model", &physical_model()],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        read_wav(&out.join("C3.wav")).1
+    };
+    let fitted = run("fitted");
+    let ff = run("board-ff");
+    assert_eq!(fitted.len(), ff.len());
+    assert!(rms(&ff) > 0.0);
+    assert_ne!(fitted, ff);
+}

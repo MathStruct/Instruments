@@ -1237,3 +1237,251 @@ fn measured_modal_and_physical_models_coexist() {
         assert!(peak(&out) > 0.0);
     }
 }
+
+mod variants {
+    use super::*;
+    use instruments_piano::dsp::{
+        AttackChoice, EngineVariant, VariantError, variant::resolve_tool_variant,
+    };
+
+    fn configured(text: &str, rate: f64) -> PianoEngine {
+        let variant = resolve_tool_variant(text).unwrap();
+        let mut engine = PianoEngine::with_variant(&model().0, &variant).unwrap();
+        assert_eq!(engine.variant(), &variant);
+        engine.prepare(rate, 513);
+        engine
+    }
+
+    fn assert_bits(got: &Stereo, want: &Stereo) {
+        for (got, want) in got.iter().zip(want) {
+            assert_eq!(got.len(), want.len());
+            assert!(
+                got.iter()
+                    .zip(want)
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_incompatible_variants() {
+        let measured = instruments_piano::model::model().unwrap();
+        for text in [
+            "board-ff",
+            "board-conv",
+            "no-attack",
+            "attack-t063",
+            "no-phantom",
+        ] {
+            let variant = resolve_tool_variant(text).unwrap();
+            assert!(matches!(
+                PianoEngine::with_variant(measured, &variant),
+                Err(VariantError::MeasuredModal)
+            ));
+        }
+        let convolution = "board-conv".parse().unwrap();
+        assert!(matches!(
+            PianoEngine::with_variant(&model().0, &convolution),
+            Err(VariantError::MissingBoardResponse)
+        ));
+        let unresolved = "attack-t063".parse().unwrap();
+        assert!(matches!(
+            PianoEngine::with_variant(&model().0, &unresolved),
+            Err(VariantError::UnresolvedAttack)
+        ));
+        let mut variant = resolve_tool_variant("attack-t063").unwrap();
+        let AttackChoice::Table(table) = &mut variant.attack else {
+            panic!("expected resolved attack table");
+        };
+        std::sync::Arc::make_mut(table).channels = 1;
+        assert!(matches!(
+            PianoEngine::with_variant(&model().0, &variant),
+            Err(VariantError::AttackChannels { model: 2, table: 1 })
+        ));
+    }
+
+    fn with_first_attack_knot(first_knot: Option<f32>) -> PianoModelV8 {
+        use safetensors::{Dtype, SafeTensors, tensor::TensorView};
+
+        let dir = model_dir();
+        let mut manifest: toml::Table = std::fs::read_to_string(dir.join("manifest.toml"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        let bytes = std::fs::read(dir.join("model.safetensors")).unwrap();
+        let mut tensors = SafeTensors::deserialize(&bytes).unwrap().tensors();
+        let mut knots;
+        match first_knot {
+            Some(first_knot) => {
+                let (_, view) = tensors
+                    .iter_mut()
+                    .find(|(name, _)| name == "attack.velocities")
+                    .unwrap();
+                knots = view.data().to_vec();
+                knots[..4].copy_from_slice(&first_knot.to_le_bytes());
+                *view = TensorView::new(Dtype::F32, view.shape().to_vec(), &knots).unwrap();
+            }
+            None => {
+                manifest.remove("attack").unwrap();
+                let table = manifest.get_mut("tensors").unwrap().as_table_mut().unwrap();
+                table.retain(|name, _| !name.starts_with("attack."));
+                tensors.retain(|(name, _)| !name.starts_with("attack."));
+            }
+        }
+        let bytes = safetensors::serialize(tensors, None).unwrap();
+        PianoModelV8::from_bytes(&toml::to_string(&manifest).unwrap(), &bytes).unwrap()
+    }
+
+    #[test]
+    fn rejects_attack_table_with_different_velocity_knots() {
+        let model = with_first_attack_knot(Some(14.0));
+        let variant = resolve_tool_variant("attack-t063").unwrap();
+        assert!(matches!(
+            PianoEngine::with_variant(&model, &variant),
+            Err(VariantError::AttackVelocityKnots)
+        ));
+    }
+
+    #[test]
+    fn rejects_attack_table_when_physical_model_has_no_attack() {
+        let model = with_first_attack_knot(None);
+        assert!(model.attack().is_none());
+        assert!(PianoEngine::new(&model).is_ok());
+        let variant = resolve_tool_variant("attack-t063").unwrap();
+        assert!(matches!(
+            PianoEngine::with_variant(&model, &variant),
+            Err(VariantError::MissingAttackGrid)
+        ));
+    }
+
+    #[test]
+    fn explicit_fitted_is_bit_identical_on_golden_events() {
+        let events = golden_events();
+        let len = golden_output()[0].len();
+        for block in [1, 64, 513] {
+            let want = render_with(&mut engine(RATE), block, len, &events, false);
+            let got = render_with(&mut configured("fitted", RATE), block, len, &events, false);
+            assert_bits(&got, &want);
+        }
+    }
+
+    #[test]
+    fn variants_are_block_independent_after_prepare_at_44100() {
+        let rate = 44_100.0;
+        let events = golden_events();
+        let len = 9000;
+        for text in [
+            "board-ff",
+            "no-attack",
+            "attack-t063",
+            "no-phantom",
+            "board-ff+no-attack+no-phantom",
+        ] {
+            let reference = render_with(&mut configured(text, rate), 1, len, &events, false);
+            assert_finite(&reference, text);
+            for block in [64, 513] {
+                let got = render_with(&mut configured(text, rate), block, len, &events, false);
+                assert_close(&got, &reference, 1e-4, &format!("{text}, block {block}"));
+            }
+        }
+    }
+
+    #[test]
+    fn feed_forward_board_rings_and_decays() {
+        let events = [(0, note_on(48, 90.0)), (4800, note_off(48))];
+        let mut e = configured("board-ff", RATE);
+        let got = render(&mut e, 9600, &events);
+        let fitted = render(&mut engine(RATE), 9600, &events);
+        assert_finite(&got, "board-ff");
+        assert!(rel_error(&got, &fitted) > 1e-4);
+        assert!(peak(&window(&got, RATE, 0.05, 0.10)) > instruments_piano::dsp::ACTIVITY_THRESHOLD);
+        for _ in 0..60 {
+            if !e.is_active() {
+                break;
+            }
+            assert_finite(&render(&mut e, 24_000, &[]), "board-ff decay");
+        }
+        assert!(!e.is_active());
+        assert_eq!(peak(&render(&mut e, 1024, &[])), 0.0);
+    }
+
+    #[test]
+    fn strike_knock_can_be_removed_or_replaced_without_muting_release() {
+        let events = [(0, note_on(60, 90.0)), (4800, note_off(60))];
+        let mut off = configured("no-attack", RATE);
+        off.set_release_noise_amount(0.0);
+        off.set_pedal_noise_amount(0.0);
+        let muted = render(&mut off, 9600, &events);
+        let mut data = PhysicalModelData::new(&model().0).unwrap();
+        data.attack = None;
+        data.noises = None;
+        let without_knock = render(&mut PianoEngine::from_physical(data), 9600, &events);
+        assert_bits(&muted, &without_knock);
+        let with_release = render(&mut configured("no-attack", RATE), 9600, &events);
+        assert!(peak(&difference(&muted, &with_release)) > 0.0);
+
+        let onset = |variant| render(&mut configured(variant, RATE), 1440, &events[..1]);
+        let (fitted, off, t063) = (onset("fitted"), onset("no-attack"), onset("attack-t063"));
+        assert!(rel_error(&off, &fitted) > 1e-4);
+        assert!(rel_error(&t063, &fitted) > 1e-4);
+        assert!(rel_error(&t063, &off) > 1e-4);
+    }
+
+    #[test]
+    fn shorter_attack_with_a_different_band_grid_preserves_mechanical_noises() {
+        let template = resolve_tool_variant("attack-t063").unwrap();
+        let AttackChoice::Table(template) = template.attack else {
+            panic!("expected resolved attack table");
+        };
+        let mut table = (*template).clone();
+        table.layers = 1;
+        table.velocity_knots.truncate(table.layers);
+        table.bands[0] = 32.0;
+        table
+            .power_db
+            .truncate(table.keys.len() * table.channels * table.bands.len() * table.points);
+        let variant = EngineVariant {
+            attack: AttackChoice::Table(Arc::new(table)),
+            ..EngineVariant::default()
+        };
+        let events = [(0, note_on(60, 127.0)), (4800, note_off(60))];
+        let run = |release| {
+            let mut e = PianoEngine::with_variant(&model().0, &variant).unwrap();
+            e.set_release_noise_amount(release);
+            render(&mut e, 9600, &events)
+        };
+        let (with_release, without_release) = (run(1.0), run(0.0));
+        assert_finite(&with_release, "one-layer table");
+        let off = render(&mut configured("no-attack", RATE), 9600, &events);
+        assert!(rel_error(&with_release, &off) > 1e-4);
+        assert!(rel_error(&with_release, &without_release) > 1e-5);
+
+        let mut invalid = variant;
+        if let AttackChoice::Table(table) = &mut invalid.attack {
+            Arc::make_mut(table).layers = 0;
+        }
+        assert!(matches!(
+            PianoEngine::with_variant(&model().0, &invalid),
+            Err(VariantError::InvalidAttackTable)
+        ));
+    }
+
+    #[test]
+    fn no_phantom_locks_amount_to_zero() {
+        let events = [(0, note_on(24, 115.0)), (4800, note_off(24))];
+        let mut off = configured("no-phantom", RATE);
+        off.set_phantom_amount(2.0);
+        assert_eq!(off.phantom_amount(), 0.0);
+        let mut fitted = engine(RATE);
+        fitted.set_phantom_amount(0.0);
+        assert_bits(
+            &render(&mut off, 9600, &events),
+            &render(&mut fitted, 9600, &events),
+        );
+    }
+
+    #[test]
+    fn default_variant_is_fitted() {
+        assert_eq!(EngineVariant::default().to_string(), "fitted");
+    }
+}

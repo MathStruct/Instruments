@@ -1,7 +1,7 @@
 # T-066: where the model goes wrong on performances, by context
 # (docs/backlog/piano/t-066-performance-error-measure.md).
 #
-#   julia --project=training training/scripts/t066_context.jl render     # every subset piece through the engine (~4 min)
+#   julia --project=training training/scripts/t066_context.jl render [--model DIR] [--variant TEXT]  # every subset piece through the engine (~4 min)
 #   julia --project=training -t 8 training/scripts/t066_context.jl measure  # errors and labels per frame, the table
 #   julia --project=training training/scripts/t066_context.jl excerpts   # render beside recording, worst contexts
 #
@@ -87,11 +87,30 @@ function preset66()
     return v["4"], v["9"]
 end
 
-function render66()
+function render_options66(args)
+    options = Dict{String,String}()
+    for pair in Iterators.partition(args, 2)
+        flag = first(pair)
+        flag in ("--model", "--variant") || error("unexpected argument $flag")
+        haskey(options, flag) && error("duplicate option $flag")
+        length(pair) == 2 && !startswith(last(pair), "--") || error("$flag requires a value")
+        options[flag] = last(pair)
+    end
+    return (; model = get(options, "--model", nothing), variant = get(options, "--variant", nothing))
+end
+
+function measure_command66(mid, out, curve, hardest; model = nothing, variant = nothing)
+    options = String[]
+    model === nothing || append!(options, ["--model", model])
+    variant === nothing || append!(options, ["--variant", variant])
+    return `$BIN66 measure $mid $out --curve $curve --hardest $hardest $options`
+end
+
+function render66(; model = nothing, variant = nothing)
     isfile(BIN66) || error("build it first: cargo build --release -p instruments-demos")
     curve, hardest = preset66()
     for (_, id, _, mid) in pieces66()
-        run(`$BIN66 measure $mid $(joinpath(OUT66, id)) --curve $curve --hardest $hardest`)
+        run(measure_command66(mid, joinpath(OUT66, id), curve, hardest; model, variant))
     end
 end
 
@@ -445,8 +464,8 @@ end
 
 (isinteractive() || abspath(PROGRAM_FILE) != @__FILE__) || begin
     cmd = get(ARGS, 1, "")
-    cmd == "render" ? render66() :
+    cmd == "render" ? render66(; render_options66(ARGS[2:end])...) :
     cmd == "measure" ? measure66() :
     cmd == "excerpts" ? excerpts66(ARGS[2:end]) :
-    error("usage: t066_context.jl render | measure | excerpts [context ...]")
+    error("usage: t066_context.jl render [--model DIR] [--variant TEXT] | measure | excerpts [context ...]")
 end
