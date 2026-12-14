@@ -122,4 +122,5 @@ end
     include("t076_calibration.jl")
     include("uncoupled_spec.jl")
     include("hammer_pulse_spec.jl")
+    include("modalteacher_spec.jl")
 end

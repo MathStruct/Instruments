@@ -103,6 +103,69 @@ fn peak(x: &[f32]) -> f32 {
 }
 
 #[test]
+fn student_model_matches_the_golden_vectors_at_every_block_size() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-student/2026-12-14");
+    let m = PianoModelV8::load(&dir).expect("T-094 student model loads");
+    let g = PianoGolden::load(&dir, &m).expect("T-094 student golden vectors load");
+    let man = m.manifest();
+    assert_eq!(man.format_version, 8);
+    assert_eq!(man.model, "measured-modal");
+    assert_eq!(man.license, "CC-BY-4.0");
+    assert!(man.fit.tasks.iter().any(|t| t == "T-094"));
+    assert!(
+        man.sources.iter().any(|s| {
+            s.author
+                .as_deref()
+                .is_some_and(|a| a.contains("quality=reference"))
+                && s.sha256.as_deref().is_some_and(|h| h.len() == 64)
+        }),
+        "student manifest must carry teacher provenance with sha256 and quality=reference"
+    );
+    let spec = g.spec();
+    let out = g.output();
+    let (n, c) = (out.shape()[0], out.shape()[1]);
+    assert_eq!(c, 2);
+    let want: [Vec<f32>; 2] = [0, 1].map(|ch| (0..n).map(|t| out.at(&[t, ch])).collect());
+    let pk = peak(&want[0]).max(peak(&want[1]));
+    let tol = spec.max_abs_error_rel_peak as f32 * pk;
+    let events: Vec<(usize, Event)> = g
+        .events()
+        .iter()
+        .map(|ev| {
+            let e = match ev.kind {
+                EventKind::NoteOn => note_on(ev.key, ev.velocity),
+                EventKind::NoteOff => Event::NoteOff { key: ev.key },
+                EventKind::PedalDown => Event::Sustain(1.0),
+                EventKind::PedalUp => Event::Sustain(0.0),
+                EventKind::SustainTravel => Event::Sustain(ev.velocity),
+                EventKind::SoftTravel => Event::Soft(ev.velocity),
+                EventKind::Sostenuto => Event::Sostenuto(ev.velocity >= 0.5),
+            };
+            (ev.sample as usize, e)
+        })
+        .collect();
+    for &block in &spec.block_sizes {
+        let mut e = PianoEngine::new(&m).expect("student engine");
+        e.prepare(f64::from(spec.rate_hz), 512);
+        e.set_sympathetic_amount(0.0);
+        let got = render(&mut e, block, n, &events);
+        for ch in 0..2 {
+            let (worst, at) = got[ch]
+                .iter()
+                .zip(&want[ch])
+                .enumerate()
+                .map(|(t, (gv, wv))| ((gv - wv).abs(), t))
+                .fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+            assert!(
+                worst <= tol,
+                "student block {block}, channel {ch}: error {worst:.3e} at sample {at} > {tol:.3e}"
+            );
+        }
+    }
+}
+
+#[test]
 fn matches_the_golden_vectors_at_every_block_size() {
     let (_, golden) = model();
     let spec = golden.spec();

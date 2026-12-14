@@ -1,0 +1,28 @@
+baseline_key_cv_score = 6.603221150260157
+baseline_vel_cv_score = 5.142709358735615
+key_cv_score = 6.554253536290536
+lambda_key = 0.25
+lambda_vel = 1.0
+mode = "delta"
+teacher_score = 6.17164182468338
+tie_tol = 0.02
+vel_cv_score = 4.969313733900128
+
+[best_lambda_vel]
+delta = 1.0
+direct = 0.25
+
+[scoring]
+clip_s = 2.0
+teacher_score = "the same distance against the teacher render (diagnostic only)"
+val_score = "mean over notes of 0.5 * (mrstft raw_db + aligned_db) against the Salamander recording"
+
+[split]
+cv_layers = [4, 8, 12]
+held_out_keys = [30, 51, 60, 69, 78]
+held_out_layers = [3, 6, 10, 14]
+n_folds = 4
+n_train_keys = 83
+recording_keys = [21, 24, 27, 33, 36, 39, 42, 45, 48, 54, 57, 63, 66, 72, 75, 81, 84, 87, 90, 93, 96, 99, 102, 105]
+recording_layers = [1, 2, 4, 8, 12, 16]
+train_layers = [1, 2, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16]

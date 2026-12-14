@@ -22,7 +22,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-085-models-from-maps-and-maestro|T-085]] Piano models from MAPS and MAESTRO, unrecorded keys filled in by the physical fit (proposed)
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
-- [[t-094-measured-modal-student-from-reference-renders|T-094]] First student: refit `measured-modal` on physical Reference-tier renders and Salamander — after T-093
 
 ## [[backlog-electric-piano|Electric piano]]
 
@@ -59,3 +58,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: play `instruments-standalone` with a real MIDI keyboard ([[t-026-standalone-app|T-026]], *Using it*): pedals, unplugging and replugging the keyboard, and whether 128 frames feels immediate.
 - Maintainer: test **Quality** levels and offline Ultra bounce in a DAW ([[t-029-quality-levels-and-cost-settings|T-029]]): switch Ultra/High/Medium/Low/Custom while holding the sustain pedal, verify Custom activates the individual cost controls in the Edit tab's *Quality* group, and bounce a project set to Low to confirm the offline render upgrades transparently to Ultra.
 - Maintainer: take the T-070 (`data/t022/t070-2026-12-13/`) and T-092 (`python3 scripts/listening-test.py data/t022/t092-2026-12-13`, 16 ABX + 12 MUSHRA comparing `fitted`, `attack-t063`, `uncoupled`) blinded listening tests ([[t-070-model-variants-and-selector|T-070]], [[t-092-uncoupled-strings|T-092]], [[t070-variants|T-070 variants]]).
+- Maintainer: take the T-094 blinded listening test (`python3 scripts/listening-test.py data/t022/t094-2026-12-14`, 16 ABX vs `student` + 12 MUSHRA comparing `shipped`, `baseline24`, `student`, `teacher_only`; [[t-094-measured-modal-student-from-reference-renders|T-094]], [[t094-student|T-094 student]]), import results with `julia --project=training training/scripts/t022_eval.jl report data/t022/t094-2026-12-14 <results.json> --out docs/evaluation/t094-listening.md`, and decide whether to ship `salamander-c5-student/2026-12-14` or iterate on the physical teacher first.

@@ -55,3 +55,4 @@ Results (listeners, setup, scores) go into a page per test run under `docs/evalu
 
 - [[t022-baseline|T-022 baseline]] — v8 `salamander-c5` (`measured-modal`) vs `salamander-c5-physical` (`physical` + T-060 phantoms); listening pack ready in `data/t022/baseline-2026-12-10/`.
 - [[t061-validation|T-061 validation]] — three-way Salamander + 10-piece & 50-piece MAESTRO comparison of `measured-modal` vs `physical` (T-058/T-060) vs `physical` (T-061 refined); 3-way blinded pack ready in `data/t022/t061-2026-12-10/`.
+- [[t094-student|T-094 student]] — first teacher-assisted `measured-modal` student (`salamander-c5-student/2026-12-14`, 12 velocity layers) vs clean 24-key `baseline24`, shipped `salamander-c5`, `teacher_only`, and T-061 physical teacher; blinded pack ready in `data/t022/t094-2026-12-14/`.
