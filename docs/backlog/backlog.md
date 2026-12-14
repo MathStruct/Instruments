@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-093**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-095**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -22,7 +22,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-085-models-from-maps-and-maestro|T-085]] Piano models from MAPS and MAESTRO, unrecorded keys filled in by the physical fit (proposed)
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
-- [[t-087-physical-model-as-teacher|T-087]] Plan: physical reference tier for offline use; cheaper kinds fitted on its renders — after T-070 (proposed)
+- [[t-093-physical-reference-tier-and-live-budget|T-093]] Physical reference tier (offline only) and live CPU budget gate — after T-087 (*in progress*)
+- [[t-094-measured-modal-student-from-reference-renders|T-094]] First student: refit `measured-modal` on physical Reference-tier renders and Salamander — after T-093
 
 ## [[backlog-electric-piano|Electric piano]]
 

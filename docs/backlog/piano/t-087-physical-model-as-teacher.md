@@ -3,7 +3,7 @@ title: "T-087 — Plan: the physical model as a teacher — a reference tier for
 ---
 # T-087 — Plan: the physical model as a teacher — a reference tier for offline use, and cheaper model kinds fitted on its renders
 
-**Status:** open (planning; D1–D4 proposed, waiting for the maintainer) · **Area:** julia, rust, piano · **Depends on:** [[t-070-model-variants-and-selector|T-070]]; [[adr-0010-interchangeable-model-kinds|ADR-0010]] (accepted)
+**Status:** done (2026-12-14; D1–D4 accepted; split into [[t-093-physical-reference-tier-and-live-budget|T-093]] and [[t-094-measured-modal-student-from-reference-renders|T-094]]) · **Area:** julia, rust, piano · **Depends on:** [[t-070-model-variants-and-selector|T-070]]; [[adr-0010-interchangeable-model-kinds|ADR-0010]] (accepted)
 
 **Read for that:** [[adr-0010-interchangeable-model-kinds|ADR-0010]], [[t-070-model-variants-and-selector|T-070]], [[t-029-quality-levels-and-cost-settings|T-029]] (Ultra, offline render), [[t-067-rust-physical-engine|T-067]], [[t-061-fit-and-validate|T-061]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[piano-14-computational-cost|Piano 14]].
 
@@ -16,15 +16,18 @@ title: "T-087 — Plan: the physical model as a teacher — a reference tier for
 3. **Teaching:** a Julia driver renders a dense grid (88+ keys × many velocities × pedal states, chords, restrikes) with the reference tier and fits a cheaper kind on those renders together with the recordings; the provenance and licence go in the manifest (ADR-0007: renders of a model inherit its data's licence).
 4. **Honest scoring:** the student is always scored against held-out recordings (T-022, T-066), never only against the teacher's renders.
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (accepted, 2026-12-14)
 
-| | Question | Options | Proposal |
+| | Question | Options | Decision |
 | --- | --- | --- | --- |
 | **D1** | Where the reference tier runs | (a) **the Rust engine with a `Reference` quality level (offline only)**; (b) Julia's physical model | **(a)**: one implementation, bounces in a DAW can use it; Julia keeps its fitting model |
 | **D2** | First student | (a) **`measured-modal` refitted on teacher renders plus Salamander, compared with today's**; (b) a new spectral or SSM kind | **(a)**: the comparison is direct, the fitting code exists |
-| **D3** | Live budget as a gate | (a) **the T-024 dense-passage CPU measure at the default quality becomes a checked limit in the cost tests (desktop), with the Pi measured in T-055** | (a) |
+| **D3** | Live budget as a gate | (a) **the T-024 dense-passage CPU measure at the default quality becomes a checked limit in the cost tests (desktop), with the Pi measured in T-055** | **(a)** |
 | **D4** | Weight of recordings vs renders | (a) **recordings where they exist, renders only where they are missing, chosen by held-out scores**; (b) renders only | **(a)** |
 
-## Done when
+## Outcome (done, 2026-12-14)
 
-Planning: decisions accepted, follow-up tasks written (reference tier; first student). The tasks' own *Done when* follow.
+D1–D4 accepted by the maintainer. Follow-up tasks written:
+
+- [[t-093-physical-reference-tier-and-live-budget|T-093]] — offline-only `Reference` quality level in the Rust engine (D1) and checked desktop live CPU budget gate (D3).
+- [[t-094-measured-modal-student-from-reference-renders|T-094]] — Julia teaching driver rendering a dense grid with `Reference` and refitting `measured-modal` on teacher renders + Salamander, scored against held-out recordings (D2, D4).
