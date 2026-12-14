@@ -34,6 +34,7 @@ pub struct PhysicalCoeffSet {
     pub quality: QualityProfile,
     pub engine_rate: f64,
     pub rate_factor: usize,
+    pub oversample: usize,
     pub symp_rate_div: usize,
     pub replacement_noise: Option<Box<AttackBank>>,
     /// Built for offline rendering: installed at once, without the real-time crossfade (D7).
@@ -333,6 +334,7 @@ impl Default for PhysicalCoeffSet {
             quality: Default::default(),
             engine_rate: Default::default(),
             rate_factor: Default::default(),
+            oversample: 1,
             symp_rate_div: Default::default(),
             replacement_noise: Default::default(),
             offline: false,
@@ -414,11 +416,14 @@ impl PhysicalCoeffSet {
     ) -> Self {
         let quality = settings.quality.resolve(false);
         let rate_factor = quality.engine_rate_cap.factor_for(fs);
-        let fs = fs / rate_factor as f64;
+        let oversample = quality.physical_oversample_for(fs);
+        let fs = (fs / rate_factor as f64) * oversample as f64;
         let h = 1. / fs;
         let mut hash = DefaultHasher::new();
         fs.to_bits().hash(&mut hash);
         rate_factor.hash(&mut hash);
+        oversample.hash(&mut hash);
+        quality.is_reference().hash(&mut hash);
         let cap = quality.cutoff(0.49 * fs);
         let edit =
             |k: usize, field: NoteField| edits.map_or(field.neutral(), |e| e.key_value(k, field));
@@ -547,6 +552,7 @@ impl PhysicalCoeffSet {
         let mut set = Self {
             quality,
             rate_factor,
+            oversample,
             engine_rate: fs,
             layout_hash: hash.finish(),
             replacement_noise: AttackBank::new(model.attack.as_ref(), model.noises.as_ref(), fs)
@@ -593,10 +599,14 @@ impl PhysicalCoeffSet {
             level_db: [0.0; KEYS],
             level_scale: [1.0; KEYS],
             max_contact_samples: (0.025 * fs).ceil() as u64,
-            pulses: model
-                .pulses
-                .as_ref()
-                .map(|p| super::hammer::PulseBank::new(&p.0, fs)),
+            pulses: if quality.is_reference() {
+                None
+            } else {
+                model
+                    .pulses
+                    .as_ref()
+                    .map(|p| super::hammer::PulseBank::new(&p.0, fs))
+            },
             phantom: PhantomCoeffs::default(),
             board: BoardCoeffs::default(),
         };
@@ -609,13 +619,14 @@ impl PhysicalCoeffSet {
             .as_ref()
             .map_or(f64::INFINITY, |ph| ph.max_partial_hz.min(0.24 * fs));
         let mut phantom_n = [0usize; KEYS];
+        let phantom_max_midi = if quality.is_reference() {
+            Some(u8::MAX)
+        } else {
+            quality.phantom_max_key.max_midi()
+        };
         if let Some(ph) = &model.phantom {
             for (k, modes) in ph.keys.iter().take(KEYS).enumerate() {
-                if quality
-                    .phantom_max_key
-                    .max_midi()
-                    .is_none_or(|max| k + 21 > usize::from(max))
-                {
+                if phantom_max_midi.is_none_or(|max| k + 21 > usize::from(max)) {
                     continue;
                 }
                 phantom_n[k] = modes
@@ -688,7 +699,9 @@ impl PhysicalCoeffSet {
             let mut i = key_span_start;
             set.symp_len[k] = if uncoupled {
                 symp_count[k].div_ceil(PAD) * PAD
-            } else if quality.sympathetic_partials == 16 && quality.sympathetic_fmax_hz >= 4000. {
+            } else if quality.sympathetic_partials >= QualityProfile::SYMP_PARTIALS_MAX
+                && quality.sympathetic_fmax_hz >= QualityProfile::SYMP_FMAX_MAX_HZ
+            {
                 key_span_len
             } else {
                 packed[k]

@@ -7,6 +7,7 @@
 //! `cargo run -p instruments-piano --release --example pi_passage -- [OPTIONS]`.
 //! Select the shipped physical model with `--physical` or a model directory with `--model DIR`.
 //! `--variant TEXT` defaults to `fitted` and selects physical ablations such as `board-ff`.
+//! `--check-budget` checks the desktop limits at default Ultra on the committed models.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -16,6 +17,10 @@ use instruments_dsp::{Event, Processor};
 use instruments_piano::PianoEngine;
 use instruments_piano::dsp::variant::resolve_tool_variant;
 use instruments_piano::model_file::{ModelData, PianoModelV8};
+
+const MEASURED_MODEL: &str = "salamander-c5/2026-12-09";
+const PHYSICAL_MODEL: &str = "salamander-c5-physical/2026-12-10";
+const UNCOUPLED_MODEL: &str = "salamander-c5-physical-uncoupled/2026-12-13";
 
 const RATE: f64 = 48_000.0;
 const BLOCK: usize = 64;
@@ -209,8 +214,7 @@ fn chord(e: &mut PianoEngine, spans: &[(usize, usize)]) -> f64 {
     1e6 * a
 }
 
-const USAGE: &str =
-    "usage: pi_passage [--physical | --model DIR] [--variant TEXT] [--threads N] [--sweep]";
+const USAGE: &str = "usage: pi_passage [--physical | --model DIR] [--variant TEXT] [--threads N] [--sweep] | pi_passage --check-budget";
 
 fn main() -> ExitCode {
     match run() {
@@ -223,6 +227,12 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
+    if std::env::args().nth(1).as_deref() == Some("--check-budget") {
+        if std::env::args().len() != 2 {
+            return Err("--check-budget uses fixed models and thread counts".into());
+        }
+        return check_budget();
+    }
     let mut threads = 1;
     let mut physical = false;
     let mut sweep = false;
@@ -258,28 +268,14 @@ fn run() -> Result<(), String> {
     }
     let variant = resolve_tool_variant(&variant)?;
     let dir = model_dir.unwrap_or_else(|| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano")
-            .join(if physical {
-                "salamander-c5-physical/2026-12-10"
-            } else {
-                "salamander-c5/2026-12-09"
-            })
+        committed_model(if physical {
+            PHYSICAL_MODEL
+        } else {
+            MEASURED_MODEL
+        })
     });
     let model = PianoModelV8::load(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let spans = if matches!(model.data(), ModelData::Physical(_)) {
-        instruments_piano::dsp::PhysicalModelData::new(&model)
-            .unwrap()
-            .keys
-            .iter()
-            .map(|key| {
-                let n = key.modes.iter().filter(|m| m.freq_hz < RATE / 2.).count();
-                (n, n.div_ceil(PAD) * PAD)
-            })
-            .collect()
-    } else {
-        key_spans(&model)
-    };
+    let spans = model_spans(&model);
     let mut rows = Vec::new();
     for &count in if sweep {
         &[1, 2, 4][..]
@@ -300,4 +296,74 @@ fn run() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn committed_model(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano")
+        .join(name)
+}
+
+fn model_spans(model: &PianoModelV8) -> Vec<(usize, usize)> {
+    if matches!(model.data(), ModelData::Physical(_)) {
+        instruments_piano::dsp::PhysicalModelData::new(model)
+            .unwrap()
+            .keys
+            .iter()
+            .map(|key| {
+                let n = key.modes.iter().filter(|m| m.freq_hz < RATE / 2.).count();
+                (n, n.div_ceil(PAD) * PAD)
+            })
+            .collect()
+    } else {
+        key_spans(model)
+    }
+}
+
+fn check_budget() -> Result<(), String> {
+    const WARM_LIMIT_MS: f64 = 1.333;
+    let mut passed = true;
+    for (name, model, cases) in [
+        ("measured-modal", MEASURED_MODEL, &[(1, 0.25, true)][..]),
+        (
+            "physical",
+            PHYSICAL_MODEL,
+            &[(1, 0.50, false), (4, 0.35, true)][..],
+        ),
+        ("uncoupled", UNCOUPLED_MODEL, &[(1, 0.25, true)][..]),
+    ] {
+        let dir = committed_model(model);
+        let model = PianoModelV8::load(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let spans = model_spans(&model);
+        let mut engine =
+            PianoEngine::with_variant(&model, &Default::default()).map_err(|e| e.to_string())?;
+        engine.prepare(RATE, BLOCK);
+        for &(threads, rtf_limit, check_warm) in cases {
+            engine
+                .set_threads(threads)
+                .map_err(|e| format!("workers: {e}"))?;
+            if engine.threads() != threads {
+                return Err(format!(
+                    "{name}: requested {threads} threads, got {}",
+                    engine.threads()
+                ));
+            }
+            let (rtf, _, warm_us) = passage(&mut engine, &spans);
+            let warm_ms = warm_us / 1e3;
+            print!(
+                "{name}, {threads} thread(s): RTF {rtf:.4} (limit {rtf_limit:.2}), warm block 0 {warm_ms:.4} ms"
+            );
+            if check_warm {
+                print!(" (limit {WARM_LIMIT_MS:.3} ms)");
+            }
+            let within_budget = rtf <= rtf_limit && (!check_warm || warm_ms <= WARM_LIMIT_MS);
+            println!(" — {}", if within_budget { "PASS" } else { "FAIL" });
+            passed &= within_budget;
+        }
+    }
+    if passed {
+        Ok(())
+    } else {
+        Err("desktop live CPU budget exceeded".into())
+    }
 }

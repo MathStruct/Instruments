@@ -688,3 +688,60 @@ fn eval_notes_renders_feed_forward_board() {
     assert!(rms(&ff) > 0.0);
     assert_ne!(fitted, ff);
 }
+
+/// Review M1 & L4(a): `eval-notes --quality reference` on the physical model renders finite,
+/// non-silent audio whose onset is sample-aligned with `--quality ultra` (decimator latency
+/// compensated so cross-correlation lag over the first 5 ms is within ±1 sample).
+#[test]
+fn eval_notes_reference_matches_ultra_alignment_and_is_finite() {
+    let dir = scratch("reference-align");
+    let spec = write_csv(
+        &dir,
+        "spec.csv",
+        "id,key,velocity,duration_s\nC4,60,100,0.05\n",
+    );
+    let run = |quality: &str| {
+        let out = dir.join(quality);
+        let output = eval(
+            &spec,
+            &out,
+            &["--quality", quality, "--model", &physical_model()],
+        );
+        assert!(
+            output.status.success(),
+            "{quality}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let (rate, samples) = read_wav(&out.join("C4.wav"));
+        assert_eq!(rate, 48_000);
+        assert!(
+            samples.iter().all(|x| x.is_finite()),
+            "{quality}: non-finite"
+        );
+        assert!(rms(&samples) > 0.0, "{quality}: silent");
+        // left channel (interleaved [L, R, ...])
+        samples.into_iter().step_by(2).collect::<Vec<f32>>()
+    };
+    let ultra = run("ultra");
+    let reference = run("reference");
+    assert_eq!(ultra.len(), reference.len());
+    // Cross-correlate over the first 10 ms (480 samples) for lags in -32..=32.
+    let win = 480.min(ultra.len() - 32);
+    let mut best_lag = 0isize;
+    let mut best_corr = f64::NEG_INFINITY;
+    for lag in -32isize..=32 {
+        let mut corr = 0.0f64;
+        for (i, &u) in ultra.iter().enumerate().take(win).skip(32) {
+            let j = (i as isize + lag) as usize;
+            corr += f64::from(u) * f64::from(reference[j]);
+        }
+        if corr > best_corr {
+            best_corr = corr;
+            best_lag = lag;
+        }
+    }
+    assert!(
+        best_lag.abs() <= 1,
+        "Reference onset lag vs Ultra is {best_lag} samples (expected within ±1)"
+    );
+}

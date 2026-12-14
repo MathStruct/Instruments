@@ -469,7 +469,7 @@ fn defaults_are_ultra() {
 }
 
 #[test]
-fn resolve_returns_each_levels_profile_and_ultra_offline() {
+fn resolve_returns_each_levels_profile_and_reference_offline() {
     let extreme = QualityProfile {
         partial_fmax_hz: QualityProfile::FMAX_MIN_HZ,
         cull_db: QualityProfile::CULL_MAX_DB,
@@ -481,6 +481,7 @@ fn resolve_returns_each_levels_profile_and_ultra_offline() {
         phantom_max_key: PhantomKeyCap::Off,
         engine_rate_cap: EngineRateCap::Hz48000,
         adaptive_quality: true,
+        ..QualityProfile::ULTRA
     };
     for (level, want) in [
         (QualityLevel::Ultra, QualityProfile::ULTRA),
@@ -496,8 +497,8 @@ fn resolve_returns_each_levels_profile_and_ultra_offline() {
         assert_eq!(q.resolve(false), want, "{level:?} in real time");
         assert_eq!(
             q.resolve(true),
-            QualityProfile::ULTRA,
-            "{level:?} offline must render at Ultra"
+            QualityProfile::REFERENCE,
+            "{level:?} offline must render at Reference"
         );
     }
     // a preset level ignores the custom profile
@@ -1169,9 +1170,10 @@ fn level_swap_mid_chord_is_alloc_free_finite_and_click_free() {
 }
 
 #[test]
-fn offline_requests_render_at_ultra() {
+fn offline_requests_render_at_reference() {
     for core in CORES {
-        let ultra_modes = engine(core, RATE, with_level(QualityLevel::Ultra)).total_bank_modes();
+        let reference_modes =
+            engine(core, RATE, with_level(QualityLevel::Reference)).total_bank_modes();
         let low_modes = engine(core, RATE, with_level(QualityLevel::Low)).total_bank_modes();
         let (e, requests) = activated(core, RATE, |r| {
             r.set_quality_level(3);
@@ -1179,8 +1181,8 @@ fn offline_requests_render_at_ultra() {
         });
         assert!(requests.is_offline());
         assert_eq!(requests.settings().quality.level, QualityLevel::Low);
-        assert_eq!(e.effective_quality(), QualityProfile::ULTRA);
-        assert_eq!(e.total_bank_modes(), ultra_modes);
+        assert_eq!(e.effective_quality(), QualityProfile::REFERENCE);
+        assert_eq!(e.total_bank_modes(), reference_modes);
         drop(e);
 
         let (mut e, requests) = activated(core, RATE, |r| r.set_quality_level(3));
@@ -1189,7 +1191,7 @@ fn offline_requests_render_at_ultra() {
         let mut heard: Stereo = [Vec::new(), Vec::new()];
         requests.set_offline(true);
         render_until(&mut e, 96, &mut heard, "offline", |e| {
-            e.total_bank_modes() == ultra_modes
+            e.total_bank_modes() == reference_modes
         });
         requests.set_offline(false);
         render_until(&mut e, 96, &mut heard, "real time", |e| {
@@ -1356,7 +1358,7 @@ fn ultra_and_offline_never_adapt() {
             e.observe_block_load(1.5, 0.002);
         }
         assert_eq!(e.adaptive_boost_db(), 0.0, "{core:?}: offline adapted");
-        assert_eq!(e.effective_cull_db(), QualityProfile::ULTRA.cull_db);
+        assert_eq!(e.effective_cull_db(), QualityProfile::REFERENCE.cull_db);
     }
 }
 
@@ -1496,11 +1498,11 @@ fn layout_swap_remembers_pedals_and_keys_down() {
     }
 }
 
-/// Review H2 (D7): switching to offline rendering while a tail rings installs Ultra at once:
-/// the very next block, with a strike at its first sample, renders as a fresh Ultra engine
+/// Review H2 (D7): switching to offline rendering while a tail rings installs Reference at once:
+/// the very next block, with a strike at its first sample, renders as a fresh Reference engine
 /// does (no 20 ms fade at the old level).
 #[test]
-fn going_offline_renders_the_next_block_at_ultra_from_its_first_sample() {
+fn going_offline_renders_the_next_block_at_reference_from_its_first_sample() {
     const BLOCK: usize = 512;
     for core in CORES {
         let (mut e, requests) = activated(core, RATE, |r| r.set_quality_level(3));
@@ -1520,10 +1522,10 @@ fn going_offline_renders_the_next_block_at_ultra_from_its_first_sample() {
         let got = render_with(&mut e, BLOCK, BLOCK, &strike);
         assert_eq!(
             e.effective_quality(),
-            QualityProfile::ULTRA,
-            "{core:?}: not Ultra"
+            QualityProfile::REFERENCE,
+            "{core:?}: not Reference"
         );
-        let mut fresh = engine(core, RATE, with_level(QualityLevel::Ultra));
+        let mut fresh = engine(core, RATE, with_level(QualityLevel::Reference));
         let want = render_with(&mut fresh, BLOCK, BLOCK, &strike);
         assert_close(&got, &want, 1e-5, &format!("{core:?}: first offline block"));
     }

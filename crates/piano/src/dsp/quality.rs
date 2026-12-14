@@ -7,10 +7,15 @@ pub enum QualityLevel {
     Medium,
     Low,
     Custom,
+    Reference = 5,
 }
 impl QualityLevel {
     pub const MIN: usize = 0;
     pub const MAX: usize = 4;
+    pub const fn is_offline_only(self) -> bool {
+        matches!(self, Self::Reference)
+    }
+
     pub fn from_index(index: usize) -> Self {
         [
             Self::Ultra,
@@ -108,6 +113,9 @@ pub struct QualityProfile {
     pub phantom_max_key: PhantomKeyCap,
     pub engine_rate_cap: EngineRateCap,
     pub adaptive_quality: bool,
+    pub oversample: u8,
+    pub disable_culling: bool,
+    pub reference_mode: bool,
 }
 impl QualityProfile {
     pub const ULTRA: Self = Self {
@@ -121,6 +129,9 @@ impl QualityProfile {
         phantom_max_key: PhantomKeyCap::C4,
         engine_rate_cap: EngineRateCap::Off,
         adaptive_quality: false,
+        oversample: 1,
+        disable_culling: false,
+        reference_mode: false,
     };
     pub const HIGH: Self = Self {
         partial_fmax_hz: 10000.0,
@@ -133,6 +144,9 @@ impl QualityProfile {
         phantom_max_key: PhantomKeyCap::C3,
         engine_rate_cap: EngineRateCap::Hz96000,
         adaptive_quality: true,
+        oversample: 1,
+        disable_culling: false,
+        reference_mode: false,
     };
     pub const MEDIUM: Self = Self {
         partial_fmax_hz: 6000.0,
@@ -145,6 +159,9 @@ impl QualityProfile {
         phantom_max_key: PhantomKeyCap::A1,
         engine_rate_cap: EngineRateCap::Hz48000,
         adaptive_quality: true,
+        oversample: 1,
+        disable_culling: false,
+        reference_mode: false,
     };
     pub const LOW: Self = Self {
         partial_fmax_hz: 4000.0,
@@ -157,7 +174,31 @@ impl QualityProfile {
         phantom_max_key: PhantomKeyCap::Off,
         engine_rate_cap: EngineRateCap::Hz48000,
         adaptive_quality: true,
+        oversample: 1,
+        disable_culling: false,
+        reference_mode: false,
     };
+
+    pub const REFERENCE: Self = Self {
+        sympathetic_partials: 64,
+        sympathetic_fmax_hz: 20000.0,
+        oversample: 2,
+        disable_culling: true,
+        reference_mode: true,
+        ..Self::ULTRA
+    };
+
+    pub const fn is_reference(self) -> bool {
+        self.reference_mode
+    }
+
+    pub fn physical_oversample_for(self, host_rate: f64) -> usize {
+        if self.oversample >= 2 && host_rate <= 96_000.0 * 1.01 {
+            2
+        } else {
+            1
+        }
+    }
 
     pub const FMAX_MIN_HZ: f32 = 2000.;
     pub const FMAX_MAX_HZ: f32 = 20000.;
@@ -207,6 +248,9 @@ impl QualityProfile {
             self.sympathetic_fmax_hz
                 .clamp(Self::SYMP_FMAX_MIN_HZ, Self::SYMP_FMAX_MAX_HZ)
         };
+        self.oversample = 1;
+        self.disable_culling = false;
+        self.reference_mode = false;
         self
     }
 }
@@ -223,13 +267,14 @@ pub struct QualitySettings {
 impl QualitySettings {
     pub fn resolve(&self, offline: bool) -> QualityProfile {
         if offline {
-            return QualityProfile::ULTRA;
+            return QualityProfile::REFERENCE;
         }
         match self.level {
             QualityLevel::Ultra => QualityProfile::ULTRA,
             QualityLevel::High => QualityProfile::HIGH,
             QualityLevel::Medium => QualityProfile::MEDIUM,
             QualityLevel::Low => QualityProfile::LOW,
+            QualityLevel::Reference => QualityProfile::REFERENCE,
             QualityLevel::Custom => self.custom.sanitized(),
         }
     }

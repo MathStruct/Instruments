@@ -1,19 +1,19 @@
 //! `instruments-demos`: renders the demo set (T-040). Usually run as `cargo xtask render-demos`.
 //!
-//! * `instruments-demos render [--out DIR] [--no-ogg] [--model DIR] [--variant TEXT]` — every piece of `instruments_demos::SET` from
+//! * `instruments-demos render [--out DIR] [--no-ogg] [--model DIR] [--variant TEXT] [--quality LEVEL]` — every piece of `instruments_demos::SET` from
 //!   `demos/midi/` to `DIR/wav/<name>.wav` and, with `oggenc` (Ogg Vorbis q 6), to
 //!   `DIR/ogg/<name>.ogg`. Room versions go in the corresponding `room/` directories.
 //!   Writes `DIR/listing.md` (the tables the `listening` branch shows).
 //!   `DIR` defaults to `target/demos`.
 //! * `instruments-demos compose` — writes the pieces written in the repository to `demos/midi/`.
-//! * `instruments-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR] [--variant TEXT]` — one MIDI
+//! * `instruments-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR] [--variant TEXT] [--quality LEVEL]` — one MIDI
 //!   file, whole, through the engine with the plugin's *Velocity curve* `C` (%) and *Hardest
 //!   touch* `H` applied to every strike (T-066: MAESTRO performances against their
 //!   recordings). Writes `OUT_DIR/render.wav` (peak at −1 dBFS; the gain is printed) and
 //!   `OUT_DIR/events.csv`, the engine events as played (`sample,event,key,value`; a strike's
 //!   value is the shaped velocity). Its output is CC BY-NC-SA 4.0 when the MIDI is MAESTRO's:
 //!   keep it in `data/`.
-//! * `instruments-demos eval-notes SPEC.csv OUT_DIR [--model DIR] [--rate 48000] [--variant TEXT]` — isolated notes
+//! * `instruments-demos eval-notes SPEC.csv OUT_DIR [--model DIR] [--rate 48000] [--variant TEXT] [--quality LEVEL]` — isolated notes
 //!   from a CSV batch, each from silence, with raw float stereo WAVs and a level manifest.
 //! * A model directory can select a physical model. The default is the built-in measured model.
 //!   The selector defaults to `fitted`. Join physical options with `+`: `board-ff`,
@@ -29,11 +29,12 @@ use std::time::Instant;
 
 use instruments_demos::{
     CEILING_DBFS, GAIN_DB, Piece, SAMPLE_RATE, SET, compose, fade_samples, midi, render,
-    render_score, render_score_unfaded, room, wav,
+    render_score_unfaded_with_latency, room, wav,
 };
-use instruments_dsp::{Event, Processor, db_to_gain};
+use instruments_dsp::{Event, db_to_gain};
 use instruments_piano::PianoEngine;
 use instruments_piano::dsp::variant::resolve_tool_variant;
+use instruments_piano::dsp::{QualityLevel, QualitySettings, Settings};
 use instruments_piano::model_file::PianoModelV8;
 use instruments_piano::shape_velocity;
 
@@ -45,10 +46,10 @@ fn main() -> ExitCode {
         Some("eval-notes") => eval_notes::run(&args[1..]),
         Some("measure") => measure(&args[1..]),
         _ => Err(
-            "usage: instruments-demos render [--out DIR] [--no-ogg] [--model DIR] [--variant TEXT] \
+            "usage: instruments-demos render [--out DIR] [--no-ogg] [--model DIR] [--variant TEXT] [--quality LEVEL] \
                   | instruments-demos compose \
-                  | instruments-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR] [--variant TEXT] \
-                  | instruments-demos eval-notes SPEC.csv OUT_DIR [--model DIR] [--rate 48000] [--variant TEXT]"
+                  | instruments-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR] [--variant TEXT] [--quality LEVEL] \
+                  | instruments-demos eval-notes SPEC.csv OUT_DIR [--model DIR] [--rate 48000] [--variant TEXT] [--quality LEVEL]"
                 .into(),
         ),
     };
@@ -58,6 +59,29 @@ fn main() -> ExitCode {
             eprintln!("render-demos: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn parse_quality(value: &str) -> Result<QualityLevel, String> {
+    match value {
+        "ultra" => Ok(QualityLevel::Ultra),
+        "high" => Ok(QualityLevel::High),
+        "medium" => Ok(QualityLevel::Medium),
+        "low" => Ok(QualityLevel::Low),
+        "reference" => Ok(QualityLevel::Reference),
+        _ => Err(format!(
+            "unknown --quality {value:?}; expected ultra, high, medium, low, or reference"
+        )),
+    }
+}
+
+fn quality_settings(level: QualityLevel) -> Settings {
+    Settings {
+        quality: QualitySettings {
+            level,
+            ..QualitySettings::default()
+        },
+        ..Settings::default()
     }
 }
 
@@ -84,12 +108,14 @@ fn render_all(args: &[String]) -> Result<(), String> {
     let mut ogg = true;
     let mut model_dir = None;
     let mut variant = "fitted";
+    let mut quality = QualityLevel::Ultra;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--out" => out = PathBuf::from(it.next().ok_or("--out needs a directory")?),
             "--no-ogg" => ogg = false,
             "--variant" => variant = it.next().ok_or("--variant needs a value")?,
+            "--quality" => quality = parse_quality(it.next().ok_or("--quality needs a value")?)?,
             "--model" => {
                 model_dir = Some(PathBuf::from(it.next().ok_or("--model needs a directory")?))
             }
@@ -112,7 +138,7 @@ fn render_all(args: &[String]) -> Result<(), String> {
     let model = load_model(model_dir.as_deref())?;
     let mut engine =
         PianoEngine::with_variant(&model, &variant).map_err(|e| format!("engine: {e}"))?;
-    engine.prepare(f64::from(SAMPLE_RATE), render::BLOCK);
+    engine.prepare_with_settings(f64::from(SAMPLE_RATE), quality_settings(quality));
     let room = room::DemoRoom::selected()?;
 
     let wav_dir = out.join("wav");
@@ -140,7 +166,9 @@ fn render_all(args: &[String]) -> Result<(), String> {
         let path = root().join(format!("demos/midi/{}.mid", piece.name));
         let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let score = midi::read(&bytes, rate).map_err(|e| format!("{}: {e}", path.display()))?;
-        let (mut l, mut r) = render_score_unfaded(&mut engine, &score, piece.cut_s);
+        let latency = engine.latency_samples();
+        let (mut l, mut r) =
+            render_score_unfaded_with_latency(&mut engine, &score, piece.cut_s, latency);
         let [room_l, room_r] = room
             .render(&l, &r)
             .map_err(|e| format!("{}: {e}", piece.name))?;
@@ -283,6 +311,7 @@ fn measure(args: &[String]) -> Result<(), String> {
     let mut paths = Vec::new();
     let mut model_dir = None;
     let mut variant = "fitted";
+    let mut quality = QualityLevel::Ultra;
     let (mut curve, mut hardest) = (0.0f32, 127.0f32);
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -295,6 +324,7 @@ fn measure(args: &[String]) -> Result<(), String> {
             "--curve" => curve = value("--curve")?,
             "--hardest" => hardest = value("--hardest")?,
             "--variant" => variant = it.next().ok_or("--variant needs a value")?,
+            "--quality" => quality = parse_quality(it.next().ok_or("--quality needs a value")?)?,
             "--model" => {
                 model_dir = Some(PathBuf::from(it.next().ok_or("--model needs a directory")?))
             }
@@ -318,8 +348,10 @@ fn measure(args: &[String]) -> Result<(), String> {
     let model = load_model(model_dir.as_deref())?;
     let mut engine =
         PianoEngine::with_variant(&model, &variant).map_err(|e| format!("engine: {e}"))?;
-    engine.prepare(rate, render::BLOCK);
-    let (l, r) = render_score(&mut engine, &score, None);
+    engine.prepare_with_settings(rate, quality_settings(quality));
+    let latency = engine.latency_samples();
+    let (mut l, mut r) = render_score_unfaded_with_latency(&mut engine, &score, None, latency);
+    render::fade_out(&mut l, &mut r, fade_samples());
     let gain = db_to_gain(CEILING_DBFS) / render::peak(&l, &r).max(1e-12);
 
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -353,4 +385,39 @@ fn measure(args: &[String]) -> Result<(), String> {
 
 fn db(x: f32) -> f32 {
     20.0 * x.max(1e-12).log10()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quality_names_select_the_expected_levels() {
+        for (name, level) in [
+            ("ultra", QualityLevel::Ultra),
+            ("high", QualityLevel::High),
+            ("medium", QualityLevel::Medium),
+            ("low", QualityLevel::Low),
+            ("reference", QualityLevel::Reference),
+        ] {
+            assert_eq!(parse_quality(name), Ok(level));
+        }
+    }
+
+    #[test]
+    fn unknown_quality_is_rejected_by_all_render_commands() {
+        for error in [
+            render_all(&["--quality".into(), "custom".into()]).unwrap_err(),
+            measure(&["--quality".into(), "custom".into()]).unwrap_err(),
+            eval_notes::run(&[
+                "spec.csv".into(),
+                "out".into(),
+                "--quality".into(),
+                "custom".into(),
+            ])
+            .unwrap_err(),
+        ] {
+            assert!(error.contains("unknown --quality \"custom\""), "{error}");
+        }
+    }
 }

@@ -164,6 +164,7 @@ impl SettingsRequests {
                         self.engine_rate_cap.load(Ordering::Relaxed),
                     ),
                     adaptive_quality: self.adaptive_quality.load(Ordering::Relaxed),
+                    ..QualityProfile::ULTRA
                 }
                 .sanitized(),
             },
@@ -309,7 +310,7 @@ impl SettingsRequests {
     pub(super) fn build_settings(&self) -> Settings {
         let mut settings = self.settings();
         if self.is_offline() {
-            settings.quality.level = QualityLevel::Ultra;
+            settings.quality.level = QualityLevel::Reference;
         }
         settings
     }

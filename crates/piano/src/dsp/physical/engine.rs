@@ -36,6 +36,7 @@ use super::tasks::{StringTasks, UncoupledTasks};
 /// A key's state falls silent when this bound on its modes' `|u| + |p|` is underrun and the
 /// bridge has nothing left to feed it (checked about every [`CHECK_INTERVAL`] samples).
 const PRUNE_BOUND: f64 = 1e-8;
+const REFERENCE_PRUNE_BOUND: f64 = 1e-12;
 /// Samples between two activity checks.
 const CHECK_INTERVAL: usize = 512;
 /// The hammer separates from the string below this position (m), as in the reference.
@@ -329,8 +330,12 @@ impl PhysicalEngine {
         self.ff_u = zeros32(ff);
         self.ff_p = zeros32(ff);
         if let Some(response) = &self.board_response {
-            self.board_convolutions
-                .prepare(response, rate, self.coeff.rate_factor);
+            self.board_convolutions.prepare(
+                response,
+                rate,
+                self.coeff.rate_factor,
+                self.coeff.oversample,
+            );
         }
         self.noise_bank = Arc::get_mut(&mut self.coeff)
             .unwrap()
@@ -416,7 +421,10 @@ impl PhysicalEngine {
         }
         if !keep_board_tail {
             self.board_live = false;
-            if let Some(board) = self.board_convolutions.at(self.coeff.rate_factor) {
+            if let Some(board) = self
+                .board_convolutions
+                .at(self.coeff.rate_factor, self.coeff.oversample)
+            {
                 board.reset();
             }
         }
@@ -450,6 +458,7 @@ impl PhysicalEngine {
     pub(crate) fn is_active(&self, release_amount: f64, pedal_amount: f64) -> bool {
         self.keys.iter().any(|k| k.live)
             || self.board_live
+            || (self.coeff.quality.is_reference() && self.phantom_live.iter().any(|&live| live))
             || self
                 .noise_bank
                 .as_ref()
@@ -996,7 +1005,10 @@ impl PhysicalEngine {
             right: &mut *right,
             board_live,
         });
-        if let Some(board) = self.board_convolutions.at(self.coeff.rate_factor) {
+        if let Some(board) = self
+            .board_convolutions
+            .at(self.coeff.rate_factor, self.coeff.oversample)
+        {
             self.board_live = board.process(&self.f_board[..n], left, right);
         }
         if let Some(pool) = pool {
@@ -1019,6 +1031,11 @@ impl PhysicalEngine {
 
     /// Retires keys whose state fell silent and the board with them. Never allocates.
     fn check_activity(&mut self) {
+        let prune_bound = if self.coeff.quality.is_reference() {
+            REFERENCE_PRUNE_BOUND
+        } else {
+            PRUNE_BOUND
+        };
         let mut bounds = [0.0f64; KEYS];
         let mut total = 0.0f64;
         for k in 0..KEYS {
@@ -1031,7 +1048,7 @@ impl PhysicalEngine {
                 continue;
             }
             let (s, e) = (self.coeff.spans[k].start, self.coeff.spans[k].end);
-            if ks.struck {
+            if ks.struck && !self.coeff.quality.disable_culling {
                 // Weights in 0..=1 per key (`cull_weight`): the bound stays in the strings'
                 // units, so the prune floor means the same on keys with and without phantom
                 // slope weights.
@@ -1043,7 +1060,7 @@ impl PhysicalEngine {
                 self.peak_vel[k] = self.peak_vel[k].max((s..s + len).map(contribution).sum());
                 let pad = super::super::resonator::PAD;
                 let threshold = (self.peak_vel[k] * 10f64.powf(f64::from(self.cull_db) / 20.))
-                    .max(PRUNE_BOUND)
+                    .max(prune_bound)
                     / (self.coeff.spans[k].len() / pad).max(1) as f64;
                 // Culling trims trailing chunks only: the first chunk (the fundamental) is
                 // left to the prune bound, and an undamped key keeps its sympathetic prefix
@@ -1082,7 +1099,7 @@ impl PhysicalEngine {
             }
             // A key whose damper rests may still be building up from the bridge; only the
             // bridge's own silence releases it.
-            if bounds[k] < PRUNE_BOUND && (self.w[k] >= 1.0 || total < PRUNE_BOUND) {
+            if bounds[k] < prune_bound && (self.w[k] >= 1.0 || total < prune_bound) {
                 let (s, e) = (self.coeff.spans[k].start, self.coeff.spans[k].end);
                 self.u[s..e].fill(0.0);
                 self.p[s..e].fill(0.0);
@@ -1103,7 +1120,7 @@ impl PhysicalEngine {
                     .max(self.phantom_u[k][r].abs())
                     .max(self.phantom_p[k][r].abs());
             }
-            if bound < PRUNE_BOUND {
+            if bound < prune_bound {
                 self.phantom_u[k] = [0.0; MAX_PHANTOM_MODES];
                 self.phantom_p[k] = [0.0; MAX_PHANTOM_MODES];
                 self.phantom_dc[k] = 0.0;
@@ -1124,7 +1141,7 @@ impl PhysicalEngine {
                 .max(f64::from(self.ff_u[i]).abs())
                 .max(f64::from(self.ff_p[i]).abs());
         }
-        self.board_live = board_bound >= PRUNE_BOUND;
+        self.board_live = board_bound >= prune_bound;
         if !self.board_live {
             self.coupled_u.fill(0.0);
             self.coupled_p.fill(0.0);
@@ -1228,7 +1245,13 @@ impl pulp::WithSimd for StepChunk<'_> {
         let coeff = self.coeff;
         let board = &coeff.board;
         let d = 1.0 + self.gsum * board.y;
-        let sweeps = if self.contacts.len() <= 1 { 1 } else { 3 };
+        let sweeps = if self.contacts.len() <= 1 {
+            1
+        } else if coeff.quality.is_reference() {
+            16
+        } else {
+            3
+        };
         let mut bridge_any_moved = false;
         let n = self.left.len();
         let mut next_force = self.first_force;

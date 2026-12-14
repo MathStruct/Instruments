@@ -629,3 +629,101 @@ fn offline_toggles_with_the_rate_cap_at_96_khz() {
         plugin.deactivate(processor.stop_processing());
     }
 }
+
+// -------------------------------------------------------------------------------------------------
+// T-093: the offline Reference tier on the physical model
+// -------------------------------------------------------------------------------------------------
+
+/// Loads the physical model for this thread and always resets it, even on panic, so the
+/// parallel tests of one process never see another test's model (as `string_edits_spec.rs`).
+struct PhysicalGuard;
+
+impl PhysicalGuard {
+    fn new() -> Self {
+        instruments_plugin::testing::use_physical_model(true);
+        Self
+    }
+}
+
+impl Drop for PhysicalGuard {
+    fn drop(&mut self) {
+        instruments_plugin::testing::use_physical_model(false);
+    }
+}
+
+/// The live Quality parameter (id 20) never exposes Reference: min 0.0, max 4.0.
+#[test]
+fn quality_parameter_never_exposes_reference() {
+    let (_entry, mut plugin) = load();
+    let handle = plugin.plugin_handle();
+    let params = handle.get_extension::<PluginParams>().unwrap();
+    let mut info = ParamInfoBuffer::new();
+    let info = params
+        .get_info(&handle, PARAM_QUALITY - 1, &mut info)
+        .expect("the Quality parameter exists");
+    assert_eq!(info.id, ClapId::new(PARAM_QUALITY));
+    assert_eq!((info.min_value, info.max_value), (0.0, 4.0));
+}
+
+/// `RenderMode::Offline` upgrades the physical plugin from Low to the Reference tier —
+/// finite, and above 5 kHz more than 6 dB brighter than real-time Low — without touching
+/// the Quality parameter. (The 6 dB margin is the one the measured-model offline test uses.)
+#[test]
+fn offline_reference_on_the_physical_model_is_bright_and_keeps_the_parameter() {
+    let _physical = PhysicalGuard::new();
+    let rate = 48_000.0;
+    let low = bright_note(LOW, None);
+    let offline = bright_note(LOW, Some(RenderMode::Offline));
+    assert!(finite(&offline));
+    let ratio = db(hf(&offline, rate) / hf(&low, rate));
+    eprintln!("> 5 kHz: physical Low {ratio:.1} dB brighter offline than in real time");
+    assert!(
+        ratio > 6.0,
+        "offline is not brighter than real-time Low above 5 kHz ({ratio:.2} dB)"
+    );
+    // `bright_note` checked that the Quality parameter stayed Low (3.0) throughout.
+}
+
+/// While active, the offline upgrade applies at once and `RenderMode::Realtime` restores the
+/// user's live Low on the physical model.
+#[test]
+fn offline_reference_on_the_physical_model_restores_low_on_realtime() {
+    let _physical = PhysicalGuard::new();
+    let rate = 48_000.0;
+    let low = bright_note(LOW, None);
+
+    let (_entry, mut plugin) = load();
+    set_inactive(&mut plugin, &[(PARAM_QUALITY, LOW)]);
+    set_mode(&mut plugin, RenderMode::Realtime);
+    let processor = plugin.activate(|_, _| HostAudio, config(rate)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    run(&mut processor, &EventBuffer::new(), 4);
+
+    // offline: the Reference tier, at once, without touching the parameter
+    set_mode(&mut plugin, RenderMode::Offline);
+    let (offline, _) = run(&mut processor, &note_on(BRIGHT_KEY, 1.0), blocks(rate, 0.3));
+    assert!(finite(&offline));
+    assert!(peak(&offline) > 0.0, "offline is silent");
+    assert!(peak(&offline) < 10.0, "offline is unbounded");
+    let ratio = db(hf(&offline, rate) / hf(&low, rate));
+    assert!(
+        ratio > 6.0,
+        "offline is not brighter than real-time Low above 5 kHz ({ratio:.2} dB)"
+    );
+    assert_eq!(value(&mut plugin, PARAM_QUALITY), Some(LOW));
+
+    // back to real time: Low again (the worker may take a few ms)
+    set_mode(&mut plugin, RenderMode::Realtime);
+    run(&mut processor, &all_sound_off(), 2);
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    run(&mut processor, &EventBuffer::new(), 2);
+    let (realtime, _) = run(&mut processor, &note_on(BRIGHT_KEY, 1.0), blocks(rate, 0.3));
+    assert!(finite(&realtime));
+    assert!(
+        db(hf(&realtime, rate) / hf(&low, rate)).abs() < 1.0,
+        "real time after offline is not Low ({:.2} dB)",
+        db(hf(&realtime, rate) / hf(&low, rate))
+    );
+    assert_eq!(value(&mut plugin, PARAM_QUALITY), Some(LOW));
+    plugin.deactivate(processor.stop_processing());
+}

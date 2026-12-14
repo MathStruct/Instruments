@@ -18,7 +18,7 @@ use super::model::{KeyModel, ModelError, PianoModel};
 use super::parallel::{DEFAULT_MIN_WORK_PER_TASK, Executor, ExternalPoolHandle, RealTimePool};
 use super::physical::{BoardResponse, PhysicalCoeffSet, PhysicalEngine, PhysicalModelData};
 use super::quality::{AdaptiveController, QualityProfile};
-use super::resample::{self, QuarterRateUpsampler, Upsampler};
+use super::resample::{self, Decimator, QuarterRateUpsampler, Upsampler};
 use super::resonator::PAD;
 use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
 use super::room::Room;
@@ -32,6 +32,7 @@ use instruments_dsp::{DenormalGuard, Event, Processor, room::RoomTail};
 /// modes ($u$: the pending state of a key in hammer contact), falls below this (−110 dBFS; T-008
 /// D5). Checked about once per [`MAX_BLOCK`] samples.
 pub const ACTIVITY_THRESHOLD: f32 = 3.162_277_7e-6;
+const REFERENCE_ACTIVITY_THRESHOLD: f32 = 1e-9;
 /// Gain smoothing time constant in seconds.
 pub(super) const GAIN_SMOOTH_S: f64 = 0.020;
 /// Default rate until `prepare` is called.
@@ -198,6 +199,7 @@ pub struct PianoEngine {
     block_elapsed_s: f64,
     block_frames: usize,
     upsampler: Upsampler,
+    decimator: Decimator,
     /// The layout swap's crossfade (T-016 D6): its direction, length and position (the gain
     /// is `fade_pos / fade_len`).
     fade: Fade,
@@ -255,6 +257,7 @@ impl Clone for PianoEngine {
             block_elapsed_s: self.block_elapsed_s,
             block_frames: self.block_frames,
             upsampler: self.upsampler.clone(),
+            decimator: self.decimator.clone(),
             fade: self.fade,
             fade_len: self.fade_len,
             fade_pos: self.fade_pos,
@@ -406,6 +409,7 @@ impl PianoEngine {
             block_elapsed_s: 0.0,
             block_frames: 0,
             upsampler: Default::default(),
+            decimator: Default::default(),
             fade: Fade::Idle,
             fade_len: 1,
             fade_pos: 0,
@@ -500,7 +504,7 @@ impl PianoEngine {
                         Some(req.string_edits),
                     );
                     if let Some(worker) = &mut board_worker {
-                        worker.prepare(next.engine_rate, next.rate_factor);
+                        worker.prepare(next.engine_rate, next.rate_factor, next.oversample);
                     }
                     next.offline = req.offline;
                     Arc::new(next)
@@ -671,6 +675,7 @@ impl PianoEngine {
     /// rate over the old), as are the pedal noise clocks. Never allocates.
     fn clear_for_layout_swap(&mut self, scale: f64) {
         self.upsampler = Default::default();
+        self.decimator = Default::default();
         self.symp_up = Default::default();
         match self.physical.as_mut() {
             Some(core) => core.clear_for_layout_swap(scale),
@@ -742,6 +747,19 @@ impl PianoEngine {
             .as_ref()
             .map_or(self.set.rate_factor, |c| c.coeff.rate_factor)
     }
+    /// Physical engine ticks per host sample when oversampling is enabled.
+    pub fn oversample_factor(&self) -> usize {
+        self.physical.as_ref().map_or(1, |c| c.coeff.oversample)
+    }
+    /// Output latency in host samples introduced by Reference-tier oversampling (`0` on live tiers).
+    pub fn latency_samples(&self) -> usize {
+        if self.oversample_factor() > 1 {
+            Decimator::LATENCY_HOST_SAMPLES
+        } else {
+            0
+        }
+    }
+
     pub fn total_bank_modes(&self) -> usize {
         self.physical
             .as_ref()
@@ -864,17 +882,31 @@ impl PianoEngine {
         let mut offset = 0;
         while offset < left.len() {
             let factor = self.rate_factor();
+            let oversample = self.oversample_factor();
             let remaining = if self.fade == Fade::Out {
                 self.fade_pos
             } else {
                 usize::MAX
             };
-            let n = (left.len() - offset).min(MAX_BLOCK).min(remaining);
+            let n = (left.len() - offset)
+                .min(MAX_BLOCK / oversample)
+                .min(remaining);
             let (l, r) = (
                 &mut left[offset..offset + n],
                 &mut right[offset..offset + n],
             );
-            if factor == 1 {
+            if oversample > 1 {
+                debug_assert_eq!((factor, oversample), (1, 2));
+                let ticks = n * oversample;
+                let (mut il, mut ir) = ([0.; MAX_BLOCK], [0.; MAX_BLOCK]);
+                self.render_chunk(&mut il[..ticks], &mut ir[..ticks], executor);
+                for (i, (l, r)) in l.iter_mut().zip(r.iter_mut()).enumerate() {
+                    let j = 2 * i;
+                    [*l, *r] = self
+                        .decimator
+                        .output([[il[j], ir[j]], [il[j + 1], ir[j + 1]]]);
+                }
+            } else if factor == 1 {
                 self.render_chunk(l, r, executor);
             } else {
                 let phase = self.upsampler.phase();
@@ -1135,6 +1167,7 @@ impl PianoEngine {
         }
         self.measured_tasks.collect_rest(&mut self.state);
         self.upsampler = Default::default();
+        self.decimator = Default::default();
         self.symp_up = Default::default();
         self.fade_strikes = [None; KEYS];
         match self.physical.as_mut() {
@@ -1381,6 +1414,11 @@ impl PianoEngine {
     /// carries energy above [`ACTIVITY_THRESHOLD`], individual coupled prefixes are kept intact so
     /// quiet strikes build resonance cleanly and independently of block-size pruning boundaries.
     fn check_activity(&mut self) {
+        let activity_threshold = if self.set.quality.is_reference() {
+            REFERENCE_ACTIVITY_THRESHOLD
+        } else {
+            ACTIVITY_THRESHOLD
+        };
         let rest = self.rest();
         let weights: [f32; KEYS] =
             std::array::from_fn(|k| self.keys[k].damping(self.model.keys[k].has_damper, rest));
@@ -1429,7 +1467,7 @@ impl PianoEngine {
             if bridge_possible
                 && weights[k] < 1.0
                 && !self.set.symp_ranges[k].is_empty()
-                && pb >= ACTIVITY_THRESHOLD
+                && pb >= activity_threshold
             {
                 coupled_group_alive = true;
             }
@@ -1447,9 +1485,9 @@ impl PianoEngine {
             // The quality's cull level only trims trailing chunks of the rest span; the key
             // itself retires at the activity threshold, as at every level (review M4). Without
             // a sympathetic prefix the rest span's first chunk holds the fundamental and stays.
-            let threshold = (ks.peak_bound * ratio).max(ACTIVITY_THRESHOLD);
+            let threshold = (ks.peak_bound * ratio).max(activity_threshold);
             let keep = if prefix.is_empty() { PAD } else { 0 };
-            if ks.active && !ks.in_contact() {
+            if ks.active && !ks.in_contact() && !self.set.quality.disable_culling {
                 self.measured_tasks
                     .with_rest(k, b, rest_span, |b, rest_span| {
                         let chunk_threshold = threshold / (rest_span.len / PAD).max(1) as f32;
@@ -1473,7 +1511,7 @@ impl PianoEngine {
             }
             if coupled && coupled_group_alive {
                 // Keep the coupled prefix alive; retire only a finished struck rest span.
-                if ks.active && bound < ACTIVITY_THRESHOLD {
+                if ks.active && bound < activity_threshold {
                     self.measured_tasks
                         .with_rest(k, b, rest_span, |b, s| b.clear(s));
                     *ks = KeyState {
@@ -1487,7 +1525,7 @@ impl PianoEngine {
                 }
                 continue;
             }
-            if bound < ACTIVITY_THRESHOLD {
+            if bound < activity_threshold {
                 b.clear(prefix.into());
                 if ks.active {
                     self.measured_tasks
@@ -1918,10 +1956,12 @@ impl Processor for PianoEngine {
             return true;
         }
         match self.physical.as_ref() {
-            Some(core) => core.is_active(
-                f64::from(self.release_noise_amount),
-                f64::from(self.pedal_noise_amount),
-            ),
+            Some(core) => {
+                core.is_active(
+                    f64::from(self.release_noise_amount),
+                    f64::from(self.pedal_noise_amount),
+                ) || (core.coeff.oversample > 1 && self.decimator.is_active())
+            }
             None => {
                 self.keys.iter().any(|k| k.active || k.symp_active)
                     || self.noise_bank.as_ref().is_some_and(|a| {

@@ -44,6 +44,25 @@ impl BoardResponse {
     }
 }
 
+const RATE_SLOTS: usize = EngineRateCap::MAX_FACTOR + 1;
+
+fn rate_slot(factor: usize, oversample: usize) -> usize {
+    if oversample == 2 {
+        debug_assert_eq!(factor, 1);
+        EngineRateCap::MAX_FACTOR
+    } else {
+        factor.wrapping_sub(1)
+    }
+}
+
+fn slot_rate(host_rate: f64, slot: usize) -> f64 {
+    if slot == EngineRateCap::MAX_FACTOR {
+        host_rate * 2.0
+    } else {
+        host_rate / (slot + 1) as f64
+    }
+}
+
 type RateEntry = (usize, BoardConvolution);
 
 /// The engine keeps one convolver for each requested rate at this host rate. The worker
@@ -51,7 +70,7 @@ type RateEntry = (usize, BoardConvolution);
 #[derive(Debug, Default)]
 pub(super) struct BoardConvolutions {
     host_rate: f64,
-    slots: [Option<BoardConvolution>; EngineRateCap::MAX_FACTOR],
+    slots: [Option<BoardConvolution>; RATE_SLOTS],
     incoming: Option<Consumer<RateEntry>>,
 }
 
@@ -75,21 +94,28 @@ impl BoardConvolutions {
         }
     }
 
-    pub(super) fn prepare(&mut self, response: &BoardResponse, host_rate: f64, factor: usize) {
+    pub(super) fn prepare(
+        &mut self,
+        response: &BoardResponse,
+        host_rate: f64,
+        factor: usize,
+        oversample: usize,
+    ) {
         self.receive();
         self.incoming = None;
         if self.host_rate != host_rate {
             // Different host rates may still use the same engine rate.
             let mut old = std::mem::take(&mut self.slots);
             for (index, slot) in self.slots.iter_mut().enumerate() {
-                let rate = host_rate / (index + 1) as f64;
-                if let Some(i) = (0..old.len()).find(|i| self.host_rate / (i + 1) as f64 == rate) {
+                let rate = slot_rate(host_rate, index);
+                if let Some(i) = (0..old.len()).find(|i| slot_rate(self.host_rate, *i) == rate) {
                     *slot = old[i].take();
                 }
             }
             self.host_rate = host_rate;
         }
-        self.slots[factor - 1].get_or_insert_with(|| response.prepare(host_rate / factor as f64));
+        let index = rate_slot(factor, oversample);
+        self.slots[index].get_or_insert_with(|| response.prepare(slot_rate(host_rate, index)));
     }
 
     pub(super) fn worker(&mut self, response: Arc<BoardResponse>) -> BoardConvolutionWorker {
@@ -102,20 +128,20 @@ impl BoardConvolutions {
         }
     }
 
-    pub(super) fn at(&mut self, factor: usize) -> Option<&mut BoardConvolution> {
-        self.slots.get_mut(factor.wrapping_sub(1))?.as_mut()
+    pub(super) fn at(&mut self, factor: usize, oversample: usize) -> Option<&mut BoardConvolution> {
+        self.slots.get_mut(rate_slot(factor, oversample))?.as_mut()
     }
 }
 
 pub(in crate::dsp) struct BoardConvolutionWorker {
     outgoing: Producer<RateEntry>,
-    ready: [bool; EngineRateCap::MAX_FACTOR],
+    ready: [bool; RATE_SLOTS],
     response: Arc<BoardResponse>,
 }
 
 impl BoardConvolutionWorker {
-    pub(in crate::dsp) fn prepare(&mut self, rate: f64, factor: usize) {
-        let index = factor - 1;
+    pub(in crate::dsp) fn prepare(&mut self, rate: f64, factor: usize, oversample: usize) {
+        let index = rate_slot(factor, oversample);
         if !self.ready[index] {
             let convolver = self.response.prepare(rate);
             self.outgoing

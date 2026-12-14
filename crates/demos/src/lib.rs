@@ -128,13 +128,28 @@ pub fn render_score_unfaded<P: instruments_dsp::Processor>(
     score: &midi::Score,
     cut_s: Option<f64>,
 ) -> (Vec<f32>, Vec<f32>) {
+    render_score_unfaded_with_latency(processor, score, cut_s, 0)
+}
+
+/// Renders the score and release tail, trimming `latency` leading host frames so oversampled
+/// Reference renders stay sample-aligned with event times.
+pub fn render_score_unfaded_with_latency<P: instruments_dsp::Processor>(
+    processor: &mut P,
+    score: &midi::Score,
+    cut_s: Option<f64>,
+    latency: usize,
+) -> (Vec<f32>, Vec<f32>) {
     let rate = f64::from(SAMPLE_RATE);
     let (events, stop) = midi::arrange(score, cut_s, rate);
     let len = stop as usize + (TAIL_S * rate) as usize;
-    let mut left = vec![0.0f32; len];
-    let mut right = vec![0.0f32; len];
+    let mut left = vec![0.0f32; len + latency];
+    let mut right = vec![0.0f32; len + latency];
     processor.reset();
     render::render_into(processor, &events, &mut left, &mut right);
+    if latency > 0 {
+        left.drain(..latency);
+        right.drain(..latency);
+    }
     (left, right)
 }
 

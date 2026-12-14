@@ -993,6 +993,7 @@ impl SharedParams {
                         cells[ENGINE_RATE_CAP].applied_value() as usize,
                     ),
                     adaptive_quality: cells[ADAPTIVE_QUALITY].applied_value() >= 0.5,
+                    ..QualityProfile::ULTRA
                 },
             },
             sustain: cells[SUSTAIN].applied_value(),

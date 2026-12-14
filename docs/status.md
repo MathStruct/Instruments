@@ -8,26 +8,20 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-091-precomputed-hammer-pulses|T-091]] done (2026-12-14). The v11 model cuts Pi 3 attack time by 24%. Post-contact cost is still 4.5× real time on the 10-note chord. Keep it for renders. See [[t070-variants|scorecard]].
+[[t-087-physical-model-as-teacher|T-087]] (D1–D4 accepted) and [[t-093-physical-reference-tier-and-live-budget|T-093]] done (2026-12-14). Offline-only `Reference` tier (`QualityLevel::Reference`, 2× physical oversampling with exact-40-sample 163-tap Kaiser `Decimator`, full 16-sweep Newton hammer ignoring v11 pulses, all sympathetic/phantom modes, no culling, `1e-12`/`1e-9` tails, DAW `RenderMode::Offline` upgrade, `instruments-demos --quality reference` with latency trim) and checked desktop live CPU budget gate (`live_budget_spec` + `pi_passage --check-budget`) are green; live `Ultra` is bit-identical.
 
 ## Next task
 
-Review [[t-087-physical-model-as-teacher|T-087]] with the maintainer. The remaining Pi cost is sustained string processing. D1–D4 are proposals awaiting decisions.
+[[t-094-measured-modal-student-from-reference-renders|T-094]] — First student: render a dense training grid with `instruments-demos eval-notes --quality reference` on `salamander-c5-physical` and refit `measured-modal` on Salamander recordings + teacher renders where recordings are missing, scored strictly on held-out T-022 / T-066.
 
-**Read for that** — [[t-087-physical-model-as-teacher|T-087]] and its reading list, [[t070-variants|T-070 variants]].
+**Read for that** — [[t-094-measured-modal-student-from-reference-renders|T-094]], [[t-087-physical-model-as-teacher|T-087]], [[t-093-physical-reference-tier-and-live-budget|T-093]], [[t-022-evaluation-protocol|T-022]], [[t-061-fit-and-validate|T-061]], [[piano-notes|Piano notes]].
 
 ## Hints for the next session
 
-- Use normal scheduling on isolated core 3. The Pi rebooted during a FIFO attempt. T-055 B still needs USB audio.
-- Cross-build locally and run one measurement at a time on the Pi. The Pi checkout has older sources and untracked results. Keep benchmark files separate.
-- T-091 listening (fitted and pulse) is pending in `data/t022/t091-2026-12-14/listening/`. Check soft pedal and restrikes.
-- T-092 listening is pending in `data/t022/t092-2026-12-13/` and `t070-2026-12-13/`.
-- After the listening answers: if `attack-t063` wins, T-063's attack replaces the refitted one in the physical model; if `no-phantom` shows no loss, it becomes the low quality setting's phantom amount on the Pi (T-070 D6 table).
+- Use normal scheduling on isolated core 3 on the Pi; cross-build locally and run one measurement at a time. T-055 B still needs USB audio.
+- Listening packs pending with the maintainer: T-091 (`data/t022/t091-2026-12-14/listening/`), T-092 (`data/t022/t092-2026-12-13/`), T-070 (`data/t022/t070-2026-12-13/`).
 - `t022_eval.jl listening --models NAME=DIR@VARIANT` gives each model its own variant. Ten MAESTRO pieces is the protocol; `--maestro 50` takes about an hour.
-- New editor text: a label with a description goes in `ui_texts!`, any other visible string in `ui_strings!` in the showing crate's namespace; add both translations or the catalogue test fails. Catalogue texts (English too) must be Latin-1: no `…`, no `−`.
-- After a change to `zh-Hans.toml`, a character outside GB 2312 level 1 fails `the_subset_covers_chinese_text_and_native_name`: download `LXGWWenKaiScreen.ttf` (github.com/lxgw/LxgwWenKai-Screen releases) and run `scripts/subset-cjk-font.sh <path>`.
-- The header is full: anything new in it must pass `the_header_fits_at_every_size_and_shows_the_model_name_only_when_wide`.
-- `release-test` holds a throwaway commit with version `20261213.1.0` (T-084's check); never tag it.
-- egui `Area` popups: the first frame is an invisible sizing pass; GUI tests must run one more frame before clicking into one.
-- Codex's sandbox cannot run X11, the Nix daemon or clap-validator's subprocess mode; run the gates in nix, the smoke test and the validator yourself.
-- The T-090 DAW check of the editor keyboard's right-click and Enter popup is with the maintainer.
+- `instruments-demos eval-notes --quality reference` trims `PianoEngine::latency_samples()` (40 host samples) automatically so teacher WAVs are sample-aligned with Ultra and recordings.
+- New editor text: `ui_texts!` (label + description) or `ui_strings!` in the showing crate's namespace, Latin-1 only (no `…`, no `−`), both translations added; non-GB2312 Chinese chars require `scripts/subset-cjk-font.sh`.
+- Header is full (must pass `the_header_fits_at_every_size_and_shows_the_model_name_only_when_wide`); egui `Area` popups need an extra sizing frame before clicking; `release-test` is throwaway (never tag).
+- Codex's sandbox cannot run X11, the Nix daemon, or `clap-validator` subprocess mode; run those in Nix yourself. T-090 DAW check of the keyboard popup is with the maintainer.

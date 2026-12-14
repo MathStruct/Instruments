@@ -1,4 +1,4 @@
-//! Polyphase upsamplers with Kaiser-windowed sinc filters (review M6, M7).
+//! Stereo sample-rate conversion with Kaiser-windowed sinc filters.
 //!
 //! - [`Upsampler`]: upsampling by 2, 3 or 4 with 32 taps per phase and a cutoff of
 //!   [`OUTPUT_CUTOFF`] times the input rate. At 48 kHz input it is flat to 0.2 dB up to 18 kHz
@@ -6,6 +6,9 @@
 //! - [`QuarterRateUpsampler`]: upsampling by 4 with 16 taps per phase and a cutoff of half the
 //!   input rate. At 48 kHz output the images of tones up to about 3.5 kHz lie > 70 dB down
 //!   (the stopband begins near 7.9 kHz).
+//! - [`Decimator`]: downsampling by 2 with 163 taps (exact integer 40-host-sample group delay).
+//!   At both 44.1 and 48 kHz output it is flat to 0.2 dB up to 20 kHz and rejects aliases above
+//!   23 kHz (44.1 kHz) / 25 kHz (48 kHz) by more than 70 dB.
 //!
 //! Each phase is normalised to unit DC gain. The tables are computed once, off the audio thread
 //! ([`init`], called when an engine is built); the filters' state is a fixed array, so neither
@@ -24,6 +27,12 @@ const OUTPUT_CUTOFF: f64 = 0.48;
 const QUARTER_RATE_CUTOFF: f64 = 0.5;
 /// The Kaiser window's shape: about 80 dB of stopband.
 const BETA: f64 = 8.0;
+// Type I symmetric 163-tap Kaiser FIR (centre = 81 = 2 * 40 + 1 internal ticks):
+// aligns internal sample 0 (`x[0]`) to exact integer host sample 40 with zero fractional-sample
+// phase shift, stays flat ≤ 0.2 dB through 20 kHz at both 44.1 and 48 kHz output, and rejects
+// aliases from 23 kHz (44.1 kHz) / 25 kHz (48 kHz) upward by > 80 dB (T-093 review M1, M2).
+const DECIMATE_TAPS: usize = 163;
+const DECIMATE_CUTOFF: f64 = 0.48;
 const MAX_TAPS: usize = 32;
 const MAX_FACTOR: usize = 4;
 
@@ -33,6 +42,7 @@ struct Tables {
     /// For factors 2, 3 and 4.
     output: [Phases; 3],
     quarter_rate: Phases,
+    decimate: [f32; DECIMATE_TAPS],
 }
 
 fn tables() -> &'static Tables {
@@ -40,6 +50,7 @@ fn tables() -> &'static Tables {
     TABLES.get_or_init(|| Tables {
         output: [2, 3, 4].map(|factor| design(factor, OUTPUT_TAPS, OUTPUT_CUTOFF)),
         quarter_rate: design(4, QUARTER_RATE_TAPS, QUARTER_RATE_CUTOFF),
+        decimate: design_decimator(),
     })
 }
 
@@ -87,6 +98,73 @@ fn design(factor: usize, taps: usize, cutoff: f64) -> Phases {
         }
     }
     out
+}
+
+fn design_decimator() -> [f32; DECIMATE_TAPS] {
+    let centre = (DECIMATE_TAPS - 1) as f64 / 2.0;
+    let norm = bessel_i0(BETA);
+    let mut taps = [0.0; DECIMATE_TAPS];
+    for (j, tap) in taps.iter_mut().enumerate() {
+        let x = j as f64 - centre;
+        let sinc = if x == 0.0 {
+            DECIMATE_CUTOFF
+        } else {
+            (PI * DECIMATE_CUTOFF * x).sin() / (PI * x)
+        };
+        let r = x / centre;
+        *tap = sinc * bessel_i0(BETA * (1.0 - r * r).max(0.0).sqrt()) / norm;
+    }
+    let sum: f64 = taps.iter().sum();
+    taps.map(|tap| (tap / sum) as f32)
+}
+
+/// A causal stereo 2× downsampler with a 163-tap Kaiser low-pass filter and exact integer
+/// [`Self::LATENCY_HOST_SAMPLES`] host-sample group delay.
+#[derive(Clone, Debug, Default)]
+pub struct Decimator {
+    history: [DecimatorHistory; 2],
+    pos: usize,
+}
+
+#[derive(Clone, Debug)]
+struct DecimatorHistory([f32; 2 * DECIMATE_TAPS]);
+
+impl Default for DecimatorHistory {
+    fn default() -> Self {
+        Self([0.0; 2 * DECIMATE_TAPS])
+    }
+}
+
+impl Decimator {
+    /// Exact integer group delay in host output samples (`centre = 2 * LATENCY + 1`).
+    pub const LATENCY_HOST_SAMPLES: usize = (DECIMATE_TAPS - 3) / 4;
+    /// Consumes two consecutive stereo frames and returns one filtered stereo frame.
+    pub fn output(&mut self, samples: [[f32; 2]; 2]) -> [f32; 2] {
+        for frame in samples {
+            self.pos = (self.pos + DECIMATE_TAPS - 1) % DECIMATE_TAPS;
+            for (history, sample) in self.history.iter_mut().zip(frame) {
+                history.0[self.pos] = sample;
+                history.0[self.pos + DECIMATE_TAPS] = sample;
+            }
+        }
+        let coeffs = &tables().decimate;
+        self.history.each_ref().map(|history| {
+            history.0[self.pos..self.pos + DECIMATE_TAPS]
+                .iter()
+                .zip(coeffs)
+                .map(|(x, w)| x * w)
+                .sum()
+        })
+    }
+
+    /// Whether a stored frame can contribute to future output.
+    pub fn is_active(&self) -> bool {
+        self.history.iter().any(|history| {
+            history.0[self.pos..self.pos + DECIMATE_TAPS - 2]
+                .iter()
+                .any(|&sample| sample != 0.0)
+        })
+    }
 }
 
 /// The input history of a stereo polyphase filter: each channel twice in a row, so the newest
@@ -489,5 +567,187 @@ mod tests {
                 "{hz} Hz: image only {rejection:.1} dB down"
             );
         }
+    }
+
+    // -------------------------------------------------------------------------------------
+    // T-093: the 2× decimator (the offline Reference tier's output filter)
+    // -------------------------------------------------------------------------------------
+
+    use assert_no_alloc::assert_no_alloc;
+
+    /// Decimates 2×-rate frames produced by `input` (a function of the input frame index);
+    /// returns the two settled output channels (the first 64 input frames cover the filter's
+    /// 64 taps).
+    fn decimated(input: impl Fn(usize) -> [f32; 2]) -> (Vec<f64>, Vec<f64>) {
+        init();
+        let mut decimator = Decimator::default();
+        let frames = 16_384;
+        let mut left = Vec::with_capacity(frames / 2);
+        let mut right = Vec::with_capacity(frames / 2);
+        for n in 0..frames / 2 {
+            let y = decimator.output([input(2 * n), input(2 * n + 1)]);
+            left.push(f64::from(y[0]));
+            right.push(f64::from(y[1]));
+        }
+        let settled = DECIMATE_TAPS.div_ceil(2);
+        (left.split_off(settled), right.split_off(settled))
+    }
+
+    /// A constant stereo pair passes exactly: unit DC gain in both channels.
+    #[test]
+    fn decimator_has_unit_dc_gain() {
+        let (left, right) = decimated(|_| [1.0, -0.5]);
+        assert!(!left.is_empty());
+        for (l, r) in left.iter().zip(&right) {
+            assert!((l - 1.0).abs() < 1e-5, "left {l}");
+            assert!((r + 0.5).abs() < 1e-5, "right {r}");
+        }
+    }
+
+    /// Tones from 1 kHz to 18 kHz at a 48 kHz output (96 kHz input) stay within 0.2 dB of
+    /// unity.
+    #[test]
+    fn decimator_passband_is_flat_to_18_khz() {
+        let out_rate = 48_000.0;
+        for hz in [1000.0, 2000.0, 4000.0, 8000.0, 12_000.0, 16_000.0, 18_000.0] {
+            let (left, _) = decimated(|i| {
+                let x = (2.0 * PI * hz * i as f64 / (2.0 * out_rate)).sin() as f32;
+                [x, 0.0]
+            });
+            let droop = db(magnitude(&left, out_rate, hz));
+            eprintln!("{hz} Hz: passband {droop:+.3} dB");
+            assert!(droop.abs() <= 0.2, "{hz} Hz: passband {droop:+.3} dB");
+        }
+    }
+
+    /// Tones from 26 kHz to 46 kHz at the 96 kHz input are more than 70 dB down in the 48 kHz
+    /// output: each folds to 48 kHz − f.
+    #[test]
+    fn decimator_rejects_the_stopband_by_70_db() {
+        let out_rate = 48_000.0;
+        for hz in [26_000.0, 30_000.0, 36_000.0, 40_000.0, 46_000.0] {
+            let (left, _) = decimated(|i| {
+                let x = (2.0 * PI * hz * i as f64 / (2.0 * out_rate)).sin() as f32;
+                [x, 0.0]
+            });
+            let alias = magnitude(&left, out_rate, 48_000.0 - hz);
+            let rejection = -db(alias.max(1e-300));
+            eprintln!("{hz} Hz: alias {rejection:.1} dB down");
+            assert!(
+                rejection >= 70.0,
+                "{hz} Hz: alias only {rejection:.1} dB down"
+            );
+        }
+    }
+
+    /// Silence in gives exact silence out; an impulse stays finite and, the filter being a
+    /// finite FIR, rings down to exact silence again; nothing allocates; and the two channels
+    /// are independent (a left-only tone does not leak into the right channel).
+    #[test]
+    fn decimator_is_quiet_finite_fir_and_channel_independent() {
+        init();
+        let mut decimator = Decimator::default();
+        for _ in 0..100 {
+            assert_eq!(
+                assert_no_alloc(|| decimator.output([[0.0, 0.0], [0.0, 0.0]])),
+                [0.0, 0.0]
+            );
+        }
+        // one impulse on the left only: finite, bounded, exactly quiet again afterwards
+        let y = assert_no_alloc(|| decimator.output([[1.0, 0.0], [0.0, 0.0]]));
+        assert!(y[0].is_finite() && y[1].is_finite());
+        assert!(decimator.is_active());
+        let mut loudest = y[0].abs();
+        for _ in 0..DECIMATE_TAPS {
+            let y = assert_no_alloc(|| decimator.output([[0.0, 0.0], [0.0, 0.0]]));
+            assert!(y[0].is_finite() && y[1].is_finite());
+            loudest = loudest.max(y[0].abs());
+        }
+        assert!(
+            loudest > 0.0 && loudest <= 1.5,
+            "impulse response peak {loudest}"
+        );
+        let y = decimator.output([[0.0, 0.0], [0.0, 0.0]]);
+        assert_eq!(y, [0.0, 0.0], "the FIR never settles to silence");
+        assert!(!decimator.is_active());
+
+        // stereo independence: the right channel of the impulse stayed exactly quiet, and a
+        // left-only tone does not leak into the right channel either
+        let out_rate = 48_000.0;
+        let (left, right) = decimated(|i| {
+            let x = (2.0 * PI * 1000.0 * i as f64 / (2.0 * out_rate)).sin() as f32;
+            [x, 0.0]
+        });
+        let l = magnitude(&left, out_rate, 1000.0);
+        let r = magnitude(&right, out_rate, 1000.0);
+        assert!(
+            db(l).abs() <= 0.2,
+            "the left tone must pass ({:+.3} dB)",
+            db(l)
+        );
+        assert!(
+            r <= l * 1e-6,
+            "the left tone leaks into the right channel ({r:e})"
+        );
+    }
+
+    /// Review M2: at 44.1 kHz output (88.2 kHz input), Reference must stay flat across the
+    /// audible band up to 20 kHz (≤ 0.2 dB) and reject aliases from 23 kHz upward by ≥ 70 dB.
+    #[test]
+    fn decimator_44k1_passband_and_stopband() {
+        let out_rate = 44_100.0;
+        for hz in [1000.0, 12_000.0, 18_000.0, 19_000.0, 20_000.0] {
+            let (left, _) = decimated(|i| {
+                let x = (2.0 * PI * hz * i as f64 / (2.0 * out_rate)).sin() as f32;
+                [x, 0.0]
+            });
+            let droop = db(magnitude(&left, out_rate, hz));
+            assert!(
+                droop.abs() <= 0.2,
+                "44.1 kHz passband {hz} Hz: {droop:+.3} dB"
+            );
+        }
+        for hz in [23_000.0, 26_000.0, 32_000.0, 42_000.0] {
+            let (left, _) = decimated(|i| {
+                let x = (2.0 * PI * hz * i as f64 / (2.0 * out_rate)).sin() as f32;
+                [x, 0.0]
+            });
+            let alias = magnitude(&left, out_rate, out_rate - hz);
+            let rejection = -db(alias.max(1e-300));
+            assert!(
+                rejection >= 70.0,
+                "44.1 kHz stopband {hz} Hz: alias only {rejection:.1} dB down"
+            );
+        }
+    }
+
+    /// Review M1: an impulse at internal sample 0 (`x[0]`) peaks at exact integer host sample
+    /// `Decimator::LATENCY_HOST_SAMPLES` with symmetric neighbors (zero fractional-sample lag).
+    #[test]
+    fn decimator_impulse_has_exact_integer_host_latency() {
+        init();
+        let mut decimator = Decimator::default();
+        let mut out = Vec::with_capacity(DECIMATE_TAPS);
+        for k in 0..DECIMATE_TAPS {
+            let input = if k == 0 {
+                [[1.0, 0.0], [0.0, 0.0]]
+            } else {
+                [[0.0, 0.0], [0.0, 0.0]]
+            };
+            out.push(decimator.output(input)[0]);
+        }
+        let peak_i = out
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.abs().total_cmp(&b.abs()))
+            .unwrap()
+            .0;
+        assert_eq!(peak_i, Decimator::LATENCY_HOST_SAMPLES);
+        assert!(
+            (out[peak_i - 1] - out[peak_i + 1]).abs() < 1e-5,
+            "asymmetric impulse around peak: {} vs {}",
+            out[peak_i - 1],
+            out[peak_i + 1]
+        );
     }
 }

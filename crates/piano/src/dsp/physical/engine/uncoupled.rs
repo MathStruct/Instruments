@@ -472,7 +472,10 @@ impl PhysicalEngine {
                 board_live,
             });
         }
-        if let Some(board) = self.board_convolutions.at(self.coeff.rate_factor) {
+        if let Some(board) = self
+            .board_convolutions
+            .at(self.coeff.rate_factor, self.coeff.oversample)
+        {
             self.board_live = board.process(&self.f_board[..n], left, right);
         }
         self.since_check += n;

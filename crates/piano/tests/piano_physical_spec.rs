@@ -1580,14 +1580,19 @@ mod convolution_board {
         let first = render_with(&mut e, 128, 4096, &events, false);
         assert!(peak(&first) > 0.0);
 
-        for (quality, rate) in [
-            (QualityLevel::Medium, RATE),
-            (QualityLevel::Ultra, host_rate),
+        let mut reference_strike = None;
+        for (quality, offline, rate) in [
+            (QualityLevel::Medium, false, RATE),
+            (QualityLevel::Ultra, false, host_rate),
+            (QualityLevel::Ultra, true, 2.0 * host_rate),
+            (QualityLevel::Ultra, false, host_rate),
+            (QualityLevel::Ultra, true, 2.0 * host_rate),
         ] {
             requests.set_quality_level(quality as usize);
-            assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+            assert!(requests.set_offline_sync(offline, Duration::from_secs(5)));
             let after_fade = render_with(&mut e, 128, 4096, &[], false);
             assert_eq!(e.engine_sample_rate(), rate);
+            assert_eq!(e.oversample_factor(), if offline { 2 } else { 1 });
             assert_eq!(
                 peak(&[
                     after_fade[0][3072..].to_vec(),
@@ -1597,7 +1602,13 @@ mod convolution_board {
             );
             let fresh_strike = render_with(&mut e, 128, 4096, &events, false);
             assert!(peak(&fresh_strike) > 0.0);
-            if rate == host_rate {
+            if offline {
+                if let Some(previous) = &reference_strike {
+                    assert_eq!(&fresh_strike, previous);
+                } else {
+                    reference_strike = Some(fresh_strike);
+                }
+            } else if rate == host_rate {
                 assert_eq!(fresh_strike, first);
             }
         }

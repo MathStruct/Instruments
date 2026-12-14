@@ -6,6 +6,7 @@ use std::path::Path;
 use instruments_demos::{SAMPLE_RATE, midi::Timed, render, wav};
 use instruments_dsp::{Event, Processor};
 use instruments_piano::PianoEngine;
+use instruments_piano::dsp::QualityLevel;
 use instruments_piano::dsp::variant::resolve_tool_variant;
 
 const REQUIRED: [&str; 4] = ["id", "key", "velocity", "duration_s"];
@@ -131,6 +132,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut rate = SAMPLE_RATE;
     let mut model = None;
     let mut variant = "fitted";
+    let mut quality = QualityLevel::Ultra;
     let mut options = options.iter();
     while let Some(flag) = options.next() {
         let value = options
@@ -138,6 +140,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             .ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--variant" => variant = value,
+            "--quality" => quality = super::parse_quality(value)?,
             "--model" => model = Some(Path::new(value)),
             "--rate" => {
                 rate = value
@@ -155,7 +158,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let model = super::load_model(model)?;
     let mut engine =
         PianoEngine::with_variant(&model, &variant).map_err(|e| format!("engine: {e}"))?;
-    engine.prepare(f64::from(rate), render::BLOCK);
+    engine.prepare_with_settings(f64::from(rate), super::quality_settings(quality));
     let out = Path::new(out);
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let write = |name: &str, bytes: &[u8]| {
@@ -198,18 +201,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 event: Event::NoteOff { key },
             });
         }
-        let mut left = vec![0.0; samples];
-        let mut right = vec![0.0; samples];
+        let latency = engine.latency_samples();
+        let mut left = vec![0.0; samples + latency];
+        let mut right = vec![0.0; samples + latency];
         render::render_into(&mut engine, &events, &mut left, &mut right);
-        let peak = f64::from(render::peak(&left, &right));
+        let left = &left[latency..latency + samples];
+        let right = &right[latency..latency + samples];
+        let peak = f64::from(render::peak(left, right));
         let power = left
             .iter()
-            .chain(&right)
+            .chain(right)
             .map(|&x| f64::from(x).powi(2))
             .sum::<f64>()
             / (2 * samples.max(1)) as f64;
         let (peak_db, rms_db) = (20.0 * peak.log10(), 10.0 * power.log10());
-        write(&format!("{id}.wav"), &wav::wav32f(rate, &left, &right))?;
+        write(&format!("{id}.wav"), &wav::wav32f(rate, left, right))?;
         writeln!(
             manifest,
             "{id},{key},{velocity},{duration},{rate},{samples},{peak_db},{rms_db}"
