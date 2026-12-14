@@ -3,7 +3,7 @@ title: "T-070 — Spike: build the turned-down piano model alternatives as selec
 ---
 # T-070 — Spike: build the turned-down piano model alternatives as selectable variants and compare them
 
-**Status:** done (2026-12-13; D1–D6 decided by the maintainer; blinded listening of the finalists and the Pi CPU column pending) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
+**Status:** done (2026-12-13; D1–D6 decided by the maintainer; blinded listening of the finalists pending, Pi CPU measured 2026-12-14) · **Area:** docs, julia, rust, piano · **Depends on:** [[t-067-rust-physical-engine|T-067]] (done), [[t-061-fit-and-validate|T-061]] (done), [[t-022-evaluation-protocol|T-022]] (done), [[t-066-performance-error-measure|T-066]] (done); the convolution soundboard (D4) needs T-017
 
 **Read for that:** [[t-058-physical-strings|T-058]] (*Decisions* D1–D5), [[t-067-rust-physical-engine|T-067]] (D2, D4: model dispatch inside `PianoEngine`), [[t-012-spike-soundboard-radiation-responses|T-012]] (*Why*: double counting; the recommendation), [[t-060-phantom-partials|T-060]] (D1), [[t-029-quality-levels-and-cost-settings|T-029]] (D3), [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[t061-validation|T-061 validation]], [[piano-14-computational-cost|Piano 14]], [[piano-model-file|Piano model file]], [[piano-notes|Piano notes]].
 
@@ -92,7 +92,7 @@ Every turned-down option in the piano tasks' *Decisions* tables that changes how
 
 **I7 — The tools.** `--variant <text>` in `instruments-demos render`, `measure`, `eval-notes`, and in `crates/piano/examples/pi_passage.rs` (next to `--physical`; also `--model DIR`). `training/scripts/t022_eval.jl` gets `--variant`, passes it to every render and puts it in the render stamp (so renders are not reused across variants); `t066_context.jl`'s `measure` call gains `--model`/`--variant` where the T-066 table is built for a model.
 
-**I8 — Scorecard** (D5), `docs/evaluation/t070-variants.md`, one row per variant on `salamander-c5-physical/2026-12-10` (`fitted` from T-061's run, `board-ff`, `no-attack`, `attack-t063`, `no-phantom`) and on the conv directory (`board-conv`): T-022 objective scores on the frozen keys and layers, the T-066 50-piece context table, attack error 0–0.3 s by register (the measure behind T-067 D5's 9.23 → 4.59 dB), desktop CPU from `pi_passage` (RTF and worst block, 1 and 4 threads), latency. The Pi column is filled when the Pi is reachable. Finalists (close on the numbers or winning a context) go into a blinded pack `data/t022/t070-<date>/`.
+**I8 — Scorecard** (D5), `docs/evaluation/t070-variants.md`, one row per variant on `salamander-c5-physical/2026-12-10` (`fitted` from T-061's run, `board-ff`, `no-attack`, `attack-t063`, `no-phantom`) and on the conv directory (`board-conv`): T-022 objective scores on the frozen keys and layers, the T-066 50-piece context table, attack error 0–0.3 s by register (the measure behind T-067 D5's 9.23 → 4.59 dB), desktop CPU from `pi_passage` (RTF and worst block, 1 and 4 threads), latency. The Pi timings are in the same scorecard. Finalists (close on the numbers or winning a context) go into a blinded pack `data/t022/t070-<date>/`.
 
 **I9 — Work packages.** WP1 (Codex): I1–I3, I7 with tests. WP2 (Codex, after WP1): I4–I6. WP3: I8's runs (long renders; Codex or a sonnet subagent), then D6 by the maintainer's listening and this page. Reviews: GLM for each package; I5/I6 (format, fit) get a second reviewer.
 
@@ -160,7 +160,7 @@ overall and 6.751 dB on the five frozen keys. Mean centroid bias was
 
 ## WP3: scorecard and D6 outcomes (2026-12-13)
 
-The D5 scorecard is [[t070-variants|T-070 variants]]. It has the Salamander notes, the ten frozen MAESTRO performances with T-066 contexts, and desktop CPU; the Pi column waits for the Pi. The finalists' blinded pack is `data/t022/t070-2026-12-13/` (`fitted`, `attack-t063`, `board-conv`, `no-phantom`). `t022_eval.jl listening` now takes `NAME=DIR@VARIANT`.
+The D5 scorecard is [[t070-variants|T-070 variants]]. It has the Salamander notes, the ten frozen MAESTRO performances with T-066 contexts, and desktop and Pi 3 CPU measurements. The finalists' blinded pack is `data/t022/t070-2026-12-13/` (`fitted`, `attack-t063`, `board-conv`, `no-phantom`). `t022_eval.jl listening` now takes `NAME=DIR@VARIANT`.
 
 | Variant | Wins on | Loses on | D6 outcome |
 | --- | --- | --- | --- |
@@ -171,7 +171,7 @@ The D5 scorecard is [[t070-variants|T-070 variants]]. It has the Salamander note
 | `board-ff` | note envelope 0–0.3 s, MAESTRO band MAE, after-release context | notes overall +0.56 dB | **kept** as a tools-only engine variant; not offered. It measures what the reactive coupling is worth: about 0.5 dB |
 | `no-attack` | nothing (only band bias) | treble (G5–C8 7.42 vs 6.12 dB), bias +79 cents | **removed** from the candidates. The switch stays in the tools as the ablation that prices the attack |
 
-No variant saves CPU apart from `no-phantom`, so the CPU follow-ups are the turned-down options that touch the strings and the hammer: [[t-091-precomputed-hammer-pulses|T-091]] (precomputed contact pulses) and [[t-092-uncoupled-strings|T-092]] (uncoupled strings). Both wait for the Pi measurement. The recorded attack sample and the phantom pitch glide stay candidates in the inventory, without tasks: the first is barred by ADR-0007's size and licence, the second is worth at most 2 cents.
+Among the original coupled variants the main CPU saving comes from `no-phantom`, so the CPU follow-ups are the turned-down options that touch the strings and the hammer: [[t-091-precomputed-hammer-pulses|T-091]] (precomputed contact pulses) and [[t-092-uncoupled-strings|T-092]] (uncoupled strings). The 2026-12-14 Pi measurements show that even T-092 with phantoms disabled exceeds the deadline during and after contact. The recorded attack sample and the phantom pitch glide stay candidates in the inventory, without tasks: the first is barred by ADR-0007's size and licence, the second is worth at most 2 cents.
 
 [[t-017-partitioned-convolution|T-017]]'s convolver is used for the room (T-078) and for `board-conv`.
 

@@ -1,0 +1,231 @@
+# fitted
+# pi-clock-log start 2026-12-14T00:50:35+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical/2026-12-10 --variant fitted]
+2026-12-14T00:50:35+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-14T00:51:06+01:00 clock=1200000000 temp=58.0'C throttled=0x0
+2026-12-14T00:51:36+01:00 clock=1200000000 temp=58.0'C throttled=0x0
+2026-12-14T00:52:06+01:00 clock=1200000000 temp=58.5'C throttled=0x0
+2026-12-14T00:52:36+01:00 clock=1200000000 temp=58.5'C throttled=0x0
+2026-12-14T00:53:06+01:00 clock=1200000000 temp=58.0'C throttled=0x0
+2026-12-14T00:53:36+01:00 clock=1200000000 temp=59.1'C throttled=0x0
+2026-12-14T00:54:06+01:00 clock=1200000000 temp=59.1'C throttled=0x0
+2026-12-14T00:54:36+01:00 clock=1200000000 temp=59.1'C throttled=0x0
+2026-12-14T00:55:06+01:00 clock=1200000000 temp=59.6'C throttled=0x0
+2026-12-14T00:55:36+01:00 clock=1200000000 temp=59.1'C throttled=0x0
+2026-12-14T00:56:06+01:00 clock=1200000000 temp=59.6'C throttled=0x0
+2026-12-14T00:56:36+01:00 clock=1200000000 temp=59.6'C throttled=0x0
+2026-12-14T00:57:06+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T00:57:36+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T00:58:06+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T00:58:36+01:00 clock=1199998000 temp=60.1'C throttled=0x0
+2026-12-14T00:59:06+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T00:59:36+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T01:00:06+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T01:00:36+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:01:06+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:01:36+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:02:06+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T01:02:36+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:03:07+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:03:37+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:04:07+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+2026-12-14T01:04:37+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:05:07+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:05:17+01:00 clock=1200000000 temp=60.1'C throttled=0x0
+# pi-clock-log end 2026-12-14T01:05:17+01:00 exit=0
+# summary min_clock=1199998000 throttled_nonzero=none
+# board-ff
+# pi-clock-log start 2026-12-14T01:19:24+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical/2026-12-10 --variant board-ff]
+2026-12-14T01:19:24+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:19:54+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:20:24+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:20:54+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:21:24+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:21:54+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:22:24+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:22:54+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:23:24+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:23:54+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:24:24+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:24:54+01:00 clock=1200002000 temp=62.3'C throttled=0x0
+2026-12-14T01:25:25+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:25:55+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:26:25+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:26:55+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:27:25+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:27:55+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:28:25+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:28:55+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:29:25+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:29:55+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:30:25+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:30:55+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:31:25+01:00 clock=1199998000 temp=62.3'C throttled=0x0
+2026-12-14T01:31:55+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:32:25+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:32:55+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:33:25+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:33:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+# pi-clock-log end 2026-12-14T01:33:48+01:00 exit=0
+# summary min_clock=1199998000 throttled_nonzero=none
+# no-attack
+# pi-clock-log start 2026-12-14T01:33:48+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical/2026-12-10 --variant no-attack]
+2026-12-14T01:33:48+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:34:18+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:34:48+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:35:18+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:35:48+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:36:18+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:36:48+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:37:19+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:37:49+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:38:19+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:38:49+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:39:19+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:39:49+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:40:19+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:40:49+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:41:19+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:41:49+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:42:19+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:42:49+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:43:19+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:43:49+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:44:19+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:44:49+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:45:19+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:45:49+01:00 clock=1200002000 temp=63.4'C throttled=0x0
+2026-12-14T01:46:19+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:46:49+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:47:19+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+# pi-clock-log end 2026-12-14T01:47:19+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none
+# attack-t063
+# pi-clock-log start 2026-12-14T01:47:19+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical/2026-12-10 --variant attack-t063]
+2026-12-14T01:47:19+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:47:49+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:48:19+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:48:49+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:49:20+01:00 clock=1199998000 temp=62.3'C throttled=0x0
+2026-12-14T01:49:50+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:50:20+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:50:50+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:51:20+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:51:50+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:52:20+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:52:50+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:53:20+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:53:50+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:54:20+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:54:50+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:55:20+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:55:50+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:56:20+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:56:50+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:57:20+01:00 clock=1199998000 temp=62.8'C throttled=0x0
+2026-12-14T01:57:50+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:58:20+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T01:58:50+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T01:59:20+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:59:50+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:00:20+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:00:50+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:01:20+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:01:51+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:02:03+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+# pi-clock-log end 2026-12-14T02:02:03+01:00 exit=0
+# summary min_clock=1199998000 throttled_nonzero=none
+# no-phantom
+# pi-clock-log start 2026-12-14T01:05:17+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical/2026-12-10 --variant no-phantom]
+2026-12-14T01:05:17+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:05:47+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:06:17+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:06:48+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:07:18+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:07:48+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:08:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:08:48+01:00 clock=1200000000 temp=60.7'C throttled=0x0
+2026-12-14T01:09:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:09:48+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:10:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:10:48+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:11:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:11:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-14T01:12:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:12:48+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:13:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:13:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-14T01:14:18+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:14:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-14T01:15:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:15:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-14T01:16:18+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:16:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-14T01:17:18+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T01:17:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-14T01:18:18+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:18:48+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-14T01:19:19+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-14T01:19:24+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+# pi-clock-log end 2026-12-14T01:19:24+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none
+# board-conv
+# pi-clock-log start 2026-12-14T02:02:03+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical-conv/2026-12-13 --variant fitted]
+2026-12-14T02:02:03+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:02:33+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:03:03+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:03:33+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:04:03+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:04:33+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:05:03+01:00 clock=1200002000 temp=62.8'C throttled=0x0
+2026-12-14T02:05:33+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:06:03+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:06:33+01:00 clock=1199998000 temp=63.4'C throttled=0x0
+2026-12-14T02:07:03+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:07:33+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:08:03+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:08:33+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:09:03+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:09:33+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:10:03+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:10:33+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:11:03+01:00 clock=1200002000 temp=62.3'C throttled=0x0
+2026-12-14T02:11:33+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:12:04+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:12:34+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:13:04+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:13:34+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:14:04+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:14:34+01:00 clock=1200000000 temp=63.4'C throttled=0x0
+2026-12-14T02:15:04+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:15:34+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-14T02:16:04+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:16:34+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+2026-12-14T02:16:36+01:00 clock=1200000000 temp=62.8'C throttled=0x0
+# pi-clock-log end 2026-12-14T02:16:36+01:00 exit=0
+# summary min_clock=1199998000 throttled_nonzero=none
+# uncoupled
+# pi-clock-log start 2026-12-14T00:43:08+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical-uncoupled/2026-12-13 --variant fitted]
+2026-12-14T00:43:08+01:00 clock=1200000000 temp=51.5'C throttled=0x0
+2026-12-14T00:43:39+01:00 clock=1200000000 temp=53.7'C throttled=0x0
+2026-12-14T00:44:09+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-14T00:44:39+01:00 clock=1200000000 temp=55.3'C throttled=0x0
+2026-12-14T00:45:09+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+2026-12-14T00:45:39+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-14T00:46:09+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+2026-12-14T00:46:39+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+2026-12-14T00:47:04+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+# pi-clock-log end 2026-12-14T00:47:04+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none
+# uncoupled-no-phantom
+# pi-clock-log start 2026-12-14T00:47:04+01:00 governor=performance cmd=[taskset -c 3 ./pi_passage --threads 1 --model models/piano/salamander-c5-physical-uncoupled/2026-12-13 --variant no-phantom]
+2026-12-14T00:47:04+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+2026-12-14T00:47:34+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-14T00:48:04+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-14T00:48:34+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-14T00:49:04+01:00 clock=1200000000 temp=56.4'C throttled=0x0
+2026-12-14T00:49:34+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-14T00:50:04+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-14T00:50:34+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+2026-12-14T00:50:35+01:00 clock=1200000000 temp=56.9'C throttled=0x0
+# pi-clock-log end 2026-12-14T00:50:35+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none

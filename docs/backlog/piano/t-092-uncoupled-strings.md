@@ -3,7 +3,7 @@ title: "T-092 — Physical piano variant: uncoupled strings with fitted two-stag
 ---
 # T-092 — Physical piano variant: uncoupled strings with fitted two-stage decay
 
-**Status:** done (2026-12-13; Pi 3 CPU column and blinded listening pending) · **Scope:** julia, rust, piano · **Depends on:** [[t-070-model-variants-and-selector|T-070]] (done), [[t-055-profiling-on-the-raspberry-pi-3|T-055]] (the Pi measurement decides whether this is needed)
+**Status:** done (2026-12-13; Pi 3 measured 2026-12-14, blinded listening pending) · **Scope:** julia, rust, piano · **Depends on:** [[t-070-model-variants-and-selector|T-070]] (done), [[t-055-profiling-on-the-raspberry-pi-3|T-055]] (Pi measured 2026-12-14)
 
 **Read for that:** [[t-070-model-variants-and-selector|T-070]] (inventory, D2, D6), [[t-058-physical-strings|T-058]] D2, [[t-070-variants|T-070 variants]]
 
@@ -25,7 +25,7 @@ title: "T-092 — Physical piano variant: uncoupled strings with fitted two-stag
 - **I4 — Fit & export on T-061's split (Julia).**
   - `training/scripts/t092_uncoupled.jl` initializes from `salamander-c5-physical/2026-12-10` collapsed to `n_strings = 1`, `Q = 2` ($M_{\text{eff}} = n_s M_s$, $\gamma_{\text{eff}} = \sqrt{n_s}\bar\gamma$, $\sigma_{\text{fast}}^{(0)} = \min(\sigma_{\text{int}} + \frac{1}{2}Y_0 \gamma_{\text{eff},0}^2, 0.95\sigma_d)$, $\sigma_{\text{slow}}^{(0)} = \sigma_{\text{int}}$, board `bridge_mu` folded into `out_re`/`out_im` and `n_coupled = 0`), then refines on `T061_TRAIN_KEYS` × `T061_TRAIN_LAYERS` with separate fast (`q = 1`) and slow (`q = 2`) decay curves and per-partial deviations (strictly checked by `assert_no_leakage`).
   - Refits bass `[phantom]` (7 training bass keys, excluding `F#1`) and D5 `[attack]` knock (24 training keys, dB-interpolated to held-out keys), keeps T-057 `[noises]`, renders 27-event `f32`-rounded golden vectors (including sympathetic sustain resonance), and exports `models/piano/salamander-c5-physical-uncoupled/2026-12-13/` (format v10).
-- **I5 — Evaluation & scorecard.** Score with T-022 (116 held-out Salamander notes + 10 frozen MAESTRO performances with T-066 contexts) and desktop `pi_passage` (1 and 4 threads), add the `uncoupled` row to [[t070-variants|T-070 variants]] (Pi column noted pending while the Pi is unavailable), and record the D6 outcome.
+- **I5 — Evaluation & scorecard.** Score with T-022 (116 held-out Salamander notes + 10 frozen MAESTRO performances with T-066 contexts) and desktop `pi_passage` (1 and 4 threads), add the `uncoupled` row to [[t070-variants|T-070 variants]], and record the D6 outcome.
 
 ## Verification & review triage (2026-12-13)
 
@@ -43,6 +43,6 @@ title: "T-092 — Physical piano variant: uncoupled strings with fitted two-stag
 
 | Variant | Outcome | Summary (see [[t070-variants\|T-070 variants]]) |
 | --- | --- | --- |
-| `uncoupled` (`salamander-c5-physical-uncoupled/2026-12-13`) | **Kept; finalist** (blinded listening & Pi 3 measurement pending) | Cuts 1-thread CPU by **65%** (`0.282 → 0.098` RTF, `0.068` without phantoms) and worst block by **57%** (`1.59 → 0.69 ms`, 51% of 1.333 ms budget at 1T). Best Salamander raw (`5.72 dB`), aligned (`5.95 dB`), 0.3–2 s envelope (`6.11 dB`) and held-out-key raw (`5.87 dB`); best MAESTRO band MAE (`4.66 dB`), onset (`+2.02 dB`), after-release (`+1.96 dB`) and restrike (`−0.32 dB`). Regressions: darker bass centroid bias (`−148 c`, A0–B1 `−428 c`) and soft pedal (`+0.96` vs `−0.61 dB`, expected loss of real una corda). Blinded listening pack (`fitted`, `attack-t063`, `uncoupled`) in `data/t022/t092-2026-12-13/`. |
+| `uncoupled` (`salamander-c5-physical-uncoupled/2026-12-13`) | **Kept; finalist** (blinded listening pending) | On the Pi 3, RTF falls from 20.843 to 3.627 (2.978 without phantoms). On desktop it cuts 1-thread CPU by **65%** (`0.282 → 0.098` RTF, `0.068` without phantoms) and worst block by **57%** (`1.59 → 0.69 ms`, 51% of 1.333 ms budget at 1T). Best Salamander raw (`5.72 dB`), aligned (`5.95 dB`), 0.3–2 s envelope (`6.11 dB`) and held-out-key raw (`5.87 dB`); best MAESTRO band MAE (`4.66 dB`), onset (`+2.02 dB`), after-release (`+1.96 dB`) and restrike (`−0.32 dB`). Regressions: darker bass centroid bias (`−148 c`, A0–B1 `−428 c`) and soft pedal (`+0.96` vs `−0.61 dB`, expected loss of real una corda). Blinded listening pack (`fitted`, `attack-t063`, `uncoupled`) in `data/t022/t092-2026-12-13/`. |
 
-**Done when:** the variant renders through the tools; its row is in [[t070-variants|T-070 variants]] with the Pi column filled (desktop complete; Pi 3 pending while unreachable); and its D6 outcome is recorded.
+**Done when:** the variant renders through the tools; its row is in [[t070-variants|T-070 variants]] with Pi timings; and its D6 outcome is recorded.

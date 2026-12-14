@@ -3,7 +3,7 @@ title: "T-070 variants — scorecard of the physical piano's ablations"
 ---
 # T-070 variants — scorecard of the physical piano's ablations
 
-The [[t-070-model-variants-and-selector|T-070]] D5 scorecard. Seven model/variant rows ran through the Rust engine (`instruments-demos` and `pi_passage` built from T-070 WP2 and [[t-092-uncoupled-strings|T-092]]):
+The [[t-070-model-variants-and-selector|T-070]] D5 scorecard. Eight model/variant rows ran through the Rust engine (`instruments-demos` and `pi_passage` built from T-070 WP2 and [[t-092-uncoupled-strings|T-092]]):
 
 - `fitted`, `board-ff`, `no-attack`, `attack-t063` and `no-phantom` use `salamander-c5-physical/2026-12-10`.
 - `board-conv` uses `salamander-c5-physical-conv/2026-12-13` with the `fitted` variant. That model is the convolution soundboard, with its attack refitted for it.
@@ -79,7 +79,28 @@ A `--maestro 50` run of `fitted` (58 min) gave aligned 6.70 and raw 7.22. It is 
 
 The block budget at 48 kHz and 64 samples is 1.333 ms. In every coupled row the slowest block is block 0, where all 40 keys are struck at once, and it exceeds that budget at one thread; that was already true of `fitted` before T-070 ([[t-055-profiling-on-the-raspberry-pi-3|T-055]]'s concern). The soundboard choice hardly changes the cost, because the strings dominate it. Among coupled variants, only dropping the phantoms saves CPU: about 10% at one thread and 17% at four. `uncoupled` cuts the struck resonators from 10,020 to 3,500 and runs a block-outer SIMD kernel with one thread barrier per block, cutting 1-thread CPU by 65% (0.282 → 0.098 RTF) and bringing the worst block well under the 1.333 ms budget even on one thread (0.69 ms, 51% of budget; 0.60 ms and 0.068 RTF without phantoms).
 
-**Pi 3:** pending. The Pi was unreachable on 2026-12-13 (T-078 part C).
+## CPU, Raspberry Pi 3
+
+**No variant met the 1.333 ms block deadline on one core.** Uncoupling reduced dense-passage render time by 83% against fitted. Dropping phantoms as well brought RTF to 2.978, still nearly three seconds of work per second of audio. The first block was slowest in all 16 warm runs.
+
+| Variant | Passage RTF | Warm peak (ms) | Contact (ms) | After (ms) | Ratio | Contact block p99.9 (ms) | Max (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| fitted | 20.843 | 66.828 | 32.700 | 24.242 | 1.35 | 11.873 | 13.522 |
+| board-ff | 20.367 | 66.701 | 32.358 | 23.789 | 1.36 | 11.595 | 12.835 |
+| no-attack | 20.790 | 62.044 | 25.974 | 17.618 | 1.47 | 9.888 | 10.952 |
+| attack-t063 | 20.854 | 73.002 | 32.606 | 24.190 | 1.35 | 11.623 | 12.975 |
+| no-phantom | 19.758 | 63.879 | 32.245 | 23.807 | 1.35 | 11.801 | 12.828 |
+| board-conv | 20.604 | 68.356 | 32.165 | 24.196 | 1.33 | 11.558 | 13.220 |
+| uncoupled | 3.627 | 20.850 | 16.818 | 11.608 | 1.45 | 5.617 | 5.819 |
+| uncoupled + no-phantom | 2.978 | 18.541 | 15.634 | 11.317 | 1.38 | 5.521 | 5.634 |
+
+The passage uses the desktop workload above. RTF is the best of three 10 s renders. Warm peak is the larger maximum of runs 2 and 3. The last five columns use a separate 10-note chord. Contact and After are median times over 1,000 strikes for 256 frames (5.333 ms of audio) at onset and 48 ms from onset. Ratio divides those medians. The last two columns cover the 4,000 individual 64-frame contact blocks. Timers surround render calls only. A peak can include preemption.
+
+Even the fastest row took 11.317 ms for the post-contact window. [[t-091-precomputed-hammer-pulses|T-091]] can test attack savings, but the Pi also needs lower sustained cost. The contact ratio includes other onset work and cannot predict the savings from replacing the hammer.
+
+Measured 2026-12-14 on Pi 3 Model B Rev 1.2, RT kernel 6.18.65+rpt-rpi-v8-rt, governor `performance`, normal scheduling on isolated core 3. The Pi rebooted during an earlier FIFO attempt for unknown reasons. All eight reported commands ran sequentially after reboot. All 199 samples were within 2 kHz of 1.2 GHz, 51.5–63.4 °C, unthrottled.
+
+Reproduce from `3221de1` with `cargo-zigbuild build --release --target aarch64-unknown-linux-gnu.2.36 -p instruments-piano --example pi_passage` in the Nix shell. On the Pi wrap each command in `bash scripts/pi-clock-log.sh LOGFILE COMMAND ...`. See `spikes/modal-bench/results/2026-12-14-pi3-variants-clock.log` for commands and samples and the adjacent `2026-12-14-pi3-variants-output.md` for timings.
 
 ## Latency
 
