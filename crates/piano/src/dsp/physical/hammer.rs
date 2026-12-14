@@ -3,6 +3,77 @@
 //! `una_corda_weights`, `solve_hammer_force`), in `f64` throughout. Never panics: invalid
 //! inputs yield a zero force instead of the Julia reference's `ArgumentError`.
 
+/// Adjacent velocity layers, latched once per strike.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct PulseMix {
+    lo: usize,
+    fraction: f64,
+}
+
+impl PulseMix {
+    pub(super) fn new(v: f64) -> Self {
+        const V: [f64; 17] = [
+            1., 8., 16., 24., 32., 40., 48., 56., 64., 72., 80., 88., 96., 104., 112., 120., 127.,
+        ];
+        let v = v.clamp(1., 127.);
+        let hi = V.partition_point(|&x| x < v).max(1);
+        Self {
+            lo: hi - 1,
+            fraction: (v - V[hi - 1]) / (V[hi] - V[hi - 1]),
+        }
+    }
+}
+
+/// Trim only trailing silence. In the treble the hammer may make contact again.
+#[derive(Debug, Clone)]
+pub(super) struct PulseBank(Vec<Vec<f32>>);
+
+impl PulseBank {
+    pub(super) fn new(raw: &[f32], rate: f64) -> Self {
+        Self(
+            raw.as_chunks::<480>()
+                .0
+                .iter()
+                .map(|p| {
+                    let end = p.iter().rposition(|&x| x != 0.).map_or(0, |i| i + 1);
+                    let len = (end as f64 * rate / 48000.).ceil() as usize;
+                    (0..len)
+                        .map(|i| {
+                            let t = i as f64 * 48000. / rate;
+                            let j = t as usize;
+                            let a = p.get(j).copied().unwrap_or_default();
+                            let b = p.get(j + 1).copied().unwrap_or_default();
+                            a + (b - a) * t.fract() as f32
+                        })
+                        .collect()
+                })
+                .collect(),
+        )
+    }
+
+    fn layers(&self, k: usize, m: PulseMix) -> (&[f32], &[f32]) {
+        let i = k * 17 + m.lo;
+        (&self.0[i], &self.0[i + 1])
+    }
+
+    pub(super) fn len(&self, k: usize, m: PulseMix) -> u64 {
+        let (a, b) = self.layers(k, m);
+        (if m.fraction == 0. {
+            a.len()
+        } else if m.fraction == 1. {
+            b.len()
+        } else {
+            a.len().max(b.len())
+        }) as u64
+    }
+
+    pub(super) fn force(&self, k: usize, m: PulseMix, i: u64) -> f64 {
+        let (a, b) = self.layers(k, m);
+        let sample = |p: &[f32]| f64::from(p.get(i as usize).copied().unwrap_or_default());
+        sample(a) * (1. - m.fraction) + sample(b) * m.fraction
+    }
+}
+
 /// The hammer speed of MIDI velocity `v`: `v_min (v_max / v_min)^((min(v,127)/127)^γ)`, and 0
 /// for a non-finite or non-positive velocity.
 pub fn hammer_speed(v_min: f64, v_max: f64, gamma: f64, midi_vel: f64) -> f64 {
@@ -180,4 +251,28 @@ mod tests {
             assert_eq!(solve_hammer_force(d, v, a, b, k, p, al), (0.0, 0, false));
         }
     }
+}
+
+#[test]
+fn pulse_layers_preserve_gaps_and_interpolate_in_time_and_velocity() {
+    let mut raw = vec![0.; 17 * 480];
+    raw[0] = 1.;
+    raw[480] = 3.;
+    raw[482] = 6.;
+    raw[16 * 480] = 9.;
+    let bank = PulseBank::new(&raw, 96000.);
+    let at = |v, i| bank.force(0, PulseMix::new(v), i);
+    assert_eq!(at(1., 0), 1.);
+    assert_eq!(at(4.5, 0), 2.);
+    assert_eq!(at(8., 1), 1.5);
+    assert_eq!(at(8., 2), 0.);
+    assert_eq!(at(8., 4), 6.);
+    assert_eq!(at(127., 0), 9.);
+    assert_eq!(at(127., 960), 0.);
+    raw[479] = 2.;
+    let full = PulseBank::new(&raw, 44100.);
+    let low = PulseMix::new(1.);
+    assert_eq!(full.len(0, low), 441);
+    assert!(full.force(0, low, 440) > 0.);
+    assert_eq!(full.force(0, low, 441), 0.);
 }

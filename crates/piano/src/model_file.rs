@@ -1,4 +1,4 @@
-//! The piano model file, `format = "piano-modal"`, `format_version = 8, 9 or 10`, supporting both
+//! The piano model file, `format = "piano-modal"`, `format_version = 8, 9, 10 or 11`, supporting both
 //! `model = "measured-modal"` (T-015, v2: T-042, v3: T-050, v4: T-035, v5: T-063, v6: T-057)
 //! and `model = "physical"` (T-058 / T-067: coupled physical strings, nonlinear hammer, passive
 //! modal soundboard, optional refitted parametric knock and mechanical noises; T-060 / v8: the
@@ -20,8 +20,8 @@ use instruments_model_format::{
 
 /// The format name this module reads.
 pub const FORMAT: &str = "piano-modal";
-/// The newest `format_version` this module reads (8, 9 and 10 are accepted).
-pub const FORMAT_VERSION: i64 = 10;
+/// The newest `format_version` this module reads (8 through 11 are accepted).
+pub const FORMAT_VERSION: i64 = 11;
 const LEGACY_FORMAT_VERSION: i64 = 8;
 /// The first `format_version` with the physical model's `strings` field (T-092).
 const STRINGS_FORMAT_VERSION: i64 = 10;
@@ -61,12 +61,12 @@ pub const KEYS: usize = 88;
 /// Maximum strings per key for a physical piano.
 pub const MAX_PHYSICAL_STRINGS: usize = 3;
 
-/// `manifest.toml` of a v8, v9 or v10 piano model. Unknown fields are refused.
+/// `manifest.toml` of a v8–v11 piano model. Unknown fields are refused.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PianoManifest {
     /// `"piano-modal"`.
     pub format: String,
-    /// Format version, 8, 9 or 10.
+    /// Format version, 8, 9, 10 or 11.
     pub format_version: i64,
     /// `"measured-modal"` or `"physical"`.
     pub model: String,
@@ -600,6 +600,7 @@ impl MeasuredModel {
 /// Tensors specific to `model = "physical"`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhysicalModel {
+    pub(crate) pulses: Option<Array<f32>>,
     n_strings: Array<u8>,
     modal_mass_kg: Array<f32>,
     hammer_mass_kg: Array<f32>,
@@ -760,10 +761,10 @@ pub struct PianoModelV8 {
 pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
     let table: toml::Table = decode_manifest(text)?;
     match table.get("format_version").and_then(|v| v.as_integer()) {
-        Some(LEGACY_FORMAT_VERSION | 9 | FORMAT_VERSION) => {}
+        Some(LEGACY_FORMAT_VERSION | 9 | 10 | FORMAT_VERSION) => {}
         other => {
             return invalid!(
-                "format_version must be {LEGACY_FORMAT_VERSION}, 9 or {FORMAT_VERSION}, got {other:?}"
+                "format_version must be {LEGACY_FORMAT_VERSION}, 9, 10 or {FORMAT_VERSION}, got {other:?}"
             );
         }
     }
@@ -774,6 +775,9 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
     let m = match table.get("model").and_then(|v| v.as_str()) {
         Some(MODEL_MEASURED) => {
             let raw: RawMeasuredManifest = decode_manifest(text)?;
+            if raw.format_version == 11 {
+                return invalid!("format_version 11 requires physical hammer pulses");
+            }
             PianoManifest {
                 format: raw.format,
                 format_version: raw.format_version,
@@ -827,6 +831,17 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
                 }
             }
             let raw: RawPhysicalManifest = decode_manifest(text)?;
+            if raw.format_version == 11
+                && (raw.strings.is_some()
+                    || raw
+                        .attack
+                        .as_ref()
+                        .is_some_and(|a| a.fitted_for_board.is_some())
+                    || raw.reference_rate_hz != 48000
+                    || raw.board_response.is_some())
+            {
+                return invalid!("format_version 11 requires v8 physical fields and 48000 Hz");
+            }
             if raw.strings == Some(PhysicalStrings::Uncoupled) && raw.coupled_soundboard_modes != 0
             {
                 return invalid!(
@@ -1278,6 +1293,9 @@ impl PianoModelV8 {
             &ATTACK_TABLES_MEASURED
         };
         for name in file.names() {
+            if name == "hammer.pulse" && m.format_version == 11 {
+                continue;
+            }
             if name == BOARD_RESPONSE_IR {
                 if m.board_response.is_none() {
                     return invalid!("{MODEL_FILE}: tensor `{name}` without [board_response]");
@@ -1401,6 +1419,15 @@ impl PianoModelV8 {
                     })
                     .transpose()?;
                 ModelData::Physical(Box::new(PhysicalModel {
+                    pulses: if m.format_version == 11 {
+                        let a = file.take::<f32>("hammer.pulse", &[k, Some(17), Some(480)])?;
+                        if !a.data().iter().all(|x| x.is_finite() && *x >= 0.) {
+                            return invalid!("hammer.pulse must be finite and nonnegative");
+                        }
+                        Some(a)
+                    } else {
+                        None
+                    },
                     n_strings: file.take("key.n_strings", &[k])?,
                     modal_mass_kg: file.take("key.modal_mass_kg", &[k])?,
                     hammer_mass_kg: file.take("key.hammer_mass_kg", &[k])?,

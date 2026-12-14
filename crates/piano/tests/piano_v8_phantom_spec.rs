@@ -553,7 +553,7 @@ fn versions_1_to_7_are_refused_naming_8() {
         match fx.model() {
             Err(Error::Invalid(msg)) => {
                 assert!(
-                    msg.contains("must be 8, 9 or 10"),
+                    msg.contains("must be 8, 9, 10 or 11"),
                     "version {v}: refused for another reason: {msg}"
                 );
             }

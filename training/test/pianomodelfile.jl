@@ -564,8 +564,8 @@ end
     end
 end
 
-@testset "Piano model format: versions 1–7 and 11 refused naming 8, 9 and 10" begin
-    for v in (1:7..., 11)
+@testset "Piano model format: versions 1–7 and 12 refused naming 8 through 11" begin
+    for v in (1:7..., 12)
         t, m, g = v8_physical()
         m2 = pcopy(m); m2["format_version"] = v
         mktempdir() do dir
@@ -575,7 +575,7 @@ end
                 e
             end
             @test err isa ArgumentError
-            @test err isa ArgumentError && err.msg == "piano model v10: format_version must be 8, 9 or 10, got $v"
+            @test err isa ArgumentError && err.msg == "piano model v11: format_version must be 8, 9, 10 or 11, got $v"
             @test isempty(readdir(dir))
         end
     end
@@ -672,7 +672,7 @@ end
     t, m, g = v8_physical()
     m["format_version"] = 9
     m["attack"]["fitted_for_board"] = "convolution"
-    err = ArgumentError("piano model v10: attack.fitted_for_board = \"convolution\" requires [board_response]")
+    err = ArgumentError("piano model v11: attack.fitted_for_board = \"convolution\" requires [board_response]")
     mktempdir() do dir
         @test_throws err write_piano_model(dir; tensors = t, manifest = m, golden = g)
         write_model(dir; tensors = t, manifest = m, golden = g)
@@ -686,7 +686,7 @@ end
     m["board_response"] = Dict("rate_hz" => 48000, "seconds" => 3 / 48000)
     t["board_response.ir"] = zeros(Float32, 2, 2)
     mktempdir() do dir
-        err = ArgumentError("piano model v10: board_response.ir must have dtype F32 and shape [3, 2]")
+        err = ArgumentError("piano model v11: board_response.ir must have dtype F32 and shape [3, 2]")
         @test_throws err write_piano_model(dir; tensors = t, manifest = m, golden = g)
         m["board_response"]["seconds"] = 1e20
         @test_throws ArgumentError write_piano_model(dir; tensors = t, manifest = m, golden = g)

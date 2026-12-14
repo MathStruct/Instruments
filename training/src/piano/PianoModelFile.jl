@@ -1,7 +1,7 @@
 """
     PianoModelFile
 
-The piano model file, `format = "piano-modal"`, `format_version = 8, 9 or 10`, supporting both
+The piano model file, `format = "piano-modal"`, `format_version = 8, 9, 10 or 11` (v11, T-091: v8 plus the required `hammer.pulse`), supporting both
 `model = "measured-modal"` (T-015, v2: T-042, v3: T-050, v4: T-035, v5: T-063, v6: T-057)
 and `model = "physical"` (T-058 / T-067: coupled physical strings, nonlinear hammer, passive
 modal soundboard, optional refitted parametric knock and mechanical noises; v8 / T-060: the
@@ -19,8 +19,14 @@ export write_piano_model, validate_piano_model, validate_piano, PIANO_FORMAT_VER
     PHANTOM_KIND, MAX_PHANTOM_MODES, MAX_PHANTOM_DC_BLOCK_HZ
 
 const PIANO_FORMAT = "piano-modal"
-const PIANO_FORMAT_VERSION = 10
-const ACCEPTED_FORMAT_VERSIONS = (8, 9, 10)
+const PIANO_FORMAT_VERSION = 11
+const ACCEPTED_FORMAT_VERSIONS = (8, 9, 10, 11)
+# T-091: v11 physical models carry `hammer.pulse` [88, 17, 480] F32 (disk shape = Julia shape): the
+# coupled hammer's force (N) on the first PULSE_SAMPLES samples at 48 kHz from rest, per key and
+# velocity of PULSE_VELOCITIES.
+const HAMMER_PULSE = "hammer.pulse"
+const PULSE_VELOCITIES = Float32[1; 8:8:120; 127]
+const PULSE_SAMPLES = 480
 const BOARD_RESPONSE_IR = "board_response.ir"
 const MAX_CONTACT_S = 0.010
 # Sanity bounds on the excitation / attack extrapolation slopes (dB per velocity step).
@@ -132,13 +138,14 @@ function check_manifest(m)
     # the version first, so a manifest of another version is refused for that, not for its fields
     v = get(m, "format_version", nothing)
     v isa Integer && !(v isa Bool) && v in ACCEPTED_FORMAT_VERSIONS ||
-        invalid("format_version must be 8, 9 or $PIANO_FORMAT_VERSION, got $(repr(v))")
+        invalid("format_version must be 8, 9, 10 or $PIANO_FORMAT_VERSION, got $(repr(v))")
     fmt = get(m, "format", nothing)
     fmt == PIANO_FORMAT || invalid("format must be \"$PIANO_FORMAT\", got $(repr(fmt))")
     kind = get(m, "model", nothing)
     kind in (MODEL_MEASURED, MODEL_PHYSICAL) ||
         invalid("model must be \"$MODEL_MEASURED\" or \"$MODEL_PHYSICAL\", got $(repr(kind))")
 
+    v >= 11 && kind != MODEL_PHYSICAL && invalid("format_version 11 requires a physical model")
     top_spec = kind == MODEL_PHYSICAL ? TOP_FIELDS_PHYSICAL : TOP_FIELDS_MEASURED
     sub_spec = kind == MODEL_PHYSICAL ? SUB_FIELDS_PHYSICAL : SUB_FIELDS_MEASURED
     check_fields(m, top_spec, "manifest")
@@ -184,6 +191,14 @@ function check_manifest(m)
         posint(m["soundboard_modes"]) || invalid("soundboard_modes must be a positive integer")
         nonnegint(m["coupled_soundboard_modes"]) && m["coupled_soundboard_modes"] <= m["soundboard_modes"] ||
             invalid("coupled_soundboard_modes must be an integer in 0…soundboard_modes")
+        if v >= 11
+            m["reference_rate_hz"] == 48000 || invalid("hammer.pulse requires 48000 Hz")
+            for f in ("strings", "board_response")
+                haskey(m, f) && invalid("$f is not allowed in format_version 11")
+            end
+            haskey(get(m, "attack", Dict()), "fitted_for_board") &&
+                invalid("attack.fitted_for_board is not allowed in format_version 11")
+        end
         if haskey(m, "strings")
             v >= 10 || invalid("strings requires format_version 10, got $v")
             m["strings"] in ("coupled", "uncoupled") ||
@@ -349,6 +364,11 @@ function check_structure(m, tensors)
     end
     exp = expected_tensors(m)
     phys = is_physical(m)
+    if phys && m["format_version"] >= 11
+        exp[HAMMER_PULSE] = (Float32, (NKEYS, length(PULSE_VELOCITIES), PULSE_SAMPLES))
+    elseif haskey(tensors, HAMMER_PULSE)
+        invalid("tensor `$HAMMER_PULSE` requires a physical model of format_version 11")
+    end
     attack_tensors = phys ? ATTACK_TENSORS_PHYSICAL : ATTACK_TENSORS_MEASURED
     for (name, (T, shape)) in exp
         haskey(tensors, name) || invalid("missing tensor `$name`")
@@ -587,6 +607,8 @@ function check_values(m, t)
     all(x -> x in (0x00, 0x01), t["key.has_damper"]) || invalid("key.has_damper must be 0 or 1")
     if is_physical(m)
         check_values_physical(m, t, nyq)
+        haskey(t, HAMMER_PULSE) && !all(x -> isfinite(x) && x >= 0, t[HAMMER_PULSE]) &&
+            invalid("hammer.pulse must contain finite values >= 0")
     else
         check_values_measured(m, t, nyq)
     end
@@ -670,7 +692,7 @@ end
 """
     validate_piano(manifest, tensors, golden = nothing)
 
-Check a v8, v9 or v10 piano model (manifest with its `[tensors]` table, model tensors, optional golden
+Check a v8–v11 piano model (manifest with its `[tensors]` table, model tensors, optional golden
 tensors) against the format; throws `ArgumentError` on the first violation.
 """
 function validate_piano(manifest, tensors, golden = nothing)
@@ -685,7 +707,7 @@ end
 """
     write_piano_model(dir; tensors, manifest, golden = nothing)
 
-Validate and write a v8, v9 or v10 piano model directory. `manifest` is without `[tensors]`
+Validate and write a v8–v11 piano model directory. `manifest` is without `[tensors]`
 (generated); `golden` holds `events.sample` (U32, 0-based), `events.kind` (U8: 1 note-on,
 2 note-off, 3 pedal down, 4 pedal up, 5 sustain travel, 6 soft travel, 7 sostenuto),
 `events.key` (U8, MIDI; 0 for pedal events), `events.velocity` (F32) and `output` [N, C] (F32).
@@ -702,7 +724,7 @@ end
 """
     validate_piano_model(dir) -> (; tensors, manifest, golden)
 
-Read a model directory and validate it as a v8, v9 or v10 piano model (also that the manifest's
+Read a model directory and validate it as a v8–v11 piano model (also that the manifest's
 `[tensors]` table equals the file's header); throws `ArgumentError` if it fails.
 """
 function validate_piano_model(dir::AbstractString)

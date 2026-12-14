@@ -2,7 +2,7 @@
 module T058
 
 using InstrumentsTraining: read_model
-using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model
+using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model, PULSE_VELOCITIES
 using InstrumentsTraining.Piano.PhysicalPiano
 using InstrumentsTraining.Piano.BoardResponse: force_model, apply_board
 import InstrumentsTraining.Piano.PhysicalPiano as PP
@@ -798,6 +798,8 @@ end
 
 function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sample, ev_kind, ev_key, ev_vel, nsamples, fs; board_ir = nothing)
     st = PhysicalState(board_ir === nothing ? model : force_model(model), fs)
+    pulses = get(t, "hammer.pulse", nothing)
+    prescribed = pulses === nothing ? nothing : zeros(88, size(pulses, 3))
     A = RP.AttackTable(Int.(t["attack.keys"]), Float64.(t["attack.band_hz"]),
         Float64(manifest["attack"]["step_s"]), Float64.(t["attack.power_db"]))
     nspec = manifest["noises"]
@@ -840,6 +842,13 @@ function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sampl
                 apply_event!(st, PhysicalEvent(n + 1, PHYS_ON, ky, vl))
                 held[i] = true
                 strike_vel[i] = vl
+                if pulses !== nothing
+                    knots = PULSE_VELOCITIES
+                    v = clamp(vl, 1.0, 127.0)
+                    hi = max(2, searchsortedfirst(knots, v))
+                    w = (v - knots[hi-1]) / (knots[hi] - knots[hi-1])
+                    @views prescribed[i,:] .= (1-w) .* pulses[i,hi-1,:] .+ w .* pulses[i,hi,:]
+                end
                 hold_samples[i] = 0
                 att.p[i, :, :, :] .= exp10.(interp_attack_db(av, ak, ap, aslope, ky, vl) ./ 10)
                 att.n[i] = 0
@@ -884,7 +893,7 @@ function render_physical_golden(model::PhysicalPianoModel, t, manifest, ev_sampl
             end
             j += 1
         end
-        l, r = step_sample!(st)
+        l, r = prescribed === nothing ? step_sample!(st) : PP.step_coupled!(st, prescribed)
         if board_ir === nothing
             y[n + 1, 1] = l
             y[n + 1, 2] = r

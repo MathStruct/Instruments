@@ -135,9 +135,15 @@ pub struct PhantomModelData {
     pub keys: Vec<Vec<PhantomMode>>,
 }
 
+/// Validated v11 force table. Only the model loader can construct it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HammerPulses(pub(super) Vec<f32>);
+
 /// The rate-independent physical model the engine plays.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhysicalModelData {
+    /// Optional v11 forces in key, velocity, sample order.
+    pub pulses: Option<HammerPulses>,
     /// Whether the strings are coupled through the bridge or uncoupled (T-092, format v10).
     pub strings: PhysicalStrings,
     /// 88 keys, key `k` is MIDI `21 + k`.
@@ -284,6 +290,7 @@ impl PhysicalModelData {
         let attack = AttackModel::from_model(m);
         Ok(Self {
             strings: pm.strings,
+            pulses: dp.pulses.as_ref().map(|a| HammerPulses(a.data().to_vec())),
             keys,
             log10_b: m.curves().get("log10_B").map(|curve| {
                 std::array::from_fn(|key| curve_at(curve, f32::from(FIRST_MIDI) + key as f32))

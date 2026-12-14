@@ -28,6 +28,7 @@ pub const MAX_PHANTOM_MODES: usize = crate::model_file::MAX_PHANTOM_MODES;
 /// Everything rate-dependent the physical engine needs.
 #[derive(Debug, Clone)]
 pub struct PhysicalCoeffSet {
+    pub(super) pulses: Option<super::hammer::PulseBank>,
     pub layout_hash: u64,
     pub real_mode_count: usize,
     pub quality: QualityProfile,
@@ -374,6 +375,7 @@ impl Default for PhysicalCoeffSet {
             level_db: [0.0; KEYS],
             level_scale: [1.0; KEYS],
             max_contact_samples: 0,
+            pulses: None,
             phantom: PhantomCoeffs::default(),
             board: BoardCoeffs::default(),
         }
@@ -591,6 +593,10 @@ impl PhysicalCoeffSet {
             level_db: [0.0; KEYS],
             level_scale: [1.0; KEYS],
             max_contact_samples: (0.025 * fs).ceil() as u64,
+            pulses: model
+                .pulses
+                .as_ref()
+                .map(|p| super::hammer::PulseBank::new(&p.0, fs)),
             phantom: PhantomCoeffs::default(),
             board: BoardCoeffs::default(),
         };

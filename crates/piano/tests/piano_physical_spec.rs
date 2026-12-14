@@ -1770,3 +1770,28 @@ mod convolution_board {
         }
     }
 }
+
+#[test]
+fn pulse_golden_with_serial_and_parallel_strings() {
+    let dir = repo_dir("models/piano/salamander-c5-physical-pulse/2026-12-14");
+    let m = PianoModelV8::load(&dir).unwrap();
+    assert_eq!(m.manifest().format_version, 11);
+    let golden = PianoGolden::load(&dir, &m).unwrap();
+    let expected = stereo_from_golden(&golden);
+    let events = events_from_golden(&golden);
+    let spec = golden.spec();
+    for &block in &spec.block_sizes {
+        let mut engine = PianoEngine::new(&m).unwrap();
+        engine.prepare(f64::from(spec.rate_hz), block);
+        if block == 64 {
+            engine.set_threads(4).unwrap();
+        }
+        let got = render_with(&mut engine, block, expected[0].len(), &events, false);
+        assert_close(
+            &got,
+            &expected,
+            spec.max_abs_error_rel_peak as f32,
+            "Julia pulse reference",
+        );
+    }
+}

@@ -133,6 +133,7 @@ fn synthetic(f0: f64, n_partials: u16, phantom: Option<PhantomModelData>) -> Phy
         .collect();
     PhysicalModelData {
         strings: instruments_piano::model_file::PhysicalStrings::Coupled,
+        pulses: None,
         keys,
         log10_b: None,
         velocity: VelocitySpec {

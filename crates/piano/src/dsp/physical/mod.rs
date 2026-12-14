@@ -30,6 +30,6 @@ pub use board::feed_forward_board_ir;
 pub use coeffs::PhysicalCoeffSet;
 pub use engine::PhysicalEngine;
 pub use model::{
-    HammerParams, PhantomMode, PhantomModelData, PhantomParity, PhysicalKeyModel, PhysicalMode,
-    PhysicalModelData, SoundboardData, VelocitySpec,
+    HammerParams, HammerPulses, PhantomMode, PhantomModelData, PhantomParity, PhysicalKeyModel,
+    PhysicalMode, PhysicalModelData, SoundboardData, VelocitySpec,
 };

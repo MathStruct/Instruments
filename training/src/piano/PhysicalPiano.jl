@@ -14,7 +14,7 @@ export FIRST_KEY, NKEYS, MAX_STRINGS, NPOL, DEFAULT_BRIDGE_Y0,
     hammer_speed, soundboard_from_t012, board_admittance, board_transfer, PhysicalState,
     apply_event!, step_sample!, mechanical_energy, string_energies, hammer_state, set_mode_state!,
     set_phantom_amount!, set_sympathetic_amount!, SYMPATHETIC_PARTIALS, SYMPATHETIC_FMAX_HZ,
-    una_corda_weights, solve_hammer_force, simulate_physical, render_physical, fit_hammer_params
+    una_corda_weights, solve_hammer_force, simulate_physical, render_physical, fit_hammer_params, hammer_pulses
 
 const FIRST_KEY, NKEYS, MAX_STRINGS, NPOL = 21, 88, 3, 2
 const DEFAULT_BRIDGE_Y0 = 0.002
@@ -704,7 +704,8 @@ end
 step_sample!(st::PhysicalState) =
     st.model.strings === :uncoupled ? step_uncoupled!(st) : step_coupled!(st)
 
-function step_coupled!(st::PhysicalState)
+# For v11 golden vectors, prescribed[k, count+1] replaces the nonlinear contact.
+function step_coupled!(st::PhysicalState, prescribed=nothing)
     board = st.board
     m = board.m
     vfree = Ffree = G = 0.0
@@ -720,9 +721,10 @@ function step_coupled!(st::PhysicalState)
     extra = 0.0
     @inbounds for k in st.contacts
         b = st.banks[k]
+        prescribed === nothing || (b.force = prescribed[k,b.count+1])
         extra += b.cross*b.force
     end
-    @inbounds for sweep in 1:(length(st.contacts)<=1 ? 1 : 3)
+    @inbounds for sweep in 1:(prescribed !== nothing ? 0 : length(st.contacts)<=1 ? 1 : 3)
         change = 0.0
         for k in st.contacts
             b = st.banks[k]
@@ -741,11 +743,11 @@ function step_coupled!(st::PhysicalState)
     @inbounds for k in st.active
         advance_strings!(st.banks[k],v)
     end
-    finish_sample!(st,F)
+    finish_sample!(st,F,prescribed)
 end
 
 # The end of every sample: the hammers' motion, the phantoms, and the feed-forward board.
-function finish_sample!(st::PhysicalState,F)
+function finish_sample!(st::PhysicalState,F,prescribed=nothing)
     board = st.board
     @inbounds for i in length(st.contacts):-1:1
         b = st.banks[st.contacts[i]]
@@ -753,7 +755,10 @@ function finish_sample!(st::PhysicalState,F)
         b.pos += st.h*(b.vel+dv/2)
         b.vel += dv
         b.count += 1
-        if (b.force==0 && b.vel<0 && b.pos < -0.002) || b.count>=st.max_contact_samples
+        finished = prescribed === nothing ?
+            ((b.force==0 && b.vel<0 && b.pos < -0.002) || b.count>=st.max_contact_samples) :
+            b.count >= size(prescribed,2)
+        if finished
             b.contact = false
             b.force = 0.0
             deleteat!(st.contacts,i)
@@ -900,6 +905,25 @@ function simulate_physical(model::PhysicalPianoModel,events::AbstractVector{Phys
     (;audio,energy,bridge_force,hammer_force)
 end
 render_physical(m,e,n,fs) = simulate_physical(m,e,n,fs).audio
+
+"""
+    hammer_pulses(model, velocities, samples, fs) -> Array{Float32,3}
+
+Hammer force (N) of each key of `model` for the first `samples` samples of a lone note-on at
+sample 1 from rest, one per MIDI velocity; shape `(length(model.keys), length(velocities), samples)`
+(T-091). Each key is simulated alone: the other strings are at rest and do not act on the hammer.
+"""
+function hammer_pulses(model::PhysicalPianoModel,velocities::AbstractVector{<:Real},samples::Integer,fs::Real)
+    out = zeros(Float32,length(model.keys),length(velocities),samples)
+    for (i,k) in enumerate(model.keys), (j,v) in enumerate(velocities)
+        m = PhysicalPianoModel([k],model.soundboard,model.velocity_law,model.half_pedal_start,
+            model.half_pedal_end,model.phantom,model.strings)
+        f = simulate_physical(m,[PhysicalEvent(1,PHYS_ON,k.midi,Float64(v))],samples,fs;
+            record_hammer=true).hammer_force[k.midi]
+        out[i,j,:] .= Float32.(f)
+    end
+    out
+end
 
 with_hammer(k,h) = KeyPhysical(k.midi,k.n_strings,k.has_damper,k.modal_mass_kg,k.n_partials,
     k.freq_hz,k.sigma_int,k.sigma_damped,k.bridge_gamma,h)

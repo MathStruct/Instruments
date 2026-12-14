@@ -8,18 +8,19 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t070-variants|T-070 / T-092 Pi CPU measurements]] complete (2026-12-14). All eight variants missed the 1.333 ms deadline on one Pi 3 core. Uncoupled without phantoms was fastest at 2.978 RTF and 18.541 ms warm peak. Listening is still pending.
+[[t-091-precomputed-hammer-pulses|T-091]] done (2026-12-14). The v11 model cuts Pi 3 attack time by 24%. Post-contact cost is still 4.5× real time on the 10-note chord. Keep it for renders. See [[t070-variants|scorecard]].
 
 ## Next task
 
-[[t-091-precomputed-hammer-pulses|T-091]] — measure how much precomputed pulses save on attack. Even after contact the fastest 10-note chord needs 11.317 ms per 5.333 ms of audio. Sustained cost remains a separate problem.
+Review [[t-087-physical-model-as-teacher|T-087]] with the maintainer. The remaining Pi cost is sustained string processing. D1–D4 are proposals awaiting decisions.
 
-**Read for that** — [[t-070-model-variants-and-selector|T-070]] (inventory, D2, D6), [[t-058-physical-strings|T-058]] D3, [[t070-variants|T-070 variants]], [[piano-model-file|Piano model file]].
+**Read for that** — [[t-087-physical-model-as-teacher|T-087]] and its reading list, [[t070-variants|T-070 variants]].
 
 ## Hints for the next session
 
 - Use normal scheduling on isolated core 3. The Pi rebooted during a FIFO attempt. T-055 B still needs USB audio.
 - Cross-build locally and run one measurement at a time on the Pi. The Pi checkout has older sources and untracked results. Keep benchmark files separate.
+- T-091 listening (fitted and pulse) is pending in `data/t022/t091-2026-12-14/listening/`. Check soft pedal and restrikes.
 - T-092 listening is pending in `data/t022/t092-2026-12-13/` and `t070-2026-12-13/`.
 - After the listening answers: if `attack-t063` wins, T-063's attack replaces the refitted one in the physical model; if `no-phantom` shows no loss, it becomes the low quality setting's phantom amount on the Pi (T-070 D6 table).
 - `t022_eval.jl listening --models NAME=DIR@VARIANT` gives each model its own variant. Ten MAESTRO pieces is the protocol; `--maestro 50` takes about an hour.

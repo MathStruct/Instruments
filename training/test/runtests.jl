@@ -121,4 +121,5 @@ end
     include("roommodel.jl")
     include("t076_calibration.jl")
     include("uncoupled_spec.jl")
+    include("hammer_pulse_spec.jl")
 end

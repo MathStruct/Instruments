@@ -51,6 +51,7 @@ struct HammerState {
     stiffness: f64,
     /// Samples since the strike.
     count: u64,
+    mix: hammer::PulseMix,
     /// `Σ c γ g` — the string velocity's share of the bridge velocity.
     cross: f64,
     /// `Σ c g²` — the strings' compliance at the strike point.
@@ -534,6 +535,7 @@ impl PhysicalEngine {
                 vel: v,
                 force: 0.0,
                 count: 0,
+                mix: hammer::PulseMix::new(midi_vel),
                 in_contact: true,
                 latched_soft: soft,
                 uc_w,
@@ -1263,10 +1265,14 @@ impl pulp::WithSimd for StepChunk<'_> {
             let mut extra = 0.0f64;
             for &k in self.contacts {
                 if self.keys[k].hammer.in_contact {
+                    if let Some(bank) = &coeff.pulses {
+                        let h = &mut self.keys[k].hammer;
+                        h.force = bank.force(k, h.mix, h.count) * coeff.level_scale[k];
+                    }
                     extra += self.keys[k].hammer.cross * self.keys[k].hammer.force;
                 }
             }
-            if !self.contacts.is_empty() {
+            if coeff.pulses.is_none() && !self.contacts.is_empty() {
                 for _ in 0..sweeps {
                     let mut change = 0.0f64;
                     for &k in self.contacts {
@@ -1367,6 +1373,14 @@ impl pulp::WithSimd for StepChunk<'_> {
                             ks.hammer.force as f32,
                             vb,
                         );
+                    }
+                    if let Some(bank) = &coeff.pulses {
+                        ks.hammer.count += 1;
+                        if ks.hammer.count >= bank.len(k, ks.hammer.mix) {
+                            ks.hammer.in_contact = false;
+                            ks.hammer.force = 0.;
+                        }
+                        continue;
                     }
                     let dv = -self.h * ks.hammer.force / coeff.hammer_mass[k];
                     ks.hammer.pos += self.h * (ks.hammer.vel + dv / 2.0);

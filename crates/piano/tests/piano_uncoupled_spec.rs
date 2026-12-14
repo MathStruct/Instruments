@@ -1486,3 +1486,27 @@ fn committed_uncoupled_model_matches_julia_golden() {
         "committed uncoupled golden 4 threads",
     );
 }
+
+#[test]
+fn pulse_tensor_is_exclusive_to_coupled_v11() {
+    let mut fx = uncoupled_v10();
+    fx.manifest.remove("strings");
+    let mut data = vec![1.; 88 * 17 * 480];
+    fx.model
+        .insert("hammer.pulse".into(), f32s(&[88, 17, 480], &data));
+    assert!(fx.model().is_err());
+    fx.manifest.insert("format_version".into(), 11.into());
+    fx.model().unwrap();
+    for value in [-1., f32::NAN, f32::INFINITY] {
+        data[0] = value;
+        fx.model
+            .insert("hammer.pulse".into(), f32s(&[88, 17, 480], &data));
+        assert!(fx.model().is_err());
+    }
+    data[0] = 1.;
+    fx.model
+        .insert("hammer.pulse".into(), f32s(&[480, 17, 88], &data));
+    assert!(fx.model().is_err());
+    fx.model.remove("hammer.pulse");
+    assert!(fx.model().is_err());
+}
