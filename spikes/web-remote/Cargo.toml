@@ -1,0 +1,31 @@
+[package]
+name = "web-remote-spike"
+description = "Spike T-027 step 1: the piano editor in a phone browser, parameters held locally (not shipped)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+# cdylib emits web_remote_spike.wasm for wasm-bindgen; rlib keeps native unit tests working.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+egui.workspace = true
+instruments-gui.workspace = true
+instruments-instrument.workspace = true
+instruments-params.workspace = true
+instruments-piano = { workspace = true, features = ["editor"] }
+# std's Instant panics on wasm32 (T-027); web-time is std's Instant on native.
+web-time.workspace = true
+
+# The browser target only: keeps native builds (and the unit tests below) lightweight.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+    "glow",
+    "default_fonts",
+] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }

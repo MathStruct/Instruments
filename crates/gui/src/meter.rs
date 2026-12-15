@@ -1,7 +1,9 @@
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use egui::{Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, vec2};
+// std's Instant::now panics in the browser (T-027); web-time is std's Instant on native.
+use web_time::Instant;
 
 use super::{Palette, describe, texts};
 

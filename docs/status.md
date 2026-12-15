@@ -8,16 +8,17 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-028-raspberry-pi-3|T-028]] **fully done & live-verified on Pi 3** (2026-12-15; moved to [[done|Done]]). Added NetworkManager Wi-Fi hotspot fallback (`scripts/pi-hotspot.sh` + 56 tests), pure-Rust BLE-MIDI 1.0 packet decoder (`crates/standalone/src/ble_midi.rs`), Linux BlueZ BLE MIDI peripheral (`crates/standalone/src/ble_bluez.rs`, reusing `zbus 5.19.0`, `DiscoverableTimeout = 0`, per-device `Input` retirement on disconnect, `--ble-midi`/`--ble-name`, default on for `aarch64`), and Pi BlueZ setup/Central pairing helper (`scripts/pi-ble-midi.sh` + 49 tests). Verified live on Pi 3: 15 s AP fallback (`Instruments-Pi`, `10.42.0.1/24`, auto-restored client Wi-Fi by UUID), over-the-air BLE MIDI discovery/`ReadValue`/`StartNotify`/6-note chord UR22 synthesis (`0 xruns`)/`StopNotify` release, BlueZ Central ALSA seq auto-connect, and a 3.8 h (3.44 M callbacks) 0-xrun endurance run.
+[[t-027-egui-web-remote|T-027]] **step 1 (egui WASM touch spike) done & verified on Pi 3 + real phone — GO** (2026-12-15). Added `wasm32-unknown-unknown` to `rust-toolchain.toml`, `wasm-bindgen-cli 0.2.130` + `binaryen` (`wasm-opt`) to `flake.nix`, minimal `wasm32` compatibility (`web-time` in `crates/gui` and `crates/piano`, zero-unsafe `wasm32` stub in `crates/tuning/src/mts.rs`, model-free `EditorState::new_local` / `PianoEditor::new_local` excluding the 3.3 MB `model.safetensors`, latched `TouchPhase::Cancel` key-release guard in `keyboard.rs`), spike crate `spikes/web-remote` (7 unit tests), and `scripts/build-web-spike.sh`. Served from Pi 3 over Wi-Fi (`6.11 MB` raw / `2.95 MB` gzip, `0.97 s` transfer); maintainer tested on a real phone and confirmed **go** (sliders, keyboard, scroll, pinch-zoom, text input, high-DPI all work; initial load feels slow — address in step 2 via immutable caching, `opt-level = "z"` / `wasm-opt -Oz`, and lazy CJK font loading).
 
 ## Next task
 
-Start [[t-027-egui-web-remote|T-027]] (egui web remote over WebSocket served by `instruments-standalone`), or pending piano proposals (`T-085`/`T-086`/`T-079`).
+Continue [[t-027-egui-web-remote|T-027]] **step 2**: decouple the editor's parameter access from engine atomics, serve the WASM web remote and `/ws` (with pairing code and immutable asset caching + smaller/faster startup) from `instruments-standalone`, and add a phone layout built from the same widgets.
 
-**Read for that** — [[t-027-egui-web-remote|T-027]], [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (note: ADR-0008 is `proposed`; confirm with maintainer before building on it if needed).
+**Read for that** — [[t-027-egui-web-remote|T-027]], [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]], `crates/gui/src/lib.rs`, `crates/piano/src/editor.rs`, `crates/standalone/src/main.rs`.
 
 ## Hints for the next session
 
-- Pi 3 SSH alias `pi` (`192.168.178.143`) runs stock `kernel8.img` (`6.18.65+rpt-rpi-v8`, `performance` governor, cores `0-3`, NetworkManager 1.52.1 + `dnsmasq-base` with `instruments-hotspot` profile installed, BlueZ 5.82 powered & pairable).
+- Build the WASM spike in `nix develop` with `scripts/build-web-spike.sh`. Pi 3 SSH alias `pi` (`192.168.178.143`) runs stock `kernel8.img` (`6.18.65+rpt-rpi-v8`, `performance` governor, NetworkManager `instruments-hotspot` profile, BlueZ 5.82).
+- Step 2 load-time wins: `[profile.wasm-release]` with `opt-level = "z"` + `wasm-opt -Oz`, pre-compressed gzip/brotli + immutable content-hashed cache headers, and lazy-loading the 1.9 MB `InstrumentsKaiSC-Subset.ttf` only when Chinese is selected.
 - Cross-build standalone for Pi 3 inside `nix develop` with `PKG_CONFIG_ALLOW_CROSS=1` + `PKG_CONFIG_LIBDIR`/`PKG_CONFIG_PATH` pointing at a temp `alsa.pc` + Pi's `libasound.so.2`, then `cargo-zigbuild build --release --target aarch64-unknown-linux-gnu.2.38 -p instruments-standalone`.
 - Listening packs pending with the maintainer: T-094 (`data/t022/t094-2026-12-14/`), T-091, T-092, T-070; DAW checks pending: T-090, T-082, T-080/081, T-046/047, T-030, T-029.

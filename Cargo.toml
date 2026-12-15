@@ -18,6 +18,10 @@ instruments-convolution = { path = "crates/convolution" }
 instruments-model-format = { path = "crates/model-format" }
 instruments-params = { path = "crates/params" }
 instruments-tuning = { path = "crates/tuning" }
+# Instant on the web (T-027): std's Instant::now panics on wasm32-unknown-unknown (no
+# monotonic clock in a bare WASM page); web-time uses Performance.now() there and std's
+# Instant everywhere else, keeping the exact API.
+web-time = "1.1"
 # Loads ODDSound's libMTS at run time (T-049 D2).
 libloading = "0.8"
 pulp = { version = "0.22", features = ["x86-v4"] }

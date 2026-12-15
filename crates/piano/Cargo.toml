@@ -8,11 +8,13 @@ license.workspace = true
 publish = false
 
 [features]
-editor = ["dep:egui", "dep:instruments-gui"]
+editor = ["dep:egui", "dep:instruments-gui", "dep:web-time"]
 
 [dependencies]
 egui = { workspace = true, optional = true }
 instruments-gui = { workspace = true, optional = true }
+# std's Instant panics on wasm32 (T-027); web-time is std's Instant on native.
+web-time = { workspace = true, optional = true }
 instruments-instrument.workspace = true
 instruments-dsp.workspace = true
 instruments-convolution.workspace = true

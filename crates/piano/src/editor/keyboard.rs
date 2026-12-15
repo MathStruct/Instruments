@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::model_file::KEYS;
 use egui::{Align2, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+// std's Instant::now panics in the browser (T-027); web-time is std's Instant on native.
+use web_time::Instant;
 
 use super::view::KeySnapshot;
 use instruments_instrument::editor_notes::EditorNotes;
@@ -396,6 +398,9 @@ pub(super) struct Dock {
     picker_invalid: bool,
     /// Where the keys were drawn in the last frame (for tests).
     pub(super) geometry: Option<Geometry>,
+    /// Latched on `TouchPhase::Cancel` (eframe web emits `Cancel` without releasing the primary
+    /// pointer) until the pointer drops or a fresh touch/press begins.
+    pointer_cancelled: bool,
 }
 
 impl Dock {
@@ -412,6 +417,7 @@ impl Dock {
             open_selected_settings: false,
             last_tab: None,
             geometry: None,
+            pointer_cancelled: false,
         }
     }
 
@@ -513,11 +519,40 @@ impl Dock {
                     *rect = geometry.rect(usize::from(*note - LOWEST));
                 }
                 self.open_selected_settings = settings_shortcut(&response, ui, true);
+                let (touch_cancelled, touch_or_press_started, primary_down) = ui.input(|input| {
+                    let mut cancelled = false;
+                    let mut started = false;
+                    for event in &input.events {
+                        match event {
+                            egui::Event::Touch {
+                                phase: egui::TouchPhase::Cancel,
+                                ..
+                            } => cancelled = true,
+                            egui::Event::Touch {
+                                phase: egui::TouchPhase::Start,
+                                ..
+                            }
+                            | egui::Event::PointerButton {
+                                button: egui::PointerButton::Primary,
+                                pressed: true,
+                                ..
+                            } => started = true,
+                            _ => {}
+                        }
+                    }
+                    (cancelled, started, input.pointer.primary_down())
+                });
+                if touch_cancelled {
+                    self.pointer_cancelled = true;
+                } else if touch_or_press_started || !primary_down {
+                    self.pointer_cancelled = false;
+                }
                 match tab {
                     Tab::Play => {
                         let down = focused
+                            && !self.pointer_cancelled
                             && response.is_pointer_button_down_on()
-                            && ui.input(|input| input.pointer.primary_down());
+                            && primary_down;
                         let key = hit
                             .filter(|_| down)
                             .map(|(index, depth)| (LOWEST + index as u8, velocity(depth)));

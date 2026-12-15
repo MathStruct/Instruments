@@ -363,7 +363,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8], extension: &str) -> Result<(), Pr
         }
     };
     let written = file.write_all(bytes).and_then(|_| file.sync_all());
+    // Close the file before the rename (required on Windows; on wasm32 File has no Drop).
+    #[cfg(not(target_arch = "wasm32"))]
     drop(file);
+    #[cfg(target_arch = "wasm32")]
+    let _ = file;
     let result = written.and_then(|_| fs::rename(&tmp, path));
     if result.is_err() {
         // Best effort: the cleanup must not mask the error that caused it.

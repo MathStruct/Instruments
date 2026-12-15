@@ -228,6 +228,10 @@
             # cargo zigbuild --release --target aarch64-unknown-linux-gnu.2.36
             cargo-zigbuild
             zig
+            # Browser build of the editor spike (T-027): wasm-bindgen 0.2.130 matches
+            # Cargo.lock's wasm-bindgen; binaryen's wasm-opt shrinks the .wasm.
+            wasm-bindgen-cli
+            binaryen
           ];
 
           # Store paths of the lazily realised packages' derivations. Building these directly

@@ -80,6 +80,30 @@ impl EngineView {
         view
     }
 
+    /// A view without an engine (T-027's browser spike): the real piano's undamped keys given
+    /// by `undamped` (index 0 = A0), held keys published by the editor itself through
+    /// [`Self::publish_local`].
+    pub(crate) fn local(undamped: [bool; KEYS]) -> Self {
+        let view = Self::default();
+        let mut bits = KeyBits::default();
+        for (index, undamped) in undamped.into_iter().enumerate() {
+            bits.insert_if(index, undamped);
+        }
+        bits.store(&view.undamped);
+        view
+    }
+
+    /// Publishes the editor's own held keys (the browser spike has no audio thread). The held
+    /// keys also sound, so both keyboard marks light up while a finger holds a key.
+    pub(crate) fn publish_local(&self, held: &[bool; KEYS]) {
+        let mut bits = KeyBits::default();
+        for (index, held) in held.iter().enumerate() {
+            bits.insert_if(index, *held);
+        }
+        bits.store(&self.held);
+        bits.store(&self.sounding);
+    }
+
     pub(crate) fn publish_keys(&self, engine: &PianoEngine) {
         let mut held = KeyBits::default();
         let mut sounding = KeyBits::default();

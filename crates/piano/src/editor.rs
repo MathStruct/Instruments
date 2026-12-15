@@ -94,9 +94,26 @@ impl EditorState {
         }
     }
 
+    /// A state without a model (T-027's browser spike, which must not embed the 3.3 MB
+    /// `model.safetensors`): the real piano's undamped keys given by `undamped` (index 0 = A0),
+    /// held keys published by the editor itself through [`Self::publish_local_keys`].
+    pub fn new_local(undamped: [bool; crate::model_file::KEYS]) -> Self {
+        Self {
+            view: EngineView::local(undamped),
+            selected_note: Arc::new(AtomicU8::new(DEFAULT_SELECTED_NOTE)),
+            selected_string: AtomicU8::new(0),
+        }
+    }
+
     /// Publishes the latest key and pedal states on the audio thread.
     pub fn publish(&self, engine: &PianoEngine) {
         self.view.publish_keys(engine);
+    }
+
+    /// Publishes the editor's own held keys (the browser spike has no audio thread to do it):
+    /// the keys light up on the keyboard a frame after [`EditorNotes`] saw them.
+    pub fn publish_local_keys(&self, held: &[bool; crate::model_file::KEYS]) {
+        self.view.publish_local(held);
     }
 }
 
@@ -144,6 +161,64 @@ impl PianoEditor {
         zoom: u8,
         scope: u8,
     ) -> Self {
+        Self::built(
+            params,
+            state,
+            notes,
+            host,
+            format!("Piano · {}", model.manifest().name),
+            crate::model::attribution(model),
+            crate::params::string_counts(model),
+            tunings::TuningsPanel::scan(crate::tuning::tunings_directory()),
+            zoom,
+            scope,
+        )
+    }
+
+    /// The editor without a model (T-027's browser spike): built exactly like
+    /// [`Self::with_params`], but the title, attribution and string counts come from the
+    /// caller and there is no tunings directory to scan (a browser has no file system), so
+    /// nothing pulls `crate::model::model()` — and its 3.3 MB `model.safetensors` — into the
+    /// build.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_local(
+        params: Arc<SharedParams>,
+        state: Arc<EditorState>,
+        notes: Arc<EditorNotes>,
+        host: Arc<dyn EditorHost>,
+        title: String,
+        attribution: String,
+        string_counts: Option<[u8; crate::model_file::KEYS]>,
+        zoom: u8,
+        scope: u8,
+    ) -> Self {
+        Self::built(
+            params,
+            state,
+            notes,
+            host,
+            title,
+            attribution,
+            string_counts,
+            tunings::TuningsPanel::scan(None),
+            zoom,
+            scope,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn built(
+        params: Arc<SharedParams>,
+        state: Arc<EditorState>,
+        notes: Arc<EditorNotes>,
+        host: Arc<dyn EditorHost>,
+        title: String,
+        attribution: String,
+        string_counts: Option<[u8; crate::model_file::KEYS]>,
+        tunings: tunings::TuningsPanel,
+        zoom: u8,
+        scope: u8,
+    ) -> Self {
         let mut dock = keyboard::Dock::new(
             keyboard::Player::new(notes, host),
             Arc::clone(&state.selected_note),
@@ -153,11 +228,11 @@ impl PianoEditor {
             params,
             keys: state.view.keys(),
             state,
-            title: format!("Piano · {}", model.manifest().name),
-            attribution: crate::model::attribution(model),
-            tunings: tunings::TuningsPanel::scan(crate::tuning::tunings_directory()),
+            title,
+            attribution,
+            tunings,
             dock,
-            string_counts: crate::params::string_counts(model),
+            string_counts,
             inspector: inspector::Inspector::new(scope),
             tab_request: None,
         }

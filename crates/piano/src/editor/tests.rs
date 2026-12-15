@@ -1880,3 +1880,26 @@ fn key_settings_fit_above_edge_keys_at_minimum_and_maximum_widths() {
         }
     }
 }
+
+/// T-027: the browser spike's `EditorState` publishes the editor's own held keys, and both
+/// the held and sounding marks light up.
+#[test]
+fn local_state_publishes_the_editors_own_held_keys() {
+    let state = EditorState::new_local(std::array::from_fn(|key| key >= 68));
+    let undamped = state.view.keys().undamped;
+    assert!(!undamped.contains(67));
+    assert!(undamped.contains(68));
+    assert!(undamped.contains(87));
+
+    let mut held = [false; crate::model_file::KEYS];
+    held[39] = true; // MIDI 60
+    state.publish_local_keys(&held);
+    let keys = state.view.keys();
+    assert!(keys.held.contains(39));
+    assert!(keys.sounding.contains(39));
+    assert!(!keys.held.contains(38));
+
+    held[39] = false;
+    state.publish_local_keys(&held);
+    assert!(!state.view.keys().held.contains(39));
+}
