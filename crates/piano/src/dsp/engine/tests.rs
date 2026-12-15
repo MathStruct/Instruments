@@ -1331,4 +1331,176 @@ fn quarter_rate_prefix_images_are_65_db_down() {
     }
 }
 
+#[test]
+fn pedal_breath_only_wakes_breath_prefix_and_preserves_ringing_keys() {
+    use crate::dsp::QualityLevel;
+    // Build a key with 2*PAD rest modes: 1 slow-decaying breath mode + 20 non-breath modes
+    // (some slower, some faster) so breath_rest_len == PAD < rest_spans[k].len == 2*PAD.
+    let mut m = (*partial(440.0).model).clone();
+    let base_mode = m.keys[39].modes[0];
+    let n_modes = 24;
+    m.keys[39].modes = (0..n_modes)
+        .map(|i| Mode {
+            freq: 100.0 * (i + 1) as f64,
+            decay: 0.2 + 0.3 * i as f64,
+            damped: 10.0 + 0.5 * i as f64,
+            bridge_decay: 0.0,
+            gain: base_mode.gain,
+        })
+        .collect();
+    m.keys[39].excite_db = vec![-20.0; m.layers.len() * n_modes];
+    m.keys[39].partial = (1..=n_modes as u16).collect();
+    m.keys[39].component = vec![0; n_modes];
+    m.keys[39].polarisation = vec![0; n_modes];
+    // Give only the fastest-decaying mode (last before breath-first sort) breath excitation.
+    m.keys[39].breath_excite_db = vec![-200.0; n_modes];
+    m.keys[39].breath_excite_db[n_modes - 1] = -35.0;
+    let mut noises = crate::dsp::attack::tests::noises();
+    noises.pedal_breath_rise_s = 0.03;
+    m.noises = Some(noises);
+
+    let mut settings = Settings::default();
+    settings.quality.level = QualityLevel::Low;
+
+    // 1. Fresh pedal-down wakes only breath_rest_len == PAD (not full 2*PAD) and matches full render.
+    let mut fast = PianoEngine::from_model(m.clone());
+    fast.prepare_settings(48_000.0, settings, None, None, None);
+    assert_eq!(fast.set.rest_spans[39].len, 2 * PAD);
+    assert_eq!(fast.set.breath_rest_len[39], PAD);
+    let mut full = fast.clone();
+    fast.event(Event::Sustain(1.0));
+    full.event(Event::Sustain(1.0));
+    assert_eq!(fast.keys[39].active_rest_len, PAD);
+    full.keys[39].active_rest_len = full.set.rest_spans[39].len;
+    for _ in 0..8 {
+        assert_eq!(block(&mut fast), block(&mut full));
+    }
+
+    // 2. Pedal-down while a previously released key is still ringing preserves its active_rest_len.
+    let mut ring = PianoEngine::from_model(m);
+    ring.prepare_settings(48_000.0, settings, None, None, None);
+    ring.event(STRIKE);
+    // Advance past hammer contact, release key, confirm still ringing with full 2*PAD active.
+    for _ in 0..3 {
+        block(&mut ring);
+    }
+    ring.event(Event::NoteOff { key: 60 });
+    assert!(ring.keys[39].active && !ring.keys[39].held && !ring.keys[39].in_contact());
+    let before = ring.keys[39].active_rest_len;
+    assert!(
+        before > PAD,
+        "expected ringing rest span > PAD, got {before}"
+    );
+    ring.event(Event::Sustain(1.0));
+    assert_eq!(
+        ring.keys[39].active_rest_len, before,
+        "pedal_breath must not shrink an already-ringing key's active_rest_len"
+    );
+}
+
+#[test]
+fn dedicated_pool_overlap_matches_serial_across_quarter_rate_muted_idle_and_separate_attack() {
+    use crate::dsp::QualityLevel;
+    use crate::dsp::attack::AttackModel;
+
+    let mut base_model = (*partial(440.0).model).clone();
+    for k in [36usize, 39, 43, 48] {
+        base_model.keys[k] = base_model.keys[39].clone();
+        base_model.keys[k].modes[0].freq = 220.0 * 2f64.powf((k as f64 - 36.0) / 12.0);
+        base_model.keys[k].modes[0].bridge_decay = DECAY;
+        base_model.keys[k].breath_excite_db = vec![-35.0];
+    }
+    let noises = crate::dsp::attack::tests::noises();
+    base_model.noises = Some(noises.clone());
+    // Separate attack grid (2 bands vs noises' 1 band) exercises separate_attack in overlap mode.
+    let sep_attack = AttackModel {
+        keys: vec![48, 72],
+        bands: vec![1000.0, 4000.0],
+        step_s: 0.002,
+        points: 4,
+        channels: 1,
+        layers: 1,
+        velocity_knots: vec![64.0],
+        power_db: vec![-25.0; 2 * 2 * 4],
+    };
+
+    for (use_sep, level) in [
+        (false, QualityLevel::Medium),
+        (true, QualityLevel::Medium),
+        (false, QualityLevel::Low),
+    ] {
+        let mut m = base_model.clone();
+        if use_sep {
+            m.attack = Some(sep_attack.clone());
+        } else {
+            m.attack = Some(AttackModel {
+                bands: noises.bands.clone(),
+                power_db: vec![-25.0; 2 * 4],
+                ..sep_attack.clone()
+            });
+        }
+        let mut settings = Settings::default();
+        settings.quality.level = level;
+
+        let mut serial = PianoEngine::from_model(m.clone());
+        serial.prepare_settings(48_000.0, settings, None, None, None);
+        let mut par = PianoEngine::from_model(m);
+        par.prepare_settings(48_000.0, settings, None, None, None);
+        par.set_threads(4).unwrap();
+        par.set_parallel_min_work(1);
+
+        // 1. No active keys, only pedal-up noise active (render_mode_group returns early).
+        for e in [&mut serial, &mut par] {
+            e.event(Event::Sustain(1.0));
+            e.event(Event::Sustain(0.0));
+        }
+        let (a, b) = (block(&mut serial), block(&mut par));
+        for ch in 0..2 {
+            for i in 0..512 {
+                assert!(
+                    (a[ch][i] - b[ch][i]).abs() <= 1e-6,
+                    "idle/pedal-up {level:?} sep={use_sep} ch={ch} i={i}: {} vs {}",
+                    a[ch][i],
+                    b[ch][i]
+                );
+            }
+        }
+
+        // 2. Chord + sustain pedal + release (active modes + active noise, incl. quarter-rate prefix on Medium).
+        for e in [&mut serial, &mut par] {
+            e.event(Event::Sustain(1.0));
+            for key in [57u8, 60, 64, 69] {
+                e.event(Event::NoteOn { key, velocity: 0.8 });
+            }
+        }
+        for blk in 0..6 {
+            if blk == 2 {
+                for e in [&mut serial, &mut par] {
+                    e.event(Event::NoteOff { key: 60 });
+                    e.event(Event::NoteOff { key: 64 });
+                }
+            }
+            // Muted mechanical voices on blocks 4..6 (work_estimate == 0 once attack expires).
+            if blk == 4 {
+                for e in [&mut serial, &mut par] {
+                    e.set_release_noise_amount(0.0);
+                    e.set_pedal_noise_amount(0.0);
+                }
+            }
+            let (a, b) = (block(&mut serial), block(&mut par));
+            for ch in 0..2 {
+                for i in 0..512 {
+                    assert!(
+                        (a[ch][i] - b[ch][i]).abs() <= 1e-5,
+                        "blk={blk} {level:?} sep={use_sep} ch={ch} i={i}: {} vs {}",
+                        a[ch][i],
+                        b[ch][i]
+                    );
+                }
+            }
+        }
+        assert!(par.noise_bank.is_some());
+    }
+}
+
 mod room;

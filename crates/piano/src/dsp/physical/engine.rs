@@ -554,18 +554,18 @@ impl PhysicalEngine {
         };
         self.last_w[k] = -1.0;
         self.fill_strike_geometry(k, true);
-        if let (Some(bank), Some(attack)) = (&mut self.noise_bank, &self.model.attack)
+        if let (Some(bank), Some(_)) = (&mut self.noise_bank, &self.model.attack)
             && !self.model.attack_layers.is_empty()
         {
             let weights = PhysicalModelData::velocity_weights(&self.model.attack_layers, midi_vel);
-            attack.power(
+            bank.start_attack(
+                k,
                 f64::from(FIRST_MIDI) + k as f64,
                 weights,
                 self.model.attack_below_first_db,
                 self.coeff.level_db[k],
-                bank.powers_mut(k),
+                0.0,
             );
-            bank.start(k, 0.0);
         }
     }
 

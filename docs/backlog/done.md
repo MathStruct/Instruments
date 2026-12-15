@@ -9,6 +9,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
+| [[t-055-profiling-on-the-raspberry-pi-3\|T-055]] | Profiling on the Raspberry Pi 3: whole engine offline, A53 K=6/8 check, clock-logged real-time USB callback histograms & 30-min endurance on `PREEMPT_RT` vs stock kernel (`3T 192 low` stock: 0 xruns / 30 min) | rust, piano | T-028 (steps 1–3), T-008, T-026 | done |
 | [[t-078-room-in-the-products\|T-078]] | Room demos, plugin switch and measured standalone defaults | rust, dsp, plugin, standalone | T-076, T-017 | done |
 | T-002 | Decide ADR-0002 and 0003 | decisions | — | done |
 | [[t-003-cargo-workspace-and-first-clap-plugin\|T-003]] | Cargo workspace, `crates/dsp`, a first CLAP plugin on clack with an egui GUI, `xtask bundle`, `clap-validator` in the flake | rust | — | done |

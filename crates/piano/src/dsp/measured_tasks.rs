@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use super::coeffs::CoeffSet;
-use super::parallel::{Executor, Job, MAX_THREADS, chunk_min_work, partition};
+use super::parallel::{Executor, Job, MAX_THREADS, chunk_min_work, partition_with_caller_load};
 use super::resonator::{self, Decay, MAX_BLOCK, ModeState, PAD, Span};
 use super::sympathetic::Bridge;
 
@@ -221,7 +221,7 @@ impl MeasuredTasks {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn render(
+    pub fn render<F: FnOnce()>(
         &mut self,
         executor: &mut Executor,
         min_work: usize,
@@ -234,6 +234,8 @@ impl MeasuredTasks {
         scale: f32,
         left: &mut [f32],
         right: &mut [f32],
+        caller_load: usize,
+        own: &mut Option<F>,
     ) -> bool {
         let weights = std::array::from_fn(|i| {
             if i == BRIDGE {
@@ -242,9 +244,15 @@ impl MeasuredTasks {
                 spans[i].span.len * (1 + usize::from(spans[i].attack))
             }
         });
+        let effective_caller_load = if own.is_some() && matches!(executor, Executor::Dedicated(_)) {
+            caller_load
+        } else {
+            0
+        };
         let mut bins = [0; UNITS];
-        let count = partition(
+        let count = partition_with_caller_load(
             &weights,
+            effective_caller_load,
             chunk_min_work(min_work, left.len()),
             executor.capacity(),
             &mut bins,
@@ -306,7 +314,11 @@ impl MeasuredTasks {
             }
             b.scale = scale;
         }
-        executor.execute(&self.tasks[..count]);
+        executor.execute_with(&self.tasks[..count], || {
+            if let Some(f) = own.take() {
+                f();
+            }
+        });
         if !runs.is_empty() {
             std::mem::swap(state, &mut self.units.bridge.try_lock().unwrap().state);
         }

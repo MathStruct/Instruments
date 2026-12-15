@@ -347,3 +347,46 @@ fn downward_cutoff_matches_in_band_control() {
     assert_eq!(audible(&control), 1);
     assert_eq!(audible(&tuned), audible(&control));
 }
+
+#[test]
+fn breath_rest_len_packs_and_bounds_all_breath_modes() {
+    use crate::dsp::QualityLevel;
+    let model = salamander();
+    for level in [
+        QualityLevel::Low,
+        QualityLevel::Medium,
+        QualityLevel::High,
+        QualityLevel::Ultra,
+    ] {
+        let mut settings = Settings::default();
+        settings.quality.level = level;
+        let set = CoeffSet::new(&model, RATE, &settings);
+        let mut total_breath_rest = 0usize;
+        for k in 0..KEYS {
+            let bl = set.breath_rest_len[k];
+            let span = set.rest_spans[k];
+            assert_eq!(bl % PAD, 0, "{level:?} key {k}: breath_rest_len={bl}");
+            assert!(bl <= span.len, "{level:?} key {k}: {bl} > {}", span.len);
+            // No non-zero breath_amp may sit past breath_rest_len in the rest span.
+            assert!(
+                set.breath_amp[span.start + bl..span.start + span.len]
+                    .iter()
+                    .all(|&a| a == 0.0),
+                "{level:?} key {k}: breath_amp outside breath_rest_len"
+            );
+            let any_in_prefix = set.symp_ranges[k].clone().any(|b| set.breath_amp[b] > 0.0);
+            let any_in_rest = (span.start..span.start + bl).any(|b| set.breath_amp[b] > 0.0);
+            assert_eq!(set.breath_has_any[k], any_in_prefix || any_in_rest);
+            assert_eq!(bl > 0, any_in_rest);
+            assert!(
+                bl <= PAD,
+                "{level:?} key {k}: breath modes should pack into first PAD chunk, got {bl}"
+            );
+            total_breath_rest += bl;
+        }
+        assert!(
+            total_breath_rest > 0 && total_breath_rest <= 51 * PAD,
+            "{level:?} total breath_rest_len={total_breath_rest}"
+        );
+    }
+}

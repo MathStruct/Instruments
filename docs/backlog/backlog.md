@@ -15,8 +15,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
 - **T-027** egui web remote for the standalone app — after T-026
-- **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress*)
-- **T-055** Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour, clock — after T-028 steps 1–2, T-008; part B after T-026 (*in progress — part A done*)
+- **T-028** Raspberry Pi 3 — after T-026, T-011 (*in progress — steps 1–3 done; step 4 decision ready*)
 
 ## [[backlog-piano|Piano]]
 

@@ -4,7 +4,7 @@ aliases: ["backlog/platform/t-055-profiling-on-the-raspberry-pi-3"]
 ---
 # T-055 — Profiling on the Raspberry Pi 3: the whole engine, an A53 kernel, real-time behaviour and clock
 
-**Status:** in progress — part A done (steps 1–4, on the maintainer's Pi 3); part B waits for T-026 · **Area:** rust, piano · **Depends on:** T-028 (steps 1–2), T-008; part B also T-026
+**Status:** done (part A 2026-12-05/06; part B 2026-12-14/15 on the maintainer's Pi 3) · **Area:** rust, piano · **Depends on:** T-028 (steps 1–3), T-008, T-026
 
 **Read for that:** [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]] §4 (the Pi run, its tables) and *Decision*, [[t-028-raspberry-pi-3|T-028]] (build route D1, *Outcome*), [[piano-13-real-time-implementation|Piano 13]] (*SIMD on stable Rust*, *Threads*), [[piano-14-computational-cost|Piano 14]] (quality levels), [[problem-log|P-004]].
 
@@ -115,6 +115,39 @@ Added `DeltaPulp6`/`DeltaPulp8` to `modal-bench` (the same generic kernel, more 
 
 *Desktop comparison* (review, x86 cloud VM, Xeon @ 2.3 GHz, `scenario`; raw output `spikes/modal-bench/results/2026-12-05-cloud-x86-scenario-output.md`, ±20 % noise): bank throughput at N = 10k, ns per resonator-sample — delta K=4 0.055 / K=6 0.049 / K=8 0.061 (AVX-512), 0.084 / 0.080 / 0.108 (AVX2); 50-key scenario RTF on one core — 0.032 / 0.035 / 0.042 (AVX-512), 0.044 / 0.045 / 0.061 (AVX2). K = 6 is within noise of K = 4 on the desktop, K = 8 is slower everywhere: **K = 4 stays**, confirmed on both machines. The desktop comparison was not measured (this session ran on the Pi), but it cannot rescue the proposal: the premise was "faster *on the A53* without costing the desktop", and on the A53 K = 6/8 lose by 1.7–1.9×. Pulp K = 4 (delta form in the engine) remains the choice everywhere.
 
-### Part B
+### Part B — real-time standalone callback, USB audio, RT vs stock kernel (2026-12-14/15)
 
-Waits for T-026 (standalone) and T-028 step 3 (USB audio).
+Measured on the maintainer's Pi 3 Model B Rev 1.2 (4 × Cortex-A53 @ 1.2 GHz, small heatsink, no fan, Raspberry Pi OS trixie arm64) with the **Steinberg UR22** USB audio interface (`plughw:CARD=UR22,DEV=0`, native `S24_3LE`, 48 kHz, stereo, `cpal` 2-period buffering `buffer_size = 2 × period_size`, `--room off`, `--midi "Midi Through"`, `aplaymidi -p 14:0`). Release binary cross-built with `cargo-zigbuild` (`aarch64-unknown-linux-gnu.2.38`) after four real-hardware DSP optimisations prompted by initial Pi 3 `perf` profiling: (1) `pedal_breath` packs breath-excited modes into the first `PAD = 16` chunk and scans only `active_rest_len`; (2) `AttackBank` uses lazy 3-slot per-voice knot caches (eliminating per-note-on/off `exp()` bursts) and a unified `pulp::WithSimd` `f64s` NEON filterbank (`fsqrt v.2d`); (3) `Executor::execute_with` overlaps `AttackBank::process` on the audio thread with worker `render_modes`; (4) `contact::shares` deduplicates identical `(step, len)` envelopes across the 51 pedal-breath keys (bit-exact).
+
+**Clock & thermal validation (`scripts/pi-clock-log.sh` on every run):** all 18 runs valid — lowest clock `1,199,998,000 Hz` (1.2 GHz measurement jitter), `throttled_nonzero=none` (`0x0`), governor `performance`; peak temperature **66.6 °C** on `PREEMPT_RT` (109 samples) and **61.8 °C** on stock `kernel8.img` (110 samples).
+
+**Workload:** Chopin Etude Op. 10 No. 4 (`demos/midi/chopin-etude-op10-4.mid`, ~117 s dense pedalled virtuosic playing) — 1 full pass (~130 s wall time including 2 s startup/tail) for each matrix cell, and 30 minutes continuously looped (`1,800 s`, ~450,600 callbacks) for the endurance run. Single-thread runs pinned to isolated core 3 (`taskset -c 3`); multi-thread runs on all four cores (`taskset -c 0-3`). Both kernels run identically at `--rt-priority 40` (see *RT priority & USB IRQs* below) so every run matches the exact 48,000 Hz hardware rate (`callbacks / elapsed ≈ 48000 / buffer`).
+
+#### Matrix (Chopin Etude Op. 10 No. 4, 48 kHz, UR22, `--room off`, `--rt-priority 40`)
+
+| Config | `PREEMPT_RT` xruns | `PREEMPT_RT` worst | `PREEMPT_RT` >100% | `PREEMPT_RT` bulk bins | **Stock `kernel8.img` xruns** | **Stock worst** | **Stock >100%** | **Stock bulk bins** |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `1T 64 low` (core 3) | 1,688 | 120.93 % | 46 / 95,277 | 40–60 % | 1,636 | 127.61 % | 48 / 95,147 | 40–60 % |
+| `1T 128 low` (core 3) | 233 | 112.47 % | 10 / 48,163 | 40–60 % | 203 | 117.13 % | 4 / 48,181 | 40–60 % |
+| `1T 192 low` (core 3) | 2 | 99.21 % | 0 / 32,156 | 40–60 % | **0** | 96.65 % | 0 / 32,163 | 40–60 % |
+| `3T 64 low` (cores 0–3) | 1,270 | 126.33 % | 38 / 95,578 | 30–50 % | **218** | 103.23 % | 3 / 96,345 | 20–40 % |
+| `3T 128 low` (cores 0–3) | 82 | 99.79 % | 0 / 48,222 | 30–50 % | **9** | 82.15 % | 0 / 48,241 | 20–40 % |
+| `3T 192 low` (cores 0–3) | 1 | 100.24 % | 1 / 32,148 | 30–50 % | **0** | **74.71 %** | **0 / 32,162** | 20–40 % |
+| `3T 256 low` (cores 0–3) | **0** | 86.22 % | 0 / 24,116 | 30–50 % | **0** | **69.62 %** | **0 / 24,121** | 20–40 % |
+| `3T 192 medium` (cores 0–3) | 114 | 125.36 % | 101 / 32,056 | 50–70 % | **5** | 106.35 % | 2 / 32,163 | 40–60 % |
+
+Additional 20 s checks on stock `kernel8.img`: `3T 192 low` at default `--rt-priority 70` ran at exact 250 Hz with **0 xruns, worst 62.61 %** (0 callbacks > 70 %); `3T 256 medium` at `--rt-priority 40` ran with **0 xruns, worst 89.52 %**. On `PREEMPT_RT`, `4T` was consistently slower than `3T` (`4T 192 low` worst 93.55 %, bulk 50–70 % vs `3T 192 low` worst 80.86 %, bulk 30–50 % in 20 s checks; `4T 128 low` 152 xruns vs `3T 128 low` 12 xruns) because occupying all four cores forces DSP barriers to wait whenever any core services USB/OS work.
+
+#### 30-minute dense endurance (`3T 192 low`, looped Chopin Etude, 1,800 s, `--rt-priority 40`)
+
+| Kernel | Callbacks (1,803 s) | Xruns | Worst | 0–10% | 10–20% | 20–30% | 30–40% | 40–50% | 50–60% | 60–70% | 70–80% | 80–90% | 90–100% | >100% |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `PREEMPT_RT` (`6.18.65-rt`) | 450,619 | 2 | 97.83 % | 9,517 | 3,975 | 67,697 | 152,324 | 167,276 | 39,328 | 8,605 | 1,531 | 332 | 34 | 0 |
+| **Stock (`6.18.65`)** | 450,586 | **0** | **92.69 %** | 9,614 | 26,941 | 161,059 | 206,234 | 40,566 | 5,391 | 727 | 53 | 0 | 1 | 0 |
+
+#### Key findings for T-028 (D3 and step 4)
+
+1. **Stock `kernel8.img` outperforms `PREEMPT_RT` under USB audio + multi-threading on Pi 3.** On isolated single-core runs (`1T`), both kernels match (confirming §2c). Under `3T` + USB audio, stock is 10–15 percentage points faster in the bulk, 17–25 points lower in the worst case, has 6–23× fewer xruns in stressed cells, and achieves **0 xruns across 30 minutes (450,586 callbacks)** with only a single callback above 80 %. Cause verified from `/proc/interrupts` and `ps`: Pi 3's `dwc_otg` USB controller fires `dwc_otg_sim-fiq` at 8,000 Hz + `dwc_otg` at 1,000 Hz; `PREEMPT_RT` converts both into threaded `SCHED_FIFO 50` kernel threads (thousands of RT context switches/s preempting DSP workers), whereas stock `SMP PREEMPT` keeps them in fast hard-IRQ context.
+2. **RT-priority inversion on `PREEMPT_RT`:** with the standalone app's default `--rt-priority 70` (> `FF 50`), `3T` on `PREEMPT_RT` preempted `irq/51-dwc_otg_sim-fiq` and `irq/74-dwc_otg`, starving USB URB completions and silently throttling the audio rate from 375 Hz down to ~286 Hz (−24 %) without incrementing ALSA xruns (`517,537` callbacks in 30 min vs `675,000` expected). Lowering to `--rt-priority 40` (or raising `dwc_otg` IRQs to `FF 80`) restored the exact 48,000 Hz rate; on the stock kernel, `--rt-priority 70` has no inversion because `dwc_otg` runs in hard-IRQ context.
+3. **Why 64 and 128 frames xrun even below 100 % callback time:** `cpal`'s ALSA backend configures 2 periods (`buffer_size = 2 × period_size`). On `snd-usb-audio`, `poll()` wakes on 1 ms (48-frame) USB URB boundaries. Neither 64 (1.33 ms) nor 128 (2.67 ms) is a multiple of 48 frames, so wake-ups can leave less than one full period in the ring buffer (e.g. `3T 128 low` hit 82 xruns on RT and 9 on stock with **zero callbacks over 100 %**). **192 frames (4.000 ms)** is the smallest buffer that is an exact multiple of both 48 frames (4 USB ms) and `MAX_BLOCK = 64` (3 full DSP chunks, avoiding partial-chunk overhead seen at 144 frames = 64+64+16).
+4. **Inputs for T-028 step 4:** on Pi 3 with USB audio (`--room off`), **`--threads 3 --buffer 192 --quality low`** gives 0 xruns over 30 minutes of continuous Chopin Etude on the stock kernel (worst 62.6 % at `prio=70` in 20 s, 92.7 % over 30 min at `prio=40`, ~8–10 ms total latency), and `--buffer 256` adds headroom (or allows `medium` on stock kernel, 0 xruns / 89.5 % in 20 s). T-028 step 4 decides the standalone `aarch64` defaults and whether to switch D3 from `PREEMPT_RT` back to stock `kernel8.img`.

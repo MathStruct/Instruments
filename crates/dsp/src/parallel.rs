@@ -325,13 +325,35 @@ impl Executor<'_> {
     }
     /// Executes the batch to completion in a dedicated or external pool.
     pub fn execute<J: Job + 'static>(&mut self, jobs: &[Arc<J>]) {
+        self.execute_with(jobs, || {});
+    }
+
+    /// Executes the batch to completion, running `own` on the calling thread while dedicated
+    /// workers run their tasks (or after the batch in external mode).
+    pub fn execute_with<J: Job + 'static, R>(
+        &mut self,
+        jobs: &[Arc<J>],
+        own: impl FnOnce() -> R,
+    ) -> R {
+        if jobs.is_empty() {
+            return own();
+        }
         match self {
             Self::Inline => unreachable!("parallel batch without executor"),
-            Self::External(h, dispatch) => h.execute(jobs, *dispatch),
+            Self::External(h, dispatch) => {
+                h.execute(jobs, *dispatch);
+                own()
+            }
             Self::Dedicated(p) => {
+                struct Unbind<'a>(&'a RealTimePool, usize);
+                impl Drop for Unbind<'_> {
+                    fn drop(&mut self) {
+                        self.0.unbind(self.1);
+                    }
+                }
                 p.bind(jobs);
-                p.run_bound(jobs);
-                p.unbind(jobs.len());
+                let _unbind = Unbind(p, jobs.len());
+                p.run_bound_with(jobs, own)
             }
         }
     }
@@ -352,12 +374,39 @@ pub fn partition<const N: usize>(
     capacity: usize,
     bins: &mut [usize; N],
 ) -> usize {
+    partition_with_caller_load(weights, 0, min_work, capacity, bins)
+}
+
+/// Like [`partition`], seeding slot 0 with `caller_load` work that the calling thread runs
+/// alongside the workers (for example via [`Executor::execute_with`]).
+pub fn partition_with_caller_load<const N: usize>(
+    weights: &[usize; N],
+    caller_load: usize,
+    min_work: usize,
+    capacity: usize,
+    bins: &mut [usize; N],
+) -> usize {
+    let capacity = capacity.min(MAX_THREADS);
     if capacity < 2 {
         return 1;
     }
-    let count = (weights.iter().sum::<usize>() / min_work)
+    let total_work: usize = weights.iter().sum();
+    let non_zero = weights.iter().filter(|&&w| w != 0).count();
+    if non_zero == 0 {
+        return 0;
+    }
+    if caller_load > 0 && total_work < min_work / 2 {
+        return 1;
+    }
+    let max_count = if caller_load > 0 {
+        let worker_cap = (total_work / (min_work / 2).max(1)).clamp(1, capacity - 1);
+        (worker_cap + 1).min(non_zero + 1)
+    } else {
+        non_zero.min(capacity)
+    };
+    let count = (total_work.saturating_add(caller_load) / min_work.max(1))
         .clamp(1, capacity)
-        .min(weights.iter().filter(|&&w| w != 0).count());
+        .min(max_count);
     if count <= 1 {
         return count;
     }
@@ -365,6 +414,7 @@ pub fn partition<const N: usize>(
     let mut order: [usize; N] = std::array::from_fn(|i| i);
     order.sort_unstable_by_key(|&i| (std::cmp::Reverse(weights[i]), i));
     let mut loads = [0; MAX_THREADS];
+    loads[0] = caller_load;
     for i in order {
         if weights[i] == 0 {
             break;
@@ -482,6 +532,106 @@ mod tests {
             survives_panics(|jobs| {
                 Executor::External(&handle, &mut |_| false).execute(jobs);
             });
+        });
+    }
+
+    #[test]
+    fn partition_with_caller_load_balances_workers_and_caller() {
+        // Light chord with heavy caller_load: bin 0 stays clear for caller's own work, workers get modes.
+        let weights = [200, 200, 0, 0];
+        let mut bins = [0; 4];
+        let count = partition_with_caller_load(&weights, 600, 384, 4, &mut bins);
+        assert_eq!(count, 2);
+        assert_eq!(bins[0], 1);
+        assert_eq!(bins[1], 1);
+
+        // Dense chord: bin 0 starts at 600 so it gets less mode work than workers 1..3.
+        let dense = [400, 400, 400, 400, 400, 400];
+        let mut bins = [0; 6];
+        let count = partition_with_caller_load(&dense, 600, 384, 4, &mut bins);
+        assert_eq!(count, 4);
+        let mut loads = [600, 0, 0, 0];
+        for (b, w) in bins.into_iter().zip(dense) {
+            loads[b] += w;
+        }
+        assert!(loads.iter().all(|&l| l > 0));
+        assert!(loads.iter().max().unwrap() - loads.iter().min().unwrap() <= 400);
+
+        // Tiny mode work below min_work/2 stays inline rather than waking workers.
+        let tiny = [64, 0, 0, 0];
+        let mut bins = [0; 4];
+        assert_eq!(partition_with_caller_load(&tiny, 600, 384, 4, &mut bins), 1);
+
+        // Large caller_load with modest total_work caps worker count so workers stay well-fed.
+        let modest = [24; 10];
+        let mut bins = [0; 10];
+        assert_eq!(
+            partition_with_caller_load(&modest, 10_000, 384, 4, &mut bins),
+            2
+        );
+
+        // Edge inputs: min_work == 0, capacity > MAX_THREADS, caller_load == usize::MAX, all-zero.
+        let mut bins = [0; 4];
+        assert_eq!(
+            partition_with_caller_load(&[0; 4], usize::MAX, 0, MAX_THREADS + 4, &mut bins),
+            0
+        );
+        let c =
+            partition_with_caller_load(&[50, 50, 0, 0], usize::MAX, 0, MAX_THREADS + 4, &mut bins);
+        assert_eq!(c, 3);
+        assert!(bins[0] < c && bins[1] < c);
+    }
+
+    #[test]
+    fn execute_with_runs_own_and_survives_panics() {
+        within_ten_seconds(|| {
+            let pool = RealTimePool::new(4).unwrap();
+            let empty: [Arc<Trap>; 0] = [];
+            assert_eq!(
+                Executor::Dedicated(&pool).execute_with(&empty, || 7usize),
+                7
+            );
+
+            let jobs = traps();
+            let ran = Executor::Dedicated(&pool).execute_with(&jobs, || 42usize);
+            assert_eq!(ran, 42);
+            assert!(jobs.iter().all(|j| j.runs.load(Relaxed) == 1));
+
+            // External mode runs `own` after the batch.
+            let handle = ExternalPoolHandle::new(4);
+            let jobs = traps();
+            let order = std::sync::Mutex::new(Vec::new());
+            let mut dispatch = |n: usize| {
+                for i in 0..n {
+                    handle.exec(i);
+                }
+                order.lock().unwrap().push("batch");
+                true
+            };
+            Executor::External(&handle, &mut dispatch)
+                .execute_with(&jobs, || order.lock().unwrap().push("own"));
+            assert_eq!(*order.lock().unwrap(), ["batch", "own"]);
+            assert!(jobs.iter().all(|j| j.runs.load(Relaxed) == 1));
+
+            // Panic inside `own` unbinds workers and leaves pool reusable.
+            let jobs = traps();
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                Executor::Dedicated(&pool).execute_with(&jobs, || panic!("own panic"));
+            }));
+            assert!(caught.is_err());
+
+            // Panic inside a worker while `own` runs also leaves pool reusable.
+            let jobs = traps();
+            jobs[2].armed.store(true, Relaxed);
+            let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                Executor::Dedicated(&pool).execute_with(&jobs, || 123usize)
+            }));
+            assert!(caught.is_err());
+
+            let jobs = traps();
+            let ran = Executor::Dedicated(&pool).execute_with(&jobs, || 99usize);
+            assert_eq!(ran, 99);
+            assert!(jobs.iter().all(|j| j.runs.load(Relaxed) == 1));
         });
     }
 }

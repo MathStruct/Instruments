@@ -1234,15 +1234,15 @@ impl PianoEngine {
         let len = self.model.contact_s(k, midi_velocity) * factor * self.sample_rate;
         // T-063: the attack's voice (re)starts, at the same velocity and with the note's level
         // edit, rising with the same contact as the modes (T-065)
-        if let (Some(bank), Some(model)) = (&mut self.noise_bank, &self.model.attack) {
-            model.power(
+        if let (Some(bank), Some(_)) = (&mut self.noise_bank, &self.model.attack) {
+            bank.start_attack(
+                k,
                 f64::from(FIRST_MIDI) + k as f64,
                 (j, w, below),
                 self.model.below_first_db_per_velocity,
                 f64::from(set.level.get(k).copied().unwrap_or(0.0)),
-                bank.powers_mut(k),
+                len,
             );
-            bank.start(k, len);
         }
         let ks = &mut self.keys[k];
         ks.active_rest_len = self.set.rest_spans[k].len;
@@ -1392,14 +1392,23 @@ impl PianoEngine {
             } else {
                 &mut self.state.zr
             };
-            for b in self.set.key_modes(k) {
+            let rest_start = self.set.rest_spans[k].start;
+            let needed = self.set.breath_rest_len[k];
+            for b in self.set.symp_ranges[k]
+                .clone()
+                .chain(rest_start..rest_start + needed)
+            {
                 let amp = self.set.breath_amp[b];
                 if amp > 0.0 {
                     target[b] += scale * amp;
                 }
             }
+            ks.active_rest_len = if ks.active {
+                ks.active_rest_len.max(needed)
+            } else {
+                needed
+            };
             ks.active = true;
-            ks.active_rest_len = self.set.rest_spans[k].len;
             ks.peak_bound = 0.;
             ks.symp_step = 0;
             ks.len = len;
@@ -1446,19 +1455,19 @@ impl PianoEngine {
                         * (b.zr[i].abs() + b.zi[i].abs() + b.ur[i].abs() + b.ui[i].abs())
                 })
                 .sum();
-            let rb: f32 = if ks.active {
-                self.measured_tasks
-                    .with_rest(k, b, self.set.rest_spans[k], |b, span| {
-                        span.range()
-                            .map(|i| {
-                                self.set.gain_abs[i + b.bank_offset]
-                                    * (b.zr[i].abs()
-                                        + b.zi[i].abs()
-                                        + b.ur[i].abs()
-                                        + b.ui[i].abs())
-                            })
-                            .sum()
-                    })
+            let rb: f32 = if ks.active && ks.active_rest_len > 0 {
+                let active_span = Span {
+                    len: ks.active_rest_len,
+                    ..self.set.rest_spans[k]
+                };
+                self.measured_tasks.with_rest(k, b, active_span, |b, span| {
+                    span.range()
+                        .map(|i| {
+                            self.set.gain_abs[i + b.bank_offset]
+                                * (b.zr[i].abs() + b.zi[i].abs() + b.ur[i].abs() + b.ui[i].abs())
+                        })
+                        .sum()
+                })
             } else {
                 0.0
             };
@@ -1487,7 +1496,11 @@ impl PianoEngine {
             // a sympathetic prefix the rest span's first chunk holds the fundamental and stays.
             let threshold = (ks.peak_bound * ratio).max(activity_threshold);
             let keep = if prefix.is_empty() { PAD } else { 0 };
-            if ks.active && !ks.in_contact() && !self.set.quality.disable_culling {
+            if ks.active
+                && ks.active_rest_len >= keep + PAD
+                && !ks.in_contact()
+                && !self.set.quality.disable_culling
+            {
                 self.measured_tasks
                     .with_rest(k, b, rest_span, |b, rest_span| {
                         let chunk_threshold = threshold / (rest_span.len / PAD).max(1) as f32;
@@ -1512,8 +1525,14 @@ impl PianoEngine {
             if coupled && coupled_group_alive {
                 // Keep the coupled prefix alive; retire only a finished struck rest span.
                 if ks.active && bound < activity_threshold {
-                    self.measured_tasks
-                        .with_rest(k, b, rest_span, |b, s| b.clear(s));
+                    if ks.active_rest_len > 0 {
+                        let active_span = Span {
+                            len: ks.active_rest_len,
+                            ..rest_span
+                        };
+                        self.measured_tasks
+                            .with_rest(k, b, active_span, |b, s| b.clear(s));
+                    }
                     *ks = KeyState {
                         held: ks.held,
                         strike_vel: ks.strike_vel,
@@ -1527,9 +1546,13 @@ impl PianoEngine {
             }
             if bound < activity_threshold {
                 b.clear(prefix.into());
-                if ks.active {
+                if ks.active && ks.active_rest_len > 0 {
+                    let active_span = Span {
+                        len: ks.active_rest_len,
+                        ..rest_span
+                    };
                     self.measured_tasks
-                        .with_rest(k, b, rest_span, |b, s| b.clear(s));
+                        .with_rest(k, b, active_span, |b, s| b.clear(s));
                 }
                 *ks = KeyState {
                     held: ks.held,
@@ -1543,8 +1566,20 @@ impl PianoEngine {
     }
 
     fn render_modes(&mut self, left: &mut [f32], right: &mut [f32], executor: &mut Executor) {
+        let mut none: Option<fn()> = None;
+        self.render_modes_with(left, right, executor, 0, &mut none);
+    }
+
+    fn render_modes_with<F: FnOnce()>(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        executor: &mut Executor,
+        caller_load: usize,
+        own: &mut Option<F>,
+    ) {
         if self.set.symp_rate_div == 1 {
-            self.render_mode_group(left, right, true, true, executor);
+            self.render_mode_group(left, right, true, true, executor, caller_load, own);
             return;
         }
         let mut sl = [0.; MAX_BLOCK];
@@ -1553,9 +1588,18 @@ impl PianoEngine {
         let factor = QuarterRateUpsampler::FACTOR;
         let ticks = (left.len() + phase).div_ceil(factor) - usize::from(phase > 0);
         if ticks > 0 {
-            self.render_mode_group(&mut sl[..ticks], &mut sr[..ticks], true, false, executor);
+            let mut none: Option<fn()> = None;
+            self.render_mode_group(
+                &mut sl[..ticks],
+                &mut sr[..ticks],
+                true,
+                false,
+                executor,
+                0,
+                &mut none,
+            );
         }
-        self.render_mode_group(left, right, false, true, executor);
+        self.render_mode_group(left, right, false, true, executor, caller_load, own);
         // The prefix back to the engine rate through a windowed-sinc interpolator (review
         // M7), continuous across segments of any length.
         let mut i = 0;
@@ -1570,13 +1614,16 @@ impl PianoEngine {
             *r += b;
         }
     }
-    fn render_mode_group(
+    #[allow(clippy::too_many_arguments)]
+    fn render_mode_group<F: FnOnce()>(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
         prefix_on: bool,
         rest_on: bool,
         executor: &mut Executor,
+        caller_load: usize,
+        own: &mut Option<F>,
     ) {
         if !self.keys.iter().any(|ks| ks.active || ks.symp_active) {
             return;
@@ -1608,6 +1655,7 @@ impl PianoEngine {
             self.measured_tasks.collect_rest(&mut self.state);
         }
         let bank = &self.set.bank;
+        let mut last_shares: Option<(u32, u64, usize)> = None;
         for (k, (ks, w)) in self.keys.iter_mut().zip(weights).enumerate() {
             let range = &self.set.symp_ranges[k];
             let coupled = bridge_on && w < 1.0 && !range.is_empty();
@@ -1628,7 +1676,17 @@ impl PianoEngine {
                 ks.steps > 0 && step < contact::steps(len)
             };
             if in_contact {
-                contact::shares(step, len, &mut self.shares[k][..n]);
+                let len_bits = len.to_bits();
+                if let Some((prev_step, prev_len, prev_k)) = last_shares
+                    && prev_step == step
+                    && prev_len == len_bits
+                {
+                    let (lo, hi) = self.shares.split_at_mut(k);
+                    hi[0][..n].copy_from_slice(&lo[prev_k][..n]);
+                } else {
+                    contact::shares(step, len, &mut self.shares[k][..n]);
+                    last_shares = Some((step, len_bits, k));
+                }
             }
             if coupled {
                 alpha2_sum += sympathetic::prepare_run(
@@ -1705,6 +1763,8 @@ impl PianoEngine {
                 scale,
                 left,
                 right,
+                caller_load,
+                own,
             );
         if !rendered {
             if plan {
@@ -1764,12 +1824,18 @@ impl PianoEngine {
                         self.state
                             .clear_pending(self.set.symp_ranges[k].clone().into());
                     }
-                    self.measured_tasks.with_rest(
-                        k,
-                        &mut self.state,
-                        self.set.rest_spans[k],
-                        |b, span| b.clear_pending(span),
-                    );
+                    if ks.active_rest_len > 0 {
+                        let active_span = Span {
+                            len: ks.active_rest_len,
+                            ..self.set.rest_spans[k]
+                        };
+                        self.measured_tasks.with_rest(
+                            k,
+                            &mut self.state,
+                            active_span,
+                            |b, span| b.clear_pending(span),
+                        );
+                    }
                 }
             }
         }
@@ -1823,9 +1889,38 @@ impl PianoEngine {
                 core.process_noises(left, right, release, pedal);
             }
             None => {
-                self.render_modes(left, right, executor);
-                if let Some(a) = &mut self.noise_bank {
-                    a.process(left, right, release, pedal);
+                let noise_work = self
+                    .noise_bank
+                    .as_ref()
+                    .map_or(0, |a| a.work_estimate(release, pedal));
+                if noise_work > 0 && matches!(executor, Executor::Dedicated(_)) {
+                    let n = left.len();
+                    let (mut nl, mut nr) = ([0.0f32; MAX_BLOCK], [0.0f32; MAX_BLOCK]);
+                    let mut noise_bank = self.noise_bank.take();
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let mut run_noise = Some(|| {
+                            if let Some(a) = noise_bank.as_deref_mut() {
+                                a.process(&mut nl[..n], &mut nr[..n], release, pedal);
+                            }
+                        });
+                        self.render_modes_with(left, right, executor, noise_work, &mut run_noise);
+                        if let Some(mut f) = run_noise.take() {
+                            f();
+                        }
+                    }));
+                    self.noise_bank = noise_bank;
+                    if let Err(payload) = result {
+                        std::panic::resume_unwind(payload);
+                    }
+                    for i in 0..n {
+                        left[i] += nl[i];
+                        right[i] += nr[i];
+                    }
+                } else {
+                    self.render_modes(left, right, executor);
+                    if let Some(a) = &mut self.noise_bank {
+                        a.process(left, right, release, pedal);
+                    }
                 }
             }
         }

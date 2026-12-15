@@ -56,6 +56,22 @@ fn pcm_sample<T: SizedSample + FromSample<f32> + FromSample<i64>>(x: f32) -> T {
     }
 }
 
+fn open_first_matching<D, O, E>(
+    devices: impl IntoIterator<Item = D>,
+    mut open: impl FnMut(D) -> std::result::Result<O, E>,
+) -> Option<std::result::Result<O, E>> {
+    let mut first_error = None;
+    for device in devices {
+        match open(device) {
+            Ok(output) => return Some(Ok(output)),
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    first_error.map(Err)
+}
+
 pub struct Output {
     device: Device,
     pub config: StreamConfig,
@@ -66,15 +82,13 @@ impl Output {
         let host = cpal::default_host();
         if let Some(text) = &audio.device {
             let text = text.to_lowercase();
-            let device = host
-                .output_devices()?
-                .find(|d| {
-                    name(d).to_lowercase().contains(&text)
-                        || d.id()
-                            .is_ok_and(|id| id.to_string().to_lowercase().contains(&text))
-                })
-                .ok_or("no matching audio output device")?;
-            return Self::open(device, audio);
+            let matching = host.output_devices()?.filter(|d| {
+                name(d).to_lowercase().contains(&text)
+                    || d.id()
+                        .is_ok_and(|id| id.to_string().to_lowercase().contains(&text))
+            });
+            return open_first_matching(matching, |device| Self::open(device, audio))
+                .unwrap_or_else(|| Err("no matching audio output device".into()));
         }
         let default = host
             .default_output_device()
@@ -309,5 +323,30 @@ mod tests {
         assert_eq!(pcm_sample::<i32>(-2.), i32::MIN);
         assert_eq!(pcm_sample::<u16>(0.), 1 << 15);
         assert_eq!(pcm_sample::<f32>(1.25), 1.25);
+    }
+
+    #[test]
+    fn open_first_matching_falls_through_unopenable_devices() {
+        assert_eq!(
+            open_first_matching(Vec::<&str>::new(), |_| Ok::<&str, &str>("x")),
+            None
+        );
+
+        let mut tried = Vec::new();
+        let res = open_first_matching(["hw:UR22", "plughw:UR22", "sysdefault:UR22"], |d| {
+            tried.push(d);
+            if d.starts_with("plughw:") {
+                Ok(d)
+            } else {
+                Err(format!("{d}: unsupported format"))
+            }
+        });
+        assert_eq!(res, Some(Ok("plughw:UR22")));
+        assert_eq!(tried, ["hw:UR22", "plughw:UR22"]);
+
+        let res = open_first_matching(["hw:UR22", "plughw:UR22"], |d| {
+            Err::<&str, _>(format!("{d}: failed"))
+        });
+        assert_eq!(res, Some(Err("hw:UR22: failed".to_owned())));
     }
 }

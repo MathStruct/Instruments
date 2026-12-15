@@ -128,7 +128,12 @@ fn packed_modes(
                 && partial(i) <= quality.sympathetic_partials
                 && route_hz < f64::from(quality.sympathetic_fmax_hz)
         });
-    rest.sort_by(|&a, &b| key.modes[a].decay.total_cmp(&key.modes[b].decay));
+    let has_breath = |i: usize| key.breath_excite_db.get(i).is_some_and(|&db| db > -199.0);
+    rest.sort_by(|&a, &b| {
+        has_breath(b)
+            .cmp(&has_breath(a))
+            .then_with(|| key.modes[a].decay.total_cmp(&key.modes[b].decay))
+    });
     (symp, rest)
 }
 /// Everything rate-dependent the engine needs.
@@ -167,6 +172,10 @@ pub struct CoeffSet {
     pub breath_amp: Vec<f32>,
     /// Whether a key has any unmuted pedal-down excitation.
     pub breath_has_any: [bool; KEYS],
+    /// Per key, the padded prefix length of its rest span containing any unmuted pedal-down
+    /// excitation (a multiple of [`PAD`], `0` when all breath modes live in the sympathetic prefix
+    /// or the key has none).
+    pub breath_rest_len: [usize; KEYS],
     /// Per key, the factor on its hammer contact time (instrument × note, T-047).
     pub contact: Vec<f64>,
     /// Per key, its level edit in dB (T-047), which the attack follows too (T-063).
@@ -207,6 +216,7 @@ impl Default for CoeffSet {
             muted: Vec::new(),
             breath_amp: Vec::new(),
             breath_has_any: [false; KEYS],
+            breath_rest_len: [0; KEYS],
             contact: Vec::new(),
             level: Vec::new(),
             level_v: Vec::new(),
@@ -244,6 +254,7 @@ impl Clone for CoeffSet {
             muted: self.muted.clone(),
             breath_amp: self.breath_amp.clone(),
             breath_has_any: self.breath_has_any,
+            breath_rest_len: self.breath_rest_len,
             contact: self.contact.clone(),
             level: self.level.clone(),
             level_v: self.level_v.clone(),
@@ -360,6 +371,7 @@ impl CoeffSet {
         let mut muted = vec![false; total];
         let mut breath_amp = vec![0.0; total];
         let mut breath_has_any = [false; KEYS];
+        let mut breath_rest_len = [0; KEYS];
         let mut alpha_base = vec![0.0; symp_total];
         let mut contact = Vec::with_capacity(kept.len());
         let mut levels = Vec::with_capacity(kept.len());
@@ -414,7 +426,13 @@ impl CoeffSet {
                 if let Some(&edb) = key.breath_excite_db.get(i).filter(|&&db| db > -199.0) {
                     let amp = 10f64.powf((f64::from(edb) + f64::from(level)) / 20.0) as f32;
                     breath_amp[b] = amp;
-                    breath_has_any[k] |= amp > 0.0;
+                    if amp > 0.0 {
+                        breath_has_any[k] = true;
+                        if b >= rest_spans[k].start {
+                            let end = (b - rest_spans[k].start + 1).div_ceil(PAD) * PAD;
+                            breath_rest_len[k] = breath_rest_len[k].max(end);
+                        }
+                    }
                 }
                 let free = m.decay / sustain;
                 if b < symp_total {
@@ -488,6 +506,7 @@ impl CoeffSet {
             muted,
             breath_amp,
             breath_has_any,
+            breath_rest_len,
             contact,
             level: levels,
             level_v: level_velocities(&model.layers),
