@@ -13,3 +13,4 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [[t-079-ssm-reverb\|T-079]] | Plan: a state-space-model reverb as an opt-in alternative to convolution | julia, rust, dsp | T-076, T-078 | open (planning) |
+| [[t-107-model-selector-and-comparison-toolbox\|T-107]] | Plan: model-kind selector, external model loading, A/B switcher, and unified modelling comparison toolbox | rust, gui, plugin, standalone, docs | ADR-0010, T-070, T-030, T-027 | open (planning, D1–D5 proposed) |

@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-098**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-108**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -14,6 +14,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
+- [[t-107-model-selector-and-comparison-toolbox|T-107]] Plan: model-kind selector and modelling comparison toolbox across plugin, standalone, and CLI (proposed)
 
 ## [[backlog-piano|Piano]]
 
@@ -21,7 +22,16 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
 - [[t-095-physical-units-in-editor-and-model|T-095]] Relate editor and piano values as closely as possible to physical quantities (proposed)
 - [[t-096-piano-from-published-physical-measurements|T-096]] First-principles physical piano from published literature measurements — MIT-licensed model (proposed)
-- [[t-097-spectral-modelling-piano|T-097]] Plan: a spectral-modelling piano kind, trained on physical-model renders (proposed)
+- [[t-097-spectral-modelling-piano|T-097]] Plan: a spectral-modelling piano kind (SMS), trained on physical-model renders (proposed)
+- [[t-098-digital-waveguide-piano|T-098]] Plan: digital waveguide (DWG) and commuted-synthesis piano kind (proposed)
+- [[t-099-fdtd-fem-offline-teacher-piano|T-099]] Plan: offline FDTD/FEM PDE piano as the gold-standard physical teacher (proposed)
+- [[t-100-functional-transformation-method-piano|T-100]] Plan: Functional Transformation Method (FTM) for inhomogeneous piano strings (proposed)
+- [[t-101-wdf-and-port-hamiltonian-piano|T-101]] Plan: Wave Digital Filter (WDF) and Port-Hamiltonian (PHS) passive physical blocks (proposed)
+- [[t-102-wavetable-and-source-filter-piano|T-102]] Plan: ultra-performant wavetable, spectral-morphing, and source–filter piano kinds (proposed)
+- [[t-103-ddsp-learnable-oscillator-piano|T-103]] Plan: DDSP / learnable-function oscillator piano kind (proposed)
+- [[t-104-ssm-piano|T-104]] Plan: State-Space Model (SSM) piano kind — linear & deep nonlinear SSMs (proposed)
+- [[t-105-neural-audio-piano|T-105]] Plan: black-box neural audio piano — causal GRU / FiLM-TCN / WaveNet (proposed)
+- [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 
