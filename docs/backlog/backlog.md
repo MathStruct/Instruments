@@ -14,7 +14,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
 - [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — after T-078
-- **T-027** egui web remote for the standalone app — after T-026
 
 ## [[backlog-piano|Piano]]
 
@@ -57,3 +56,4 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - Maintainer: test **Quality** levels and offline Ultra bounce in a DAW ([[t-029-quality-levels-and-cost-settings|T-029]]): switch Ultra/High/Medium/Low/Custom while holding the sustain pedal, verify Custom activates the individual cost controls in the Edit tab's *Quality* group, and bounce a project set to Low to confirm the offline render upgrades transparently to Ultra.
 - Maintainer: take the T-070 (`data/t022/t070-2026-12-13/`) and T-092 (`python3 scripts/listening-test.py data/t022/t092-2026-12-13`, 16 ABX + 12 MUSHRA comparing `fitted`, `attack-t063`, `uncoupled`) blinded listening tests ([[t-070-model-variants-and-selector|T-070]], [[t-092-uncoupled-strings|T-092]], [[t070-variants|T-070 variants]]).
 - Maintainer: take the T-094 blinded listening test (`python3 scripts/listening-test.py data/t022/t094-2026-12-14`, 16 ABX vs `student` + 12 MUSHRA comparing `shipped`, `baseline24`, `student`, `teacher_only`; [[t-094-measured-modal-student-from-reference-renders|T-094]], [[t094-student|T-094 student]]), import results with `julia --project=training training/scripts/t022_eval.jl report data/t022/t094-2026-12-14 <results.json> --out docs/evaluation/t094-listening.md`, and decide whether to ship `salamander-c5-student/2026-12-14` or iterate on the physical teacher first.
+- Maintainer: test the **egui web remote** ([[t-027-egui-web-remote|T-027]]) from a phone against `instruments-standalone` (built with `scripts/build-web-remote.sh` and `INSTRUMENTS_WEB_DIR=target/web-remote` or `--web-dir target/web-remote`): confirm unpaired read-only lock, enter the printed 6-digit pairing code, change a parameter and hear it, send a mapped MIDI CC and see it update on the phone, play keys from the phone's collapsible `Keys` dock, and switch to Chinese to verify lazy font download.

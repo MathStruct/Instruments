@@ -3,7 +3,7 @@ use cpal::{
     SupportedBufferSize, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait},
 };
-use instruments_instrument::Instrument;
+use instruments_standalone::RemoteInstrument;
 use instruments_standalone::{Player, priority::Policy, settings::Audio, stats::Stats};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{
@@ -180,7 +180,7 @@ impl Output {
             .id()
             .is_ok_and(|id| id.to_string() == "alsa:null")
     }
-    pub fn start<I: Instrument>(
+    pub fn start<I: RemoteInstrument>(
         &self,
         player: Player<I>,
         stats: Arc<Stats>,
@@ -202,7 +202,7 @@ impl Output {
             format => Err(format!("unsupported sample format {format}").into()),
         }
     }
-    fn build<I: Instrument, T: SizedSample + FromSample<f32> + FromSample<i64>>(
+    fn build<I: RemoteInstrument, T: SizedSample + FromSample<f32> + FromSample<i64>>(
         &self,
         player: Player<I>,
         stats: Arc<Stats>,
@@ -277,28 +277,28 @@ pub const RETRY_NORMAL: u8 = 4;
 
 // CPAL can destroy its callback on the audio thread. Return the player (including its
 // coefficient worker) to main even on a backend error or before the first callback.
-struct CallbackPlayer<I: Instrument> {
+struct CallbackPlayer<I: RemoteInstrument> {
     player: Option<Player<I>>,
     returned: Producer<Player<I>>,
 }
-impl<I: Instrument> CallbackPlayer<I> {
+impl<I: RemoteInstrument> CallbackPlayer<I> {
     fn get(&mut self) -> &mut Player<I> {
         self.player.as_mut().unwrap()
     }
 }
-impl<I: Instrument> Drop for CallbackPlayer<I> {
+impl<I: RemoteInstrument> Drop for CallbackPlayer<I> {
     fn drop(&mut self) {
         let _ = self.returned.push(self.player.take().unwrap());
     }
 }
-pub struct Running<I: Instrument> {
+pub struct Running<I: RemoteInstrument> {
     // Drop the stream (and join its thread) before the return ring.
     stream: Stream,
     players: Consumer<Player<I>>,
     pub notices: Arc<AtomicU8>,
     pub failure: Consumer<ErrorKind>,
 }
-impl<I: Instrument> Running<I> {
+impl<I: RemoteInstrument> Running<I> {
     pub fn stop(mut self) -> Result<Player<I>> {
         drop(self.stream);
         self.players

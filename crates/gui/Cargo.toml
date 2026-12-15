@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+default = ["embedded-cjk-font"]
+embedded-cjk-font = []
+
 [dependencies]
 egui.workspace = true
 instruments-params.workspace = true

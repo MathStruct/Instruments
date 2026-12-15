@@ -70,6 +70,23 @@ pub(crate) struct EngineView {
 }
 
 impl EngineView {
+    pub(super) fn set_undamped(&self, undamped: [u64; 2]) {
+        KeyBits(undamped).store(&self.undamped);
+    }
+    pub(super) fn publish_remote(
+        &self,
+        held: [u64; 2],
+        sounding: [u64; 2],
+        sustain: u8,
+        sostenuto: bool,
+        soft: u8,
+    ) {
+        KeyBits(held).store(&self.held);
+        KeyBits(sounding).store(&self.sounding);
+        self.sustain.store(sustain, Relaxed);
+        self.sostenuto.store(sostenuto, Relaxed);
+        self.soft.store(soft, Relaxed);
+    }
     pub(crate) fn new(model: &PianoModelV8) -> Self {
         let view = Self::default();
         let mut undamped = KeyBits::default();

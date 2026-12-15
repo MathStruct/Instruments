@@ -147,7 +147,7 @@ impl instruments_gui::InstrumentEditor for SineEditor {
     fn dock(&mut self, _ui: &mut egui::Ui, _frame: instruments_gui::Frame<'_>) {}
 
     fn play(&mut self, ui: &mut egui::Ui, frame: instruments_gui::Frame<'_>) {
-        instruments_gui::control(ui, &frame.cells[0], frame.host, frame.palette);
+        instruments_gui::control(ui, frame.params, 0, &|_| true, frame.host, frame.palette);
     }
 
     fn edit(&mut self, _ui: &mut egui::Ui, _frame: instruments_gui::Frame<'_>) {}

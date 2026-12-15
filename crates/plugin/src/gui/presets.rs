@@ -202,7 +202,7 @@ impl<I: Instrument> PresetsPanel<I> {
         let area = egui::ScrollArea::vertical()
             .id_salt("presets")
             .show(ui, |ui| {
-                if class == WidthClass::Narrow {
+                if class.is_narrow() {
                     self.factory_section(ui, frame);
                     ui.add_space(8.0);
                     self.user_section(ui, frame);
@@ -476,7 +476,7 @@ impl<I: Instrument> PresetsPanel<I> {
             self.notice = Some(Notice::LoadError(PresetFileError::Validation(error)));
             return;
         }
-        finish_gestures(frame.instrument.store().cells(), frame.host);
+        finish_gestures(frame.instrument.store(), frame.host);
         *frame.pending.lock().unwrap() = Some(PendingImport {
             snapshot,
             label: label.clone(),

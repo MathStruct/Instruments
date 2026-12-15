@@ -4,7 +4,7 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 # Standalone and remote control — the instrument without a DAW, adjusted from a phone
 
 > [!info] Status
-> [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (proposed). The headless app is built ([[t-026-standalone-app|T-026]]: how to run it is there); the web remote ([[t-027-egui-web-remote|T-027]]) and the Pi (T-028) are open.
+> [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (accepted). The headless app ([[t-026-standalone-app|T-026]]), the Pi 3 setup ([[t-028-raspberry-pi-3|T-028]]), and the egui web remote ([[t-027-egui-web-remote|T-027]]) are built.
 
 ## The picture
 
@@ -28,14 +28,15 @@ title: "Standalone and remote control — the instrument without a DAW, adjusted
 | `crates/dsp` | Shared DSP, driven by events ([[adr-0002-dsp-core-independent-of-the-plugin-framework\|ADR-0002]]). |
 | `crates/instrument`, `crates/piano` | The instrument interface, and the piano behind it: engine, parameters, model, presets; no CLAP, and egui only with the feature `editor`. |
 | `crates/plugin` | The CLAP plugin, generic over the instrument. |
-| `crates/standalone` | Binary, meant for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]), so far the piano only (`--instrument piano`): audio via `cpal`, MIDI via `midir`, the engine on the audio callback. Headless; settings in a file (T-026); later optionally the egui editor in an eframe window where there is a screen. Later (T-027) a small web server (e.g. axum) serving the UI and a WebSocket. |
-| `crates/remote-ui` (planned) | The egui editor built for the browser (eframe web target, WebAssembly) with a WebSocket-backed parameter interface; embedded in the standalone binary. Dioxus only if the [[t-027-egui-web-remote\|T-027]] spike fails on touch. |
+| `crates/standalone` | Binary, meant for all instruments ([[adr-0009-one-plugin-and-one-app-for-all-instruments\|ADR-0009]]), so far the piano only (`--instrument piano`): audio via `cpal`, MIDI via `midir` and BlueZ BLE MIDI (`ble_bluez.rs`), the engine on the audio callback, and an `axum` HTTP + `/ws` server serving the embedded (or `--web-dir`) WebAssembly remote with pairing code auth and immutable gzipped asset caching ([[t-027-egui-web-remote\|T-027]]). Headless; settings in `standalone.toml` (T-026); later optionally the egui editor in an eframe window where there is a screen. |
+| `crates/remote-protocol` | Versioned JSON WebSocket message types (`ClientMessage`, `ServerMessage`, `ParamSpec`, `PianoInit`, `MAX_MESSAGE_BYTES = 256 KiB`) shared by `crates/standalone` and `crates/remote-ui`. |
+| `crates/remote-ui` | The egui editor built for the browser (`eframe` web target, WebAssembly, `--profile wasm-release` + `wasm-opt -Oz`) backed by `ParamAccess` / `PianoBackend` mirrors over `/ws`, with a phone layout (`WidthClass::Phone`) and lazy-loaded CJK font; built by `scripts/build-web-remote.sh` and embedded into `crates/standalone` via `INSTRUMENTS_WEB_DIR`. |
 
-## Control protocol (sketch)
+## Control protocol (v1)
 
-JSON over one WebSocket: the server sends the parameter list (from `crates/params`) and current values on connect, then every change from any source (UI, MIDI CC, other clients); clients send `set` messages (and gesture begin/end). The audio thread never touches the socket: changes go through the same lock-free paths as the plugin's GUI ([[piano-13-real-time-implementation|Piano 13]]).
+Versioned JSON over `/ws` (`crates/remote-protocol`, `PROTOCOL_VERSION = 1`, `MAX_MESSAGE_BYTES = 262_144`): on connect the server sends `Hello` with the parameter list (from `crates/params`), current values, transpose, piano metadata/edits, and the content-hashed CJK font URL, then broadcasts `ParamChanged`/`ParamsChanged`, `TransposeChanged`, `PianoEditsChanged`, and active `Telemetry` (held/sounding keys, pedals, peaks) from any source (UI, MIDI CC, other clients). Lagged broadcast clients resync automatically without dropping the socket. Paired clients send `SetParam`, `GestureBegin`/`GestureEnd` (server echoes authoritative value on `GestureEnd`), `SetTranspose`, `SetNoteEdits`/`SetStringEdits`, and `NoteOn`/`NoteOff`/`ReleaseAllNotes` (velocity 0 treated as release; disconnect releases every held note). The audio thread never touches the socket or mutexes: parameter writes use `ParamCell::set_from_host` / `take_host_change`, and remote virtual keyboard notes cross the same lock-free `rtrb` MIDI ring buffer as hardware/BLE MIDI ([[piano-13-real-time-implementation|Piano 13]]).
 
-**Security:** listen on the local network only; a short pairing code shown on first start (or in the log) before a client may change anything; no internet exposure.
+**Security:** peer IP middleware restricts HTTP and `/ws` to loopback, RFC 1918, link-local, and IPv6 ULA/link-local addresses (public IPs get `403`); `/ws` verifies same-origin `Origin` vs `Host` (CSWSH guard); a 6-digit CSPRNG pairing code is generated on first start, persisted with `0600` permissions in `$XDG_CONFIG_HOME/instruments/pairing-code` (or set via `--pairing-code`), and printed to stderr. Pairing uses constant-time comparison and per-IP rate limiting (5 failures / 30 s; rate-limit refusals preserve a phone's saved `localStorage` code). Unpaired clients are strictly read-only and every mutating message is rejected with `unauthorized`. Static `/assets/*` files are byte-whitelisted and served pre-gzipped (with transparent gunzip fallback) and `Cache-Control: public, max-age=31536000, immutable`.
 
 ## Raspberry Pi
 

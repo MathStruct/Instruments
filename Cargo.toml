@@ -10,7 +10,8 @@ license = "MIT"
 
 
 [workspace.dependencies]
-instruments-gui = { path = "crates/gui" }
+instruments-gui = { path = "crates/gui", default-features = false }
+instruments-remote-protocol = { path = "crates/remote-protocol" }
 instruments-instrument = { path = "crates/instrument" }
 instruments-piano = { path = "crates/piano" }
 instruments-dsp = { path = "crates/dsp" }
@@ -40,3 +41,10 @@ x11rb = "0.13"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

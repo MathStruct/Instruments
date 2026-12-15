@@ -86,6 +86,8 @@ pub(super) fn pedal_slots(keys: &KeySnapshot) -> [(PedalKind, Pedal); 3] {
 }
 
 fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
+    let phone = instruments_gui::size::WidthClass::of(ui.ctx().content_rect().width()).is_phone();
+    let slot_width = (ui.available_width() - 2. * 8.) / 3. - 24.;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         for (index, (kind, state)) in pedal_slots(keys).into_iter().enumerate() {
@@ -107,6 +109,22 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
                 painter.rect_filled(filled, 0, palette.ink);
             }
             painter.rect_stroke(mark, 0, stroke, StrokeKind::Inside);
+            if phone {
+                ui.allocate_ui_with_layout(
+                    vec2(slot_width, 28.),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.;
+                        ui.label(RichText::new(kind.label()).size(12.));
+                        ui.label(
+                            RichText::new(state.text())
+                                .size(12.)
+                                .color(palette.secondary),
+                        );
+                    },
+                );
+                continue;
+            }
             ui.label(kind.label());
             // The state word sits in a box as wide as the widest word this pedal can show, so
             // a change of state does not move the slots after it.

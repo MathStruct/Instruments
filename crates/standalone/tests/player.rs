@@ -163,3 +163,26 @@ fn ble_midi_packets_strike_notes_and_drive_mapped_parameters() {
     player.render(&mut [], 2);
     assert!(ports.add().is_some());
 }
+
+#[test]
+fn concurrent_remote_updates_are_realtime_safe() {
+    use instruments_instrument::Instrument;
+    let (mut player, _) = setup(1);
+    let piano = player.instrument().clone();
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            barrier.wait();
+            for i in 0..10000 {
+                piano.store().cells()[Piano::GAIN].set_from_host(-(i % 12) as f32);
+                piano.store().cells()[VELOCITY_CURVE].set_from_host(1.0);
+            }
+        });
+        barrier.wait();
+        assert_no_alloc(|| {
+            for _ in 0..128 {
+                player.render(&mut [0.; 128], 2);
+            }
+        });
+    });
+}

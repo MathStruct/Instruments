@@ -112,14 +112,35 @@ pub(crate) fn lookup_field(
     lookup(language, &format!("{namespace}.{key}.{field}"), english)
 }
 
+#[cfg(feature = "embedded-cjk-font")]
 pub const CJK_FONT: &[u8] = include_bytes!("../assets/fonts/InstrumentsKaiSC-Subset.ttf");
 
 pub(crate) fn install_fonts(ctx: &egui::Context) {
+    #[cfg(feature = "embedded-cjk-font")]
+    install(ctx, FontData::from_static(CJK_FONT));
+    #[cfg(not(feature = "embedded-cjk-font"))]
+    if !has_cjk_font(ctx) {
+        ctx.set_fonts(FontDefinitions::default());
+    }
+}
+
+pub fn install_cjk_font(ctx: &egui::Context, bytes: Vec<u8>) {
+    install(ctx, FontData::from_owned(bytes));
+}
+
+pub fn has_cjk_font(ctx: &egui::Context) -> bool {
+    ctx.data(|d| {
+        d.get_temp::<bool>(egui::Id::unique("Instruments Kai SC"))
+            .unwrap_or_default()
+    })
+}
+
+fn install(ctx: &egui::Context, font: FontData) {
     let mut fonts = FontDefinitions::default();
     let name = "Instruments Kai SC";
     fonts.font_data.insert(
         name.to_owned(),
-        Arc::new(FontData::from_static(CJK_FONT).tweak(FontTweak {
+        Arc::new(font.tweak(FontTweak {
             scale: 1.05,
             ..Default::default()
         })),
@@ -132,6 +153,7 @@ pub(crate) fn install_fonts(ctx: &egui::Context) {
             .push(name.to_owned());
     }
     ctx.set_fonts(fonts);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(name), true));
 }
 
 #[cfg(test)]
@@ -159,6 +181,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn lazy_font_covers_chinese() {
+        let ctx = egui::Context::default();
+        assert!(!has_cjk_font(&ctx));
+        install_cjk_font(
+            &ctx,
+            include_bytes!("../assets/fonts/InstrumentsKaiSC-Subset.ttf").to_vec(),
+        );
+        assert!(has_cjk_font(&ctx));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            for id in [
+                egui::FontId::proportional(14.),
+                egui::FontId::monospace(14.),
+            ] {
+                assert!(ui.fonts_mut(|f| f.has_glyphs(&id, "中文")));
+            }
+        });
+        output.textures_delta.clear();
+    }
+    #[cfg(feature = "embedded-cjk-font")]
     #[test]
     fn the_subset_covers_chinese_text_and_native_name() {
         use skrifa::{FontRef, MetadataProvider};

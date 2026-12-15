@@ -19,7 +19,37 @@ pub mod wordmark;
 use std::time::Duration;
 
 use egui::Ui;
-use instruments_params::ParamCell;
+use instruments_params::{ParamStore, ParamTable};
+/// Parameter values and gesture notifications served by a local store or a WebSocket mirror.
+pub trait ParamAccess {
+    fn table(&self) -> ParamTable;
+    fn value(&self, index: usize) -> f32;
+    fn set(&self, index: usize, value: f32);
+    /// Returns true when the active gesture state changes.
+    fn set_gesture(&self, index: usize, active: bool) -> bool;
+    fn finish_gestures(&self) -> bool {
+        let mut changed = false;
+        for index in 0..self.table().entries().len() {
+            changed |= self.set_gesture(index, false);
+        }
+        changed
+    }
+}
+
+impl ParamAccess for ParamStore {
+    fn table(&self) -> ParamTable {
+        self.table()
+    }
+    fn value(&self, index: usize) -> f32 {
+        self.cells()[index].value()
+    }
+    fn set(&self, index: usize, value: f32) {
+        self.cells()[index].set_from_gui(value);
+    }
+    fn set_gesture(&self, index: usize, active: bool) -> bool {
+        self.cells()[index].set_gesture(active)
+    }
+}
 
 pub use controls::{
     configure, control, control_section, control_sections, eyebrow, finish_gestures, pill,
@@ -54,7 +84,7 @@ pub struct Frame<'a> {
     pub class: WidthClass,
     pub tab: Tab,
     pub meters: &'a mut [Meter; 2],
-    pub cells: &'a [ParamCell],
+    pub params: &'a dyn ParamAccess,
 }
 
 /// The instrument's part of an open editor.

@@ -11,14 +11,14 @@ use instruments_instrument::editor_notes::{EditorChange, EditorCursor};
 fn layout_has_one_control_per_parameter_in_spec_order() {
     let params = SharedParams::default();
     let cells = params.store.cells();
-    let sections = play_sections(cells).collect::<Vec<_>>();
+    let sections = play_sections(params.store.table()).collect::<Vec<_>>();
     assert_eq!(
         sections.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
         ["Tuning", "Hammer", "Strings", "Output", "Room"]
     );
 
     assert_eq!(
-        control_sections(cells, &EDIT_GROUPS)
+        control_sections(params.store.table(), &EDIT_GROUPS)
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
         ["Microtuning", "Resonance & noises", "Quality"]
@@ -27,16 +27,16 @@ fn layout_has_one_control_per_parameter_in_spec_order() {
     // T-047 D3: *Voicing* is only in the inspector's Instrument scope (with *Strings*).
     assert_eq!(inspector::INSTRUMENT_GROUPS, ["Strings", "Voicing"]);
     let mut ids = Vec::new();
-    let mut all: Vec<(&str, Vec<&ParamCell>)> = sections
+    let mut all: Vec<(&str, Vec<(usize, &ParamDesc)>)> = sections
         .into_iter()
         .map(|(g, c)| (g, c.collect()))
         .collect();
-    all.extend(control_sections(cells, &EDIT_GROUPS).map(|(g, c)| (g, c.collect())));
-    all.extend(control_sections(cells, &["Voicing"]).map(|(g, c)| (g, c.collect())));
+    all.extend(control_sections(params.store.table(), &EDIT_GROUPS).map(|(g, c)| (g, c.collect())));
+    all.extend(control_sections(params.store.table(), &["Voicing"]).map(|(g, c)| (g, c.collect())));
     for (group, controls) in all {
-        for control in controls {
-            assert_eq!(control.desc().group, group);
-            ids.push(control.desc().id);
+        for (_, control) in controls {
+            assert_eq!(control.group, group);
+            ids.push(control.id);
         }
     }
     ids.sort_unstable();
@@ -88,7 +88,7 @@ fn layout_orders_all_six_groups_even_if_table_order_is_reversed() {
     ]);
     let store = ParamStore::new(TABLE);
     assert_eq!(
-        control_sections(store.cells(), &GROUPS)
+        control_sections(store.table(), &GROUPS)
             .map(|(group, controls)| (group, controls.count()))
             .collect::<Vec<_>>(),
         [
@@ -468,6 +468,7 @@ impl EditorHost for TestHost {
 
 /// Draws the piano panels in their panel slots without opening a native window.
 struct PanelHarness {
+    params: Arc<SharedParams>,
     editor: PianoEditor,
     host: Arc<TestHost>,
     tab: Tab,
@@ -512,7 +513,7 @@ impl PanelHarness {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     Wordmark::show(&mut self.wordmark, ui, 26.0, palette.ink);
                     ui.add_space(12.0);
-                    if class != WidthClass::Narrow {
+                    if !class.is_narrow() {
                         ui.label(eyebrow(self.editor.title(), palette));
                         ui.add_space(12.0);
                     }
@@ -524,10 +525,10 @@ impl PanelHarness {
                     }
                 });
             });
-        let params = Arc::clone(&self.editor.params);
+        let params = Arc::clone(&self.params);
         let host = self.host.as_ref();
         let tab = self.tab;
-        let cells = params.store.cells();
+        let params = &params.store;
         egui::Panel::bottom("editor_dock")
             .resizable(false)
             .min_size(self.editor.dock_height())
@@ -540,7 +541,7 @@ impl PanelHarness {
                         palette,
                         class,
                         tab,
-                        cells,
+                        params,
                         meters: &mut self.meters,
                     },
                 );
@@ -551,7 +552,7 @@ impl PanelHarness {
                 palette,
                 class,
                 tab,
-                cells,
+                params,
                 meters: &mut self.meters,
             };
             match tab {
@@ -690,7 +691,8 @@ fn check_edit_rows_at_minimum_width() {
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 8)))
             .show(ui, |ui| {
                 let frame = inspector::Frame {
-                    params: &editor.params,
+                    params: &editor.params.store,
+                    backend: editor.params.as_ref(),
                     selected_string: &editor.state.selected_string,
                     string_counts: None,
                     host: editor.host.as_ref(),
@@ -784,10 +786,12 @@ fn panel_editor(
 ) -> PanelHarness {
     let host = Arc::new(TestHost::default());
     let state = Arc::new(EditorState::new(model));
+    let params = Arc::<SharedParams>::default();
     let mut editor =
-        PianoEditor::with_params(model, Arc::default(), state, notes, host.clone(), 0, 1);
+        PianoEditor::with_params(model, params.clone(), state, notes, host.clone(), 0, 1);
     editor.tunings = tunings::TuningsPanel::scan(None);
     PanelHarness {
+        params,
         editor,
         host,
         tab,
@@ -801,13 +805,13 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
     let mut editor = test_editor(Tab::Play);
     let ctx = egui::Context::default();
     configure(&ctx);
-    let names: Vec<&str> = play_sections(editor.params.store.cells())
-        .flat_map(|(_, controls)| controls.map(|cell| cell.desc().short))
+    let names: Vec<&str> = play_sections(editor.params.store.table())
+        .flat_map(|(_, controls)| controls.map(|(_, desc)| desc.short))
         .collect();
     // The resonance controls are on Edit, and on Play only when wide.
     let resonance_names: Vec<&str> =
-        control_sections(editor.params.store.cells(), &["Resonance & noises"])
-            .flat_map(|(_, controls)| controls.map(|cell| cell.desc().short))
+        control_sections(editor.params.store.table(), &["Resonance & noises"])
+            .flat_map(|(_, controls)| controls.map(|(_, desc)| desc.short))
             .collect();
     assert_eq!(resonance_names.len(), 6);
     for name in ["Resonance", "Release noise", "Pedal noise"] {
@@ -1902,4 +1906,157 @@ fn local_state_publishes_the_editors_own_held_keys() {
     held[39] = false;
     state.publish_local_keys(&held);
     assert!(!state.view.keys().held.contains(39));
+}
+
+#[test]
+fn phone_uses_remote_parameters_and_piano_state() {
+    struct Mirror;
+    impl instruments_gui::ParamAccess for Mirror {
+        fn table(&self) -> ParamTable {
+            crate::params::PARAMETERS
+        }
+        fn value(&self, index: usize) -> f32 {
+            self.table().entries()[index].default
+        }
+        fn set(&self, _: usize, _: f32) {
+            panic!("rendering must not send edits")
+        }
+        fn set_gesture(&self, _: usize, active: bool) -> bool {
+            assert!(!active);
+            false
+        }
+    }
+    impl PianoBackend for Mirror {
+        fn note_edits(&self) -> NoteEdits {
+            Default::default()
+        }
+        fn string_edits(&self) -> StringEdits {
+            Default::default()
+        }
+        fn set_note_edits(&self, _: &NoteEdits) {
+            unreachable!()
+        }
+        fn set_string_edits(&self, _: &StringEdits) {
+            unreachable!()
+        }
+        fn mts_status(&self) -> MtsStatus {
+            Default::default()
+        }
+        fn scala_view(&self) -> ScalaView {
+            ScalaView {
+                files: Some(TuningFiles {
+                    scl_name: "Remote.scl".into(),
+                    ..Default::default()
+                }),
+                description: "Remote scale".into(),
+                ..Default::default()
+            }
+        }
+        fn install_scala(&self, _: Option<TuningFiles>) -> Result<(), String> {
+            unreachable!()
+        }
+        fn supports_local_scala_files(&self) -> bool {
+            false
+        }
+    }
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let host = Arc::new(TestHost::default());
+    let state = Arc::new(EditorState::new_local([false; crate::model_file::KEYS]));
+    state.set_undamped([0, 2]);
+    state.publish_remote([1, 0], [4, 0], 70, true, 10);
+    let mirror = Arc::new(Mirror);
+    let mut editor = PianoEditor::with_backend(
+        mirror.clone(),
+        state,
+        Arc::default(),
+        host.clone(),
+        "Piano".into(),
+        String::new(),
+        Some([3; crate::model_file::KEYS]),
+        0,
+        1,
+    );
+    editor.update();
+    assert!(
+        editor.keys.held.contains(0)
+            && editor.keys.sounding.contains(2)
+            && editor.keys.undamped.contains(65)
+    );
+    assert_eq!(editor.keys.pedals.sustain, 70);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(360., 740.));
+    let mut meters = Default::default();
+    for (tab, scope) in [
+        (Tab::Play, inspector::Scope::Instrument),
+        (Tab::Edit, inspector::Scope::Note),
+        (Tab::Edit, inspector::Scope::String),
+        (Tab::Edit, inspector::Scope::Instrument),
+    ] {
+        editor.inspector.scope = scope;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ui| {
+                let mut dock_meters = Default::default();
+                let frame = |meters| Frame {
+                    host: host.as_ref(),
+                    params: mirror.as_ref(),
+                    class: WidthClass::of(screen.width()),
+                    palette: Palette::LIGHT,
+                    tab,
+                    meters,
+                };
+                let panel = egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 8));
+                egui::Panel::bottom("dock")
+                    .frame(panel)
+                    .min_size(editor.dock_height())
+                    .show(ui, |ui| editor.dock(ui, frame(&mut dock_meters)));
+                egui::CentralPanel::default()
+                    .frame(panel)
+                    .show(ui, |ui| match tab {
+                        Tab::Play => editor.play(ui, frame(&mut meters)),
+                        Tab::Edit => editor.edit(ui, frame(&mut meters)),
+                    });
+            },
+        );
+        output.textures_delta.clear();
+        assert!(!output.shapes.is_empty());
+        for shape in &output.shapes {
+            if let egui::Shape::Text(t) = &shape.shape
+                && !t.galley.text().is_empty()
+            {
+                let bounds = t.visual_bounding_rect();
+                assert!(
+                    bounds.left() >= -1. && bounds.right() <= screen.right() + 1.,
+                    "{} {bounds:?}",
+                    t.galley.text()
+                );
+            }
+        }
+    }
+
+    let mut output = ctx.run_ui(Default::default(), |ui| {
+        editor.tunings.show(
+            ui,
+            mirror.as_ref(),
+            mirror.as_ref(),
+            host.as_ref(),
+            Palette::LIGHT,
+        );
+    });
+    output.textures_delta.clear();
+    let labels: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text()),
+            _ => None,
+        })
+        .collect();
+    assert!(labels.contains(&"Remote.scl") && labels.contains(&"Remote scale"));
+    assert!(labels.contains(&texts::MTS_NO_MASTER.text()));
+    assert!(!labels.contains(&texts::RESCAN.short()));
+    assert!(!labels.contains(&texts::SCALA_NO_DIRECTORY.text()));
 }

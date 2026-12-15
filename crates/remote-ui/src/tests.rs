@@ -1,0 +1,210 @@
+use super::*;
+use instruments_gui::ParamAccess;
+use instruments_piano::{editor::PianoBackend, params::*};
+use instruments_remote_protocol::{ParamValue, PianoInit};
+fn app() -> RemoteApp {
+    let mut app = RemoteApp::new();
+    app.handle_server_message(S::Hello {
+        protocol_version: PROTOCOL_VERSION,
+        instrument_id: "piano".into(),
+        instrument_name: "Piano".into(),
+        title: "Piano · Test".into(),
+        attribution: "Test".into(),
+        paired: false,
+        params: vec![],
+        values: vec![ParamValue {
+            id: GAIN_ID,
+            value: -3.,
+        }],
+        transpose: 0,
+        piano: Some(PianoInit::default()),
+        cjk_font_url: Some("/font".into()),
+    });
+    app
+}
+#[test]
+fn round_trip() {
+    let mut a = app();
+    a.params.set(GAIN, 4.);
+    assert!(!a.params.set_gesture(GAIN, true));
+    assert_eq!(a.params.value(GAIN), -3.);
+    a.backend.set_note_edits(&Default::default());
+    assert!(a.take_outgoing().is_empty());
+    a.submit_pairing_code("123456");
+    assert_eq!(
+        a.take_outgoing(),
+        [C::Pair {
+            code: "123456".into()
+        }]
+    );
+    a.handle_server_message(S::Paired {
+        ok: true,
+        error: None,
+        rate_limited: false,
+    });
+    a.params.set_gesture(GAIN, true);
+    a.params.set(GAIN, 99.);
+    a.handle_server_message(S::ParamChanged {
+        id: GAIN_ID,
+        value: -1.,
+    });
+    assert_eq!(a.params.value(GAIN), GAIN_MAX_DB);
+    a.params.set_gesture(GAIN, false);
+    assert_eq!(a.params.value(GAIN), -1.);
+    assert_eq!(
+        a.take_outgoing(),
+        [
+            C::GestureBegin { id: GAIN_ID },
+            C::SetParam {
+                id: GAIN_ID,
+                value: GAIN_MAX_DB
+            },
+            C::GestureEnd { id: GAIN_ID }
+        ]
+    );
+    a.handle_server_message(S::ParamChanged {
+        id: GAIN_ID,
+        value: -2.,
+    });
+    assert_eq!(a.params.value(GAIN), -2.);
+    a.handle_server_message(S::TransposeChanged { transpose: 12 });
+    assert_eq!(a.transpose, 12);
+    a.notes.press(60, 100);
+    a.notes.release(60);
+    a.drain_notes();
+    a.release_notes();
+    assert_eq!(
+        a.take_outgoing(),
+        [
+            C::NoteOn {
+                key: 60,
+                velocity: 100
+            },
+            C::NoteOff { key: 60 },
+            C::ReleaseAllNotes
+        ]
+    );
+    a.handle_server_message(S::Telemetry {
+        held: [1, 0],
+        sounding: [1, 0],
+        sustain: 50,
+        sostenuto: false,
+        soft: 12,
+        peaks: [0.5, 0.2],
+    });
+    assert_eq!(a.latest_peaks, [0.5, 0.2]);
+    a.set_connection_status(ConnectionStatus::Disconnected { retry_in_secs: 1 });
+    assert!(!a.paired);
+}
+#[test]
+fn layouts_and_font() {
+    let mut a = app();
+    for (w, h) in [(360., 740.), (500., 600.), (720., 400.), (1100., 700.)] {
+        let ctx = egui::Context::default();
+        instruments_gui::configure(&ctx);
+        for open in [false, true] {
+            a.keys_open_on_phone = open;
+            for (tab, details) in [(Tab::Play, false), (Tab::Edit, false), (Tab::Play, true)] {
+                a.tab = tab;
+                a.details_open = details;
+                for _ in 0..2 {
+                    let mut output = ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(w, h),
+                            )),
+                            ..Default::default()
+                        },
+                        |ui| a.draw(ui),
+                    );
+                    output.textures_delta.clear();
+                    assert!(!output.shapes.is_empty());
+                }
+            }
+            a.pair(true);
+        }
+    }
+    assert!(a.take_cjk_font_request().is_none());
+    i18n::set_language(Language::SimplifiedChinese);
+    assert_eq!(a.take_cjk_font_request().as_deref(), Some("/font"));
+    assert!(a.take_cjk_font_request().is_none());
+    let ctx = egui::Context::default();
+    a.install_cjk_font_bytes(
+        &ctx,
+        Ok(include_bytes!("../../gui/assets/fonts/InstrumentsKaiSC-Subset.ttf").to_vec()),
+    );
+    assert!(i18n::has_cjk_font(&ctx));
+    i18n::set_language(Language::English);
+}
+
+#[test]
+fn header_fits_phone() {
+    let ctx = egui::Context::default();
+    instruments_gui::configure(&ctx);
+    let mut a = app();
+    for paired in [false, true] {
+        a.pair(paired);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(360., 740.),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(16, 8))
+                    .show(ui, |ui| {
+                        let width = ui.available_width();
+                        a.header(ui, Palette::LIGHT);
+                        assert!(
+                            ui.min_rect().width() <= width + 1.,
+                            "{} > {width}",
+                            ui.min_rect().width()
+                        );
+                    });
+            },
+        );
+        output.textures_delta.clear();
+    }
+}
+
+#[test]
+fn hiding_dock_on_resize_releases_keys() {
+    let mut a = app();
+    a.pair(true);
+    let ctx = egui::Context::default();
+    instruments_gui::configure(&ctx);
+    let draw = |a: &mut RemoteApp, size| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| a.draw(ui),
+        );
+        output.textures_delta.clear();
+    };
+    draw(&mut a, egui::vec2(720., 400.));
+    a.notes.press(60, 100);
+    a.drain_notes();
+    assert!(a.take_outgoing().contains(&C::NoteOn {
+        key: 60,
+        velocity: 100
+    }));
+    draw(&mut a, egui::vec2(360., 740.));
+    assert!(a.take_outgoing().contains(&C::ReleaseAllNotes));
+}
+
+#[test]
+fn local_edit_supersedes_deferred_update() {
+    let mut a = app();
+    a.pair(true);
+    a.params.set_gesture(GAIN, true);
+    a.params.apply_server_value(GAIN_ID, -2.);
+    a.params.set(GAIN, -4.);
+    a.params.set_gesture(GAIN, false);
+    assert_eq!(a.params.value(GAIN), -4.);
+}

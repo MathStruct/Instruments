@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Instruments — Piano remote</title>
+    <style>
+      /* The canvas fills the viewport; eframe sizes it (and its DPR) itself. */
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        background: #f5f5f4;
+      }
+      canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font: 14px/1.5 system-ui, sans-serif;
+        color: #44403c;
+      }
+      /* Shown by the WASM entry point when the editor fails to start. */
+      #error {
+        display: none;
+        position: fixed;
+        inset: auto 12px 12px 12px;
+        padding: 12px;
+        font: 13px/1.5 system-ui, sans-serif;
+        color: #fff;
+        background: #b91c1c;
+        border-radius: 8px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="instruments_canvas"></canvas>
+    <div id="loading">Loading the Instruments editor…</div>
+    <div id="error"></div>
+    <script type="module">
+      // wasm-bindgen's --target web output: the module's start function runs itself.
+      import init from "__JS__";
+      init({ module_or_path: "__WASM__" }).catch((error) => {
+        const errorBox = document.getElementById("error");
+        errorBox.textContent =
+          "Could not load the editor (WebAssembly): " + error;
+        errorBox.style.display = "block";
+        document.getElementById("loading").style.display = "none";
+      });
+    </script>
+  </body>
+</html>

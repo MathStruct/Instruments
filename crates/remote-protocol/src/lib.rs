@@ -1,0 +1,362 @@
+//! Versioned JSON messages shared by the standalone server and browser editor.
+#![deny(unsafe_code)]
+use instruments_params::{Class, ParamDesc, Scale};
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL_VERSION: u32 = 1;
+pub const MAX_MESSAGE_BYTES: usize = 262_144;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScaleWire {
+    Linear,
+    Integer,
+    Log,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ClassWire {
+    Smoothed,
+    AtStrike,
+    Recompute,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ParamSpec {
+    pub id: u32,
+    pub name: String,
+    pub key: String,
+    pub short: String,
+    pub description: String,
+    pub group: String,
+    pub unit: String,
+    pub labels: Vec<String>,
+    pub min: f32,
+    pub max: f32,
+    pub default: f32,
+    pub scale: ScaleWire,
+    pub class: ClassWire,
+    pub decimals: usize,
+    pub automatable: bool,
+}
+
+impl ParamSpec {
+    pub fn from_desc(desc: &ParamDesc) -> Self {
+        Self {
+            id: desc.id,
+            name: desc.name.into(),
+            key: desc.key.into(),
+            short: desc.short.into(),
+            description: desc.description.into(),
+            group: desc.group.into(),
+            unit: desc.unit.into(),
+            labels: desc.labels.iter().copied().map(String::from).collect(),
+            min: desc.min,
+            max: desc.max,
+            default: desc.default,
+            scale: match desc.scale {
+                Scale::Linear => ScaleWire::Linear,
+                Scale::Integer => ScaleWire::Integer,
+                Scale::Log => ScaleWire::Log,
+            },
+            class: match desc.class {
+                Class::Smoothed => ClassWire::Smoothed,
+                Class::AtStrike => ClassWire::AtStrike,
+                Class::Recompute => ClassWire::Recompute,
+            },
+            decimals: desc.decimals,
+            automatable: desc.automatable,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ParamValue {
+    pub id: u32,
+    pub value: f32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct NoteEditWire {
+    pub note: u8,
+    pub field: u32,
+    pub value: f32,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct StringEditWire {
+    pub note: u8,
+    pub string: u8,
+    pub field: u32,
+    pub value: f32,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct PianoInit {
+    pub undamped: [u64; 2],
+    pub string_counts: Option<Vec<u8>>,
+    pub note_edits: Vec<NoteEditWire>,
+    pub string_edits: Vec<StringEditWire>,
+    pub mts_has_master: bool,
+    pub mts_scale_name: Option<String>,
+    pub scala_name: Option<String>,
+    pub scala_description: String,
+    pub scala_has_mapping: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ClientMessage {
+    Pair { code: String },
+    SetParam { id: u32, value: f32 },
+    GestureBegin { id: u32 },
+    GestureEnd { id: u32 },
+    SetTranspose { transpose: i8 },
+    SetNoteEdits { edits: Vec<NoteEditWire> },
+    SetStringEdits { edits: Vec<StringEditWire> },
+    NoteOn { key: u8, velocity: u8 },
+    NoteOff { key: u8 },
+    ReleaseAllNotes,
+}
+
+// Missing means unchanged. An explicit JSON null clears a previously selected scale.
+fn present_name<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "Keep the one-time Hello payload directly constructible by both peers"
+)]
+pub enum ServerMessage {
+    Hello {
+        protocol_version: u32,
+        instrument_id: String,
+        instrument_name: String,
+        title: String,
+        attribution: String,
+        paired: bool,
+        params: Vec<ParamSpec>,
+        values: Vec<ParamValue>,
+        transpose: i8,
+        piano: Option<PianoInit>,
+        cjk_font_url: Option<String>,
+    },
+    Paired {
+        ok: bool,
+        error: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        rate_limited: bool,
+    },
+    ParamChanged {
+        id: u32,
+        value: f32,
+    },
+    ParamsChanged {
+        values: Vec<ParamValue>,
+    },
+    TransposeChanged {
+        transpose: i8,
+    },
+    PianoEditsChanged {
+        note_edits: Option<Vec<NoteEditWire>>,
+        string_edits: Option<Vec<StringEditWire>>,
+        mts_has_master: Option<bool>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_name"
+        )]
+        mts_scale_name: Option<Option<String>>,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_name"
+        )]
+        scala_name: Option<Option<String>>,
+        scala_description: Option<String>,
+        scala_has_mapping: Option<bool>,
+    },
+    Telemetry {
+        held: [u64; 2],
+        sounding: [u64; 2],
+        sustain: u8,
+        sostenuto: bool,
+        soft: u8,
+        peaks: [f32; 2],
+    },
+    Error {
+        code: String,
+        message: String,
+    },
+}
+
+pub fn normalize_pairing_code(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != '-')
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn round_trip<T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(
+        message: T,
+    ) {
+        let json = serde_json::to_string(&message).unwrap();
+        assert_eq!(serde_json::from_str::<T>(&json).unwrap(), message);
+    }
+    const NOTE: NoteEditWire = NoteEditWire {
+        note: 60,
+        field: 4,
+        value: 0.25,
+    };
+    const STRING: StringEditWire = StringEditWire {
+        note: 60,
+        string: 1,
+        field: 3,
+        value: 1.5,
+    };
+    #[test]
+    fn full_string_edit_message_fits() {
+        let msg = ClientMessage::SetStringEdits {
+            edits: vec![
+                StringEditWire {
+                    value: f32::MIN,
+                    ..STRING
+                };
+                88 * 3 * 6
+            ],
+        };
+        assert!(serde_json::to_vec(&msg).unwrap().len() < MAX_MESSAGE_BYTES);
+    }
+    #[test]
+    fn client_messages() {
+        use ClientMessage::*;
+        for msg in [
+            Pair {
+                code: "1234".into(),
+            },
+            SetParam { id: 42, value: 0.5 },
+            GestureBegin { id: 42 },
+            GestureEnd { id: 42 },
+            SetTranspose { transpose: -3 },
+            SetNoteEdits { edits: vec![NOTE] },
+            SetStringEdits {
+                edits: vec![STRING],
+            },
+            NoteOn {
+                key: 60,
+                velocity: 127,
+            },
+            NoteOff { key: 60 },
+            ReleaseAllNotes,
+        ] {
+            round_trip(msg);
+        }
+    }
+    #[test]
+    fn server_messages_and_descriptor() {
+        use ServerMessage::*;
+        let desc = ParamDesc {
+            id: 1,
+            name: "Mode",
+            key: "mode",
+            short: "M",
+            description: "Choose mode",
+            group: "Group",
+            unit: "",
+            labels: &["Off", "On"],
+            min: 0.,
+            max: 1.,
+            default: 1.,
+            scale: Scale::Integer,
+            class: Class::AtStrike,
+            decimals: 0,
+            automatable: true,
+        };
+        let spec = ParamSpec::from_desc(&desc);
+        assert_eq!(spec.labels, desc.labels);
+        assert_eq!(spec.class, ClassWire::AtStrike);
+        assert_eq!(spec.scale, ScaleWire::Integer);
+        assert_eq!(spec.key, desc.key);
+        let value = ParamValue { id: 1, value: 1. };
+        for msg in [
+            Hello {
+                protocol_version: PROTOCOL_VERSION,
+                instrument_id: "piano".into(),
+                instrument_name: "Piano".into(),
+                title: "Title".into(),
+                attribution: String::new(),
+                paired: false,
+                params: vec![spec],
+                values: vec![value],
+                transpose: 0,
+                piano: Some(PianoInit {
+                    undamped: [u64::MAX, 0],
+                    ..Default::default()
+                }),
+                cjk_font_url: Some("/font.ttf".into()),
+            },
+            Paired {
+                ok: true,
+                error: None,
+                rate_limited: false,
+            },
+            Paired {
+                ok: false,
+                error: Some("Wait".into()),
+                rate_limited: true,
+            },
+            ParamChanged { id: 1, value: 0. },
+            ParamsChanged {
+                values: vec![value],
+            },
+            TransposeChanged { transpose: -12 },
+            PianoEditsChanged {
+                note_edits: Some(vec![NOTE]),
+                string_edits: Some(vec![STRING]),
+                mts_has_master: Some(false),
+                mts_scale_name: Some(None),
+                scala_name: None,
+                scala_description: None,
+                scala_has_mapping: None,
+            },
+            Telemetry {
+                held: [u64::MAX, 1],
+                sounding: [0, 1],
+                sustain: 50,
+                sostenuto: true,
+                soft: 10,
+                peaks: [0.1, 0.2],
+            },
+            Error {
+                code: "bad_code".into(),
+                message: "Invalid code".into(),
+            },
+        ] {
+            round_trip(msg);
+        }
+    }
+    #[test]
+    fn pairing_code() {
+        assert_eq!(normalize_pairing_code(" 0A-\t3\r\n4 "), "0A34 ");
+    }
+    #[test]
+    fn invalid_json() {
+        for json in [
+            "{",
+            r#"{"type":"unknown"}"#,
+            r#"{"type":"note_on","key":256,"velocity":1}"#,
+            r#"{"type":"set_param","id":2}"#,
+        ] {
+            assert!(serde_json::from_str::<ClientMessage>(json).is_err());
+            assert!(serde_json::from_str::<ServerMessage>(json).is_err());
+        }
+    }
+}

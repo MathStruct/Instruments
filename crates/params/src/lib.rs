@@ -184,6 +184,9 @@ pub struct ParamStore {
 }
 
 impl ParamStore {
+    pub fn table(&self) -> ParamTable {
+        self.table
+    }
     pub fn new(table: ParamTable) -> Self {
         Self {
             table,

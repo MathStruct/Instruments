@@ -24,6 +24,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str =
     "Usage: instruments-standalone [--instrument piano] [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
+       [--web on|off] [--web-bind ADDR] [--web-dir DIR] [--pairing-code CODE]
        [--preset KEY|FILE] [--model DIR]
        [--quality ultra|high|medium|low] [--room off|on|full|60db|40db] [--stats SECONDS]
        [--list] [--help] [--version]";
@@ -62,7 +63,10 @@ fn run(cli: &Cli) -> Result<()> {
     }
 }
 
-fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) -> Result<()> {
+fn play<I: instruments_standalone::RemoteInstrument>(
+    settings: &Settings,
+    stats_interval: Option<Duration>,
+) -> Result<()> {
     priority::install_signals()?;
     let instrument = match &settings.model {
         Some(path) => I::with_model_directory(path)?,
@@ -90,6 +94,15 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
     // The audio thread never touches the mutex.
     let ports = Arc::new(Mutex::new(ports));
     player.set_transpose(settings.midi.transpose);
+    let web_server = settings
+        .web
+        .enabled
+        .then(|| {
+            instruments_standalone::web::start(&settings.web, &player, ports.clone())
+                .map_err(|e| eprintln!("Web remote unavailable: {e}"))
+                .ok()
+        })
+        .flatten();
     if cfg!(target_os = "linux") && player.rt_priority != rt_priority {
         eprintln!("SCHED_FIFO refused; using normal scheduling");
     }
@@ -152,6 +165,7 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
                 .clamp(Duration::from_millis(1), Duration::from_millis(50)),
         );
     };
+    drop(web_server);
     drop(running);
     if stats_interval.is_some() {
         eprintln!("{stats}");

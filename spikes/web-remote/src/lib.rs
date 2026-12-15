@@ -220,7 +220,7 @@ impl WebSpikeApp {
             class: WidthClass::of(ui.ctx().content_rect().width()),
             tab,
             meters: &mut self.meters,
-            cells: self.params.store.cells(),
+            params: &self.params.store,
         };
         self.editor.dock(ui, frame);
     }
@@ -233,7 +233,7 @@ impl WebSpikeApp {
             class: WidthClass::of(ui.ctx().content_rect().width()),
             tab,
             meters: &mut self.meters,
-            cells: self.params.store.cells(),
+            params: &self.params.store,
         };
         match tab {
             Tab::Play => self.editor.play(ui, frame),
@@ -453,7 +453,7 @@ impl WebSpikeApp {
     /// A view change lets go of the editor's notes and closes its popups.
     fn finish_view_change(&mut self, previous: (Tab, bool)) {
         if previous != self.view() {
-            finish_gestures(self.params.store.cells(), self.host.as_ref());
+            finish_gestures(&self.params.store, self.host.as_ref());
             self.editor.release_notes();
             self.editor.view_changed();
         }

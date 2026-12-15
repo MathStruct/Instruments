@@ -14,6 +14,7 @@ use std::{
 pub struct Settings {
     pub instrument: String,
     pub preset: Option<String>,
+    pub web: Web,
     pub model: Option<PathBuf>,
     pub quality: Option<Quality>,
     pub room: Room,
@@ -25,6 +26,7 @@ impl Default for Settings {
         Self {
             instrument: InstrumentChoice::DEFAULT.info().id.into(),
             preset: None,
+            web: Web::default(),
             model: None,
             quality: None,
             room: Room::default(),
@@ -34,6 +36,30 @@ impl Default for Settings {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Web {
+    pub enabled: bool,
+    pub bind: String,
+    pub dir: Option<PathBuf>,
+    pub pairing_code: Option<String>,
+}
+impl Default for Web {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            bind: "0.0.0.0:8080".into(),
+            dir: None,
+            pairing_code: None,
+        }
+    }
+}
+pub(crate) fn valid_code(raw: &str) -> bool {
+    let code = instruments_remote_protocol::normalize_pairing_code(raw);
+    !raw.chars().any(char::is_control)
+        && (4..=32).contains(&code.len())
+        && code.bytes().all(|b| b.is_ascii_graphic())
+}
 pub fn default_quality() -> Option<Quality> {
     // Pi 3 fits Low at 3 threads / 192 frames with zero xruns (T-055 part B, T-028 step 4).
     cfg!(target_arch = "aarch64").then_some(Quality::Low)
@@ -138,6 +164,18 @@ impl Midi {
 
 impl Settings {
     fn validate(&self) -> Result<(), String> {
+        self.web
+            .bind
+            .parse::<std::net::SocketAddr>()
+            .map_err(|_| format!("invalid web bind: {}", self.web.bind))?;
+        if self
+            .web
+            .pairing_code
+            .as_deref()
+            .is_some_and(|s| !valid_code(s))
+        {
+            return Err("invalid pairing code (expected 4–32 printable ASCII characters)".into());
+        }
         use instruments_params::MAX_TRANSPOSE;
         let a = &self.audio;
         for (ok, key, range) in [
@@ -236,8 +274,9 @@ impl Cli {
                     };
                 }
                 "--instrument" | "--config" | "--stats" | "--device" | "--rate" | "--buffer"
-                | "--threads" | "--rt-priority" | "--model" | "--preset" | "--quality"
-                | "--midi" | "--room" | "--ble-midi" | "--ble-name" => {
+                | "--threads" | "--rt-priority" | "--web" | "--web-dir" | "--web-bind"
+                | "--pairing-code" | "--model" | "--preset" | "--quality" | "--midi" | "--room"
+                | "--ble-midi" | "--ble-name" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -295,6 +334,16 @@ impl Cli {
                 "--ble-name" => s.midi.ble_name = Some(v.clone()),
                 "--instrument" => {}
                 "--preset" => s.preset = Some(preset(&info, cwd, v.clone())?),
+                "--web" => {
+                    s.web.enabled = match v.as_str() {
+                        "true" | "on" => true,
+                        "false" | "off" => false,
+                        _ => return Err(number()),
+                    }
+                }
+                "--web-bind" => s.web.bind = v.clone(),
+                "--web-dir" => s.web.dir = Some(resolve(cwd, v.as_ref())?),
+                "--pairing-code" => s.web.pairing_code = Some(v.clone()),
                 "--model" => s.model = Some(resolve(cwd, v.as_ref())?),
                 "--quality" => {
                     s.quality = Some(match v.as_str() {
@@ -338,6 +387,7 @@ impl Cli {
                         .take()
                         .map(|p| preset(&info, base, p))
                         .transpose()?;
+                    s.web.dir = s.web.dir.take().map(|p| resolve(base, &p)).transpose()?;
                     s.model = s.model.take().map(|p| resolve(base, &p)).transpose()?;
                 }
                 Err(e) if self.config.is_none() && e.kind() == std::io::ErrorKind::NotFound => {}

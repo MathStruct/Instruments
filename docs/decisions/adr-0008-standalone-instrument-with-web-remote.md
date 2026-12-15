@@ -3,11 +3,11 @@ title: "ADR-0008 — A standalone instrument for PC and Raspberry Pi, controlled
 ---
 # ADR-0008 — A standalone instrument for PC and Raspberry Pi, controlled from a phone through a web UI; no mobile app
 
-**Status:** proposed (the "no mobile app" part is the maintainer's decision, Nov 2026)
+**Status:** accepted (2026-12-15; "no mobile app" Nov 2026, egui web remote spike GO 2026-12-15)
 
 **Context:** Besides running as a plugin in a DAW, the instruments should run on their own on a PC or a Raspberry Pi, played from a MIDI keyboard and adjusted from a phone. An Android (or iOS) app was considered and dropped: USB MIDI and low-latency audio exist on Android (android.media.midi, AAudio), but latency varies widely across devices and cannot be guaranteed, and a separate mobile app would be a second product to maintain. The DSP core itself would build for Android without trouble (pure Rust), so this is a choice about the product, not a technical limit. For the UI, Dioxus was weighed against egui ([[adr-0006-gui-with-egui|ADR-0006]]): Dioxus desktop renders in a system web view and owns its event loop, which makes embedding it in a host's plugin window fragile (especially on Linux, the maintainer's platform); its native renderer is not mature. Dioxus's **web** target runs in any browser, but it would be a second UI beside the egui editor. egui also builds for WebAssembly (eframe's web target), so the same editor can run in a phone's browser; its weak points there are touch, the on-screen keyboard for text fields, and accessibility, because egui draws everything onto one canvas.
 
-**Decision (proposed):**
+**Decision:**
 
 1. **No Android or iOS app.** A phone is a remote control, never the sound engine.
 2. A **standalone instrument** (`crates/standalone`): the same DSP core as the plugin, with audio out through `cpal` (ALSA/PipeWire/JACK, CoreAudio, WASAPI) and MIDI in through `midir`, running headless on a PC or a Raspberry Pi.

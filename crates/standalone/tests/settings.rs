@@ -366,3 +366,45 @@ fn ble_name_validation_and_invalid_flags() {
         assert!(error.contains("ble"));
     }
 }
+
+#[test]
+fn web_configuration() {
+    let c = Config::new("web");
+    let defaults = c.load(&cli(&[])).unwrap().web;
+    assert!(defaults.enabled);
+    assert_eq!(defaults.bind, "0.0.0.0:8080");
+    c.write("[web]\nenabled=false\nbind='[::1]:9090'\ndir='.'\npairing_code='123-456'");
+    let web = c.load(&cli(&[])).unwrap().web;
+    assert!(!web.enabled);
+    assert_eq!(web.dir.unwrap(), c.0.join("config"));
+    let web = c
+        .load(&cli(&[
+            "--web",
+            "true",
+            "--web-dir",
+            "assets",
+            "--web-bind",
+            "127.0.0.1:0",
+            "--pairing-code",
+            "abcd",
+        ]))
+        .unwrap()
+        .web;
+    assert!(web.enabled);
+    assert_eq!(web.dir.unwrap(), c.0.join("assets"));
+    assert_eq!(web.bind, "127.0.0.1:0");
+    assert_eq!(web.pairing_code.as_deref(), Some("abcd"));
+    for args in [
+        ["--web", "yes"],
+        ["--web-bind", "localhost"],
+        ["--pairing-code", "12-3"],
+        ["--pairing-code", "ab\ncd"],
+        ["--pairing-code", "abcdé"],
+    ] {
+        assert!(
+            Cli::parse(args.map(String::from))
+                .and_then(|cli| c.load(&cli))
+                .is_err()
+        )
+    }
+}

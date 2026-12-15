@@ -7,7 +7,7 @@ use egui::{RichText, Ui};
 use instruments_params::TuningFiles;
 
 use super::texts;
-use crate::params::{SharedParams, TUNING};
+use crate::params::{MTS, TUNING};
 use crate::tuning::{self, ReadError, ScalaView};
 use instruments_gui::palette::Palette;
 use instruments_gui::texts::show_combo;
@@ -59,12 +59,27 @@ impl TuningsPanel {
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
-        params: &SharedParams,
+        backend: &dyn super::PianoBackend,
+        params: &dyn instruments_gui::ParamAccess,
         host: &dyn EditorHost,
         palette: Palette,
     ) {
-        let view = params.scala.view();
+        let view = backend.scala_view();
+        let note = |text: String| RichText::new(text).size(12.).color(palette.secondary);
         let scl_name = view.files.as_ref().map(|f| f.scl_name.as_str());
+        if !backend.supports_local_scala_files() {
+            if let Some(name) = scl_name {
+                ui.label(name);
+            }
+            ui.label(note(mts_status(
+                backend.mts_status(),
+                params.value(MTS) >= 0.5,
+            )));
+            if !view.description.is_empty() {
+                ui.label(note(view.description));
+            }
+            return;
+        }
         let kbm_name = view
             .files
             .as_ref()
@@ -156,12 +171,12 @@ impl TuningsPanel {
         };
         if let Some(files) = files {
             let loading = files.is_some();
-            match params.scala.install(&params.recompute, files) {
+            match backend.install_scala(files) {
                 Ok(()) => {
                     self.error = None;
                     if loading {
                         // Choosing a scale plays it.
-                        params.store.cells()[TUNING].set_from_gui(Settings::TUNING_SCALA as f32);
+                        params.set(TUNING, Settings::TUNING_SCALA as f32);
                         host.request_flush();
                     }
                     host.mark_dirty();
@@ -170,8 +185,10 @@ impl TuningsPanel {
             }
         }
 
-        let note = |text: String| RichText::new(text).size(12.0).color(palette.secondary);
-        ui.label(note(mts_status(params)));
+        ui.label(note(mts_status(
+            backend.mts_status(),
+            params.value(MTS) >= 0.5,
+        )));
         if let Some(error) = &self.error {
             ui.label(RichText::new(error.text()).size(12.0).color(palette.ink));
         } else if !view.description.is_empty() {
@@ -226,12 +243,11 @@ fn row(ui: &mut Ui, text: &UiText, add: impl FnOnce(&mut Ui)) {
 }
 
 /// "MTS-ESP: …" for the editor (T-049 D4).
-pub(super) fn mts_status(params: &SharedParams) -> String {
-    let Some(source) = params.recompute.external().filter(|s| s.has_master()) else {
+fn mts_status(status: super::MtsStatus, followed: bool) -> String {
+    if !status.has_master {
         return texts::MTS_NO_MASTER.text().into();
-    };
-    let name = source.scale_name().filter(|name| !name.is_empty());
-    let followed = params.recompute.settings().mts;
+    }
+    let name = status.scale_name.filter(|name| !name.is_empty());
     match (followed, name) {
         (true, Some(name)) => texts::MTS_NAMED.fill(&[("name", &name)]),
         (true, None) => texts::MTS_FOLLOWING.text().into(),

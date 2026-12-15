@@ -8,6 +8,10 @@ mod view;
 
 use std::sync::{Arc, atomic::AtomicU8};
 
+use crate::{
+    dsp::{NoteEdits, StringEdits},
+    tuning::ScalaView,
+};
 use egui::{RichText, Ui};
 use instruments_gui::texts::describe_scrollbars;
 use instruments_gui::{
@@ -17,12 +21,12 @@ use instruments_gui::{
     size::WidthClass,
 };
 use instruments_instrument::editor_notes::EditorNotes;
-use instruments_params::ParamCell;
+use instruments_params::{ParamDesc, ParamTable, TuningFiles};
 
 use crate::{
     Piano, PianoEngine,
     model_file::PianoModelV8,
-    params::{MTS, SharedParams, is_inactive},
+    params::{MTS, SharedParams, is_inactive_with},
 };
 use view::{EngineView, KeySnapshot};
 
@@ -73,9 +77,14 @@ fn group_heading(group: &str) -> &str {
 
 /// The Play tab's controls: [`GROUPS`] without the ones on the Edit tab.
 fn play_sections(
-    cells: &[ParamCell],
-) -> impl Iterator<Item = (&'static str, impl Iterator<Item = &ParamCell>)> {
-    control_sections(cells, &GROUPS).filter(|(group, _)| !EDIT_GROUPS.contains(group))
+    table: ParamTable,
+) -> impl Iterator<
+    Item = (
+        &'static str,
+        impl Iterator<Item = (usize, &'static ParamDesc)>,
+    ),
+> {
+    control_sections(table, &GROUPS).filter(|(group, _)| !EDIT_GROUPS.contains(group))
 }
 
 /// Piano telemetry and selections kept for the life of a plugin instance.
@@ -86,6 +95,21 @@ pub struct EditorState {
 }
 
 impl EditorState {
+    pub fn set_undamped(&self, undamped: [u64; 2]) {
+        self.view.set_undamped(undamped);
+    }
+    pub fn publish_remote(
+        &self,
+        held: [u64; 2],
+        sounding: [u64; 2],
+        sustain: u8,
+        sostenuto: bool,
+        soft: u8,
+    ) {
+        self.view
+            .publish_remote(held, sounding, sustain, sostenuto, soft);
+    }
+
     pub fn new(model: &PianoModelV8) -> Self {
         Self {
             view: EngineView::new(model),
@@ -117,8 +141,67 @@ impl EditorState {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MtsStatus {
+    pub has_master: bool,
+    pub scale_name: Option<String>,
+}
+
+/// Piano-specific state supplied by the local engine or a remote mirror.
+pub trait PianoBackend: Send + Sync {
+    fn note_edits(&self) -> NoteEdits;
+    fn set_note_edits(&self, edits: &NoteEdits);
+    fn string_edits(&self) -> StringEdits;
+    fn set_string_edits(&self, edits: &StringEdits);
+    fn mts_status(&self) -> MtsStatus;
+    fn scala_view(&self) -> ScalaView;
+    fn has_scala_mapping(&self) -> bool {
+        self.scala_view()
+            .files
+            .as_ref()
+            .is_some_and(|f| !f.kbm.is_empty())
+    }
+    fn install_scala(&self, files: Option<TuningFiles>) -> Result<(), String>;
+    fn supports_local_scala_files(&self) -> bool {
+        true
+    }
+}
+
+impl PianoBackend for SharedParams {
+    fn note_edits(&self) -> NoteEdits {
+        self.recompute.note_edits()
+    }
+    fn set_note_edits(&self, edits: &NoteEdits) {
+        self.recompute.set_note_edits(edits);
+    }
+    fn string_edits(&self) -> StringEdits {
+        self.recompute.string_edits()
+    }
+    fn set_string_edits(&self, edits: &StringEdits) {
+        self.recompute.set_string_edits(edits);
+    }
+    fn mts_status(&self) -> MtsStatus {
+        self.recompute
+            .external()
+            .filter(|s| s.has_master())
+            .map_or_else(MtsStatus::default, |s| MtsStatus {
+                has_master: true,
+                scale_name: s.scale_name(),
+            })
+    }
+    fn scala_view(&self) -> ScalaView {
+        self.scala.view()
+    }
+    fn has_scala_mapping(&self) -> bool {
+        self.scala.has_mapping()
+    }
+    fn install_scala(&self, files: Option<TuningFiles>) -> Result<(), String> {
+        self.scala.install(&self.recompute, files)
+    }
+}
+
 pub struct PianoEditor {
-    params: Arc<SharedParams>,
+    backend: Arc<dyn PianoBackend>,
     state: Arc<EditorState>,
     keys: KeySnapshot,
     title: String,
@@ -192,8 +275,32 @@ impl PianoEditor {
         zoom: u8,
         scope: u8,
     ) -> Self {
-        Self::built(
+        Self::with_backend(
             params,
+            state,
+            notes,
+            host,
+            title,
+            attribution,
+            string_counts,
+            zoom,
+            scope,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_backend(
+        backend: Arc<dyn PianoBackend>,
+        state: Arc<EditorState>,
+        notes: Arc<EditorNotes>,
+        host: Arc<dyn EditorHost>,
+        title: String,
+        attribution: String,
+        string_counts: Option<[u8; crate::model_file::KEYS]>,
+        zoom: u8,
+        scope: u8,
+    ) -> Self {
+        Self::built(
+            backend,
             state,
             notes,
             host,
@@ -208,7 +315,7 @@ impl PianoEditor {
 
     #[allow(clippy::too_many_arguments)]
     fn built(
-        params: Arc<SharedParams>,
+        backend: Arc<dyn PianoBackend>,
         state: Arc<EditorState>,
         notes: Arc<EditorNotes>,
         host: Arc<dyn EditorHost>,
@@ -225,7 +332,7 @@ impl PianoEditor {
         );
         dock.set_zoom(keyboard::Zoom::ALL[usize::from(zoom).min(2)]);
         Self {
-            params,
+            backend,
             keys: state.view.keys(),
             state,
             title,
@@ -263,13 +370,14 @@ impl InstrumentEditor for PianoEditor {
             &self.keys,
             frame.palette,
             frame.tab,
-            frame.class == WidthClass::Narrow,
+            frame.class.is_narrow(),
         );
         if let Some((note, key)) = self.dock.popup {
             let frame = inspector::Frame {
                 string_counts: self.string_counts.as_ref(),
                 selected_string: &self.state.selected_string,
-                params: &self.params,
+                params: frame.params,
+                backend: self.backend.as_ref(),
                 host: frame.host,
                 palette: frame.palette,
                 class: frame.class,
@@ -306,7 +414,7 @@ impl InstrumentEditor for PianoEditor {
             class,
             palette,
             host,
-            cells,
+            params,
             meters,
             ..
         } = frame;
@@ -315,18 +423,12 @@ impl InstrumentEditor for PianoEditor {
             if standard {
                 ui.spacing_mut().item_spacing.y = 1.0;
             }
-            let params = &self.params;
+            let backend = self.backend.as_ref();
             let tunings = &mut self.tunings;
-            let mts_following = cells[MTS].value() >= 0.5
-                && params.recompute.external().is_some_and(|s| s.has_master());
-            let has_mapping = params.scala.has_mapping();
-            let enabled = |param: &ParamCell| {
-                let index = cells
-                    .iter()
-                    .position(|cell| std::ptr::eq(cell, param))
-                    .expect("a cell of this store");
-                !is_inactive(index, cells, mts_following, has_mapping)
-            };
+            let mts_following = params.value(MTS) >= 0.5 && backend.mts_status().has_master;
+            let has_mapping = backend.has_scala_mapping();
+            let enabled =
+                |index| !is_inactive_with(index, |i| params.value(i), mts_following, has_mapping);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 let meters_beside = class == WidthClass::Wide;
@@ -336,12 +438,13 @@ impl InstrumentEditor for PianoEditor {
                     } else {
                         0.0
                     };
-                if class == WidthClass::Narrow {
+                if class.is_narrow() {
                     ui.vertical(|ui| {
                         ui.set_width(controls_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        for (group, controls) in play_sections(cells) {
+                        for (group, controls) in play_sections(params.table()) {
                             control_section(
+                                params,
                                 ui,
                                 group,
                                 group_heading(group),
@@ -360,9 +463,10 @@ impl InstrumentEditor for PianoEditor {
                         ui.set_width(column_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
                         for (group, controls) in
-                            play_sections(cells).filter(|(group, _)| on_left(*group))
+                            play_sections(params.table()).filter(|(group, _)| on_left(*group))
                         {
                             control_section(
+                                params,
                                 ui,
                                 group,
                                 group_heading(group),
@@ -373,8 +477,10 @@ impl InstrumentEditor for PianoEditor {
                             );
                         }
                         if class == WidthClass::Wide {
-                            for (group, controls) in control_sections(cells, &EDIT_GROUPS) {
+                            for (group, controls) in control_sections(params.table(), &EDIT_GROUPS)
+                            {
                                 control_section(
+                                    params,
                                     ui,
                                     group,
                                     group_heading(group),
@@ -385,7 +491,7 @@ impl InstrumentEditor for PianoEditor {
                                 );
                                 // the Scala choosers belong to Microtuning
                                 if group == EDIT_GROUPS[0] {
-                                    tunings.show(ui, params, host, palette);
+                                    tunings.show(ui, backend, params, host, palette);
                                 }
                             }
                         }
@@ -394,9 +500,10 @@ impl InstrumentEditor for PianoEditor {
                         ui.set_width(column_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
                         for (group, controls) in
-                            play_sections(cells).filter(|(group, _)| !on_left(*group))
+                            play_sections(params.table()).filter(|(group, _)| !on_left(*group))
                         {
                             control_section(
+                                params,
                                 ui,
                                 group,
                                 group_heading(group),
@@ -434,7 +541,7 @@ impl InstrumentEditor for PianoEditor {
                         show_meter_pair(ui, meters, palette);
                     }
                 });
-                if class == WidthClass::Narrow {
+                if class.is_narrow() {
                     ui.horizontal(|ui| show_meter_pair(ui, meters, palette));
                 }
             }
@@ -449,7 +556,7 @@ impl InstrumentEditor for PianoEditor {
             class,
             palette,
             host,
-            cells,
+            params,
             ..
         } = frame;
         // The note list scrolls on its own: about as tall as the rows beside it, less in a low
@@ -459,7 +566,8 @@ impl InstrumentEditor for PianoEditor {
             let frame = inspector::Frame {
                 string_counts: self.string_counts.as_ref(),
                 selected_string: &self.state.selected_string,
-                params: &self.params,
+                params,
+                backend: self.backend.as_ref(),
                 host,
                 palette,
                 class,
@@ -469,8 +577,9 @@ impl InstrumentEditor for PianoEditor {
                 self.dock.choose(note);
             }
             ui.separator();
-            for (group, controls) in control_sections(cells, &EDIT_GROUPS) {
+            for (group, controls) in control_sections(params.table(), &EDIT_GROUPS) {
                 control_section(
+                    params,
                     ui,
                     group,
                     group_heading(group),
@@ -481,7 +590,8 @@ impl InstrumentEditor for PianoEditor {
                 );
                 // the Scala choosers belong to Microtuning
                 if group == EDIT_GROUPS[0] {
-                    self.tunings.show(ui, &self.params, host, palette);
+                    self.tunings
+                        .show(ui, self.backend.as_ref(), params, host, palette);
                 }
             }
         });

@@ -13,7 +13,8 @@ pub const MAX: [u32; 2] = [2560, 1600];
 /// How the Play view arranges its controls, by the window's logical width (T-045 D4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WidthClass {
-    /// Below 700 points: one column of controls, meters below.
+    Phone,
+    /// 480 to 699 points: one column of controls, meters below.
     Narrow,
     /// 700 to 999 points: two columns of controls, meters below (the 720 × 400 layout).
     Standard,
@@ -22,8 +23,16 @@ pub enum WidthClass {
 }
 
 impl WidthClass {
+    pub const fn is_narrow(self) -> bool {
+        matches!(self, Self::Phone | Self::Narrow)
+    }
+    pub const fn is_phone(self) -> bool {
+        matches!(self, Self::Phone)
+    }
     pub fn of(width: f32) -> Self {
-        if width < 700.0 {
+        if width < 480.0 {
+            Self::Phone
+        } else if width < 700.0 {
             Self::Narrow
         } else if width < 1000.0 {
             Self::Standard
@@ -124,7 +133,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn width_classes_switch_at_700_and_1000_points() {
+    fn width_classes_switch_at_480_700_and_1000_points() {
+        for width in [320., 360., 479.99] {
+            let c = WidthClass::of(width);
+            assert_eq!(c, WidthClass::Phone);
+            assert!(c.is_phone() && c.is_narrow());
+        }
         assert_eq!(WidthClass::of(480.0), WidthClass::Narrow);
         assert_eq!(WidthClass::of(699.9), WidthClass::Narrow);
         assert_eq!(WidthClass::of(700.0), WidthClass::Standard);

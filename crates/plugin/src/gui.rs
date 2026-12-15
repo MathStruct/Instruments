@@ -154,10 +154,7 @@ impl<I: Instrument> PluginWindow<'_, I> {
 impl<I: Instrument> Drop for PluginWindow<'_, I> {
     fn drop(&mut self) {
         self.host.callbacks.midi.close_menu();
-        finish_gestures(
-            self.instrument.store().cells(),
-            self.host.callbacks.as_ref(),
-        );
+        finish_gestures(self.instrument.store(), self.host.callbacks.as_ref());
         // Closing the editor lets go of its notes (T-046 D3).
         if self.editor_notes.release_all() {
             self.host.callbacks.request_process();
@@ -533,7 +530,7 @@ impl<I: Editor> EditorApp<I> {
             class: WidthClass::of(ui.ctx().content_rect().width()),
             tab,
             meters,
-            cells: instrument.store().cells(),
+            params: instrument.store(),
         }
     }
 
@@ -612,7 +609,7 @@ impl<I: Editor> EditorApp<I> {
             self.presets_panel.close();
         }
         if previous != self.view() {
-            finish_gestures(self.instrument.store().cells(), self.host.as_ref());
+            finish_gestures(self.instrument.store(), self.host.as_ref());
             self.editor.release_notes();
             self.editor.view_changed();
         }

@@ -7,7 +7,6 @@ use std::ops::RangeInclusive;
 
 use egui::{Key, Rect, Response, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use super::controls::SLIDER_WIDTH;
 use super::palette::Palette;
 
 const HEIGHT: f32 = 20.0;
@@ -44,8 +43,13 @@ pub fn show(
     log: bool,
     palette: Palette,
 ) -> Response {
-    let (rect, mut response) =
-        ui.allocate_exact_size(vec2(SLIDER_WIDTH, HEIGHT), Sense::click_and_drag());
+    let (rect, mut response) = ui.allocate_exact_size(
+        vec2(
+            ui.spacing().slider_width,
+            HEIGHT.max(ui.spacing().interact_size.y),
+        ),
+        Sense::click_and_drag(),
+    );
     let travel = rect.shrink2(vec2(KNOB, 0.0)).x_range();
     if let Some(pointer) = response.interact_pointer_pos()
         && (response.dragged() || response.clicked() || response.is_pointer_button_down_on())

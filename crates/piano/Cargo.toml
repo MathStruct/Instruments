@@ -12,7 +12,7 @@ editor = ["dep:egui", "dep:instruments-gui", "dep:web-time"]
 
 [dependencies]
 egui = { workspace = true, optional = true }
-instruments-gui = { workspace = true, optional = true }
+instruments-gui = { workspace = true, optional = true, default-features = false }
 # std's Instant panics on wasm32 (T-027); web-time is std's Instant on native.
 web-time = { workspace = true, optional = true }
 instruments-instrument.workspace = true

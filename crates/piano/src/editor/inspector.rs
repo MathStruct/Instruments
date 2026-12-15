@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::dsp::{NoteEdits, NoteField, StringEdits, StringField};
 use egui::{RichText, Ui, vec2};
-use instruments_params::{ParamCell, ParamDesc, note_name};
+use instruments_params::{ParamDesc, note_name};
 
 use super::{group_heading, texts};
-use crate::params::{SharedParams, instrument_index, note_desc, string_desc};
+use crate::params::{instrument_index, note_desc, string_desc};
 use instruments_gui::palette::Palette;
 use instruments_gui::size::WidthClass;
 use instruments_gui::texts::{describe_scrollbars, format_value, param_short, parse_value};
@@ -62,7 +62,8 @@ pub(super) struct Inspector {
 
 /// What the inspector uses of the editor in one frame.
 pub(super) struct Frame<'a> {
-    pub params: &'a SharedParams,
+    pub params: &'a dyn instruments_gui::ParamAccess,
+    pub backend: &'a dyn super::PianoBackend,
     pub selected_string: &'a AtomicU8,
     pub string_counts: Option<&'a [u8; crate::model_file::KEYS]>,
     pub host: &'a dyn EditorHost,
@@ -113,11 +114,6 @@ fn edit_count(count: u32) -> String {
         1 => texts::EDITS_ONE.text().into(),
         n => texts::EDITS_MANY.fill(&[("count", &n.to_string())]),
     }
-}
-
-/// The instrument-scope parameters `modified_only` keeps: those away from their default.
-fn is_modified(cell: &ParamCell) -> bool {
-    cell.value() != cell.desc().default
 }
 
 impl Inspector {
@@ -193,13 +189,13 @@ impl Inspector {
     }
 
     fn instrument(&mut self, ui: &mut Ui, frame: &Frame) {
-        let cells = frame.params.store.cells();
         let modified_only = self.modified_only;
         let mut shown = false;
-        for (group, controls) in control_sections(cells, &INSTRUMENT_GROUPS) {
+        for (group, controls) in control_sections(frame.params.table(), &INSTRUMENT_GROUPS) {
             let mut controls = controls
-                .filter(|cell| {
-                    self.matches("param", cell.desc()) && (!modified_only || is_modified(cell))
+                .filter(|&(index, desc)| {
+                    self.matches("param", desc)
+                        && (!modified_only || frame.params.value(index) != desc.default)
                 })
                 .peekable();
             if controls.peek().is_none() {
@@ -207,6 +203,7 @@ impl Inspector {
             }
             shown = true;
             control_section(
+                frame.params,
                 ui,
                 group,
                 group_heading(group),
@@ -229,17 +226,11 @@ impl Inspector {
     }
 
     fn note(&mut self, ui: &mut Ui, frame: &Frame, selected: u8) -> Option<u8> {
-        let mut edits = frame.params.recompute.note_edits();
+        let mut edits = frame.backend.note_edits();
         let before = edits.clone();
         let counts = |n| before.count(n);
         let picked = self.with_note_list(ui, frame, selected, &counts, |inspector, ui| {
-            inspector.target(
-                ui,
-                frame,
-                &mut edits,
-                selected,
-                frame.class != WidthClass::Narrow,
-            );
+            inspector.target(ui, frame, &mut edits, selected, !frame.class.is_narrow());
             inspector.rows(ui, frame, &mut edits, selected);
         });
         Self::commit_note_edits(frame, &before, &edits);
@@ -258,7 +249,7 @@ impl Inspector {
         let width = bounds.width().min(416.0);
         let anchor = key.center_top() - vec2(0.0, 4.0);
         let height = anchor.y - bounds.top();
-        let mut edits = frame.params.recompute.note_edits();
+        let mut edits = frame.backend.note_edits();
         let before = edits.clone();
         let area = egui::Area::new(egui::Id::unique("note_settings"))
             .order(egui::Order::Foreground)
@@ -324,7 +315,7 @@ impl Inspector {
 
     fn commit_note_edits(frame: &Frame, before: &NoteEdits, edits: &NoteEdits) {
         if edits != before {
-            frame.params.recompute.set_note_edits(edits);
+            frame.backend.set_note_edits(edits);
             frame.changed();
         }
     }
@@ -337,7 +328,7 @@ impl Inspector {
         count: &dyn Fn(u8) -> u32,
         controls: impl FnOnce(&mut Self, &mut Ui),
     ) -> Option<u8> {
-        if frame.class == WidthClass::Narrow {
+        if frame.class.is_narrow() {
             let picked = self.selector(ui, frame, count, selected);
             controls(self, ui);
             picked
@@ -365,9 +356,9 @@ impl Inspector {
         let note = note.clamp(LOWEST, HIGHEST);
         let n = counts[usize::from(note - LOWEST)].clamp(1, crate::dsp::MAX_STRINGS as u8);
         let mut string = frame.selected_string.load(Ordering::Relaxed).min(n - 1);
-        let mut edits = frame.params.recompute.string_edits();
+        let mut edits = frame.backend.string_edits();
         let before = edits.clone();
-        let parents = frame.params.recompute.note_edits();
+        let parents = frame.backend.note_edits();
         let picked = self.with_note_list(
             ui,
             frame,
@@ -508,7 +499,7 @@ impl Inspector {
             },
         );
         if before != edits {
-            frame.params.recompute.set_string_edits(&edits);
+            frame.backend.set_string_edits(&edits);
             frame.changed();
         }
         picked
@@ -777,22 +768,19 @@ impl Inspector {
                 )])
             }
             Some(index) => {
-                let cell = &frame.params.store.cells()[index];
-                let instrument = cell.value();
+                let cell = &frame.params.table().entries()[index];
+                let instrument = frame.params.value(index);
                 let effective = format_value(
                     "note",
                     desc,
                     f64::from(field.compose(instrument, edits.value(note, field))),
                 );
-                let name = param_short("param", cell.desc());
+                let name = param_short("param", cell);
                 if overridden {
                     texts::EFFECTIVE.fill(&[
                         ("effective", &effective),
                         ("name", name),
-                        (
-                            "value",
-                            &format_value("param", cell.desc(), f64::from(instrument)),
-                        ),
+                        ("value", &format_value("param", cell, f64::from(instrument))),
                     ])
                 } else {
                     texts::INHERITS.fill(&[("value", &effective), ("name", name)])
@@ -813,84 +801,102 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
     current: &mut Option<f32>,
 ) {
     let overridden = current.is_some();
-    ui.horizontal(|ui| {
-        // the override mark: a dot before the label (geometry, not colour)
-        let (mark, _) = ui.allocate_exact_size(vec2(8.0, 18.0), egui::Sense::hover());
-        if overridden {
-            ui.painter().circle_filled(mark.center(), 3.0, palette.ink);
-        }
-        let label = ui
-            .allocate_ui_with_layout(
-                vec2(LABEL_WIDTH, 18.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.set_min_width(LABEL_WIDTH);
-                    ui.label(param_short(namespace, desc))
-                },
+    let stacked = ui.available_width() < 380.;
+    let draw_slider =
+        |ui: &mut Ui, id, current: &mut Option<f32>, drafts: &mut HashMap<K, Draft>| {
+            let mut value = current.unwrap_or(desc.default);
+            let rail = slider::show(
+                ui,
+                &mut value,
+                desc.min..=desc.max,
+                desc.scale == instruments_params::Scale::Log,
+                palette,
             )
-            .inner;
-        let label = describe_param(label, namespace, desc);
-        let mut value = current.unwrap_or(desc.default);
-        let rail = slider::show(
-            ui,
-            &mut value,
-            desc.min..=desc.max,
-            desc.scale == instruments_params::Scale::Log,
-            palette,
-        )
-        .labelled_by(label.id);
-        let rail = describe_param(rail, namespace, desc);
-        if rail.changed() {
-            *current = Some(desc.clamp(value));
-            drafts.remove(&key);
-        }
-        let mut text = drafts.get(&key).map_or_else(
-            || format_value(namespace, desc, f64::from(current.unwrap_or(desc.default))),
-            |d| d.text.clone(),
-        );
-        let response = ui
-            .add_sized(
-                [VALUE_WIDTH, 18.0],
-                egui::TextEdit::singleline(&mut text).id_salt("value"),
-            )
-            .labelled_by(label.id);
-        let response = describe_param(response, namespace, desc);
-        if response.changed() {
-            drafts.insert(
-                key,
-                Draft {
-                    text,
-                    invalid: false,
-                },
-            );
-        }
-        if response.lost_focus() {
-            if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            .labelled_by(id);
+            let rail = describe_param(rail, namespace, desc);
+            if rail.changed() {
+                *current = Some(desc.clamp(value));
                 drafts.remove(&key);
-            } else if let Some(draft) = drafts.get_mut(&key) {
-                match parse_value(namespace, desc, &draft.text) {
-                    Some(parsed) => {
-                        *current = Some(parsed as f32);
-                        drafts.remove(&key);
+            }
+        };
+    let label_id = ui
+        .horizontal(|ui| {
+            // the override mark: a dot before the label (geometry, not colour)
+            let (mark, _) = ui.allocate_exact_size(vec2(8.0, 18.0), egui::Sense::hover());
+            if overridden {
+                ui.painter().circle_filled(mark.center(), 3.0, palette.ink);
+            }
+            let label = ui
+                .allocate_ui_with_layout(
+                    vec2(LABEL_WIDTH, 18.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(LABEL_WIDTH);
+                        ui.label(param_short(namespace, desc))
+                    },
+                )
+                .inner;
+            let label = describe_param(label, namespace, desc);
+            if !stacked {
+                draw_slider(ui, label.id, current, drafts);
+            }
+            let mut text = drafts.get(&key).map_or_else(
+                || format_value(namespace, desc, f64::from(current.unwrap_or(desc.default))),
+                |d| d.text.clone(),
+            );
+            let response = ui
+                .add_sized(
+                    [VALUE_WIDTH, 18.0],
+                    egui::TextEdit::singleline(&mut text).id_salt("value"),
+                )
+                .labelled_by(label.id);
+            let response = describe_param(response, namespace, desc);
+            if response.changed() {
+                drafts.insert(
+                    key,
+                    Draft {
+                        text,
+                        invalid: false,
+                    },
+                );
+            }
+            if response.lost_focus() {
+                if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                    drafts.remove(&key);
+                } else if let Some(draft) = drafts.get_mut(&key) {
+                    match parse_value(namespace, desc, &draft.text) {
+                        Some(parsed) => {
+                            *current = Some(parsed as f32);
+                            drafts.remove(&key);
+                        }
+                        None => draft.invalid = true,
                     }
-                    None => draft.invalid = true,
                 }
             }
-        }
-        if overridden
-            && describe(
-                ui.add(
-                    egui::Button::new(texts::RESET_FIELD.short())
-                        .corner_radius(instruments_gui::palette::PILL),
-                ),
-                &texts::RESET_FIELD,
-            )
-            .clicked()
-        {
-            *current = None;
-            drafts.remove(&key);
-        }
-    });
+            if overridden
+                && describe(
+                    ui.add(
+                        egui::Button::new(texts::RESET_FIELD.short())
+                            .corner_radius(instruments_gui::palette::PILL),
+                    ),
+                    &texts::RESET_FIELD,
+                )
+                .clicked()
+            {
+                *current = None;
+                drafts.remove(&key);
+            }
+            label.id
+        })
+        .inner;
+    if stacked {
+        ui.scope(|ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.spacing_mut().interact_size.y = 34.;
+            draw_slider(ui, label_id, current, drafts);
+        });
+    }
+
     if drafts.get(&key).is_some_and(|d| d.invalid) {
         ui.horizontal(|ui| {
             ui.add_space(8.0 + ui.spacing().item_spacing.x);
@@ -951,10 +957,13 @@ fn string_source(
     let string_value = |value| format_value("string", desc, f64::from(value));
     let note_value = |value| format_value("note", parent_desc, f64::from(value));
     let text = if let Some(index) = instrument_index(parent_field) {
-        let inst = &frame.params.store.cells()[index];
-        let base = parent_field.compose(inst.value(), parent.unwrap_or(parent_field.neutral()));
-        let inst_name = param_short("param", inst.desc());
-        let inst_value = format_value("param", inst.desc(), f64::from(inst.value()));
+        let inst = &frame.params.table().entries()[index];
+        let base = parent_field.compose(
+            frame.params.value(index),
+            parent.unwrap_or(parent_field.neutral()),
+        );
+        let inst_name = param_short("param", inst);
+        let inst_value = format_value("param", inst, f64::from(frame.params.value(index)));
         match (value, parent) {
             (Some(v), Some(p)) => texts::EFFECTIVE_WITH_NOTE.fill(&[
                 ("effective", &string_value(field.compose(base, v))),

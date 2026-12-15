@@ -874,11 +874,13 @@ pub const STRING_FIELDS: ParamTable = ParamTable::new(&STRING_FIELD_DESCRIPTIONS
 pub fn string_desc(field: StringField) -> &'static ParamDesc {
     &STRING_FIELD_DESCRIPTIONS[field as usize]
 }
+
 pub fn string_counts(model: &PianoModelV8) -> Option<[u8; KEYS]> {
     model
         .physical()
         .map(|p| std::array::from_fn(|k| p.n_strings().at(&[k])))
 }
+
 pub fn string_records(edits: &StringEdits) -> Vec<StringRecord> {
     edits
         .iter()
@@ -931,10 +933,24 @@ pub fn is_inactive(
     mts_following: bool,
     scala_has_mapping: bool,
 ) -> bool {
-    let scala = cells[TUNING].value() as usize == Settings::TUNING_SCALA;
+    is_inactive_with(
+        index,
+        |i| cells[i].value(),
+        mts_following,
+        scala_has_mapping,
+    )
+}
+
+pub fn is_inactive_with(
+    index: usize,
+    value: impl Fn(usize) -> f32,
+    mts_following: bool,
+    scala_has_mapping: bool,
+) -> bool {
+    let scala = value(TUNING) as usize == Settings::TUNING_SCALA;
     match index {
-        PARTIAL_FMAX_HZ..=ADAPTIVE_QUALITY if cells[QUALITY_LEVEL].value() != 4. => true,
-        SYMPATHETIC_FMAX_HZ | SYMPATHETIC_RATE if cells[SYMPATHETIC_PARTIALS].value() < 0.5 => true,
+        PARTIAL_FMAX_HZ..=ADAPTIVE_QUALITY if value(QUALITY_LEVEL) != 4. => true,
+        SYMPATHETIC_FMAX_HZ | SYMPATHETIC_RATE if value(SYMPATHETIC_PARTIALS) < 0.5 => true,
         A4 => mts_following || (scala && scala_has_mapping),
         TUNING => mts_following,
         STRETCH | TEMPERAMENT | ROOT => mts_following || scala,
