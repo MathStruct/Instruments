@@ -1,4 +1,7 @@
 #![deny(unsafe_code)]
+#[cfg(target_os = "linux")]
+pub mod ble_bluez;
+pub mod ble_midi;
 mod midi;
 #[allow(unsafe_code)]
 pub mod priority;

@@ -120,6 +120,20 @@ impl Default for Audio {
 pub struct Midi {
     pub input: Option<String>,
     pub transpose: i8,
+    pub ble: Option<bool>,
+    pub ble_name: Option<String>,
+}
+
+impl Midi {
+    /// BLE MIDI peripheral on by default on the Pi (its only wireless MIDI
+    /// route); elsewhere opt-in.
+    pub fn ble_enabled(&self) -> bool {
+        self.ble.unwrap_or(cfg!(target_arch = "aarch64"))
+    }
+    /// The advertised BLE name, fitted to a 29-byte scan response payload.
+    pub fn effective_ble_name(&self) -> &str {
+        self.ble_name.as_deref().unwrap_or("Instruments")
+    }
 }
 
 impl Settings {
@@ -151,6 +165,12 @@ impl Settings {
         ] {
             if !ok {
                 return Err(format!("{key} must be in {range}"));
+            }
+        }
+        if let Some(name) = &self.midi.ble_name {
+            let ok = !name.is_empty() && name.len() <= 29 && !name.chars().any(char::is_control);
+            if !ok {
+                return Err("midi.ble_name must be 1..=29 bytes without control characters".into());
             }
         }
         Ok(())
@@ -217,7 +237,7 @@ impl Cli {
                 }
                 "--instrument" | "--config" | "--stats" | "--device" | "--rate" | "--buffer"
                 | "--threads" | "--rt-priority" | "--model" | "--preset" | "--quality"
-                | "--midi" | "--room" => {
+                | "--midi" | "--room" | "--ble-midi" | "--ble-name" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -265,6 +285,14 @@ impl Cli {
             match opt.as_str() {
                 "--device" => s.audio.device = Some(v.clone()),
                 "--midi" => s.midi.input = Some(v.clone()),
+                "--ble-midi" => {
+                    s.midi.ble = Some(match v.as_str() {
+                        "on" | "true" => true,
+                        "off" | "false" => false,
+                        _ => return Err(format!("invalid --ble-midi: {v}")),
+                    })
+                }
+                "--ble-name" => s.midi.ble_name = Some(v.clone()),
                 "--instrument" => {}
                 "--preset" => s.preset = Some(preset(&info, cwd, v.clone())?),
                 "--model" => s.model = Some(resolve(cwd, v.as_ref())?),

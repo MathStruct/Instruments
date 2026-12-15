@@ -9,6 +9,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
+| [[t-028-raspberry-pi-3\|T-028]] | Raspberry Pi 3: `cargo-zigbuild` `aarch64` cross-build, T-011 scenario run, UR22 USB audio & loopback latency, stock `kernel8.img` + `Low`/`3T`/`192` standalone defaults, NetworkManager hotspot fallback (`scripts/pi-hotspot.sh`), and BlueZ BLE MIDI peripheral (`ble_midi.rs`/`ble_bluez.rs` via `zbus`) + Central helper (`scripts/pi-ble-midi.sh`) | rust, ops, nix | T-026, T-011 | done (live Pi 3 `sudo` hotspot & phone BLE MIDI demo pending) |
 | [[t-055-profiling-on-the-raspberry-pi-3\|T-055]] | Profiling on the Raspberry Pi 3: whole engine offline, A53 K=6/8 check, clock-logged real-time USB callback histograms & 30-min endurance on `PREEMPT_RT` vs stock kernel (`3T 192 low` stock: 0 xruns / 30 min) | rust, piano | T-028 (steps 1–3), T-008, T-026 | done |
 | [[t-078-room-in-the-products\|T-078]] | Room demos, plugin switch and measured standalone defaults | rust, dsp, plugin, standalone | T-076, T-017 | done |
 | T-002 | Decide ADR-0002 and 0003 | decisions | — | done |

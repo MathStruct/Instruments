@@ -6,22 +6,25 @@ use instruments_instrument::{
     presets::{factory_key, read_factory_preset, read_preset_file},
 };
 use instruments_piano::Piano;
+#[cfg(target_os = "linux")]
+use instruments_standalone::ble_bluez;
 use instruments_standalone::{
-    InstrumentChoice, Player, priority,
+    InstrumentChoice, Player, Ports, priority,
     settings::{Action, Cli, Settings, default_path, default_quality},
     stats::Stats,
 };
 use std::{
     env,
     process::ExitCode,
-    sync::{Arc, atomic::Ordering::Relaxed},
+    sync::{Arc, Mutex, atomic::Ordering::Relaxed},
     time::{Duration, Instant},
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str =
     "Usage: instruments-standalone [--instrument piano] [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
-       [--threads N] [--rt-priority N] [--midi TEXT] [--preset KEY|FILE] [--model DIR]
+       [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
+       [--preset KEY|FILE] [--model DIR]
        [--quality ultra|high|medium|low] [--room off|on|full|60db|40db] [--stats SECONDS]
        [--list] [--help] [--version]";
 fn main() -> ExitCode {
@@ -75,13 +78,17 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
     } else {
         0
     };
-    let (mut player, mut ports) = Player::new(
+    let (mut player, ports) = Player::new(
         instrument,
         audio.config.sample_rate,
         settings.audio.buffer as usize,
         settings.audio.threads,
         rt_priority,
     )?;
+    // BLE MIDI allocates its input ports lazily from the D-Bus threads, so
+    // the ports travel behind the same Arc<Mutex> the main loop scans with.
+    // The audio thread never touches the mutex.
+    let ports = Arc::new(Mutex::new(ports));
     player.set_transpose(settings.midi.transpose);
     if cfg!(target_os = "linux") && player.rt_priority != rt_priority {
         eprintln!("SCHED_FIFO refused; using normal scheduling");
@@ -92,6 +99,18 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
     );
     let stats = Arc::new(Stats::default());
     let mut connections = inputs::Connections::default();
+    // BLE MIDI runs on D-Bus threads and only ever reaches the audio thread
+    // through the ring buffer. Started before the audio stream so its D-Bus
+    // round trips cannot delay a running callback.
+    #[cfg(target_os = "linux")]
+    let _ble = settings
+        .midi
+        .ble_enabled()
+        .then(|| start_ble(ports.clone(), settings.midi.effective_ble_name()));
+    #[cfg(not(target_os = "linux"))]
+    if settings.midi.ble_enabled() {
+        eprintln!("BLE MIDI peripheral is only supported on Linux/BlueZ");
+    }
     let mut running = audio.start(player, stats.clone(), stats_interval.is_some())?;
     let mut scanned = None;
     let mut printed = Instant::now();
@@ -115,7 +134,12 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
             eprintln!("Audio backend reported realtime scheduling denied");
         }
         if scanned.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(2)) {
-            connections.scan(&mut ports, settings.midi.input.as_deref());
+            connections.scan(
+                &mut ports
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                settings.midi.input.as_deref(),
+            );
             scanned = Some(Instant::now());
         }
         if stats_interval.is_some_and(|d| printed.elapsed() >= d) {
@@ -134,6 +158,25 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
     }
     result
 }
+/// Advertises BLE MIDI on BlueZ. BLE is a convenience, not a requirement: any
+/// failure (no adapter, powered off, BlueZ missing) logs one warning and
+/// leaves the instrument running. MIDI ports are allocated lazily per
+/// connected central; if none is free, that central's packets are refused
+/// (and reported by BlueZ) while the instrument keeps running.
+#[cfg(target_os = "linux")]
+fn start_ble(ports: Arc<Mutex<Ports>>, name: &str) -> Option<ble_bluez::Server> {
+    match ble_bluez::start(ports, name) {
+        Ok(server) => {
+            eprintln!("BLE MIDI advertising as \"{name}\" on {}", server.adapter());
+            Some(server)
+        }
+        Err(e) => {
+            eprintln!("BLE MIDI unavailable: {e}");
+            None
+        }
+    }
+}
+
 fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> {
     let quality_cell = I::QUALITY.map(|index| &instrument.store().cells()[index]);
     let room_cell = I::ROOM.map(|index| &instrument.store().cells()[index]);

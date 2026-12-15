@@ -59,6 +59,8 @@ threads = 1                       # default: 3 on aarch64 (leaves 1 Pi 3 core fo
 rt_priority = 70                  # 0 = off (use 40 on Pi 3 PREEMPT_RT to avoid USB IRQ starvation)
 [midi]
 input = "keys"                    # part of a port's name; default: every input
+ble = true                        # Linux BlueZ BLE MIDI peripheral; default: true on aarch64, false elsewhere (T-028)
+ble_name = "Instruments"          # advertised BLE name (1..=29 bytes, no control chars)
 ```
 
 `--room off|on|full|60db|40db` overrides `[room]`: `on` and `off` set only the switch, a tail also switches the room on. The plugin's *Room* stays off by default and always uses the full tail.

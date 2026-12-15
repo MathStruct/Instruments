@@ -290,3 +290,79 @@ fn room_cli_values_and_precedence() {
     }
     assert!(Cli::parse(["--room=50db".into()]).is_err());
 }
+
+#[test]
+fn ble_defaults_and_config() {
+    let config = Config::new("ble");
+    let midi = config.load(&cli(&[])).unwrap().midi;
+    assert_eq!(midi.ble, None);
+    assert_eq!(midi.ble_name, None);
+    assert_eq!(midi.ble_enabled(), cfg!(target_arch = "aarch64"));
+    assert_eq!(midi.effective_ble_name(), "Instruments");
+
+    config.write("[midi]\nble=true\nble_name='Pi Piano'");
+    let midi = config.load(&cli(&[])).unwrap().midi;
+    assert_eq!(midi.ble, Some(true));
+    assert_eq!(midi.ble_name.as_deref(), Some("Pi Piano"));
+    assert!(midi.ble_enabled());
+    assert_eq!(midi.effective_ble_name(), "Pi Piano");
+
+    config.write("[midi]\nble=false");
+    let midi = config.load(&cli(&[])).unwrap().midi;
+    assert_eq!(midi.ble, Some(false));
+    assert!(!midi.ble_enabled());
+    // An explicit name survives even with BLE off.
+    config.write("[midi]\nble=false\nble_name='Named'");
+    let midi = config.load(&cli(&[])).unwrap().midi;
+    assert!(!midi.ble_enabled());
+    assert_eq!(midi.effective_ble_name(), "Named");
+    config.write("[midi]\nbad=1");
+    assert!(config.load(&cli(&[])).unwrap_err().contains("bad"));
+}
+
+#[test]
+fn ble_cli_overrides_the_config_file() {
+    let config = Config::new("ble-cli");
+    config.write("[midi]\nble=true\nble_name='Pi Piano'");
+    let settings = config.load(&cli(&["--ble-midi=off"])).unwrap();
+    assert_eq!(settings.midi.ble, Some(false));
+    assert!(!settings.midi.ble_enabled());
+    assert_eq!(settings.midi.effective_ble_name(), "Pi Piano");
+
+    let settings = config
+        .load(&cli(&["--ble-midi", "on", "--ble-name", "My Piano"]))
+        .unwrap();
+    assert_eq!(settings.midi.ble, Some(true));
+    assert_eq!(settings.midi.ble_name.as_deref(), Some("My Piano"));
+    assert_eq!(settings.midi.effective_ble_name(), "My Piano");
+    // `true` and `false` are accepted spellings; later flags win.
+    let settings = config
+        .load(&cli(&["--ble-midi=true", "--ble-midi=false"]))
+        .unwrap();
+    assert_eq!(settings.midi.ble, Some(false));
+}
+
+#[test]
+fn ble_name_validation_and_invalid_flags() {
+    let config = Config::new("ble-invalid");
+    // Empty, 30 bytes, and control characters are rejected; 29 bytes is fine.
+    config.write("[midi]\nble_name=''");
+    assert!(config.load(&cli(&[])).unwrap_err().contains("ble_name"));
+    config.write(&format!("[midi]\nble_name='{}'", "x".repeat(30)));
+    assert!(config.load(&cli(&[])).unwrap_err().contains("ble_name"));
+    config.write("[midi]\nble_name='a\tb'");
+    assert!(config.load(&cli(&[])).unwrap_err().contains("ble_name"));
+    config.write(&format!("[midi]\nble_name='{}'", "x".repeat(29)));
+    assert!(config.load(&cli(&[])).is_ok());
+
+    for args in [
+        vec!["--ble-midi", "maybe"],
+        vec!["--ble-midi="],
+        vec!["--ble-name="],
+        vec!["--ble-name", ""],
+        vec!["--ble-name", &("\u{7}".to_owned() + "a")],
+    ] {
+        let error = Cli::parse(args.into_iter().map(str::to_owned)).expect_err("must be rejected");
+        assert!(error.contains("ble"));
+    }
+}

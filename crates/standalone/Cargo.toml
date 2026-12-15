@@ -23,6 +23,8 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 alsa = "0.11"
+# BlueZ BLE MIDI peripheral (T-028 step 6); pure Rust, no C D-Bus library.
+zbus = "5"
 
 [build-dependencies]
 # the 𝄞 icon of instruments-standalone.exe (only used when building for Windows, see build.rs)

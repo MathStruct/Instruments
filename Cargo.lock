@@ -1372,6 +1372,7 @@ dependencies = [
  "serde",
  "toml",
  "winresource",
+ "zbus",
 ]
 
 [[package]]

@@ -131,3 +131,35 @@ fn mapped_midi_cc_changes_player_parameter() {
     assert_no_alloc(|| player.render(&mut [], 2));
     assert_eq!(params.store.cells()[GAIN].applied_value(), GAIN_MAX_DB);
 }
+
+#[test]
+fn ble_midi_packets_strike_notes_and_drive_mapped_parameters() {
+    use instruments_params::midi_map::{Mapping, Source};
+    use instruments_piano::params::{GAIN, GAIN_ID, GAIN_MAX_DB};
+    use instruments_standalone::ble_midi::Decoder;
+
+    let mut map = MidiMap::new();
+    map.insert(GAIN_ID, Mapping::new(Source::Cc(11), 2));
+    let piano = Piano::from_model(model().unwrap(), SharedParams::default());
+    let params = std::sync::Arc::clone(piano.params());
+    let (mut player, mut ports) = Player::with_midi_map(piano, 48000, 32, 1, 0, &map).unwrap();
+    let mut port = ports.add().unwrap();
+    // Feed BLE-MIDI packets exactly like ble_bluez does on a WriteValue call:
+    // decode on the D-Bus thread, hand complete MIDI to the ring buffer.
+    let mut decoder = Decoder::new();
+    // First packet: Note On plus a running-status Note On on the same
+    // timestamp; second packet: the mapped CC 11.
+    decoder.decode(&[0x80, 0x81, 0x90, 60, 100, 62, 100], |m| port.send(m));
+    decoder.decode(&[0x80, 0x81, 0xB2, 11, 127], |m| port.send(m));
+    // Nothing in the MIDI drain allocates, locks or does I/O.
+    assert_no_alloc(|| player.render(&mut [], 2));
+    assert_eq!(params.store.cells()[GAIN].applied_value(), GAIN_MAX_DB);
+    // The notes sound: render real audio and find energy in it.
+    let mut out = [0.; 1024 * 2];
+    player.render(&mut out, 2);
+    assert!(out.iter().any(|&v| v != 0.));
+    // Shutting the BLE server down drops the input and retires the slot.
+    drop(port);
+    player.render(&mut [], 2);
+    assert!(ports.add().is_some());
+}
