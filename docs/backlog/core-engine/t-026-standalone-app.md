@@ -44,7 +44,9 @@ Settings file `~/.config/instruments/standalone.toml` (every key is optional; th
 ```toml
 preset = "werckmeister-iii"       # a factory preset's key, or a path to an .inpiano file
 model = "/path/to/a/model"        # default: the built-in model
-quality = "high"                  # ultra, high, medium, low; overrides the preset's Quality
+quality = "high"                  # ultra, high, medium, low; overrides the preset's Quality.
+                                  # Standalone default: low on aarch64 (when omitted by preset, T-028),
+                                  # instrument default (ultra) elsewhere
 [room]                            # Standalone default off on aarch64, on elsewhere (T-078)
 enabled = true                    # false = off; a --preset that sets Room wins over the default
 tail = "full"                     # full, 60db, 40db (late tail cut at −60/−40 dB); default:
@@ -52,9 +54,9 @@ tail = "full"                     # full, 60db, 40db (late tail cut at −60/−
 [audio]
 device = "pipewire"               # part of a name or id in --list; default: the system's output
 rate = 48000
-buffer = 128
-threads = 1
-rt_priority = 70                  # 0 = off
+buffer = 128                      # default: 192 on aarch64 (4 ms, USB-URB & block aligned), 128 elsewhere
+threads = 1                       # default: 3 on aarch64 (leaves 1 Pi 3 core for USB/OS), 1 elsewhere
+rt_priority = 70                  # 0 = off (use 40 on Pi 3 PREEMPT_RT to avoid USB IRQ starvation)
 [midi]
 input = "keys"                    # part of a port's name; default: every input
 ```

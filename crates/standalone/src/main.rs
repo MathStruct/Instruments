@@ -8,7 +8,7 @@ use instruments_instrument::{
 use instruments_piano::Piano;
 use instruments_standalone::{
     InstrumentChoice, Player, priority,
-    settings::{Action, Cli, Settings, default_path},
+    settings::{Action, Cli, Settings, default_path, default_quality},
     stats::Stats,
 };
 use std::{
@@ -135,7 +135,9 @@ fn play<I: Instrument>(settings: &Settings, stats_interval: Option<Duration>) ->
     result
 }
 fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> {
+    let quality_cell = I::QUALITY.map(|index| &instrument.store().cells()[index]);
     let room_cell = I::ROOM.map(|index| &instrument.store().cells()[index]);
+    let mut preset_has_quality = false;
     let mut preset_has_room = false;
     if let Some(preset) = &settings.preset {
         let (snapshot, _) = if let Some(key) = factory_key(&I::INFO, preset) {
@@ -143,15 +145,23 @@ fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> 
         } else {
             read_preset_file::<I>(preset.as_ref()).map_err(|e| format!("{preset}: {e}"))?
         };
+        preset_has_quality = quality_cell
+            .is_some_and(|cell| snapshot.params.iter().any(|&(id, _)| id == cell.desc().id));
         preset_has_room = room_cell
             .is_some_and(|cell| snapshot.params.iter().any(|&(id, _)| id == cell.desc().id));
         for warning in instrument.apply(&snapshot)?.1 {
             eprintln!("{warning}");
         }
     }
-    if let Some(quality) = settings.quality {
-        let index = I::QUALITY.ok_or_else(|| format!("{} has no quality setting", I::INFO.name))?;
-        instrument.store().cells()[index].set_from_host(quality as u8 as f32);
+    if let Some(cell) = quality_cell {
+        let quality = settings
+            .quality
+            .or_else(|| (!preset_has_quality).then(default_quality).flatten());
+        if let Some(quality) = quality {
+            cell.set_from_host(quality as u8 as f32);
+        }
+    } else if settings.quality.is_some() {
+        return Err(format!("{} has no quality setting", I::INFO.name).into());
     }
     if let Some(cell) = room_cell {
         let enabled = settings.room.enabled.unwrap_or_else(|| {
@@ -188,6 +198,83 @@ mod tests {
             params.recompute.settings().quality.level,
             instruments_piano::dsp::QualityLevel::Low
         );
+    }
+    #[test]
+    fn quality_default_and_preset_precedence() {
+        use instruments_instrument::presets::write_preset_file;
+        use instruments_params::PresetMetadata;
+        use instruments_piano::dsp::QualityLevel;
+
+        let platform_default = if cfg!(target_arch = "aarch64") {
+            QualityLevel::Low
+        } else {
+            QualityLevel::Ultra
+        };
+
+        // No preset, no explicit quality: uses platform default.
+        let piano = Piano::new().unwrap();
+        parameters(&Settings::default(), &piano).unwrap();
+        piano.sync_params();
+        assert_eq!(
+            piano.params().recompute.settings().quality.level,
+            platform_default
+        );
+
+        // Factory preset (omits quality): uses platform default when quality is unset.
+        let settings = Settings {
+            preset: Some("werckmeister-iii".into()),
+            ..Default::default()
+        };
+        let piano = Piano::new().unwrap();
+        parameters(&settings, &piano).unwrap();
+        piano.sync_params();
+        assert_eq!(
+            piano.params().recompute.settings().quality.level,
+            platform_default
+        );
+
+        let dir = env::temp_dir();
+        let index = Piano::QUALITY.unwrap();
+        let id = Piano::PARAMETERS.entries()[index].id;
+        let mut snapshot = Piano::new().unwrap().snapshot();
+        let metadata = PresetMetadata {
+            name: "Quality test".into(),
+            creator: String::new(),
+            description: String::new(),
+        };
+        for (label, record, expected) in [
+            ("ultra", Some((id, 0.)), QualityLevel::Ultra),
+            ("medium", Some((id, 2.)), QualityLevel::Medium),
+            ("without-quality", None, platform_default),
+        ] {
+            snapshot.params.retain(|(param_id, _)| *param_id != id);
+            snapshot.params.extend(record);
+            let path = dir.join(format!(
+                "instruments-t028-{}-{label}.inpiano",
+                std::process::id()
+            ));
+            write_preset_file::<Piano>(&path, &snapshot, &metadata).unwrap();
+            for (override_quality, expected_level) in [
+                (None, expected),
+                (Some(Quality::Ultra), QualityLevel::Ultra),
+                (Some(Quality::High), QualityLevel::High),
+                (Some(Quality::Low), QualityLevel::Low),
+            ] {
+                let mut settings = Cli::parse(["--preset".into(), path.to_str().unwrap().into()])
+                    .unwrap()
+                    .load(None, &dir)
+                    .unwrap();
+                settings.quality = override_quality;
+                let piano = Piano::new().unwrap();
+                parameters(&settings, &piano).unwrap();
+                piano.sync_params();
+                assert_eq!(
+                    piano.params().recompute.settings().quality.level,
+                    expected_level
+                );
+            }
+            std::fs::remove_file(path).unwrap();
+        }
     }
     #[test]
     fn room_switch_precedence_for_presets() {

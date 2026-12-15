@@ -34,6 +34,11 @@ impl Default for Settings {
     }
 }
 
+pub fn default_quality() -> Option<Quality> {
+    // Pi 3 fits Low at 3 threads / 192 frames with zero xruns (T-055 part B, T-028 step 4).
+    cfg!(target_arch = "aarch64").then_some(Quality::Low)
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Quality {
@@ -85,13 +90,27 @@ pub struct Audio {
     pub threads: usize,
     pub rt_priority: i32,
 }
+fn default_buffer() -> u32 {
+    // 192 frames (4 ms at 48 kHz) aligns with 1 ms USB URBs (48 frames) and MAX_BLOCK (64).
+    if cfg!(target_arch = "aarch64") {
+        192
+    } else {
+        128
+    }
+}
+
+fn default_threads() -> usize {
+    // Leave one of the Pi 3's four Cortex-A53 cores free for USB/OS (T-055 part B).
+    if cfg!(target_arch = "aarch64") { 3 } else { 1 }
+}
+
 impl Default for Audio {
     fn default() -> Self {
         Self {
             device: None,
             rate: None,
-            buffer: 128,
-            threads: 1,
+            buffer: default_buffer(),
+            threads: default_threads(),
             rt_priority: 70,
         }
     }

@@ -1,4 +1,4 @@
-use instruments_standalone::settings::{Action, Cli, Quality};
+use instruments_standalone::settings::{Action, Cli, Quality, default_quality};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -50,9 +50,22 @@ fn empty_and_missing() {
                 s.audio.threads,
                 s.audio.rt_priority
             ),
-            (None, 128, 1, 70)
+            (
+                None,
+                if cfg!(target_arch = "aarch64") {
+                    192
+                } else {
+                    128
+                },
+                if cfg!(target_arch = "aarch64") { 3 } else { 1 },
+                70,
+            )
         );
         assert!(s.model.is_none() && s.preset.is_none() && s.quality.is_none());
+        assert_eq!(
+            default_quality(),
+            cfg!(target_arch = "aarch64").then_some(Quality::Low)
+        );
     }
 }
 
