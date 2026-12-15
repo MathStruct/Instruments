@@ -39,7 +39,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## Left over from done tasks
 
-- Maintainer: on the Pi 3 (needs `sudo` + phone/BLE controller), run `sudo scripts/pi-hotspot.sh install --psk <PASS>` + `sudo scripts/pi-hotspot.sh test-fallback --seconds 20` and `sudo scripts/pi-ble-midi.sh setup --name "Instruments"` + `instruments-standalone` to demonstrate hotspot fallback and BLE MIDI notes/CCs end-to-end ([[t-028-raspberry-pi-3|T-028]] steps 5–6).
 - Maintainer: with a real controller in a DAW, learn, invert and forget a parameter, with a toggle and a pick-up mapping, and confirm the map survives restarting the plugin and drives the standalone player ([[t-082-midi-mapping-per-control|T-082]]).
 - Maintainer: read the German editor (`INSTRUMENTS_LANGUAGE=de`, or Details → Language) for wording ([[t-081-localisation|T-081]], D5; [[t-089-translate-the-remaining-editor-text|T-089]] added values, headings, pedals and messages); before release, a native speaker reads the Chinese.
 - Maintainer: hover and Tab through the editor in a DAW ([[t-080-short-labels-and-hover-descriptions|T-080]]): every control shows its short label, and its description on hover and after Tab; read the labels for wording.

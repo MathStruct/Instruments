@@ -22,6 +22,15 @@ PRIORITY="-100"
 
 die() { echo "pi-hotspot: $*" >&2; exit 1; }
 
+# iw lives in /usr/sbin on Raspberry Pi OS, which is not always on non-root PATH.
+iw_bin() {
+	if command -v iw >/dev/null 2>&1; then
+		command -v iw
+	elif [ -x /usr/sbin/iw ]; then
+		echo /usr/sbin/iw
+	fi
+}
+
 usage() {
 	cat >&2 <<EOF
 usage: scripts/pi-hotspot.sh COMMAND [ARGS]
@@ -188,11 +197,13 @@ cmd_status() {
 	echo "priority: $(nmcli -g connection.autoconnect-priority connection show "$PROFILE")"
 	echo "ssid: $(nmcli -g 802-11-wireless.ssid connection show "$PROFILE")"
 	echo "ip: $(nmcli -g ipv4.addresses connection show "$PROFILE")"
-	if command -v iw >/dev/null 2>&1; then
+	local iw
+	iw=$(iw_bin)
+	if [ -n "$iw" ]; then
 		echo "== iw dev $IFACE info =="
-		iw dev "$IFACE" info || true
+		"$iw" dev "$IFACE" info || true
 		echo "== stations =="
-		iw dev "$IFACE" station dump || true
+		"$iw" dev "$IFACE" station dump || true
 	fi
 }
 
@@ -211,8 +222,10 @@ log_state() {
 	echo "# $(date -Is)"
 	nmcli device show "$IFACE" 2>&1 || true
 	ip addr show "$IFACE" 2>&1 || true
-	if command -v iw >/dev/null 2>&1; then
-		iw dev "$IFACE" info 2>&1 || true
+	local iw
+	iw=$(iw_bin)
+	if [ -n "$iw" ]; then
+		"$iw" dev "$IFACE" info 2>&1 || true
 	fi
 }
 

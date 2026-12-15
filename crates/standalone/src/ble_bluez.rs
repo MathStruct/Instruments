@@ -199,6 +199,12 @@ impl Advertisement {
     fn discoverable(&self) -> bool {
         true
     }
+    /// Disable the adapter's default 180 s discoverable timeout so phones can
+    /// still find the Pi hours after startup.
+    #[zbus(property, name = "DiscoverableTimeout")]
+    fn discoverable_timeout(&self) -> u16 {
+        0
+    }
     #[zbus(name = "Release")]
     fn release(&self) {
         eprintln!("BLE MIDI: BlueZ released the advertisement");
@@ -535,6 +541,15 @@ mod tests {
                 .unwrap_err()
                 .contains("no BlueZ adapter")
         );
+    }
+
+    #[test]
+    fn advertisement_disables_discoverable_timeout() {
+        let adv = Advertisement {
+            local_name: "Instruments".into(),
+        };
+        assert!(adv.discoverable());
+        assert_eq!(adv.discoverable_timeout(), 0);
     }
 
     #[test]

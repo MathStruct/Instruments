@@ -103,11 +103,16 @@ cmd_setup() {
 	rfkill=$(rfkill_bin)
 	"$rfkill" unblock bluetooth
 	set_conf_key Policy AutoEnable true
+	# BlueZ 5.82 on Raspberry Pi OS defaults to Pairable: no, which causes
+	# phones/PCs initiating BLE SMP pairing to fail with "Pairing not supported".
+	set_conf_key General PairableTimeout 0
 	if [ -n "$name" ]; then
 		set_conf_key General Name "$name"
 	fi
-	echo "updated $BLUETOOTH_CONF (AutoEnable=true$(if [ -n "$name" ]; then printf ', Name=%s' "$name"; fi))"
+	echo "updated $BLUETOOTH_CONF (AutoEnable=true, PairableTimeout=0$(if [ -n "$name" ]; then printf ', Name=%s' "$name"; fi))"
 	systemctl restart bluetooth.service
+	bluetoothctl power on
+	bluetoothctl pairable on
 	# `bluetoothctl show` must succeed afterwards; its output is the report.
 	bluetoothctl show
 }

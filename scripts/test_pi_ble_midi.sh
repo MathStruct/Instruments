@@ -69,7 +69,7 @@ case "$1" in
 	devices)
 		echo "Device AA:BB:CC:DD:EE:FF Some Keyboard"
 		;;
-	trust | pair | connect)
+	trust | pair | connect | power | pairable)
 		: ;;
 	*) echo "stub bluetoothctl: unexpected call: $*" >&2; exit 1 ;;
 esac
@@ -97,11 +97,14 @@ DiscoverableTimeout = 0
 EOF
 run "$WORK/r" setup || bad "setup failed"
 check "AutoEnable = true added" '^AutoEnable = true$' "$CONF"
+check "PairableTimeout = 0 added" '^PairableTimeout = 0$' "$CONF"
 check "[Policy] section appended" '^\[Policy\]$' "$CONF"
 check "General survives untouched" 'DiscoverableTimeout = 0' "$CONF"
 check "unrelated settings kept" '^Name = Old-Name$' "$CONF"
 check "rfkill unblock bluetooth called" 'rfkill unblock bluetooth' "$LOG"
 check "bluetooth.service restarted" 'systemctl restart bluetooth.service' "$LOG"
+check "bluetoothctl power on called" 'bluetoothctl power on' "$LOG"
+check "bluetoothctl pairable on called" 'bluetoothctl pairable on' "$LOG"
 check "bluetoothctl show run" 'bluetoothctl show' "$LOG"
 
 echo "== setup replaces a commented AutoEnable =="
