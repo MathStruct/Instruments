@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-convolution"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
  "realfft",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-demos"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
  "instruments-dsp",
@@ -1686,7 +1686,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-dsp"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
  "instruments-convolution",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-gui"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "egui",
  "instruments-params",
@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-instrument"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "instruments-dsp",
  "instruments-params",
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-model-format"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "safetensors",
  "serde",
@@ -1725,7 +1725,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-params"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "serde",
  "toml",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-piano"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
  "egui",
@@ -1754,7 +1754,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-plugin"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
  "baseview",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-remote-protocol"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "instruments-params",
  "serde",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-remote-ui"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "eframe",
  "egui",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-standalone"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "alsa",
  "assert_no_alloc",
@@ -1835,7 +1835,7 @@ dependencies = [
 
 [[package]]
 name = "instruments-tuning"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "libloading",
 ]
@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "modal-bench"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "criterion",
  "pulp",
@@ -3822,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "web-remote-spike"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "eframe",
  "egui",
@@ -4258,7 +4258,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "tempfile",
 ]

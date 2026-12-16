@@ -8,7 +8,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-108-bass-strings-noise|T-108]] **the hiss over the bass strings** (2026-12-16): T-063's attack table held the strings' misfit as noise wherever its frames could not see between the partials. Refitted from between the partials only; new model `salamander-c5/2026-12-16` (only `attack.power_db` and the golden vectors changed, format v8 and engine as before). At A0–D#1, 1.3–2 kHz, the level between the partials goes from +24 to −8 dB against the recordings. Before that: the standalone's `--port` and the web remote starting by itself only on a headless system. The draft GitHub release `20261216.1` has neither and should not be published as it is.
+[[t-108-bass-strings-noise|T-108]] **the hiss over the bass strings** (2026-12-16): T-063's attack table held the strings' misfit as noise wherever its frames could not see between the partials. Refitted from between the partials only; new model `salamander-c5/2026-12-16` (only `attack.power_db` and the golden vectors changed, format v8 and engine as before). At A0–D#1, 1.3–2 kHz, the level between the partials goes from +24 to −8 dB against the recordings. Before that: the standalone's `--port` and the web remote starting by itself only on a headless system. Both are in release `20261216.2` (a draft on GitHub until the maintainer publishes it), which replaces `20261216.1`.
 
 ## Next task
 
