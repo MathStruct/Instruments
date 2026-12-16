@@ -102,12 +102,17 @@ pub fn start<I: RemoteInstrument>(
     player: &Player<I>,
     ports: Arc<Mutex<Ports>>,
 ) -> io::Result<WebServer> {
-    let listener = std::net::TcpListener::bind(
-        settings
-            .bind
-            .parse::<SocketAddr>()
-            .map_err(io::Error::other)?,
-    )?;
+    let bind: SocketAddr = settings.bind.parse().map_err(io::Error::other)?;
+    let listener = std::net::TcpListener::bind(bind).map_err(|e| match e.kind() {
+        io::ErrorKind::AddrInUse => io::Error::new(
+            e.kind(),
+            format!(
+                "port {} is already in use; choose another with --port",
+                bind.port()
+            ),
+        ),
+        _ => io::Error::new(e.kind(), format!("{bind}: {e}")),
+    })?;
     listener.set_nonblocking(true)?;
     let local_addr = listener.local_addr()?;
     let (router, poller, code) = router(settings, player, ports)?;

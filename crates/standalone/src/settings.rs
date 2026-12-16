@@ -4,7 +4,10 @@ use instruments_instrument::{InstrumentInfo, presets::factory_key};
 use crate::InstrumentChoice;
 use serde::Deserialize;
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -39,7 +42,8 @@ impl Default for Settings {
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Web {
-    pub enabled: bool,
+    /// `None` (auto): on when the program runs [`headless`].
+    pub enabled: Option<bool>,
     pub bind: String,
     pub dir: Option<PathBuf>,
     pub pairing_code: Option<String>,
@@ -47,13 +51,30 @@ pub struct Web {
 impl Default for Web {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: None,
             bind: "0.0.0.0:8080".into(),
             dir: None,
             pairing_code: None,
         }
     }
 }
+impl Web {
+    /// Is the remote started, where [`headless`] says whether this session has a screen.
+    pub fn starts(&self, headless: bool) -> bool {
+        self.enabled.unwrap_or(headless)
+    }
+}
+
+/// Does nobody sit at this machine's screen: an SSH session, or on Linux and the BSDs no
+/// display server (a service, a bare console). A Windows service or macOS daemon
+/// cannot be told from a desktop this way and needs `--web on`. `var` looks an environment variable up.
+pub fn headless(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    let set = |name: &str| var(name).is_some_and(|v| !v.is_empty());
+    let display =
+        cfg!(any(windows, target_os = "macos")) || set("WAYLAND_DISPLAY") || set("DISPLAY");
+    set("SSH_CONNECTION") || set("SSH_TTY") || !display
+}
+
 pub(crate) fn valid_code(raw: &str) -> bool {
     let code = instruments_remote_protocol::normalize_pairing_code(raw);
     !raw.chars().any(char::is_control)
@@ -164,10 +185,7 @@ impl Midi {
 
 impl Settings {
     fn validate(&self) -> Result<(), String> {
-        self.web
-            .bind
-            .parse::<std::net::SocketAddr>()
-            .map_err(|_| format!("invalid web bind: {}", self.web.bind))?;
+        web_bind(&self.web.bind)?;
         if self
             .web
             .pairing_code
@@ -213,6 +231,10 @@ impl Settings {
         }
         Ok(())
     }
+}
+fn web_bind(bind: &str) -> Result<SocketAddr, String> {
+    bind.parse()
+        .map_err(|_| format!("invalid web bind: {bind}"))
 }
 pub fn default_path() -> Option<PathBuf> {
     env::var_os("XDG_CONFIG_HOME")
@@ -275,8 +297,8 @@ impl Cli {
                 }
                 "--instrument" | "--config" | "--stats" | "--device" | "--rate" | "--buffer"
                 | "--threads" | "--rt-priority" | "--web" | "--web-dir" | "--web-bind"
-                | "--pairing-code" | "--model" | "--preset" | "--quality" | "--midi" | "--room"
-                | "--ble-midi" | "--ble-name" => {
+                | "--port" | "--pairing-code" | "--model" | "--preset" | "--quality" | "--midi"
+                | "--room" | "--ble-midi" | "--ble-name" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -319,6 +341,7 @@ impl Cli {
 
     fn apply(&self, s: &mut Settings, cwd: &Path) -> Result<(), String> {
         let info = self.instrument(s)?;
+        let mut port = None;
         for (opt, v) in &self.overrides {
             let number = || format!("invalid {opt}: {v}");
             match opt.as_str() {
@@ -336,11 +359,13 @@ impl Cli {
                 "--preset" => s.preset = Some(preset(&info, cwd, v.clone())?),
                 "--web" => {
                     s.web.enabled = match v.as_str() {
-                        "true" | "on" => true,
-                        "false" | "off" => false,
+                        "true" | "on" => Some(true),
+                        "false" | "off" => Some(false),
+                        "auto" => None,
                         _ => return Err(number()),
                     }
                 }
+                "--port" => port = Some(v.parse::<u16>().map_err(|_| number())?),
                 "--web-bind" => s.web.bind = v.clone(),
                 "--web-dir" => s.web.dir = Some(resolve(cwd, v.as_ref())?),
                 "--pairing-code" => s.web.pairing_code = Some(v.clone()),
@@ -369,6 +394,23 @@ impl Cli {
                 "--rt-priority" => s.audio.rt_priority = v.parse().map_err(|_| number())?,
                 _ => unreachable!(),
             }
+        }
+        // `--port` changes the port of the address from `--web-bind` or the file, in any order.
+        if let Some(port) = port {
+            let mut bind = web_bind(&s.web.bind)?;
+            bind.set_port(port);
+            s.web.bind = bind.to_string();
+        }
+        // Whoever sets the remote up on the command line wants it, unless it is switched explicitly.
+        let given = |names: &[&str]| {
+            self.overrides
+                .iter()
+                .any(|(o, _)| names.contains(&o.as_str()))
+        };
+        if s.web.enabled.is_none()
+            && given(&["--port", "--web-bind", "--web-dir", "--pairing-code"])
+        {
+            s.web.enabled = Some(true);
         }
         s.validate()
     }

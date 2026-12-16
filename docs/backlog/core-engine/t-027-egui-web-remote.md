@@ -29,6 +29,10 @@ title: "T-027 — The egui editor as web remote for the standalone app, over a W
   3. loading the 1.9 MB CJK font lazily on demand when Chinese is selected rather than baking it into the initial `.wasm`.
 - **Browser/touch pitfall caught & fixed in the spike:** `eframe 0.37` emits `TouchPhase::Cancel` on `touchcancel` without a matching `PointerButton { pressed: false }`, which would leave a piano key stuck held; fixed in `crates/piano/src/editor/keyboard.rs` with a latched `pointer_cancelled` guard (with regression test in `spikes/web-remote/src/tests.rs`). Also wired `multi_touch().zoom_delta` to `ctx.set_zoom_factor` (since `eframe` prevents native browser pinch-zoom on the canvas).
 
+## Follow-up: automatic start and port (2026-12-16)
+
+`--web auto|on|off` (file: `[web] enabled`, left out = auto). Auto starts the server when the session is headless: over SSH (`SSH_CONNECTION`, `SSH_TTY`), or on Linux and the BSDs without `DISPLAY` and `WAYLAND_DISPLAY`. `--port N` replaces the port of the bind address in any order with `--web-bind`; a web option on the command line turns auto on. A taken port names `--port` in its message. A Windows service or macOS daemon is not recognised as headless: use `--web on` there. Codex review (2 findings): `--web auto --port N` did not start the server (fixed, test first); services on Windows and macOS (documented).
+
 ## Step 2 build & review summary (2026-12-15)
 
 - **Editor decoupling & phone layout:** `crates/gui` adds `ParamAccess` (implemented for `ParamStore`), `WidthClass::Phone` (`< 480 pt`, leaving `480..700` `Narrow` and desktop layouts unchanged), stacked phone control rows from the same `slider::show` / `DragValue` / `ComboBox` widgets, and opt-in `embedded-cjk-font` default feature with runtime `i18n::install_cjk_font`. `crates/piano` adds `PianoBackend` (implemented for `SharedParams`) and `EditorState::publish_remote` / `set_undamped`, removing all direct `SharedParams` / `ParamCell` access from `PianoEditor`, `inspector`, and `tunings`.

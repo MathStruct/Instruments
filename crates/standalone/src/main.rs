@@ -10,7 +10,7 @@ use instruments_piano::Piano;
 use instruments_standalone::ble_bluez;
 use instruments_standalone::{
     InstrumentChoice, Player, Ports, priority,
-    settings::{Action, Cli, Settings, default_path, default_quality},
+    settings::{Action, Cli, Settings, default_path, default_quality, headless},
     stats::Stats,
 };
 use std::{
@@ -24,10 +24,15 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str =
     "Usage: instruments-standalone [--instrument piano] [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
-       [--web on|off] [--web-bind ADDR] [--web-dir DIR] [--pairing-code CODE]
+       [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
        [--preset KEY|FILE] [--model DIR]
        [--quality ultra|high|medium|low] [--room off|on|full|60db|40db] [--stats SECONDS]
-       [--list] [--help] [--version]";
+       [--list] [--help] [--version]
+
+\
+The web remote (--web auto) starts when there is no screen or over SSH, or when --port,
+\
+--web-bind, --web-dir or --pairing-code is given. Its port is 8080 unless --port says otherwise.";
 fn main() -> ExitCode {
     let cli = match Cli::parse(env::args().skip(1)) {
         Ok(c) => c,
@@ -94,9 +99,11 @@ fn play<I: instruments_standalone::RemoteInstrument>(
     // The audio thread never touches the mutex.
     let ports = Arc::new(Mutex::new(ports));
     player.set_transpose(settings.midi.transpose);
-    let web_server = settings
-        .web
-        .enabled
+    let web = settings.web.starts(headless(|name| env::var_os(name)));
+    if !web && settings.web.enabled.is_none() {
+        eprintln!("Web remote off in a desktop session (--web on or --port N starts it)");
+    }
+    let web_server = web
         .then(|| {
             instruments_standalone::web::start(&settings.web, &player, ports.clone())
                 .map_err(|e| eprintln!("Web remote unavailable: {e}"))

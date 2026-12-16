@@ -56,7 +56,7 @@ Demo renders of the current piano (a few MIDI pieces, refreshed by every task th
 cargo run --release -p instruments-standalone -- --instrument piano   # audio via cpal, MIDI via midir
 ```
 
-Headless for now; a web remote for phones (the same egui editor in the browser) is planned ([ADR-0008](docs/decisions/adr-0008-standalone-instrument-with-web-remote.md)).
+It has no window: its controls are a web remote, the same egui editor in a browser on the local network ([ADR-0008](docs/decisions/adr-0008-standalone-instrument-with-web-remote.md)). The remote starts by itself where there is no screen (a service, a bare console, SSH); in a desktop session start it with `--web on` or `--port 8099` (default port 8080). The address and pairing code are printed at the start.
 
 ## Layout
 

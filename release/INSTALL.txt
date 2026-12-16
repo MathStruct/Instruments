@@ -22,3 +22,10 @@ List audio and MIDI devices or show all options with:
   ./instruments-standalone --list
   ./instruments-standalone --help
 On Windows use .\instruments-standalone.exe instead.
+
+The standalone has no window. Its controls are a web page for a phone or
+browser in the same network. It starts by itself without a screen or over SSH;
+on a desktop start it with --web on, or with a port of your choice if 8080 is
+taken:
+  ./instruments-standalone --port 8099
+Then open the printed address with the printed pairing code.

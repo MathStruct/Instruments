@@ -1,4 +1,4 @@
-use instruments_standalone::settings::{Action, Cli, Quality, default_quality};
+use instruments_standalone::settings::{Action, Cli, Quality, default_quality, headless};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -371,11 +371,11 @@ fn ble_name_validation_and_invalid_flags() {
 fn web_configuration() {
     let c = Config::new("web");
     let defaults = c.load(&cli(&[])).unwrap().web;
-    assert!(defaults.enabled);
+    assert_eq!(defaults.enabled, None);
     assert_eq!(defaults.bind, "0.0.0.0:8080");
     c.write("[web]\nenabled=false\nbind='[::1]:9090'\ndir='.'\npairing_code='123-456'");
     let web = c.load(&cli(&[])).unwrap().web;
-    assert!(!web.enabled);
+    assert_eq!(web.enabled, Some(false));
     assert_eq!(web.dir.unwrap(), c.0.join("config"));
     let web = c
         .load(&cli(&[
@@ -390,13 +390,16 @@ fn web_configuration() {
         ]))
         .unwrap()
         .web;
-    assert!(web.enabled);
+    assert_eq!(web.enabled, Some(true));
     assert_eq!(web.dir.unwrap(), c.0.join("assets"));
     assert_eq!(web.bind, "127.0.0.1:0");
     assert_eq!(web.pairing_code.as_deref(), Some("abcd"));
     for args in [
         ["--web", "yes"],
         ["--web-bind", "localhost"],
+        ["--port", "65536"],
+        ["--port", "-1"],
+        ["--port", "http"],
         ["--pairing-code", "12-3"],
         ["--pairing-code", "ab\ncd"],
         ["--pairing-code", "abcdé"],
@@ -407,4 +410,77 @@ fn web_configuration() {
                 .is_err()
         )
     }
+}
+
+#[test]
+fn port_replaces_only_the_port() {
+    let c = Config::new("port");
+    let bind = |args: &[&str]| c.load(&cli(args)).unwrap().web.bind;
+    assert_eq!(bind(&["--port", "8099"]), "0.0.0.0:8099");
+    assert_eq!(bind(&["--port=1", "--port=2"]), "0.0.0.0:2");
+    for args in [
+        ["--port", "8099", "--web-bind", "127.0.0.1:9000"],
+        ["--web-bind", "127.0.0.1:9000", "--port", "8099"],
+    ] {
+        assert_eq!(bind(&args), "127.0.0.1:8099");
+    }
+    c.write("[web]\nbind='[::1]:9090'");
+    assert_eq!(bind(&["--port", "8099"]), "[::1]:8099");
+}
+
+#[test]
+fn web_starts_when_headless_or_asked_for() {
+    let c = Config::new("web-auto");
+    // (without a screen, with one)
+    let starts = |args: &[&str]| {
+        let web = c.load(&cli(args)).unwrap().web;
+        (web.starts(true), web.starts(false))
+    };
+    assert_eq!(starts(&[]), (true, false));
+    assert_eq!(starts(&["--web", "on"]), (true, true));
+    assert_eq!(starts(&["--web", "off"]), (false, false));
+    // setting the remote up asks for it, a switch beside it decides
+    for option in [
+        ["--port", "8099"],
+        ["--web-bind", "127.0.0.1:1"],
+        ["--web-dir", "x"],
+        ["--pairing-code", "abcd"],
+    ] {
+        assert_eq!(starts(&option), (true, true));
+        assert_eq!(
+            starts(&[&option[..], &["--web", "auto"]].concat()),
+            (true, true)
+        );
+        assert_eq!(
+            starts(&[&option[..], &["--web", "off"]].concat()),
+            (false, false)
+        );
+    }
+    // the file's switch holds against a port, and --web auto undoes it
+    c.write("[web]\nenabled=false");
+    assert_eq!(starts(&["--port", "8099"]), (false, false));
+    assert_eq!(starts(&["--web", "auto"]), (true, false));
+    c.write("[web]\nenabled=true");
+    assert_eq!(starts(&[]), (true, true));
+}
+
+#[test]
+fn headless_sessions() {
+    let with = |vars: &[(&str, &str)]| {
+        headless(|name| vars.iter().find(|(n, _)| *n == name).map(|(_, v)| v.into()))
+    };
+    let screen_without_variables = cfg!(any(windows, target_os = "macos"));
+    assert_eq!(with(&[]), !screen_without_variables);
+    assert_eq!(with(&[("DISPLAY", "")]), !screen_without_variables);
+    assert!(!with(&[("DISPLAY", ":0")]));
+    assert!(!with(&[("WAYLAND_DISPLAY", "wayland-1")]));
+    // over SSH nobody sits at the screen, forwarded X11 or not
+    assert!(with(&[
+        ("SSH_CONNECTION", "a b"),
+        ("DISPLAY", "localhost:10.0")
+    ]));
+    assert!(with(&[
+        ("SSH_TTY", "/dev/pts/0"),
+        ("WAYLAND_DISPLAY", "wayland-1")
+    ]));
 }

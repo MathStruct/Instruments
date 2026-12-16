@@ -566,6 +566,26 @@ async fn gesture_end_returns_current_value_without_a_change() {
 }
 
 #[tokio::test]
+async fn a_taken_port_says_how_to_choose_another() {
+    let r = Rig::new(None);
+    // (no TCP in this environment: nothing to take)
+    let Transport::Tcp(server) = &r.transport else {
+        return;
+    };
+    let config = Web {
+        bind: server.local_addr.to_string(),
+        pairing_code: Some("123456".into()),
+        ..Default::default()
+    };
+    let error = web::start(&config, &r.player, r.ports.clone())
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AddrInUse);
+    let port = server.local_addr.port().to_string();
+    assert!(error.to_string().contains(&port) && error.to_string().contains("--port"));
+}
+
+#[tokio::test]
 async fn pairing_lockout_is_per_ip() {
     let r = Rig::new(None);
     let config = Web {
