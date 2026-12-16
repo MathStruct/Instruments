@@ -868,7 +868,7 @@ fn malformed_safetensors_is_refused() {
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-09")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-16")
 }
 
 #[test]

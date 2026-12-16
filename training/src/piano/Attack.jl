@@ -20,9 +20,12 @@ definition; everything here is the reference for it.
 module Attack
 
 using FFTW: rfft, fft, ifft
+using ..Soundboard: gap_band_envelopes
 
 export ATTACK_Q, xorshift32, noise_value, noise_seed, BandFilter, band_filter, band_active, filter_step!,
-       band_response2, frame_weights, band_kernel, fit_band_power, expected_energy
+       band_response2, frame_weights, band_kernel, fit_band_power, expected_energy,
+       RING_RATES, RING_DELAYS, RING_ENERGY, FLOOR_RATES, decay_weights, fit_band_decays, decay_power, SHORT_FRAMES, LONG_FRAMES,
+       ring_targets, fit_ring, ring_shape
 
 "Third-octave quality factor: ``\\sqrt{2^{1/3}}/(2^{1/3} - 1)``."
 const ATTACK_Q = sqrt(2^(1 / 3)) / (2^(1 / 3) - 1)
@@ -120,7 +123,7 @@ function frame_weights(nframes, hop, win, step, npoints, fs)
 end
 
 """
-    band_kernel(filters, centres, win, fs; oversample = 8) -> Q [filters, bands]
+    band_kernel(filters, centres, win, fs; oversample = 8, w = hann(win)) -> Q [filters, bands]
 
 The expected energy in analysis band `b` (the rfft bins of a Hann frame of `win` samples from
 ``f_b 2^{-1/6}`` up to ``f_b 2^{1/6}``) per unit of power of filter `i`'s output and unit
@@ -129,9 +132,8 @@ The expected energy in analysis band `b` (the rfft bins of a Hann frame of `win`
 filter narrower than the window's main lobe leaks into the bands next to it as it does in the
 frames.
 """
-function band_kernel(filters, centres, win, fs; oversample = 8)
+function band_kernel(filters, centres, win, fs; oversample = 8, w = hann(win))
     L = oversample * win
-    w = [0.5 - 0.5cospi(2(i - 1) / win) for i in 1:win]
     W2 = abs2.(fft(vcat(w, zeros(L - win))))                  # |W(ω_l)|², ω_l = 2π l / L
     sw = sum(abs2, w)
     f = (0:win÷2) .* (fs / win)
@@ -186,6 +188,225 @@ function fit_band_power(targets; iters = 300, floor = 1e-30)
         a[:, end] .= 0
     end
     return a
+end
+
+const DECAYS = [40.0, 60.0, 90.0, 135.0, 200.0, 300.0, 450.0, 700.0, 1000.0]
+const ONSETS = [0.0, 0.01, 0.02, 0.03, 0.05, 0.08]
+"""
+Decay rates (dB/s) of the ring's components: a struck passive board's band power is a sum of
+decaying exponentials. T-012 measured −54 to −107 dB/s for the ring; the fast ones are the knock.
+The board is not struck at one instant, though: the contact lasts and the case and key bed answer
+later, so each decay may start at any of the [`RING_DELAYS`](@ref) (s, on the exported grid).
+"""
+const RING_RATES = repeat(DECAYS, length(ONSETS))
+"The onset (s after the strike) of each component of [`RING_RATES`](@ref)."
+const RING_DELAYS = repeat(ONSETS; inner = length(DECAYS))
+"""
+Rates (dB/s) fitted beside the ring and not played: the recording's own noise floor, the slow
+field (T-012: −1 to −7 dB/s) and what is left of the strings, which decay slower than the board.
+"""
+const FLOOR_RATES = [0.0, 6.0, 12.0, 24.0]
+
+"The periodic 4-term Blackman–Harris window: main lobe ±4 bins, sidelobes below −92 dB."
+blackman_harris(n) = [0.35875 - 0.48829cospi(2i / n) + 0.14128cospi(4i / n) - 0.01168cospi(6i / n) for i in 0:n-1]
+hann(n) = [0.5 - 0.5cospi(2i / n) for i in 0:n-1]                # as Soundboard.hann
+
+# The exported envelope (T-063's): its power is linear between points, silent from the last.
+const ATTACK_STEP = 0.01
+const ATTACK_POINTS = 51
+
+"The power of a decay of `r` dB/s at `t` s from its onset, zero before it (to rounding)."
+decayed(r, t) = t < -1e-9 ? 0.0 : exp10(-r * t / 10)
+
+"""
+    decay_weights(rates, nframes, start, hop, win, fs; w = hann(win), grid = nothing, delays = 0) -> G [frames, rates]
+
+How much energy a noise of power ``10^{-r (t - d) / 10}`` from its onset ``d`` after the strike on gives each frame of
+`win` samples windowed by `w`, the `j`-th centred `start + (j-1)·hop` samples after the strike (as
+[`frame_weights`](@ref) for the grid's hat functions).
+With `grid` = (step, points) the power as the engine plays it: linear between the grid's points,
+zero from the last on. (Gain and filter are taken as independent, as in T-063: for a band much
+narrower than the decay is fast, 1000 dB/s at 125 Hz, the first frame is 3.5 dB off.)
+`gain(t)` multiplies the power, and only the first `until` seconds after the strike count.
+"""
+function decay_weights(rates, nframes, start, hop, win, fs; w = hann(win), grid = nothing, delays = zeros(length(rates)),
+                       gain = t -> 1.0, until = Inf)
+    w2 = abs2.(w)
+    exact(r, d, t) = decayed(r, t - d)
+    function played(r, d, t)
+        u = t / grid.step; m = floor(Int, u)
+        m >= grid.points - 1 && return 0.0
+        next = m + 2 == grid.points ? 0.0 : exact(r, d, (m + 1) * grid.step)
+        return exact(r, d, m * grid.step) * (1 - (u - m)) + next * (u - m)
+    end
+    power = grid === nothing ? exact : played
+    G = zeros(nframes, length(rates))
+    for (k, (r, d)) in enumerate(zip(rates, delays)), j in 1:nframes
+        a = start + (j - 1) * hop - win ÷ 2
+        last = min(win, until == Inf ? win : floor(Int, until * fs) + 1 - a)
+        G[j, k] = sum(w2[i] * power(r, d, (a + i - 1) / fs) * gain((a + i - 1) / fs) for i in max(1, 1 - a):last; init = 0.0)
+    end
+    return G
+end
+
+"""
+    fit_band_decays(targets; iters = 500, floor = 1e-30) -> λ [filters, components]
+
+The weights `λ ≥ 0` of each band's power envelopes whose expected band energies
+``M_{bj} = \\sum_i Q_{ib} \\sum_c λ_{ic} G_{jci}`` match each `(E, Q, G)` in `targets`: energies
+[bands, frames] with NaN for cells left out, the band kernel, and the energy of component `c` of
+filter `i` in frame `j` ([`decay_weights`](@ref)), `G` [frames, components, filters]. The
+likelihood is that of noise (energies scatter in proportion to their mean: Itakura–Saito), by
+multiplicative updates, so a quiet frame says as much as a loud one and the floor is told from
+the ring. A filter whose own band has no finite cell in any target is NaN.
+"""
+function fit_band_decays(targets; iters = 500, floor = 1e-30)
+    nf = size(targets[1][2], 1); nc = size(targets[1][3], 2)
+    # start: no component can give a frame more than it holds, so each at its least such bound
+    λ = fill(Inf, nf, nc); seen = falses(nf)
+    for (E, Q, G) in targets, i in 1:nf
+        b = argmax(view(Q, i, :))
+        for j in axes(E, 2)
+            isfinite(E[b, j]) || continue
+            seen[i] = true
+            for c in 1:nc
+                G[j, c, i] > 0 && (λ[i, c] = min(λ[i, c], E[b, j] / (Q[i, b] * G[j, c, i])))
+            end
+        end
+    end
+    λ .= ifelse.(isfinite.(λ), max.(λ, floor), 0.0)
+    num = similar(λ); den = similar(λ)
+    for _ in 1:iters
+        num .= 0; den .= 0
+        for (E, Q, G) in targets
+            P = [sum(λ[i, c] * G[j, c, i] for c in 1:nc) for i in 1:nf, j in axes(E, 2)]
+            M = max.(Q' * P, 1e-300)
+            ok = isfinite.(E)
+            A = Q * ifelse.(ok, E ./ M .^ 2, 0.0); B = Q * ifelse.(ok, 1 ./ M, 0.0)     # [filters, frames]
+            for i in 1:nf, c in 1:nc, j in axes(E, 2)
+                num[i, c] += A[i, j] * G[j, c, i]; den[i, c] += B[i, j] * G[j, c, i]
+            end
+        end
+        λ .*= sqrt.(num ./ max.(den, 1e-300))
+        λ[seen, :] .= max.(λ[seen, :], floor)
+    end
+    λ[.!seen, :] .= NaN
+    return λ
+end
+
+"The grid powers [filters, points] of the decays `θ` [filters, rates], each from its onset in `delays`, at `step` s; the last point is silent."
+function decay_power(θ, rates, step, npoints; delays = zeros(length(rates)))
+    a = [sum(θ[i, k] * decayed(rates[k], (m - 1) * step - delays[k]) for k in eachindex(rates)) for i in axes(θ, 1), m in 1:npoints]
+    a[:, end] .= 0
+    return a
+end
+
+"The energy of each ring component over time (s) as the engine plays it: linear between the grid's points, silent from the last."
+const RING_ENERGY = [ATTACK_STEP * (sum(a) - a[1] / 2) for a in (decay_power([1.0;;], [r], ATTACK_STEP, ATTACK_POINTS; delays = [d]) for (r, d) in zip(RING_RATES, RING_DELAYS))]
+
+# Frames that follow the knock, centred from the strike on, and frames long enough to see between
+# the bass strings' partials, which start at the strike (a line's onset inside a frame would
+# spread over the gaps).
+# The lowest bands are narrower than the 43 ms frames' bins: 171 ms there, where no partial is near.
+const SHORT_FRAMES = ((win = 512, hop = 480, from_hz = 1000.0, to_hz = Inf), (win = 2048, hop = 480, from_hz = 90.0, to_hz = Inf),
+                      (win = 8192, hop = 960, from_hz = 0.0, to_hz = 90.0))
+const LONG_FRAMES = ((win = 4096, hop = 960, from_hz = 0.0, to_hz = Inf), (win = 8192, hop = 960, from_hz = 0.0, to_hz = Inf),
+                     (win = 16384, hop = 960, from_hz = 0.0, to_hz = Inf), (win = 32768, hop = 960, from_hz = 0.0, to_hz = Inf))
+
+"""
+    ring_targets(filters, centres, fs; seconds) -> the kernels and weights `fit_ring` needs
+
+Computed once per rate: per frame length the band kernel and the energies of [`RING_RATES`](@ref)
+and [`FLOOR_RATES`](@ref) in its frames, the last ending `seconds` after the strike.
+"""
+function ring_targets(filters, centres, fs; seconds = 1.9)
+    function one(fr, long)
+        grid = (step = ATTACK_STEP, points = ATTACK_POINTS)
+        start = long ? fr.win ÷ 2 : 0
+        nfr = (round(Int, seconds * fs) - start - fr.win ÷ 2) ÷ fr.hop + 1
+        w = long ? blackman_harris(fr.win) : hann(fr.win)      # strong lines beside weak noise: no sidelobes
+        (; fr..., long, start, nfr, w, halfwidth = (long ? 4 : 2) * fs / fr.win,
+         Q = band_kernel(filters, centres, fr.win, fs; oversample = fr.win > 4096 ? 2 : 8, w),
+         ring = decay_weights(RING_RATES, nfr, start, fr.hop, fr.win, fs; w, grid, delays = RING_DELAYS),
+         rest = decay_weights(FLOOR_RATES, nfr, start, fr.hop, fr.win, fs; w))
+    end
+    return [[one(fr, false) for fr in SHORT_FRAMES]; [one(fr, true) for fr in LONG_FRAMES]]
+end
+
+"""
+    fit_ring(x, fs, on, centres, freqs, K; shape = nothing, contact = 0) -> (; θ, short)
+
+The knock and ring in `x` (a note less its fitted partials, struck at sample `on`): the powers at
+their onset `θ` [bands, [`RING_RATES`](@ref)] of each third-octave band's decaying exponentials, and
+whether the `short` frames resolve the band. `freqs` are the partials' frequencies, `K` from
+[`ring_targets`](@ref).
+
+Only cells whose frames see between the partials count ([`gap_band_envelopes`](@ref)). Where the
+short frames do, the exponentials are free. Where only long frames do (the bass), those hardly
+see the first 50 ms, so the envelope's `shape` [bands, rates] is given and only its level is
+fitted: the ring is the board's and decays alike whichever key is struck (T-012). Without
+`shape`, or where no frame resolves the band, the band is NaN. `contact` (s) is the strike's hammer
+contact, over which playback lets the noise rise; the envelope is the one before that rise.
+"""
+function fit_ring(x, fs, on, centres, freqs, K; shape = nothing, contact = 0.0, iters = 500)
+    nb = length(centres); nr = length(RING_RATES)
+    E = [gap_band_envelopes(x, fs, on + k.start, k.nfr, centres, freqs; k.hop, k.win, k.w, k.halfwidth) for k in K]
+    for (e, k) in zip(E, K)
+        e[(centres.<k.from_hz).|(centres.>=k.to_hz), :] .= NaN
+    end
+    has(e, b) = isfinite(e[b, 1])
+    # the 43 ms frames are short enough to follow the ring; the 11 ms ones join where they resolve it too
+    short = [any(has(e, b) for (e, k) in zip(E, K) if !k.long) for b in 1:nb]
+    for b in 1:nb
+        if short[b]
+            foreach(((e, k),) -> k.long && (e[b, :] .= NaN), zip(E, K))
+        else
+            # the shortest long frames that resolve it, and the next
+            l = [i for i in eachindex(K) if K[i].long && has(E[i], b)]
+            used = shape === nothing || any(isnan, shape[b, :]) ? Int[] : l[1:min(2, end)]
+            foreach(i -> i in used || (E[i][b, :] .= NaN), eachindex(K))
+        end
+    end
+    nc = nr + length(FLOOR_RATES)
+    # the engine lets the noise rise with the hammer contact (T-065): what its first instants lack
+    lost(t) = 1 - (0.5 - 0.5cospi(t / contact))^2
+    grid = (step = ATTACK_STEP, points = ATTACK_POINTS)
+    played(k) = contact <= 0 ? k.ring :
+                k.ring .- decay_weights(RING_RATES, k.nfr, k.start, k.hop, k.win, fs; k.w, grid, delays = RING_DELAYS, gain = lost, until = contact)
+    targets = map(zip(E, K)) do (e, k)
+        G = zeros(k.nfr, nc, nb); ring = played(k)
+        for b in 1:nb
+            if short[b]
+                G[:, 1:nr, b] .= ring
+            elseif shape !== nothing && !any(isnan, shape[b, :])
+                G[:, 1, b] .= ring * shape[b, :]
+            end
+            G[:, nr+1:nc, b] .= k.rest
+        end
+        (e, k.Q, G)
+    end
+    λ = fit_band_decays(targets; iters)
+    θ = λ[:, 1:nr]
+    for b in 1:nb
+        short[b] || (θ[b, :] .= shape === nothing ? NaN : λ[b, 1] .* shape[b, :])
+    end
+    return (; θ, short)
+end
+
+"""
+    ring_shape(fits) -> shape [bands, rates]
+
+The envelope shape the short-frame fits `fits` (from [`fit_ring`](@ref)) share: per band the mean
+of their exponentials' powers, each fit scaled to unit energy over time. NaN where none resolves
+the band.
+"""
+function ring_shape(fits)
+    s = fill(NaN, size(first(fits).θ))
+    for b in axes(s, 1)
+        v = [f.θ[b, :] ./ sum(f.θ[b, :] .* RING_ENERGY) for f in fits if f.short[b] && !any(isnan, f.θ[b, :])]
+        isempty(v) || (s[b, :] .= sum(v) ./ length(v))
+    end
+    return s
 end
 
 end

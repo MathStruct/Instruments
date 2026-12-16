@@ -370,3 +370,15 @@ Produced by `training/scripts/t060_phantom.jl fit | eval | render` (CC BY 4.0, f
 - **t060_phantom.toml** — fitted 4-mode parity-split longitudinal resonator table (`odd, even, odd, even`, `max_partial_hz = 5000 Hz`, `dc_block_hz = 15 Hz`) interpolated across the 24 copper-wound bass keys `A0–G#2` (MIDI 21–44, with gentle taper on `G2–G#2`), loaded by `t058_physical.jl export` into format v8 `salamander-c5-physical`.
 - **t060_keys.csv** — per-key longitudinal frequencies (`f1..f4`, Hz), dampings (`s1..s4`, 1/s), and bridge-force coupling gains (`g1..g4`) for MIDI 21–44.
 - **t060_eval.csv** & **t060_summary.md** — side-by-side clean non-transverse even & odd phantom partial MAE (dB), transverse partial MAE, `v16` top phantom level, and `v16 − v4` quadratic growth ratio comparing Salamander recordings, linear physical (`T-058`/`T-067`), and physical + phantom (`T-060`).
+
+## T-108 — the attack's noise from between the partials (t108_attack/, t108_levels.csv, t108_check.csv, t108_between.csv)
+
+Written by `training/scripts/t108_attack_noise.jl` (`fit`, `check`); method and result: [T-108](../../../docs/backlog/piano/t-108-bass-strings-noise.md).
+
+**t108_attack/** — the shipped `attack.power_db` (as `t063_attack/`, T-063's superseded fit).
+**t108_levels.csv** — per sample, mic and third-octave band the level of the ring's energy over time (dB, arbitrary
+reference): `fit_db` of the sample's own fit, `table_db` after the check against the neighbouring keys;
+`short_frames` = 1 where the short frames see between the partials.
+**t108_check.csv** — T-063's envelope error against the recordings, columns as in `t063_check.csv`.
+**t108_between.csv** — level between the partials, model less recording (dB, 0–0.5 s): without noise, with T-063's
+and with T-108's table; `band_hz` 0 is the whole note's level over the first 0.1 s.

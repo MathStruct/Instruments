@@ -50,7 +50,7 @@ format = "piano-modal"
 format_version = 8                  # bump on any change that alters meaning or shapes
 model = "measured-modal"            # or "physical" (below)
 name = "salamander-c5"
-model_version = "2026-12-09"        # date of the fit, -rN for a revision of that date
+model_version = "2026-12-16"        # date of the fit, -rN for a revision of that date
 units = "SI"                        # Hz, 1/s, s
 reference_rate_hz = 48000           # all frequencies are below its Nyquist
 keys = { first_midi = 21, count = 88 }
@@ -123,7 +123,7 @@ Row-major, little-endian, with the Julia shape ([[model-pipeline|Model pipeline]
 | `key.contact_s` | [V, K] `f32` | hammer contact time $T_c$ (s) per layer and key, in (0, 0.01]. Salamander: T-042's law, 4 ms at A0 to 1 ms at C8, ×1.3 (quietest layer) to ×0.8 (loudest) |
 | `attack.keys` | [K'] `u8` | v5, with `[attack]`: the sampled keys of the attack (MIDI, strictly increasing). Salamander: its 30 sampled keys |
 | `attack.band_hz` | [B] `f32` | band centres (Hz), strictly increasing below the reference Nyquist. Salamander: 28 third octaves, 25 Hz–16 kHz |
-| `attack.power_db` | [V, K', C, B, T] `f32` | band power (dB re unit-power noise) per layer, sampled key, channel, band and time point; finite, ≤ 60 dB, T ≥ 2. Salamander: T = 51 (0–0.5 s in 10 ms steps, the last point silent), fitted by T-063 on the residual of the samples (T-012) |
+| `attack.power_db` | [V, K', C, B, T] `f32` | band power (dB re unit-power noise) per layer, sampled key, channel, band and time point; finite, ≤ 60 dB, T ≥ 2. Salamander: T = 51 (0–0.5 s in 10 ms steps, the last point silent), fitted on the residual of the samples (T-012) by T-063, refitted from between the partials by T-108 |
 | `noise.band_hz` | [B] `f32` | v6, with `[noises]`: band centres (Hz), strictly increasing in (0, `reference_rate_hz`/2); must equal `attack.band_hz` when `[attack]` is present |
 | `noise.release_keys` | [Kr] `u8` | sampled MIDI keys of the key-release noise, strictly increasing in 21–108. Salamander: 30 keys (`21:3:108`) |
 | `noise.release_power_db` | [Kr, C, B, Tr] `f32` | key-release band power (dB re unit-power noise) at velocity 127, hold 0 s; finite, ≤ 60 dB, Tr ≥ 2. Salamander: Tr = 26 (0–0.25 s, SFZ −37 dB) |

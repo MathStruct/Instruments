@@ -18,7 +18,7 @@ use instruments_piano::PianoEngine;
 use instruments_piano::dsp::variant::resolve_tool_variant;
 use instruments_piano::model_file::{ModelData, PianoModelV8};
 
-const MEASURED_MODEL: &str = "salamander-c5/2026-12-09";
+const MEASURED_MODEL: &str = "salamander-c5/2026-12-16";
 const PHYSICAL_MODEL: &str = "salamander-c5-physical/2026-12-10";
 const UNCOUPLED_MODEL: &str = "salamander-c5-physical-uncoupled/2026-12-13";
 

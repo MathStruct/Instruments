@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-108**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-110**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -32,6 +32,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-104-ssm-piano|T-104]] Plan: State-Space Model (SSM) piano kind — linear & deep nonlinear SSMs (proposed)
 - [[t-105-neural-audio-piano|T-105]] Plan: black-box neural audio piano — causal GRU / FiLM-TCN / WaveNet (proposed)
 - [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
+- [[t-109-missing-string-energy|T-109]] String energy the measured model lacks: above partial 60 at A0–D#1, the attack at D#7–C8 (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 

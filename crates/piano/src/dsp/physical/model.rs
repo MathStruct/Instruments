@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn a_measured_model_is_rejected() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-09");
+            .join("../../models/piano/salamander-c5/2026-12-16");
         let err = PhysicalModelData::new(&PianoModelV8::load(&dir).unwrap()).unwrap_err();
         assert_eq!(err, ModelError::WrongModelKind("physical"));
     }

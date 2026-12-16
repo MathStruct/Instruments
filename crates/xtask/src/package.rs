@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const APP: &str = "instruments-standalone";
-const MODEL: &str = "models/piano/salamander-c5/2026-12-09";
+const MODEL: &str = "models/piano/salamander-c5/2026-12-16";
 
 pub fn check_tag(tag: &str, version: &str, today: u32) -> Result<(), String> {
     let (date, _) = release_parts(tag).ok_or_else(|| {

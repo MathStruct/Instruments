@@ -29,7 +29,7 @@ fn v6() -> &'static PianoModelV8 {
     static MODEL: OnceLock<PianoModelV8> = OnceLock::new();
     MODEL.get_or_init(|| {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-09");
+            .join("../../models/piano/salamander-c5/2026-12-16");
         PianoModelV8::load(&dir).expect("committed v6 model loads")
     })
 }

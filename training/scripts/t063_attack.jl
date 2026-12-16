@@ -14,8 +14,7 @@ using InstrumentsTraining.Piano.Attack
 using InstrumentsTraining.Piano.ReferencePiano: AttackTable, with_attack, PianoTables
 using InstrumentsTraining: write_model, read_model
 
-const ATTACK_STEP = 0.01                 # s between the envelope's points …
-const ATTACK_POINTS = 51                 # … 0–0.5 s; the last is silent
+using InstrumentsTraining.Piano.Attack: ATTACK_STEP, ATTACK_POINTS
 const LONG = (hop = 480, win = 2048)     # analysis frames, centred 0, 10, …, 500 ms after the strike
 const SHORT = (hop = 480, win = 512)     # … and short ones for the knock, from SHORT_FROM_HZ
 const SHORT_FROM_HZ = 1000.0
@@ -94,7 +93,7 @@ function fit()
     end
 end
 
-function check()
+function check(; csv = "t063_check.csv")
     T, _ = build_tables()
     qs = load_all()
     A = attack_table()
@@ -140,7 +139,7 @@ function check()
         end
         res[j] = (; q.note, q.vel, q.key, out)
     end
-    open(joinpath(T006, "t063_check.csv"), "w") do io
+    open(joinpath(T006, csv), "w") do io
         println(io, "note,velocity,channel,candidate,err_0_300ms_db,err_300ms_2s_db,err_0_300ms_unweighted_db,err_300ms_2s_unweighted_db")
         for r in res, o in r.out
             @printf(io, "%s,%d,%d,%s,%.3f,%.3f,%.3f,%.3f\n", r.note, r.vel, o.c, o.cand, o.early, o.late, o.early_u, o.late_u)

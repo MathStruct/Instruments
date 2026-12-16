@@ -25,9 +25,10 @@ module Soundboard
 
 using FFTW: rfft, irfft, fft, ifft
 using LinearAlgebra: Symmetric, cholesky, tr, I
+using Random: Xoshiro
 
 export fine_shift, frac_shift, mode_refit, span_db, span_levels, third_octaves, band_levels,
-       PartialStart, PartialFit, partial_refit, fast_refit, partial_share, masked_band_levels, band_envelopes, masked_band_envelopes,
+       PartialStart, PartialFit, partial_refit, fast_refit, partial_share, masked_band_levels, band_envelopes, masked_band_envelopes, gap_band_envelopes,
        envelope_error, band_coherence, hann_pulse, resonator_bank, smooth_with_offsets
 
 """
@@ -569,6 +570,82 @@ function masked_band_envelopes(x::AbstractVector, fs, start::Integer, nframes::I
         end
     end
     return E
+end
+
+"""
+    gap_band_envelopes(x, fs, start, nframes, centres, freqs; hop, win, w = hann(win), halfwidth = 2fs / win,
+                       minshare = 0.5, minbins = 4, q = 0.25) -> Matrix (bands × frames), energy
+
+The energy of the *noise* in third-octave bands when `x` also holds lines, in frames as
+[`band_envelopes`](@ref)'s, windowed by `w`. From the bins farther than `halfwidth` Hz (the main
+lobe) from every frequency in `freqs`: the `q`-quantile of their power turned into the mean of
+noise bins ([`quantile_mean_ratio`](@ref)), times the band's number of bins. A band with too few
+bins for that but none near `freqs`: all of its energy. Lines in the gaps (phantom partials, partials not in `freqs`)
+raise the mean of the gaps but hardly their lower quantile.
+
+A band whose gaps this frame length does not resolve (fewer than `minbins` bins or `minshare` of
+the band left) is NaN, never its full energy: what cannot be told from the partials is not noise
+(T-108; [`masked_band_envelopes`](@ref) counts it, which made the bass strings' misfit a hiss).
+"""
+function gap_band_envelopes(x::AbstractVector, fs, start::Integer, nframes::Integer, centres, freqs; hop::Integer,
+                            win::Integer, w = hann(win), halfwidth = 2fs / win, minshare = 0.5, minbins::Integer = 4, q = 0.25)
+    f = (0:win÷2) .* (fs / win)
+    fq = sort(collect(Float64, freqs))
+    free = map(f) do v
+        i = searchsortedfirst(fq, v)
+        min(i <= length(fq) ? fq[i] - v : Inf, i > 1 ? v - fq[i-1] : Inf) > halfwidth
+    end
+    sel = [findall(v -> fc * 2^(-1 / 6) <= v < fc * 2^(1 / 6), f) for fc in centres]
+    keep = [filter(i -> free[i], s) for s in sel]
+    use = [length(k) >= minbins && length(k) >= minshare * length(s) for (k, s) in zip(keep, sel)]
+    rank = [clamp(ceil(Int, q * length(k)), 1, max(length(k), 1)) for k in keep]
+    ratio = [use[b] ? quantile_mean_ratio(keep[b], rank[b], w) : NaN for b in eachindex(sel)]
+    E = fill(NaN, length(centres), nframes)
+    seg = zeros(win)
+    for j in 1:nframes
+        a = start + (j - 1) * hop - win ÷ 2
+        for i in 1:win
+            t = a + i - 1
+            seg[i] = 1 <= t <= length(x) ? w[i] * x[t] : 0.0
+        end
+        P = abs2.(rfft(seg))
+        for b in eachindex(sel)
+            if use[b]
+                E[b, j] = partialsort!(P[keep[b]], rank[b]) / ratio[b] * length(sel[b])
+            elseif !isempty(sel[b]) && length(keep[b]) == length(sel[b])
+                E[b, j] = sum(view(P, sel[b]))
+            end
+        end
+    end
+    return E
+end
+
+"""
+    quantile_mean_ratio(bins, r, w; draws = 4000) -> ratio
+
+The expected `r`-th smallest power of white noise in the DFT `bins` of a frame windowed by `w`,
+relative to a bin's mean power. A window correlates neighbouring bins (a bin is the window's DFT
+coefficients times independent ones), which matters for few bins: those are drawn (fixed seed).
+From 200 bins on, that of independent exponential values, ``\\sum_{i=n-r+1}^{n} 1/i``.
+"""
+function quantile_mean_ratio(bins::AbstractVector{<:Integer}, r::Integer, w; draws = 4000)
+    n = length(bins)
+    n >= 200 && return sum(1 / i for i in n-r+1:n)
+    m = 4                                             # Hann: 1 coefficient to each side, Blackman–Harris 3
+    L = length(w)
+    c = [sum(w[i] * cispi(-2 * d * (i - 1) / L) for i in 1:L) / L for d in -m:m]
+    lo = first(bins); span = last(bins) - lo + 1
+    rng = Xoshiro(n)
+    total = 0.0
+    P = zeros(n)
+    for _ in 1:draws
+        z = randn(rng, ComplexF64, span + 2m)
+        for (i, b) in enumerate(bins)
+            P[i] = abs2(sum(c[d] * z[b-lo+d] for d in eachindex(c)))
+        end
+        total += partialsort!(P, r)
+    end
+    return total / draws / sum(abs2, c)
 end
 
 """

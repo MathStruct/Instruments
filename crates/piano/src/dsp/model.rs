@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn committed_model_tilts_each_mode_by_its_partial_number() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../models/piano/salamander-c5/2026-12-09");
+            .join("../../models/piano/salamander-c5/2026-12-16");
         let file = PianoModelV8::load(&dir).unwrap();
         let m = PianoModel::new(&file).unwrap();
         // (MIDI key, s)

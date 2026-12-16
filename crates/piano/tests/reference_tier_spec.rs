@@ -61,7 +61,7 @@ fn repo_dir(relative: &str) -> PathBuf {
 fn measured_model() -> &'static PianoModelV8 {
     static M: OnceLock<PianoModelV8> = OnceLock::new();
     M.get_or_init(|| {
-        PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-09"))
+        PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-16"))
             .expect("committed measured model loads")
     })
 }

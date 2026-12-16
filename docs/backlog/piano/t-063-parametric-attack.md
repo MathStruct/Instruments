@@ -3,7 +3,7 @@ title: "T-063 — Parametric attack: the knock and ring as filtered noise (forma
 ---
 # T-063 — Parametric attack: the knock and ring as filtered noise (format v5)
 
-**Status:** done (2026-12-07) · **Area:** julia, rust, piano · **Depends on:** T-012 (done), T-062
+**Status:** done (2026-12-07; the table refitted by [[t-108-bass-strings-noise|T-108]]: in the bass it held the strings' misfit) · **Area:** julia, rust, piano · **Depends on:** T-012 (done), T-062
 
 **Read for that:** [[t-012-spike-soundboard-radiation-responses|T-012]] (*What 2*, *What 6*, *Decision*), [[piano-model-file|Piano model file]], [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[piano-13-real-time-implementation|Piano 13]], [[piano-notes|Piano notes]].
 

@@ -22,7 +22,7 @@ using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")
 const PARTIALS38 = joinpath(T006, "t038_partials.csv")
-const MODEL_VERSION = "2026-12-09"              # format v6: T-057 mechanical noises (key release, pedal thump + physical string breath); 2026-12-07-r4 (v5): T-065 attack rises with the contact; r3: T-064 six layers; r2: T-063 parametric attack; 2026-12-07: T-062 fast fourth component
+const MODEL_VERSION = "2026-12-16"              # T-108 attack noise from between the partials; 2026-12-09 (v6): T-057 mechanical noises (key release, pedal thump + physical string breath); 2026-12-07-r4 (v5): T-065 attack rises with the contact; r3: T-064 six layers; r2: T-063 parametric attack; 2026-12-07: T-062 fast fourth component
 const MODEL_DIR = joinpath(ROOT, "models", "piano", "salamander-c5", MODEL_VERSION)
 const LAYER_VEL = [40.0, 60.5, 92.5, 124.0]        # H3: middle of each layer's MIDI range (SFZ)
 # T-051/T-064: Salamander v1 and v2 as excitation layers of their own (fitted with the rates held,
@@ -154,11 +154,12 @@ end
 "The contact table [V, K] at the layers' velocities, rounded to `Float32` as the model file holds it."
 contact_table(layer_vel = LAYER_VEL) = [Float64(Float32(contact_law(k, v))) for v in layer_vel, k in FIRST_KEY:FIRST_KEY+87]
 
-# T-063: the parametric attack (`t063_attack.jl fit`): band powers of the residual's first 0.5 s
-const ATTACK_TABLE = joinpath(T006, "t063_attack")
+# T-063: the parametric attack, band powers of the residual's first 0.5 s, refitted by T-108 from
+# between the partials only (`t108_attack_noise.jl fit`; `t063_attack/` is T-063's own fit)
+const ATTACK_TABLE = joinpath(T006, "t108_attack")
 has_attack() = isfile(joinpath(ATTACK_TABLE, "model.safetensors"))
 
-"T-063's attack table (`t063_attack/`), without the key `drop` (MIDI) if given."
+"T-108's attack table (`t108_attack/`), without the key `drop` (MIDI) if given."
 function attack_table(; drop = nothing)
     m = read_model(ATTACK_TABLE)
     keys_ = Int.(m.tensors["attack.keys"]); P = Float64.(m.tensors["attack.power_db"])
@@ -276,7 +277,7 @@ function manifest(T)
                         "url" => "https://sfzinstruments.github.io/pianos/salamander",
                         "sha256" => "ae30854d2cb686f81dbfae3c0475173838b0053454feb28df0ec425fdc64ad1e",
                         "attribution" => "Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)")],
-        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063", "T-064", "T-065", "T-057"],
+        fit = Dict("commit" => git_commit(), "tasks" => ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063", "T-064", "T-065", "T-057", "T-108"],
                    "julia_manifest_sha256" => file_sha(joinpath(ROOT, "training", "Manifest.toml"))),
         golden = Dict("rate_hz" => FS, "seconds" => GOLDEN_SECONDS, "max_abs_error_rel_peak" => 1e-4,
                       "block_sizes" => [1, 64, 513]),
