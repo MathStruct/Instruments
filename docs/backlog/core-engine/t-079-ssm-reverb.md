@@ -3,7 +3,7 @@ title: "T-079 — Plan: a state-space-model reverb as an opt-in alternative"
 ---
 # T-079 — Plan: a state-space-model reverb as an opt-in alternative
 
-**Status:** open (planning) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
+**Status:** open (planning; design and feasibility done, D1–D6 proposed — waiting for the maintainer) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
 
 **Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*), [[t-078-room-in-the-products|T-078]].
 
@@ -12,3 +12,155 @@ title: "T-079 — Plan: a state-space-model reverb as an opt-in alternative"
 The plan should settle: the state dimension and structure (complex diagonal modes per band vs an FDN with absorption filters); how it is fitted (to T-076's convolution responses and band decays, with the same scores and placements); stability by construction (pole radius < 1 at every rate); stereo decorrelation; cost per sample against T-017's convolver on the reference machine and the Pi 3; and how it plugs into T-078's quality levels.
 
 **Done when:** a written design on this page with a cost estimate and a small Julia feasibility fit against one T-076 response (band T60 and Schroeder-curve errors within T-076's limits), so the maintainer can decide whether to build it.
+
+---
+
+## Design (2026-12-16)
+
+### 1. Structure and state dimension: passive FDN over complex diagonal SSM
+
+Both candidate linear SSM families were tested in Julia (`training/scripts/t079_ssm_feasibility.jl`) and timed in standalone Rust on the reference Ryzen 7 7800X3D:
+
+- **Complex diagonal SSM (ruled out for full-band reverb).** A bank of $M$ parallel 1st-order complex poles ($z[n] = \Lambda z[n-1] + B x[n]$) can fit octave $T_{60}$ and Schroeder energy curves even at $M = 64$, because Schroeder curves measure only broadband/octave energy envelopes. However, achieving non-metallic modal overlap ($M_\text{ov} = \frac{dN}{df} \cdot \frac{3\ln 10}{\pi T_{60}} \gtrsim 1\text{–}3$) across 20 Hz–12 kHz requires thousands of poles. At $M = 64$, modal overlap is only **0.031 at 1 kHz** and **0.011 at 4 kHz**, with a **26.3–31.2 dB** raw spectral ripple (5th–95th percentile span vs 16.5–18.4 dB for T-076 convolution). Scaling to $M = 256$ still leaves overlap at 0.126 / 0.044 (20–27 dB ripple) while already costing **317.6 ns/sample** (2.8× slower than T-017 full convolution). At $M = 2048$ (still sparse above 2 kHz), cost reaches **2,379.5 ns/sample** (21× slower than T-017).
+- **Passive Feedback Delay Network (recommended: structured sparse linear SSM).** An $N$-line FDN is a strictly linear time-invariant SSM whose state consists of $N$ circular delay buffers ($D_\text{delay} = \sum_{i=1}^N m_i$ shift-register states at zero FLOPs per state) plus $N \cdot S$ 1st-order absorption filter states:
+
+$$s(n) = U \, D_\text{abs}(z)\, d(n) + b\, \tilde{x}(n), \qquad d_i(n) = s_i(n - m_i), \qquad y_c(n) = c_c^\top d(n)$$
+
+For **`F16-S6`** (recommended primary configuration; **`F8-S6`** retained as a lower-cost comparison point):
+
+| Component | `F16-S6` specification | Rationale |
+|---|---|---|
+| **Pre-delay & gauge** | 12 ms mono pre-delay (+ 24 samples in T-076 offline gauge; 0 extra samples in T-078 zero-latency plugin shift) | Aligns first FDN arrival at $24 + 576 + 768 = 1368$ samples (28.5 ms at 48 kHz), matching T-076's 28.0 ms onset |
+| **Input tonal EQ** $G_\text{tone}(z)$ | 7 mono sections outside the loop: 88 Hz 1st-order low-shelf, 5 RBJ peaking EQs (125, 250, 500, 2000, 4000 Hz, $Q = 1$, bypassed if $f \ge 0.45 f_s$), 5657 Hz 1st-order high-shelf (1 kHz fixed at 0 dB) + wet gain $\operatorname{softplus}(u_w)$ | Separates initial octave spectral balance ($L_b$) from loop decay rates ($T_b$) at negligible mono cost (~1/16th of putting EQ inside the loop) |
+| **Input diffuser** | 3 serial Schroeder allpasses (1.31, 2.87, 5.23 ms, $g = 0.65$) | Smooths the impulse buildup; raises 50 ms RMS-based normalized echo density (NED) from **0.05–0.07** (`plain16`) to **0.73–0.79** (`F16`) and 100 ms NED to **0.95–1.00** |
+| **Delay lines** | $N = 16$ pairwise coprime integer lengths from continuous targets spanning 16–56 ms with deterministic jitter ($\sum m_i = 27{,}675$ samples = 0.577 s at 48 kHz; 112.8 KiB `f32` state) | Uniform modal density **0.577 modes/Hz** across the entire spectrum (overlap **0.74** at 125 Hz, **1.54** at 1 kHz, **2.05** at 4 kHz); spectral ripple **16.3–21.4 dB** matches convolution. Extending total delay to ~0.9–1.0 s raises 125 Hz overlap above 1.1 at zero extra FLOPs (+70 KiB RAM) if bass listening asks for it |
+| **Feedback matrix** $U$ | Normalized Fast Walsh–Hadamard Transform $H_{16} / \sqrt{16}$ | Exact orthogonality ($\|U\|_2 = 1$), $N \log_2 N = 64$ adds/subs, zero multiplies (scaling folded into per-line base gain) |
+| **Absorption filters** $D_\text{abs}(z)$ | Base gain $g_{\text{base},i}$ + $S = 6$ cascaded 1st-order bilinear attenuation-only shelves per line: low-shelf at 100 Hz, high-shelves at 125, 300, 800, 2200, 5600 Hz | T-076's physical decay rate $\alpha(f) = 3\ln 10 / T_{60}(f)$ rises monotonically from 3.6 to 16.9 s⁻¹; 6 first-order shelves fit all 8 octave bands at half the FLOPs and state of 6 biquads (1 low-shelf retained for generality) |
+| **Parameter count** | 15 continuous, sample-rate-independent raw parameters (1 base rate, 6 shelf rates, 7 tonal log gains, 1 wet gain) | ~120 bytes of parameters vs 113,251 stereo IR frames; activation computes ~120 filter coefficients in < 0.1 ms (vs 65–280 ms for building T-076's convolution kernel) |
+
+### 2. Stability by construction at every sample rate
+
+For every delay line $i$ with exact quantized delay $\tau_i = m_i / f_s$:
+
+1. **Base broadband gain:** $g_{\text{base},i} = \exp\!\big(-(\alpha_\text{floor} + \operatorname{softplus}(\theta_0))\,\tau_i\big) < 1$, with $\alpha_\text{floor} = 3\ln(10)/20\text{ s}^{-1}$ ($T_{60} \le 20\text{ s}$).
+2. **Strictly passive 1st-order shelves:** each shelf $k \in \{1,\dots,6\}$ uses per-pass gain $G_{i,k} = \exp(-\operatorname{softplus}(\theta_k)\,\tau_i) \in (0, 1]$ and $t_k = \tan(\pi f_k / f_s) > 0$ (bypassed to unity if $f_k \ge 0.45 f_s$):
+   - High-shelf: $H_{\text{hs}}(z) = \dfrac{(t_k + G_{i,k}) + (t_k - G_{i,k}) z^{-1}}{(1 + t_k) + (t_k - 1) z^{-1}}$, with $|H_{\text{hs}}(e^{j\omega})|^2 = \dfrac{t_k^2 + G_{i,k}^2 \tan^2(\omega/2)}{t_k^2 + \tan^2(\omega/2)} \in [G_{i,k}^2, 1]$.
+   - Low-shelf: $H_{\text{ls}}(z) = \dfrac{(G_{i,k} t_k + 1) + (G_{i,k} t_k - 1) z^{-1}}{(1 + t_k) + (t_k - 1) z^{-1}}$, with $|H_{\text{ls}}(e^{j\omega})|^2 = \dfrac{G_{i,k}^2 t_k^2 + \tan^2(\omega/2)}{t_k^2 + \tan^2(\omega/2)} \in [G_{i,k}^2, 1]$.
+   - Every section has a single real pole $p_k = (1 - t_k)/(1 + t_k) \in (-1, 1)$, zero resonance, and zero overshoot.
+3. **Closed-loop contraction:** since $\|U\|_2 = 1$ and $\sup_{\omega \in [0,\pi]} |H_i(e^{j\omega})| \le g_{\text{base},i} < 1$, the loop transfer matrix $L(z) = \operatorname{diag}(z^{-m_i} H_i(z)) U$ satisfies $\sup_{|z| \ge 1} \|L(z)\|_2 \le \max_i g_{\text{base},i} < 1$. By the small-gain theorem, **every pole of the FDN strictly satisfies $|p| < 1$ at every sample rate** for any finite parameter vector.
+4. **External sections & smooth parameter changes:** the 3 serial allpasses have poles at $0.65^{1/\text{lag}} < 1$; the mono tonal EQ is strictly outside the loop with a $0.45 f_s$ Nyquist guard on every peaking/shelf section. Because delay lengths $m_i$ are fixed at activation, runtime decay or tonal parameter changes update only filter coefficients smoothly per block without clicks, pitch glides, or allocations.
+
+### 3. Stereo decorrelation
+
+Injection uses alternating signs $b_i = (-1)^{i-1}/\sqrt{N}$. Stereo outputs read $y_L = c_L^\top d$ and $y_R = c_R^\top d$ with sign vectors $c_L, c_R \in \{\pm 1\}^N$ chosen so that:
+
+$$c_L^\top c_R = 0 \qquad \text{and} \qquad (c_L^\top b)(c_R^\top b) = 0.$$
+
+The second condition is essential (caught in review, F4): reciprocal delay paths $i \to j$ and $j \to i$ share identical total delay and produce a second-pass inter-channel cross term proportional to $(c_L^\top b)(c_R^\top b)$. In the first prototype, masks with $c_L^\top b = c_R^\top b = -4$ drove `F8` to $|\rho_{LR}| = 0.148$ (and 0.51 in the 125 Hz octave). Enforcing both orthogonality conditions (`0x596a`/`0x3ca6` for $N = 16$; `0x000f`/`0x0033` for $N = 8$, or any three pairwise-orthogonal non-DC Walsh rows) holds broadband late correlation at **$|\rho_{LR}| = 0.026\text{–}0.032$** across both network sizes, well inside T-076's 0.10 limit (and $\le 0.063$ in every octave for $N = 16$).
+
+### 4. Fitting protocol and Julia feasibility results
+
+**Protocol.** `training/scripts/t079_ssm_feasibility.jl` reuses T-076's unmodified `measured_reference`, `selected_parameters`, `render_model`, `source_highpass`, `analyse`, `curve_windows`, `curve_residual`, `least_squares`, and `score` functions (20 Hz LR4 source conditioning, 8-band LR4 crossover tree, distance gauge $r_0 / r_\text{ref}$, 3rd-order regularised octave early reflections). Fitting runs on Placement A only (24 damped least-squares iterations); Placement B is evaluated as a transfer check with zero retuning using the distance ratio $r_{0,B} / r_{0,A}$.
+
+- **Objective:** late-only fits minimize T-076's unnormalized Schroeder curve residual through −50 dB (sampled every 96 frames). Complete-response fits (`F16-full`, `F16-A`, `F8-full`, `F8-A`) add $2\times$ the normalized Schroeder curve residual plus hinge penalties on excess slope error above 7% (on target −5 to −35 dB intervals) and excess normalized RMS above 1.3 dB; final evaluation always runs T-076's unmodified `score` (which refinds both crossings).
+- **AD verification:** Enzyme Forward differentiates `fdn!` through all 15 parameters (mono EQ, 3 allpasses, delay loop, 6 shelves/line, FWHT). Checked against central differences ($h = 10^{-5}$) on the late-only loss at `START79` / 48 kHz: relative L2 error **`1.60 × 10⁻⁸`** (`F16`, max component `9.96 × 10⁻⁸`) and **`1.68 × 10⁻⁸`** (`F8`, max component `9.71 × 10⁻⁸`), well under T-076's `1e-4` limit. (The feasibility fits themselves used threaded forward differences for simplicity; production training would use Enzyme throughout.)
+- **Passivity & rate-invariance verification:** all 24 loop sweeps (3 fits × 2 sizes × 4 rates: 44.1, 48, 96, 192 kHz) passed (`peak <= bound < 1`, max absorption pole `0.9967 < 1`). For the accepted `F16-full` fit, tail $T_{60}$ drift relative to 48 kHz stayed within **±3.23%** at 44.1 kHz, **±2.61%** at 96 kHz, and **±3.66%** at 192 kHz (bilinear frequency warping at 8 kHz; `F16-late` max drift 5.47% at 192 kHz).
+
+**Feasibility scores** (counts out of 16 channel×band checks; T-076 limits: $T_{60} \le 10\%$, curve RMS $\le 1.5\text{ dB}$, $C_{50} \le 1\text{ dB}$, $|\rho_{LR}| \le 0.10$; verified deterministic run of `julia -t 8 --project=training training/scripts/t079_ssm_feasibility.jl`, 145 s wall time):
+
+| Case | Target | T60 passes | Curve passes | C50 passes | Worst T60 | Worst curve RMS | Worst C50 | Late $|\rho_{LR}|$ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `conv-A` (T-076 baseline) | Allen–Berkley A | 16/16 | 14/16 | 11/16 | 8.366% | 2.052 dB | 1.933 dB | 0.0071 |
+| `conv-B` (T-076 baseline) | Allen–Berkley B | 15/16 | 15/16 | 13/16 | 17.280% | 1.722 dB | 2.594 dB | 0.0071 |
+| **`F16-full`** | **T-076 conv A (full)** | **16/16** | **16/16** | 6/16 | **9.708%** | **1.389 dB** | 4.005 dB | **0.0280** |
+| `F16-late` | T-076 conv A (late only) | 16/16 | 4/16 | 1/16 | 9.649% | 4.809 dB | 6.956 dB | 0.0271 |
+| `F16-A` | Allen–Berkley A | 12/16 | 13/16 | 9/16 | 13.290% | 1.738 dB | 3.685 dB | 0.0257 |
+| `F16-B` (transfer) | Allen–Berkley B | 14/16 | 11/16 | 9/16 | 23.748% | 1.801 dB | 2.465 dB | 0.0257 |
+| `F8-full` | T-076 conv A (full) | 15/16 | 16/16 | 4/16 | 10.342% | 1.439 dB | 4.585 dB | 0.0295 |
+| `F8-A` | Allen–Berkley A | 12/16 | 15/16 | 8/16 | 12.466% | 1.783 dB | 3.720 dB | 0.0323 |
+| `F8-B` (transfer) | Allen–Berkley B | 14/16 | 10/16 | 7/16 | 23.160% | 1.872 dB | 2.624 dB | 0.0324 |
+| `D64-full` (late fit + early) | T-076 conv A (full) | 15/16 | 16/16 | 11/16 | 10.199% | 1.470 dB | 2.717 dB | 0.0004 |
+| `D256-full` (late fit + early) | T-076 conv A (full) | 14/16 | 15/16 | 9/16 | 14.742% | 1.710 dB | 2.585 dB | 0.0001 |
+
+*Note on equal fitting budgets:* `D64-full` uses its late-only fit added to A's early reflections (15/16/11), where `diff16` (late-only `F16` + early) scores 13/10/7. `F16`'s decisive advantage over `D64`/`D256` is acoustic density and coloration, shown next.
+
+**Coloration and diffusion diagnostics (48 kHz late tails, RMS-about-zero NED):**
+
+| Model | Modal density (modes/Hz) | Overlap (125 / 1k / 4k Hz) | 1 kHz ripple SD / 5–95% span (dB) | NED L/R @ 50 ms | NED L/R @ 100 ms |
+|---|---:|---|---:|---:|---:|
+| T-076 `conv` (reference) | 2.36* | 3.24 / 6.65 / 9.16* | 5.5–5.8 / 17.3–18.4 | 1.03 / 0.99 | 1.03 / 0.97 |
+| **`F16` (with 3 allpasses)** | **0.577** | **0.74 / 1.54 / 2.05** | **5.9–6.4 / 19.1–20.6** | **0.79 / 0.73** | **0.95 / 1.00** |
+| `plain16` (no allpasses) | 0.577 | 0.73 / 1.54 / 2.05 | 5.9–6.4 / 19.1–20.6 | 0.07 / 0.05 | 0.46 / 0.46 |
+| `F8` (with 3 allpasses) | 0.288 | 0.36 / 0.77 / 1.03 | 5.3–5.6 / 17.8–18.0 | 0.54 / 0.52 | 0.81 / 0.86 |
+| `D64` (diagonal SSM) | 0.091 / 0.011 / 0.003 | **0.11 / 0.031 / 0.011** | **7.9 / 26.7–27.4** | 0.98 / 0.98 | 1.04 / 1.00 |
+| `D256` (diagonal SSM) | 0.362 / 0.045 / 0.011 | **0.43 / 0.126 / 0.044** | **7.3–7.4 / 22.8–23.8** | 1.02 / 1.05 | 1.00 / 1.01 |
+
+*\*For finite-length convolution, 2.36 bins/Hz is a Fourier resolution proxy from the 2.36 s IR duration, not resonant poles.*
+
+**What the feasibility fit shows — and what stays open:**
+- **`F16-full` meets T-079's feasibility gate** on Placement A's full convolution response (16/16 $T_{60} \le 10\%$, 16/16 Schroeder curve RMS $\le 1.5\text{ dB}$, $|\rho_{LR}| = 0.028$), with realistic spectral ripple and 100 ms echo density matching convolution.
+- **Honest gaps to weigh before building:**
+  1. **Narrow margin at 48 kHz:** worst $T_{60}$ error is 9.71% (0.29 percentage points inside 10%), while rate drift adds up to 3.66% at 192 kHz, so 16/16 is demonstrated at 48 kHz only.
+  2. **Early-to-late balance ($C_{50}$) and Allen–Berkley transfer:** `F16-full` passes only 6/16 $C_{50}$ checks (worst 4.01 dB at left 125 Hz) and `F16-late` alone passes only 4/16 curve checks because the FDN's discrete onset buildup over 28–60 ms differs from T-076's smooth $\sin^2$-faded noise envelope. On the Allen–Berkley reference, `F16` scores 34/48 on both A and B (vs T-076 convolution's 41/48 on A, 43/48 on B). Per-line or band-split injection shaping (or a 4th diffuser stage) would likely narrow this gap if pursued.
+  3. **No listening test yet:** `F16`'s 125 Hz overlap (0.74) is below 1 and needs a bass listening check before any product integration.
+
+### 5. Cost estimate against T-017's convolver (desktop and Pi 3)
+
+**Desktop measurements** (Ryzen 7 7800X3D, `rustc 1.100.1 -O` generic matching Cargo release, 48 kHz, 128-frame callbacks, 2.667 ms budget, 1,024 warm-up + 3,000 timed callbacks, zero allocations verified via global allocator counter; native `-C target-cpu=native` in parentheses; T-017 rows from [[t-078-room-in-the-products|T-078]]):
+
+| Kernel | Mean (ns/sample) | P99.9 / Peak callback (ms) | Mutable state (KiB) | Pi 3 estimate* (mean / 128-frame block) |
+|---|---:|---:|---:|---|
+| T-017 Convolver `Full` (T-078, measured) | 112.6 | — / 0.060 | ~2,700 | **4,225 ns/s · 2.65–2.67 ms peak** (measured) |
+| T-017 Convolver `−40 dB` (T-078, measured) | 97.3 | — / 0.056 | ~950 | **3,444 ns/s · 2.59–2.65 ms peak** (measured) |
+| **`F16-S6` `f32`** (late only, 6 shelves/line + EQ + 3 AP) | **100.1** (91.0) | **0.0170 / 0.0188** (0.0160) | **112.8** | ~1,500–2,500 ns/s · **~0.19–0.32 ms** |
+| `F16-S6` `f64` (late only) | 100.9 (88.7) | 0.0160 / 0.0161 | 225.4 | ~2,500–4,000 ns/s · ~0.32–0.51 ms |
+| `F16-S5` `f32` (no low shelf; cost only) | 88.9 (82.0) | 0.0146 / 0.0182 | 112.7 | ~1,300–2,200 ns/s · ~0.17–0.28 ms |
+| **`F8-S6` `f32`** (late only) | **53.5** (44.5) | **0.0093 / 0.0103** (0.0098) | **58.5** | ~800–1,300 ns/s · **~0.10–0.17 ms** |
+| `early24` `f32` (24 sparse 1-pole taps, shared delay) | 25.0 (22.0) | 0.0054 / 0.0056 | 16.1 | ~380–620 ns/s · ~0.05–0.08 ms |
+| `D64` `f32` (diagonal, excl. 5.25 KiB onset) | 80.0 (64.2) | 0.0126 / 0.0131 | 0.5 (+5.3) | ~1,130 ns/s (64 × 17.7 ns) · ~0.15 ms |
+| `D256` `f32` (diagonal, excl. onset) | 317.6 (254.2) | 0.0437 / 0.0438 | 2.0 (+5.3) | ~4,530 ns/s · ~0.58 ms |
+| `D2048` `f32` (diagonal, excl. onset) | 2,379.5 (2,053.4) | 0.3339 / 0.5162 | 16.0 (+5.3) | ~36,200 ns/s · ~4.6 ms |
+
+*\*Pi 3 rows for SSM/FDN/early24 are **estimates, not device measurements**: derived from a conservative 15–25× desktop-to-Cortex-A53 scaling (anchored to T-055's measured 17.7 ns/resonator-sample for `f32` NEON and T-078's 37.5× convolver ratio, noting that FDN's 58–113 KiB state stays inside Pi 3's 512 KiB L2 cache and has no FFT spikes). Must be verified on the Pi 3 with `scripts/pi-clock-log.sh` before relying on them.*
+
+**Key cost findings:**
+1. **Flat callback time (the main Pi 3 win):** T-017's mean on Pi 3 is 3.4–4.2 µs/sample, but its FFT partition schedule pushes **peak callbacks to 2.59–2.67 ms** (nearly 100% of a 128-frame budget) even at −40 dB. An FDN executes identical work on every sample: on desktop its peak is **3.2× lower** than T-017 (`0.019 ms` vs `0.060 ms`), and on Pi 3 its peak is estimated **8–15× lower** (`~0.19–0.32 ms` for `F16-S6`, `~0.10–0.17 ms` for `F8-S6`).
+2. **Cost is independent of $T_{60}$:** doubling $T_{60}$ from 2 s to 4 s doubles T-017's kernel memory and adds partitions, whereas the FDN's FLOPs and RAM do not change at all.
+3. **Critical early-part caveat:** `F16-full` scored 16/16 using T-076's **62-image octave-wall early FIR** (15,699 frames at 48 kHz). Running a 15,699-tap `Convolver<2>` alongside the FDN would keep FFT bursts on the Pi 3 and give away the peak-callback advantage. `early24` (24 broadband/1-pole sparse taps, **25.0 ns/sample**, no FFTs) is a cheaper approximation whose acoustic score has not been measured yet — so an SSM room on the Pi 3 requires choosing between: (a) a sparse time-domain early stage (`early24` or T-077 broadband 2nd-order images, total estimated desktop ~125 ns/s / `0.024 ms` peak for `F16-S6 + early24`, or ~79 ns/s / `0.016 ms` for `F8-S6 + early24`), or (b) keeping the early FIR only on desktop.
+4. **Production hygiene:** benchmark inputs were continuous non-zero signals; production Rust must prevent denormal slowdowns in decaying tails (e.g. tiny alternating DC offset or flush-to-zero / silence gating when tail energy falls below −120 dBFS).
+
+### 6. Plugging into T-078's quality levels, plugin, and standalone
+
+- **Opt-in only:** convolution remains the default everywhere until blinded listening (T-022 style) says otherwise.
+- **Zero latency:** the plugin's `Room` (`crates/piano/src/dsp/room.rs`) already runs with zero reported latency by shifting T-076's kernel 24 samples earlier. The SSM path gets the exact same dry/wet alignment naturally by omitting the 24-sample MicModel offset from its mono pre-delay (pre-delay = `round(0.012 * fs)` instead of `24 + round(0.012 * fs)`).
+- **Engine dispatch (`crates/piano/src/dsp/room.rs`):** replace `convolver: Convolver<2>` with a small internal enum `RoomCore { Convolution(Convolver<2>), Ssm(FdnRoom) }`, keeping the existing 20 ms linear switch ramp, smoothed wet level, `reset()`, and zero audio-thread allocations unchanged.
+- **Sleep / activity (`is_active()`):** an IIR FDN has an infinite mathematical tail, so `Room` tracks a finite conservative tail countdown $N_\text{tail} = \lceil (\tau_\text{pre} + \tau_{\max} + 1.5 \max_b T_{60,b}) f_s \rceil$ (≈ −90 dB) plus an energy-floor check before silencing and resetting the FDN state, so the plugin still goes idle cleanly like T-078 D7.
+- **Quality levels & UI:**
+  - **Plugin:** *Room* (id 31) stays default Off; *Room level* (id 32) unchanged. If built, add an opt-in *Room engine* parameter (`Convolution` [default] / `SSM`) in the *Room* group (or standalone-only first, matching T-078 C3). Offline bounce (`Ultra`) keeps full convolution unless the user explicitly selects `SSM`.
+  - **Standalone:** extend `--room off|on|full|60db|40db` with `--room ssm` (and `[room] tail = "ssm"` or `mode = "ssm"` in `settings.rs`). Default stays `Full` convolution on desktop and `Off` on `aarch64` until real Pi 3 timing and listening pass.
+  - **Demos:** `cargo xtask render-demos` keeps T-076 full convolution as the reference room; add an opt-in A/B render (`data/t079/`) of the ballad excerpt comparing `conv` vs `F16-S6` before promoting anything.
+
+### 7. Decisions (proposed, waiting for the maintainer)
+
+| | Question | Options | Proposal |
+|---|---|---|---|
+| **D1** | Proceed to implementation now, or listen + Pi-3 bench first? | (a) **Gate implementation on two small checks first**: (1) render level-matched A/B listening clips (`conv` vs `F16-S6`, checking bass 125 Hz density and C50 feel) and (2) cross-bench `F16-S6`/`F8-S6` + `early24` on the Pi 3; (b) Implement Rust `FdnRoom` directly; (c) Shelve SSM reverb and keep T-017 convolution only | **(a)**: `F16-S6` passes T-079's T60/curve gate and promises an ~8–15× lower Pi 3 peak, but C50 (6/16) and bass listening are unverified and desktop convolution is already 0.060 ms peak |
+| **D2** | Late-tail SSM architecture | (a) **Passive `F16-S6` FDN** (16 coprime lines, 6 first-order shelves/line, FWHT, 3 serial allpasses, 7-section mono EQ); (b) `F8-S6` FDN; (c) Complex diagonal SSM | **(a)** for quality (`F16-S6` meets 16/16 T60 & curve, 0.028 stereo correlation, realistic ripple); consider **(b)** only if Pi 3 timing requires halving cost |
+| **D3** | Early reflections in SSM mode | (a) **Sparse time-domain early reflections** (e.g. T-077 2nd-order broadband or 1-pole-damped taps — zero FFTs, keeps Pi 3 peak flat); (b) Keep T-076's 15,699-tap octave-wall early FIR in `Convolver<2>` | **(a)** for the opt-in SSM mode (otherwise FFTs remain and the Pi 3 peak benefit vanishes); verify its acoustic impact in the D1 listening check |
+| **D4** | Bass modal density | (a) **Keep 0.58 s total delay** (112.8 KiB `f32`, 125 Hz overlap 0.74); (b) **Extend to ~0.95 s total delay** (~185 KiB `f32`, 125 Hz overlap > 1.1, zero extra FLOPs) | Check both in the D1 listening clip; prefer **(b)** if any bass ringing is audible |
+| **D5** | Sample precision in Rust | (a) **`f32` delay lines and `f32` filters** (112.8 KiB, 4-wide NEON on Pi 3); (b) `f32` delay lines with `f64` filter state; (c) full `f64` (225.4 KiB) | **(a)** or **(b)** — verify `f32` numerical noise floor on 2 s decay (T60 parity to Julia within 1%) before finalizing |
+| **D6** | Where to expose SSM first | (a) **Standalone opt-in (`--room ssm`) first**, then plugin *Room engine* parameter after listening approves; (b) Plugin + standalone together | **(a)**, matching T-078 C3 (keeps the CLAP/VST3 parameter table clean until listening approves) |
+
+---
+
+## Reviews of the feasibility study (2026-12-16)
+
+- **GLM-5.3 (vibe, partial before monthly cap):** Independently re-ran `julia -t 8 --project=training training/scripts/t079_ssm_feasibility.jl` (exit 0), confirming clean `include("t076_room.jl")` without side effects, bit-identical AD/loop/drift/coloration outputs, and reproducing `F16-full` 16/16 T60 & 16/16 curve RMS while flagging minor numeric drift on the `normalized=true` fits.
+- **Claude Opus (`claude -p`, read-only audit + in-memory Julia probes):** 10 findings (4 defects, 6 notes), all triaged:
+  - **F1 (defect, high) & F2 (defect, low):** captured `err` variable in `fit79` caused a data race across `Threads.@threads` Jacobian columns and overwrote `err` during the AD check → **fixed** with `local err` and distinct `ad_err`. Repeat fits are now bitwise deterministic, AD relative L2 error dropped from `1.02e-6` to `1.60e-8`, and race-free `F16-full` improved slightly to 9.708% / 1.389 dB (16/16 on both).
+  - **F4 (defect, medium):** N=8 stereo masks had `L·b = R·b = -4`, creating a second-pass correlation term that raised `F8` $|\rho_{LR}|$ to 0.148 → **fixed** with pairwise-orthogonal `0x000f`/`0x0033` masks (`F8` $|\rho_{LR}|$ dropped to 0.0295, `F8-full` rose to 15/16 T60, 16/16 curve RMS, and 1 kHz ripple SD dropped to 5.3–5.6 dB). Algebraic condition recorded in §3.
+  - **F5 (defect, low):** NED threshold used std about window mean against uncentred `abs.(w)` → **fixed** to standard RMS-about-zero `sqrt(mean(abs2, w))`.
+  - **F6 (note):** `F16-full` lacked its own rate-drift sweep → **added** `full-drift` to the script (max 3.66% at 192 kHz, recorded in §4).
+  - **F10 (note):** EQ peaks lacked the `0.45 fs` Nyquist guard → **added** to `section`.
+  - **F3, F7, F8, F9 (notes):** AD scope, equal-budget `D64-full` vs `diff16` comparison, `early24` vs 62-image early FIR distinction, and denormal/onset-buffer benchmark caveats → all documented explicitly in §§4–5 above.
+  - **Verified clean by Opus:** bilinear shelf passivity & pole radii across 8–192 kHz, Hadamard scaling, allpass & external EQ stability, unmodified T-076 `score`/latency/distance scaling, coloration formulas, and Rust benchmark completeness (`black_box`, zero-alloc counter, state KiB).
