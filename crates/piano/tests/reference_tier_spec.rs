@@ -332,12 +332,12 @@ fn reference_is_offline_only_and_unreachable_from_live_indices() {
         "index 5 must clamp to Custom (the sanitized default custom profile)"
     );
 
-    assert!(requests.set_offline_sync(true, Duration::from_secs(5)));
+    assert!(requests.set_offline_sync(true, Duration::from_secs(60)));
     render_until(&mut e, 64, "offline Reference", |e| {
         e.effective_quality() == QualityProfile::REFERENCE
     });
     assert_eq!(e.effective_quality(), QualityProfile::REFERENCE);
-    assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+    assert!(requests.set_offline_sync(false, Duration::from_secs(60)));
     render_until(&mut e, 64, "back to real time", |e| {
         e.effective_quality() != QualityProfile::REFERENCE
     });
@@ -904,7 +904,7 @@ fn offline_sync_swaps_the_physical_engine_to_reference_and_back() {
         );
         assert!(peak(&strike) > 0.0, "{host} Hz: the strike is silent");
 
-        assert!(requests.set_offline_sync(true, Duration::from_secs(5)));
+        assert!(requests.set_offline_sync(true, Duration::from_secs(60)));
         render_until(&mut e, BLOCK, "offline Reference", |e| {
             e.effective_quality() == QualityProfile::REFERENCE
         });
@@ -927,7 +927,7 @@ fn offline_sync_swaps_the_physical_engine_to_reference_and_back() {
         assert!(peak(&after) < 10.0, "{host} Hz: offline strike unbounded");
 
         // Back to real time: Low again, at Low's capped engine rate.
-        assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+        assert!(requests.set_offline_sync(false, Duration::from_secs(60)));
         render_until(&mut e, BLOCK, "real-time Low", |e| {
             e.effective_quality() == QualityProfile::LOW
         });

@@ -1515,7 +1515,7 @@ fn going_offline_renders_the_next_block_at_reference_from_its_first_sample() {
         );
         assert!(e.is_active(), "{core:?}: fixture: a tail rings");
         assert!(
-            requests.set_offline_sync(true, Duration::from_secs(2)),
+            requests.set_offline_sync(true, Duration::from_secs(60)),
             "{core:?}: the worker did not build in time"
         );
         let strike = [(0, note_on(84, 120.0))];

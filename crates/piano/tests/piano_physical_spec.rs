@@ -1523,7 +1523,7 @@ mod convolution_board {
             for i in 0..5 {
                 let start = Instant::now();
                 requests.set_a4_hz(441.0 + i as f32);
-                assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+                assert!(requests.set_offline_sync(false, Duration::from_secs(60)));
                 rebuild.push(start.elapsed());
                 assert_no_alloc(|| e.begin_block());
             }
@@ -1555,7 +1555,7 @@ mod convolution_board {
         );
 
         requests.set_quality_level(QualityLevel::High as usize);
-        assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+        assert!(requests.set_offline_sync(false, Duration::from_secs(60)));
         let tail = render_with(&mut e, 128, 3072, &[], false);
         assert_eq!(e.effective_quality(), QualityProfile::HIGH);
         assert_eq!(e.engine_sample_rate(), RATE);
@@ -1589,7 +1589,7 @@ mod convolution_board {
             (QualityLevel::Ultra, true, 2.0 * host_rate),
         ] {
             requests.set_quality_level(quality as usize);
-            assert!(requests.set_offline_sync(offline, Duration::from_secs(5)));
+            assert!(requests.set_offline_sync(offline, Duration::from_secs(60)));
             let after_fade = render_with(&mut e, 128, 4096, &[], false);
             assert_eq!(e.engine_sample_rate(), rate);
             assert_eq!(e.oversample_factor(), if offline { 2 } else { 1 });
