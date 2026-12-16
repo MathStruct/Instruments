@@ -1,0 +1,14 @@
+[package]
+name = "instruments-vst3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+instruments-plugin = { path = "../plugin" }
+clap-wrapper.workspace = true

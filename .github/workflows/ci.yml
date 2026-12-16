@@ -86,5 +86,7 @@ jobs:
         run: nix develop .#gui-test -c cargo xtask bundle --release
       - name: clap-validator
         run: nix develop .#gui-test -c clap-validator validate target/bundled/Instruments.clap
+      - name: vst3-validator
+        run: nix develop .#gui-test -c vst3-validator target/bundled/Instruments.vst3
       - name: GUI smoke test
         run: nix develop .#gui-test -c scripts/gui-smoke-test.sh

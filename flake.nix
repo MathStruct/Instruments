@@ -13,6 +13,10 @@
       url = "github:Graphicle-AI/graphicle/v0.1.19";
       flake = false;
     };
+    vst3sdk = {
+      url = "git+https://github.com/steinbergmedia/vst3sdk?ref=refs/tags/v3.8.1_build_84&submodules=1";
+      flake = false;
+    };
     # CLAP plugin validator (not in nixpkgs): built from source below. Move the revision to update.
     # Pinned past 0.4.1 to master 55f0ff0 (2026-11-29): 0.4.1 deadlocks on a preset location
     # holding two or more presets (free-audio/clap-validator#54, fixed in 91ee840; T-019).
@@ -29,6 +33,7 @@
       rust-overlay,
       graphicle,
       clap-validator,
+      vst3sdk,
     }:
     let
       systems = [
@@ -56,6 +61,30 @@
       packages = forAllSystems (
         pkgs:
         {
+          vst3-validator = pkgs.stdenv.mkDerivation {
+            pname = "vst3-validator";
+            version = "3.8.1-build-84";
+            src = vst3sdk;
+            nativeBuildInputs = [
+              pkgs.cmake
+              pkgs.ninja
+            ];
+            cmakeFlags = [
+              "-DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF"
+              # validator is unconditional. editorhost would require GTK.
+              "-DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF"
+              "-DSMTG_ENABLE_VSTGUI_SUPPORT=OFF"
+            ];
+            ninjaFlags = [ "validator" ];
+            installPhase = ''
+              install -Dm755 bin/Release/validator $out/bin/vst3-validator
+            '';
+            meta = {
+              license = pkgs.lib.licenses.mit;
+              mainProgram = "vst3-validator";
+            };
+          };
+
           clap-validator = pkgs.rustPlatform.buildRustPackage {
             pname = "clap-validator";
             version = "0.4.1-unstable-2026-11-29";
@@ -124,11 +153,12 @@
           default = self.packages.${pkgs.stdenv.hostPlatform.system}.julia;
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          # The CLAP plugin ($out/lib/clap) and the standalone app ($out/bin), for Linux (ADR-0009).
+          # The CLAP and VST3 plugins and the standalone app ($out/bin), for Linux (ADR-0009).
           instruments =
             let
               inherit (pkgs) lib;
               rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+              vst3Module = "lib/vst3/Instruments.vst3/Contents/${pkgs.stdenv.hostPlatform.uname.processor}-linux/Instruments.so";
               # Loaded at run time by the editor, so not found by the linker.
               runtimeLibs = with pkgs; [
                 libGL
@@ -163,6 +193,7 @@
                 };
                 cargoBuildFlags = [
                   "--package=instruments-plugin"
+                  "--package=instruments-vst3"
                   "--package=instruments-standalone"
                 ];
                 nativeBuildInputs = [ pkgs.pkg-config ];
@@ -172,13 +203,17 @@
                 postInstall = ''
                   mkdir -p $out/lib/clap
                   mv $out/lib/libinstruments_plugin.so $out/lib/clap/Instruments.clap
-                  rm -f $out/lib/*.rlib
+                  install -Dm755 $out/lib/libinstruments_vst3.so $out/${vst3Module}
+                  rm -f $out/lib/*.rlib $out/lib/*.so
                 '';
                 postFixup = ''
+                  patchelf --add-rpath ${
+                    lib.makeLibraryPath (runtimeLibs ++ [ pkgs.stdenv.cc.cc.lib ])
+                  } $out/${vst3Module}
                   patchelf --add-rpath ${lib.makeLibraryPath runtimeLibs} $out/lib/clap/Instruments.clap
                 '';
                 meta = {
-                  description = "The Instruments CLAP plugin and standalone app";
+                  description = "The Instruments CLAP and VST3 plugins and standalone app";
                   license = lib.licenses.mit;
                   mainProgram = "instruments-standalone";
                 };
@@ -221,6 +256,7 @@
             git
             nodejs_22 # Quartz (site/build.sh)
             nixfmt
+            self.packages.${system}.vst3-validator
             self.packages.${system}.clap-validator # cargo xtask bundle + clap-validator validate
             vorbis-tools # oggenc: the demo renders (cargo xtask render-demos, T-040)
             # Cross-build for the Raspberry Pi 3 (T-028 D1, T-078 part C): zig links against a

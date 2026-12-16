@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-110**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-111**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -51,6 +51,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-034** Synthesizer variant of each instrument (Spec 002) — after T-031, T-032, T-033
 
 ## Left over from done tasks
+
+- Maintainer: load `Instruments.vst3` in a VST3 DAW (Ableton Live, Reaper, Cubase or Bitwig) and verify audio, MIDI/pedals, parameter automation, state save/reload, presets overlay, and editor resize/DPI ([[t-110-vst3-wrapper|T-110]]).
 
 - Maintainer: with a real controller in a DAW, learn, invert and forget a parameter, with a toggle and a pick-up mapping, and confirm the map survives restarting the plugin and drives the standalone player ([[t-082-midi-mapping-per-control|T-082]]).
 - Maintainer: read the German editor (`INSTRUMENTS_LANGUAGE=de`, or Details → Language) for wording ([[t-081-localisation|T-081]], D5; [[t-089-translate-the-remaining-editor-text|T-089]] added values, headings, pedals and messages); before release, a native speaker reads the Chinese.

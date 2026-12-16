@@ -1,7 +1,7 @@
 //! Project tasks that need more than cargo. Run with `cargo xtask <task>`.
 //!
-//! * `bundle [--release]` — build the plugin and package it as `target/bundled/Instruments.clap`.
-//!   On Linux and Windows this is a shared library, on macOS a bundle directory with
+//! * `bundle [--release]` — build Instruments.clap and Instruments.vst3 in target/bundled.
+//!   On Linux and Windows the CLAP is a shared library, on macOS a bundle directory with
 //!   `Contents/{Info.plist,PkgInfo,MacOS/Instruments,Resources/Instruments.icns}`.
 //! * `render-demos [--out DIR] [--no-ogg]` — render the dry and room demo set with the release build
 //!   of `instruments-demos` to `target/demos/` (WAV, Ogg Vorbis, `listing.md`); publish it with
@@ -16,6 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+const VST3_PACKAGE: &str = "instruments-vst3";
 const PLUGIN_PACKAGE: &str = "instruments-plugin";
 const BUNDLE_NAME: &str = "Instruments";
 
@@ -89,9 +90,13 @@ fn bundle(args: &[String]) -> Result<PathBuf, String> {
     let root = workspace_root();
     let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let mut build = Command::new(cargo);
-    build
-        .current_dir(&root)
-        .args(["build", "--package", PLUGIN_PACKAGE]);
+    build.current_dir(&root).args([
+        "build",
+        "--package",
+        PLUGIN_PACKAGE,
+        "--package",
+        VST3_PACKAGE,
+    ]);
     if release {
         build.arg("--release");
     }
@@ -106,27 +111,60 @@ fn bundle(args: &[String]) -> Result<PathBuf, String> {
     if !library.is_file() {
         return Err(format!("built library not found: {}", library.display()));
     }
+    let vst3_library = target.join(profile).join(library_file(VST3_PACKAGE));
+    if !vst3_library.is_file() {
+        return Err(format!(
+            "built library not found: {}",
+            vst3_library.display()
+        ));
+    }
 
     let out_dir = target.join("bundled");
     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     let bundle = out_dir.join(format!("{BUNDLE_NAME}.clap"));
     make_clap(&library, &bundle).map_err(|e| e.to_string())?;
-    Ok(bundle)
+    let vst3 = out_dir.join(format!("{BUNDLE_NAME}.vst3"));
+    let platform = package::platform_name(env::consts::OS, env::consts::ARCH)?;
+    make_vst3(&vst3_library, &vst3, platform).map_err(|e| e.to_string())?;
+    println!("{}", bundle.display());
+    Ok(vst3)
 }
 
 fn target_dir(root: &Path) -> PathBuf {
     root.join(env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()))
 }
 
-fn make_clap(library: &Path, bundle: &Path) -> std::io::Result<()> {
+fn clear_bundle(bundle: &Path) -> std::io::Result<()> {
     if bundle.is_dir() {
         fs::remove_dir_all(bundle)?;
     } else if bundle.exists() {
         fs::remove_file(bundle)?;
     }
 
+    Ok(())
+}
+
+fn make_vst3(library: &Path, bundle: &Path, platform: &str) -> std::io::Result<()> {
+    clear_bundle(bundle)?;
+    let path = match platform {
+        "macos-universal" => {
+            return make_macos_bundle(library, bundle, "org.mathstruct.instruments.vst3");
+        }
+        "linux-x86_64" => "x86_64-linux/Instruments.so",
+        "linux-aarch64" => "aarch64-linux/Instruments.so",
+        "windows-x86_64" => "x86_64-win/Instruments.vst3",
+        _ => return Err(std::io::Error::other("unsupported VST3 platform")),
+    };
+    let dest = bundle.join("Contents").join(path);
+    fs::create_dir_all(dest.parent().unwrap())?;
+    fs::copy(library, dest)?;
+    Ok(())
+}
+
+fn make_clap(library: &Path, bundle: &Path) -> std::io::Result<()> {
+    clear_bundle(bundle)?;
     if cfg!(target_os = "macos") {
-        make_macos_bundle(library, bundle)?;
+        make_macos_bundle(library, bundle, "org.mathstruct.instruments")?;
     } else {
         fs::copy(library, bundle)?;
     }
@@ -153,7 +191,7 @@ fn library_file(package: &str) -> String {
     }
 }
 
-fn make_macos_bundle(library: &Path, bundle: &Path) -> std::io::Result<()> {
+fn make_macos_bundle(library: &Path, bundle: &Path, identifier: &str) -> std::io::Result<()> {
     let contents = bundle.join("Contents");
     let macos = contents.join("MacOS");
     fs::create_dir_all(&macos)?;
@@ -174,7 +212,7 @@ fn make_macos_bundle(library: &Path, bundle: &Path) -> std::io::Result<()> {
   <key>CFBundleDevelopmentRegion</key><string>English</string>
   <key>CFBundleExecutable</key><string>{name}</string>
   <key>CFBundleIconFile</key><string>{name}.icns</string>
-  <key>CFBundleIdentifier</key><string>org.mathstruct.instruments</string>
+  <key>CFBundleIdentifier</key><string>{identifier}</string>
   <key>CFBundleName</key><string>{name}</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
   <key>CFBundleSignature</key><string>????</string>
@@ -187,4 +225,42 @@ fn make_macos_bundle(library: &Path, bundle: &Path) -> std::io::Result<()> {
         version = version::version(),
     );
     fs::write(contents.join("Info.plist"), plist)
+}
+
+#[test]
+fn vst3_release_layouts_replace_stale_bundles() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = dir.path().join("library");
+    fs::write(&lib, b"plugin").unwrap();
+    let bundle = dir.path().join("Instruments.vst3");
+    for (platform, path) in [
+        ("linux-x86_64", "x86_64-linux/Instruments.so"),
+        ("linux-aarch64", "aarch64-linux/Instruments.so"),
+        ("windows-x86_64", "x86_64-win/Instruments.vst3"),
+        ("macos-universal", "MacOS/Instruments"),
+    ] {
+        fs::create_dir_all(&bundle).unwrap();
+        fs::write(bundle.join("stale"), []).unwrap();
+        make_vst3(&lib, &bundle, platform).unwrap();
+        assert!(!bundle.join("stale").exists());
+        let contents = bundle.join("Contents");
+        assert_eq!(fs::read(contents.join(path)).unwrap(), b"plugin");
+        if platform == "macos-universal" {
+            assert_eq!(fs::read(contents.join("PkgInfo")).unwrap(), b"BNDL????");
+            assert!(contents.join("Resources/Instruments.icns").is_file());
+            let plist = fs::read_to_string(contents.join("Info.plist")).unwrap();
+            for (key, value) in [
+                ("Identifier", "org.mathstruct.instruments.vst3"),
+                ("Executable", "Instruments"),
+                ("PackageType", "BNDL"),
+                ("IconFile", "Instruments.icns"),
+                ("ShortVersionString", version::version()),
+                ("Version", version::version()),
+            ] {
+                assert!(
+                    plist.contains(&format!("<key>CFBundle{key}</key><string>{value}</string>"))
+                );
+            }
+        }
+    }
 }

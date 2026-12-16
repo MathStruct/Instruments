@@ -55,7 +55,8 @@
         "clap-validator": "clap-validator",
         "graphicle": "graphicle",
         "nixpkgs": "nixpkgs",
-        "rust-overlay": "rust-overlay"
+        "rust-overlay": "rust-overlay",
+        "vst3sdk": "vst3sdk"
       }
     },
     "rust-overlay": {
@@ -76,6 +77,25 @@
         "owner": "oxalica",
         "repo": "rust-overlay",
         "type": "github"
+      }
+    },
+    "vst3sdk": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1786457692,
+        "narHash": "sha256-TZFWI+liUtdtU5791zuK0wB9eGpIKSGdDpI74fo8beM=",
+        "ref": "refs/tags/v3.8.1_build_84",
+        "rev": "3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96",
+        "revCount": 49,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/steinbergmedia/vst3sdk"
+      },
+      "original": {
+        "ref": "refs/tags/v3.8.1_build_84",
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/steinbergmedia/vst3sdk"
       }
     }
   },

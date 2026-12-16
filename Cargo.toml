@@ -10,6 +10,7 @@ license = "MIT"
 
 
 [workspace.dependencies]
+clap-wrapper = { version = "0.18.0", default-features = false, features = ["vst3", "parallel"] }
 instruments-gui = { path = "crates/gui", default-features = false }
 instruments-remote-protocol = { path = "crates/remote-protocol" }
 instruments-instrument = { path = "crates/instrument" }

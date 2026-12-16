@@ -12,3 +12,11 @@ The editor includes Liberation Serif and Noto Music under the SIL Open Font
 License. egui's default fonts include Hack, Noto Emoji, Ubuntu Light and
 glyphs from the emoji icon font. See licenses/fonts/ and
 THIRD-PARTY-LICENSES.txt for font notices and third-party software licenses.
+
+Instruments.vst3 includes the following components under the MIT license
+(see LICENSE for the permission notice and warranty disclaimer):
+  clap-wrapper-rs, Copyright (c) 2024-2025, blepfx
+  clap-wrapper (free-audio), Copyright (c) 2022 defiantnerd
+  VST3 SDK 3.8.0, Copyright (c) 2025 Steinberg Media Technologies GmbH
+  CLAP, Copyright (c) 2021 Alexandre BIQUE
+  ghc::filesystem, Copyright (c) 2018 Steffen Schümann <s.schuemann@pobox.com>

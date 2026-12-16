@@ -14,7 +14,7 @@ Julia  training/  ──export──▶  models/<instrument>/<version>/
         └──────────────────────  Rust  crates/<instrument> on crates/dsp  (inference, allocation-free)
                                         │
                                         ▼
-                                 crates/plugin  (clack: CLAP; VST3/AU later via clap-wrapper)
+                                 crates/plugin  (clack: CLAP) ──▶ crates/vst3 (clap-wrapper: VST3; AU later)
                                         │
                                         ▼
                                    host / DAW
@@ -30,12 +30,13 @@ Julia  training/  ──export──▶  models/<instrument>/<version>/
 | `crates/gui/` (`instruments-gui`, T-071) | Shared egui widgets, and the traits between editor shell and instrument (`EditorHost`, `InstrumentEditor`); no CLAP ([[adr-0006-gui-with-egui\|ADR-0006]]) | Rust |
 | `crates/piano/` (`instruments-piano`) | The piano: engine (`dsp/`), model-file reader (`PianoModelV8`, [[piano-model-file\|Piano model file]]), the built-in `salamander-c5` model, parameters, presets, tuning; with the cargo feature `editor` also its editor panels. No CLAP | Rust |
 | `crates/plugin/` (`instruments-plugin`) | The CLAP plugin on clack, generic over the instrument: one CLAP plugin per instrument from one bundle (`instruments.rs` lists them), ports, params, state, the editor's window and shell; tests with an in-process host | Rust |
+| `crates/vst3/` (`instruments-vst3`, T-110) | Thin `cdylib` wrapping `instruments-plugin` as a self-contained VST3 via `clap-wrapper`, keeping `Instruments.clap` pure Rust | Rust / C++ |
 | `crates/demos/` (`instruments-demos`, T-040) | Offline demo renders: reads MIDI files (midly), plays them through `PianoEngine` with the built-in model in 64-sample blocks, writes WAV; `compose` writes the pieces that are the project's own | Rust |
 | `crates/params/` (`instruments-params`, T-025) | Framework-free parameter descriptions, atomic value and gesture exchange, text conversion and state for the piano plugin and editor | Rust |
 | `crates/tuning/` (`instruments-tuning`, T-049) | Microtuning shared by all instruments: Scala `.scl`/`.kbm` parsing and mapping, and the MTS-ESP client (a Rust port of ODDSound's loader, libMTS loaded at run time; the workspace's only FFI) | Rust |
 | `crates/standalone/` (`instruments-standalone`, T-026) | The instruments without a DAW: `cpal` audio, `midir` MIDI, headless, a settings file, `--instrument` ([[t-026-standalone-app\|T-026]]) | Rust |
 | `crates/remote-ui` (planned, T-027) | egui web remote (WebAssembly) for the standalone app ([[standalone-and-remote-control\|Standalone and remote]]) | Rust |
-| `crates/xtask/` | `cargo xtask bundle [--release]` → `target/bundled/Instruments.clap` (later clap-wrapper's VST3/AU); `cargo xtask render-demos` → `target/demos/` | Rust |
+| `crates/xtask/` | `cargo xtask bundle [--release]` → `target/bundled/Instruments.{clap,vst3}` (AU later); `cargo xtask render-demos` → `target/demos/` | Rust |
 | `scripts/` | `nix-develop-git.sh` (dev shell in cloud sessions), `gui-smoke-test.sh` (X11 editor test on Xvfb), `publish-demos.sh` (demo renders to the `listening` branch) | shell |
 | `training/` (T-004) | Julia project (`Project.toml` + `Manifest.toml`): data loading, model, training, export | Julia |
 | `models/<instrument>/<version>/` | Exported model files and golden vectors (Git LFS if large): neural models and fitted physical parameters alike | data |

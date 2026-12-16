@@ -1,4 +1,7 @@
-use super::{BUNDLE_NAME, PLUGIN_PACKAGE, library_file, make_clap, target_dir, workspace_root};
+use super::{
+    BUNDLE_NAME, PLUGIN_PACKAGE, VST3_PACKAGE, library_file, make_clap, make_vst3, target_dir,
+    workspace_root,
+};
 use crate::version::{display_version, release_parts};
 use std::env;
 use std::error::Error;
@@ -175,7 +178,7 @@ pub fn release_version() -> Result<(), String> {
     Ok(())
 }
 
-fn platform_name(os: &str, arch: &str) -> Result<&'static str, String> {
+pub(super) fn platform_name(os: &str, arch: &str) -> Result<&'static str, String> {
     match (os, arch) {
         ("linux", "x86_64") => Ok("linux-x86_64"),
         ("linux", "aarch64") => Ok("linux-aarch64"),
@@ -217,6 +220,8 @@ fn build(root: &Path, target: Option<&str>) -> io::Result<PathBuf> {
         "-p",
         PLUGIN_PACKAGE,
         "-p",
+        VST3_PACKAGE,
+        "-p",
         APP,
     ]);
     let mut dir = target_dir(root);
@@ -228,7 +233,9 @@ fn build(root: &Path, target: Option<&str>) -> io::Result<PathBuf> {
     Ok(dir.join("release"))
 }
 
-fn stage_binaries(root: &Path, stage: &Path) -> io::Result<()> {
+fn stage_binaries(root: &Path, stage: &Path, platform: &str) -> io::Result<()> {
+    let vst_lib = library_file(VST3_PACKAGE);
+    let vst = stage.join(format!("{BUNDLE_NAME}.vst3"));
     let lib = library_file(PLUGIN_PACKAGE);
     let app = format!("{APP}{}", env::consts::EXE_SUFFIX);
     let clap = stage.join(format!("{BUNDLE_NAME}.clap"));
@@ -236,7 +243,7 @@ fn stage_binaries(root: &Path, stage: &Path) -> io::Result<()> {
     if cfg!(target_os = "macos") {
         let intel = build(root, Some("x86_64-apple-darwin"))?;
         let arm = build(root, Some("aarch64-apple-darwin"))?;
-        for file in [&lib, &app] {
+        for file in [&lib, &vst_lib, &app] {
             run(Command::new("lipo")
                 .arg("-create")
                 .arg(intel.join(file))
@@ -247,7 +254,9 @@ fn stage_binaries(root: &Path, stage: &Path) -> io::Result<()> {
         let library = stage.join(lib);
         make_clap(&library, &clap)?;
         fs::remove_file(library)?;
-        for path in [binary, clap] {
+        make_vst3(&stage.join(&vst_lib), &vst, platform)?;
+        fs::remove_file(stage.join(vst_lib))?;
+        for path in [binary, clap, vst] {
             run(Command::new("codesign")
                 .args(["--force", "--sign", "-"])
                 .arg(path))?;
@@ -255,6 +264,7 @@ fn stage_binaries(root: &Path, stage: &Path) -> io::Result<()> {
     } else {
         let dir = build(root, None)?;
         make_clap(&dir.join(lib), &clap)?;
+        make_vst3(&dir.join(vst_lib), &vst, platform)?;
         fs::copy(dir.join(app), binary)?;
     }
     Ok(())
@@ -279,7 +289,7 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
         fs::remove_file(&archive)?;
     }
     fs::create_dir_all(&stage)?;
-    stage_binaries(&root, &stage)?;
+    stage_binaries(&root, &stage, platform)?;
 
     for file in ["LICENSE", "NOTICE", "release/INSTALL.txt"] {
         let src = root.join(file);

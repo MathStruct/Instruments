@@ -1,6 +1,6 @@
 # Instruments
 
-Physically modelled software instruments as **Rust audio plugins**: a CLAP plugin (VST3 and AU later, through clap-wrapper) and a standalone app for PC and Raspberry Pi. The models are **fitted in Julia** to recordings and run in Rust on the audio thread; the two share only a model file (safetensors + manifest) and golden test vectors.
+Physically modelled software instruments as **Rust audio plugins**: a CLAP plugin, a VST3 plugin wrapped via `clap-wrapper` (AU later), and a standalone app for PC and Raspberry Pi. The models are **fitted in Julia** to recordings and run in Rust on the audio thread; the two share only a model file (safetensors + manifest) and golden test vectors.
 
 The first instrument is a **modal piano** fitted to the Salamander Grand Piano: modal strings, hammer, dampers, pedals, sympathetic resonance and a soundboard, with presets, microtuning (Scala files, MTS-ESP) and an editor in English, German and Simplified Chinese.
 
@@ -30,7 +30,7 @@ just docs-serve      # preview the vault on http://localhost:8080
 
 ## Installing from a release
 
-Download the archive for your system from [GitHub Releases](https://github.com/MathStruct/Instruments/releases). Extract it and follow `INSTALL.txt` to install the CLAP plugin or run the standalone app.
+Download the archive for your system from [GitHub Releases](https://github.com/MathStruct/Instruments/releases). Extract it and follow `INSTALL.txt` to install the CLAP or VST3 plugin or run the standalone app.
 
 ## Releases
 
@@ -40,11 +40,12 @@ Run `cargo xtask release-version` to set the workspace version and update `Cargo
 
 ```bash
 cargo nextest run                         # tests (in the dev shell)
-cargo xtask bundle --release             # → target/bundled/Instruments.clap
+cargo xtask bundle --release             # → target/bundled/Instruments.{clap,vst3}
 clap-validator validate target/bundled/Instruments.clap
+vst3-validator target/bundled/Instruments.vst3
 ```
 
-Install by copying the bundle to `~/.clap` (Linux), `~/Library/Audio/Plug-Ins/CLAP` (macOS) or `%COMMONPROGRAMFILES%\CLAP` (Windows). The piano is work in progress: the plugin plays the `salamander-c5` model (`models/piano/`); physical variants with a convolution soundboard are being compared in listening tests.
+Install by copying `Instruments.clap` to `~/.clap` (Linux), `~/Library/Audio/Plug-Ins/CLAP` (macOS) or `%COMMONPROGRAMFILES%\CLAP` (Windows), and `Instruments.vst3` to `~/.vst3` (Linux), `~/Library/Audio/Plug-Ins/VST3` (macOS) or `%COMMONPROGRAMFILES%\VST3` (Windows). The piano is work in progress: the plugin plays the `salamander-c5` model (`models/piano/`); physical variants with a convolution soundboard are being compared in listening tests.
 
 ## Listening
 
@@ -68,7 +69,7 @@ It has no window: its controls are a web remote, the same egui editor in a brows
 | `crates/dsp`, `crates/convolution` | Framework-free DSP core; zero-latency partitioned convolution |
 | `crates/instrument`, `crates/params`, `crates/model-format`, `crates/tuning` | The instrument interface and presets; parameter descriptions and state; model file reader; microtuning |
 | `crates/piano` | The piano: engine, parameters, models, presets, its editor |
-| `crates/gui`, `crates/plugin`, `crates/standalone` | Shared egui widgets; the CLAP plugin; the app without a DAW (`instruments-standalone`) |
+| `crates/gui`, `crates/plugin`, `crates/vst3`, `crates/standalone` | Shared egui widgets; the CLAP plugin; the VST3 wrapper (`clap-wrapper`); the app without a DAW (`instruments-standalone`) |
 | `crates/demos`, `crates/xtask` | Offline demo renders; bundling and releases |
 | `training/` | Julia: analysis of recordings, fitting, evaluation ([README](training/README.md)) |
 | `models/` | Fitted models that are shipped or compared (safetensors + manifest) |

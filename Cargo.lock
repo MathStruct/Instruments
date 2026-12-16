@@ -614,6 +614,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a76abbdb2907f6fd97fb6bc0b7be96b77d328f2dd9669d1075cc03369ed22154"
 
 [[package]]
+name = "clap-wrapper"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5696bc5ff1982efbc17fd7d3d55f7824d9e2ca279f0a9c3e3f2b8d7b03f16fc3"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "clap_builder"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1838,6 +1847,14 @@ name = "instruments-tuning"
 version = "20261216.2.0"
 dependencies = [
  "libloading",
+]
+
+[[package]]
+name = "instruments-vst3"
+version = "20261216.2.0"
+dependencies = [
+ "clap-wrapper",
+ "instruments-plugin",
 ]
 
 [[package]]

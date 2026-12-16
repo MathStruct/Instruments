@@ -1,19 +1,21 @@
-Extract the archive before installing. Copy Instruments.clap to the directory
-for your system (create it if needed). Remove any old Instruments Piano.clap
-and rescan plugins in your CLAP host.
+Extract the archive. Copy Instruments.clap and/or the entire Instruments.vst3
+directory into the corresponding folders below (create them if needed).
+Remove any old Instruments Piano.clap and rescan plugins in your host.
 
-Linux: ~/.clap
+Linux: ~/.clap (CLAP), ~/.vst3 (VST3)
 Requires glibc 2.35 or newer. The plugin editor needs X11 (or XWayland)
 and OpenGL.
 
 macOS 11 or newer: ~/Library/Audio/Plug-Ins/CLAP
-Copy the whole Instruments.clap bundle. The plugin and standalone app are
+                   ~/Library/Audio/Plug-Ins/VST3
+Copy whole bundles. The plugins and standalone app are
 ad-hoc signed and are not notarised. If you trust the download, remove the
-quarantine attribute from both after copying them:
+quarantine attribute from each after copying them:
   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Instruments.clap
+  xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Instruments.vst3
   xattr -dr com.apple.quarantine /path/to/instruments-standalone
 
-Windows: %COMMONPROGRAMFILES%\CLAP
+Windows: %COMMONPROGRAMFILES%\CLAP and %COMMONPROGRAMFILES%\VST3
 The executable is unsigned. If SmartScreen warns and you trust the download,
 choose More info, then Run anyway.
 
