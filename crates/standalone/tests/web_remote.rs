@@ -156,7 +156,78 @@ async fn pair(ws: &mut Ws, code: &str) -> bool {
     let S::Paired { ok, .. } = reply(ws).await else {
         panic!()
     };
+    if ok {
+        // Pairing reveals what was withheld.
+        assert!(matches!(reply(ws).await, S::ModelsChanged { .. }));
+    }
     ok
+}
+async fn text(ws: &mut Ws) -> String {
+    let frame = timeout(Duration::from_secs(4), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    frame.to_text().unwrap().to_owned()
+}
+
+#[test]
+fn the_title_tells_model_variants_apart() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical-pulse/2026-12-14");
+    let piano = Piano::with_model_directory(&path).unwrap();
+    assert!(piano.title().contains("salamander-c5-physical-pulse"));
+}
+
+#[tokio::test]
+async fn unpaired_clients_see_no_filesystem_paths() {
+    let rig = Rig::new(None);
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano")
+        .canonicalize()
+        .unwrap();
+    let catalog = instruments_instrument::ModelCatalog::scan::<Piano>(
+        std::slice::from_ref(&root),
+        &[root.join("no-such-model")],
+    );
+    assert!(!catalog.warnings.is_empty());
+    let manager = rig.player.model_manager.clone();
+    manager.replace_catalog(catalog);
+    let (mut ws, _) = client_async("ws://localhost/ws", rig.stream().await)
+        .await
+        .unwrap();
+    let hello = text(&mut ws).await;
+    // Any change of the list is broadcast to everyone.
+    manager.set_ab_slots(None, None);
+    // Wait for this change in particular, so that nothing is left queued.
+    let broadcast = loop {
+        let json = text(&mut ws).await;
+        if matches!(serde_json::from_str::<S>(&json).unwrap(),
+            S::ModelsChanged { models, .. } if models.slot_a.is_none() && models.slot_b.is_none())
+        {
+            break json;
+        }
+    };
+    let root = root.to_str().unwrap();
+    for json in [&hello, &broadcast] {
+        for leak in [root, "path:", "no-such-model", "Instruments/models"] {
+            assert!(!json.contains(leak), "{leak}: {json}");
+        }
+    }
+    send(
+        &mut ws,
+        C::Pair {
+            code: "123456".into(),
+        },
+    )
+    .await;
+    assert!(matches!(reply(&mut ws).await, S::Paired { ok: true, .. }));
+    let S::ModelsChanged { models, .. } = reply(&mut ws).await else {
+        panic!()
+    };
+    assert!(models.warnings.iter().any(|w| w.contains("no-such-model")));
+    assert!(models.user_models_dir.is_some());
+    assert!(models.models.iter().all(|m| !m.key.contains('/')));
 }
 #[tokio::test]
 async fn unpaired_client_cannot_mutate_anything() {
@@ -181,6 +252,13 @@ async fn unpaired_client_cannot_mutate_anything() {
     );
     assert_eq!(values.len(), PARAM_COUNT);
     for msg in [
+        C::SelectModel { key: "x".into() },
+        C::AssignAbSlot {
+            key: "y".into(),
+            is_b: false,
+        },
+        C::ToggleAb,
+        C::RescanModels,
         C::SetParam {
             id: GAIN_ID,
             value: -6.,
@@ -436,6 +514,11 @@ async fn paired_edits_are_validated_atomically_and_broadcast_clamped() {
         value: 0.,
     };
     for msg in [
+        C::SelectModel { key: "x".into() },
+        C::AssignAbSlot {
+            key: "y".into(),
+            is_b: false,
+        },
         C::SetParam {
             id: u32::MAX,
             value: 1.,
@@ -656,7 +739,7 @@ async fn lagged_client_resyncs_and_stays_connected() {
     }
     loop {
         match reply(&mut slow).await {
-            S::PianoEditsChanged { .. } => continue,
+            S::PianoEditsChanged { .. } | S::ModelsChanged { .. } => continue,
             S::ParamsChanged { values } => {
                 assert_eq!(values.len(), PARAM_COUNT);
                 break;
@@ -666,4 +749,101 @@ async fn lagged_client_resyncs_and_stays_connected() {
     }
     assert_eq!(reply(&mut slow).await, S::TransposeChanged { transpose: 0 });
     assert!(pair(&mut slow, "123456").await);
+}
+
+#[tokio::test]
+async fn paired_model_switch_and_ab_broadcast_to_other_clients() {
+    let mut rig = Rig::new(None);
+    let (mut ws, _) = rig.connect().await;
+    assert!(pair(&mut ws, "123456").await);
+    let (mut observer, _) = rig.connect().await;
+    let manager = rig.player.model_manager.clone();
+    let original = manager.active_entry().key;
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical/2026-12-10");
+    let catalog = instruments_instrument::ModelCatalog::scan::<Piano>(&[], &[path]);
+    let physical = catalog
+        .entries
+        .iter()
+        .find(|e| e.kind_label == "physical")
+        .unwrap()
+        .key
+        .clone();
+    manager.replace_catalog(catalog);
+    // Clients know the model by its wire key, not by the path behind it.
+    let wire = loop {
+        if let S::ModelsChanged { models, .. } = reply(&mut observer).await
+            && let Some(model) = models.models.iter().find(|m| m.kind == "physical")
+        {
+            break model.key.clone();
+        }
+    };
+    assert_ne!(wire, physical);
+    let physical = wire;
+    send(
+        &mut ws,
+        C::AssignAbSlot {
+            is_b: true,
+            key: physical.clone(),
+        },
+    )
+    .await;
+    loop {
+        if let S::ModelsChanged { models, .. } = reply(&mut observer).await
+            && models.slot_b.as_ref() == Some(&physical)
+        {
+            break;
+        }
+    }
+    for (action, target) in [
+        (
+            C::SelectModel {
+                key: physical.clone(),
+            },
+            physical,
+        ),
+        (C::ToggleAb, original.clone()),
+    ] {
+        send(&mut ws, action).await;
+        // Consume sender broadcasts too. The in-memory socket has a bounded buffer.
+        timeout(Duration::from_secs(10), async {
+            loop {
+                tokio::select! {
+                msg=read(&mut ws)=>match msg{
+                S::Error{message,..}=>panic!("{message}"),
+                S::ModelsChanged{models,..} if models.active_key==target=>break,
+                _=>{}
+                },
+                _=sleep(Duration::from_millis(5))=>{rig.render();}
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{target} {:?}", manager.status()));
+        loop {
+            if let S::ModelsChanged {
+                models,
+                piano_init,
+                disabled_reasons,
+                ..
+            } = reply(&mut observer).await
+                && models.active_key == target
+            {
+                assert_eq!(
+                    piano_init.unwrap().string_counts.is_some(),
+                    target != original
+                );
+                assert!(!disabled_reasons.is_empty());
+                break;
+            }
+        }
+        let t = rig.player.telemetry().engine.read();
+        assert_eq!(t.sample_rate_hz, 48000);
+        assert!(t.cpu_load_percent > 0.);
+    }
+    send(&mut ws, C::RescanModels).await;
+    assert!(matches!(
+        reply(&mut observer).await,
+        S::ModelsChanged { .. }
+    ));
 }

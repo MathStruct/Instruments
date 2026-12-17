@@ -11,6 +11,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+instruments-remote-protocol = { workspace = true, features = ["native"] }
 instruments-instrument.workspace = true
 instruments-gui = { workspace = true, default-features = true }
 instruments-piano = { workspace = true, features = ["editor"] }
@@ -18,7 +19,7 @@ instruments-dsp = { workspace = true }
 instruments-params = { workspace = true }
 instruments-tuning = { workspace = true }
 clack-plugin = { workspace = true }
-clack-extensions = { workspace = true }
+clack-extensions = { workspace = true, features = ["latency"] }
 egui-baseview = { workspace = true }
 egui = { workspace = true }
 baseview = { workspace = true }

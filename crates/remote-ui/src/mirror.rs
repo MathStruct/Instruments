@@ -15,6 +15,7 @@ use std::{
 pub type Queue = Arc<Mutex<Vec<C>>>;
 
 pub struct RemoteParamStore {
+    pub(super) disabled_reasons: Vec<(u32, String)>,
     table: ParamTable,
     values: RefCell<Vec<f32>>,
     gestures: RefCell<Vec<bool>>,
@@ -26,6 +27,7 @@ impl RemoteParamStore {
     pub fn new(outgoing: Queue) -> Self {
         Self {
             table: PARAMETERS,
+            disabled_reasons: vec![],
             values: RefCell::new(PARAMETERS.entries().iter().map(|d| d.default).collect()),
             deferred: RefCell::new(vec![None; PARAM_COUNT]),
             gestures: RefCell::new(vec![false; PARAM_COUNT]),
@@ -54,6 +56,13 @@ impl RemoteParamStore {
     }
 }
 impl ParamAccess for RemoteParamStore {
+    fn param_disabled_reason(&self, index: usize) -> Option<String> {
+        let id = self.table.entries()[index].id;
+        self.disabled_reasons
+            .iter()
+            .find(|r| r.0 == id)
+            .map(|r| r.1.clone())
+    }
     fn table(&self) -> ParamTable {
         self.table
     }

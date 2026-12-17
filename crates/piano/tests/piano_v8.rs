@@ -1488,3 +1488,25 @@ fn v9_physical_attack_board_metadata() {
         .insert("fitted_for_board".into(), "feed-forward".into());
     assert!(f.model().is_err());
 }
+
+#[test]
+fn no_mechanical_noise_controls_without_tables() {
+    use instruments_instrument::Instrument;
+    use instruments_piano::{
+        Piano,
+        params::{PEDAL_NOISE, RELEASE_NOISE},
+    };
+    let mut fx = Fixture::small();
+    fx.manifest.remove("golden");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("manifest.toml"), fx.manifest_text()).unwrap();
+    std::fs::write(dir.path().join("model.safetensors"), serialize(&fx.model)).unwrap();
+    let piano = Piano::with_model_directory(dir.path()).unwrap();
+    assert!(!piano.active_model().capabilities.mechanical_noises);
+    for index in [PEDAL_NOISE, RELEASE_NOISE] {
+        assert_eq!(
+            piano.param_disabled_reason(index),
+            Some("reason.no_mechanical_noises")
+        );
+    }
+}

@@ -54,7 +54,11 @@ enum FontState {
     Loaded,
     Failed(String),
 }
+use instruments_gui::models::{self, TelemetryView, ToolboxStateView};
 pub struct RemoteApp {
+    models: ToolboxStateView,
+    telemetry: TelemetryView,
+    models_open: bool,
     host: Arc<dyn EditorHost>,
     params: RemoteParamStore,
     backend: Arc<RemotePianoBackend>,
@@ -118,6 +122,9 @@ impl RemoteApp {
             theme: Theme::Light,
             tab: Tab::Play,
             details_open: false,
+            models_open: false,
+            models: Default::default(),
+            telemetry: Default::default(),
             wordmark: None,
             status: ConnectionStatus::Connecting,
             paired: false,
@@ -161,7 +168,35 @@ impl RemoteApp {
     }
     pub fn handle_server_message(&mut self, msg: S) {
         match msg {
+            S::DisabledReasonsChanged { disabled_reasons } => {
+                self.params.disabled_reasons = disabled_reasons
+            }
+            S::ModelsChanged {
+                models,
+                attribution,
+                piano_init,
+                disabled_reasons,
+            } => {
+                let init = piano_init.unwrap_or_default();
+                self.state.set_undamped(init.undamped);
+                let title = models.active().map_or_else(
+                    || self.editor.title().to_owned(),
+                    |m| format!("Piano · {}", m.display_name),
+                );
+                self.editor.update_model(
+                    title,
+                    attribution,
+                    init.string_counts
+                        .as_deref()
+                        .and_then(|v| v.try_into().ok()),
+                );
+                self.backend.state.lock().unwrap().init = init;
+                self.models = models;
+                self.params.disabled_reasons = disabled_reasons;
+            }
             S::Hello {
+                models,
+                disabled_reasons,
                 protocol_version,
                 title,
                 attribution,
@@ -177,6 +212,8 @@ impl RemoteApp {
                     self.pairing_error = Some("Incompatible remote protocol".into());
                     return;
                 }
+                self.models = models;
+                self.params.disabled_reasons = disabled_reasons;
                 self.status = ConnectionStatus::Connected;
                 self.pair(paired);
                 self.transpose = transpose;
@@ -216,6 +253,11 @@ impl RemoteApp {
             }
             S::TransposeChanged { transpose } => self.transpose = transpose,
             S::Telemetry {
+                active_voices,
+                active_partials,
+                latency_samples,
+                sample_rate_hz,
+                cpu_load_percent,
                 held,
                 sounding,
                 sustain,
@@ -223,6 +265,13 @@ impl RemoteApp {
                 soft,
                 peaks,
             } => {
+                self.telemetry = TelemetryView {
+                    active_voices,
+                    active_partials,
+                    latency_samples,
+                    sample_rate_hz,
+                    cpu_load_percent,
+                };
                 self.state
                     .publish_remote(held, sounding, sustain, sostenuto, soft);
                 for (peak, v) in self.latest_peaks.iter_mut().zip(peaks) {
@@ -381,7 +430,14 @@ impl RemoteApp {
                 });
         }
         egui::CentralPanel::default().frame(frame()).show(ui, |ui| {
-            if self.details_open {
+            if self.models_open {
+                ui.add_enabled_ui(self.paired, |ui| {
+                    if let Some(action) = models::models_overlay(ui, &self.models, &self.telemetry)
+                    {
+                        self.push(action.into());
+                    }
+                });
+            } else if self.details_open {
                 self.details(ui, palette);
             } else {
                 ui.add_enabled_ui(self.paired, |ui| self.panel(ui, palette, tab));
@@ -436,7 +492,7 @@ impl RemoteApp {
     }
     fn header(&mut self, ui: &mut Ui, palette: Palette) {
         let phone = WidthClass::of(ui.ctx().content_rect().width()) == WidthClass::Phone;
-        let split = ui.available_width() < 630.;
+        let split = ui.available_width() < 780.;
         let previous = self.view();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
@@ -451,7 +507,7 @@ impl RemoteApp {
                     pill(
                         ui,
                         label.short(),
-                        self.tab == tab && !self.details_open,
+                        self.tab == tab && !self.models_open && !self.details_open,
                         palette,
                     ),
                     label,
@@ -480,8 +536,13 @@ impl RemoteApp {
                 self.controls(ui, palette);
             }
         });
-        if split {
-            ui.horizontal(|ui| self.controls(ui, palette));
+        if split && ui.available_width() < 400. {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(self.paired, |ui| self.transpose_controls(ui));
+                self.trailing_controls(ui, palette);
+            });
+        } else if split {
+            ui.horizontal_wrapped(|ui| self.controls(ui, palette));
         }
         self.finish_view_change(previous);
         if !self.paired && self.status == ConnectionStatus::Connected {
@@ -508,6 +569,15 @@ impl RemoteApp {
     }
     /// Details and Theme, at the end of the header's row.
     fn trailing_controls(&mut self, ui: &mut Ui, palette: Palette) {
+        if models::models_button(ui, self.models_open, palette).clicked() {
+            self.models_open = !self.models_open;
+            self.details_open = false;
+        }
+        ui.add_enabled_ui(self.paired, |ui| {
+            if let Some(action) = models::ab_header_toggle(ui, &self.models) {
+                self.push(action.into())
+            }
+        });
         if theme_toggle(ui, self.theme, palette).clicked() {
             self.toggle_theme();
             ui.ctx().request_repaint();
@@ -564,6 +634,7 @@ impl RemoteApp {
     fn details(&mut self, ui: &mut Ui, palette: Palette) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.label(eyebrow("MODEL", palette));
+            models::telemetry_section(ui, self.models.active(), &self.telemetry);
             ui.label(self.editor.details());
             ui.separator();
             ui.label(self.status_label());
@@ -611,16 +682,18 @@ impl RemoteApp {
             }
         });
     }
-    fn view(&self) -> (Tab, bool) {
-        (self.tab, self.details_open)
+    fn view(&self) -> (Tab, bool, bool) {
+        (self.tab, self.details_open, self.models_open)
     }
 
     fn select_tab(&mut self, tab: Tab) {
+        self.models_open = false;
         self.tab = tab;
         self.details_open = false;
     }
 
     fn toggle_details(&mut self) {
+        self.models_open = false;
         self.details_open = !self.details_open;
     }
 
@@ -633,7 +706,7 @@ impl RemoteApp {
     }
 
     /// A view change lets go of the editor's notes and closes its popups.
-    fn finish_view_change(&mut self, previous: (Tab, bool)) {
+    fn finish_view_change(&mut self, previous: (Tab, bool, bool)) {
         if previous != self.view() {
             finish_gestures(&self.params, self.host.as_ref());
             self.release_notes();

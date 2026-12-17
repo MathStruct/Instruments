@@ -1371,3 +1371,212 @@ fn room_parameters_round_trip_and_missing_ids_default() {
     assert_eq!(param(&mut plugin, ROOM), Some(0.));
     assert_eq!(param(&mut plugin, LEVEL), Some(0.));
 }
+
+#[test]
+fn state_and_file_import_restore_external_identity_or_default() {
+    use instruments_instrument::ModelSwitchStatus;
+    let (_entry, mut plugin) = load();
+    let manager = testing::last_manager();
+    let default = manager.active_entry();
+    let external = common::install_physical();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.inpiano");
+    for missing in [false, true] {
+        let mut target = external.id.clone();
+        if missing {
+            target.version.push_str("-missing");
+        }
+        let snapshot = Snapshot {
+            model: Some(target),
+            strings: vec![StringRecord {
+                midi: 60,
+                string: 1,
+                field: 1,
+                value: 4.,
+            }],
+            ..Default::default()
+        };
+        write_text(&path, &snapshot);
+        for file in [false, true] {
+            manager
+                .switch_sync(if missing { &external.key } else { &default.key })
+                .unwrap();
+            if file {
+                assert!(load_file_preset(&mut plugin, &path));
+            } else {
+                load_state(&mut plugin, &snapshot.to_state(EDIT_LIMITS).unwrap());
+            }
+            let saved = comparable(&save_state(&mut plugin));
+            // Project state preserves a missing model and its edits; preset file imports
+            // fall back cleanly and drop incompatible string edits as reported to the user.
+            if missing && file {
+                assert_eq!(saved.model, Some(default.id.clone()));
+                assert!(saved.strings.is_empty());
+            } else {
+                assert_eq!(saved.model, snapshot.model);
+                assert_eq!(saved.strings, snapshot.strings);
+            }
+            assert_eq!(
+                matches!(manager.status(), ModelSwitchStatus::Fallback { .. }),
+                missing
+            );
+            let active = manager.active_entry().id;
+            assert_eq!(active, *if missing { &default.id } else { &external.id });
+        }
+    }
+    // Picking a model ends the reference to the missing one.
+    manager.switch_sync(&external.key).unwrap();
+    assert_eq!(
+        comparable(&save_state(&mut plugin)).model,
+        Some(external.id)
+    );
+}
+
+#[test]
+fn a_truncated_model_falls_back_and_the_rest_of_the_state_loads() {
+    use instruments_instrument::{ModelCatalog, ModelSwitchStatus};
+    let (_entry, mut plugin) = load();
+    let manager = testing::last_manager();
+    let default = manager.active_entry();
+
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical/2026-12-10");
+    let dir = TempDir::new("truncated");
+    std::fs::copy(source.join("manifest.toml"), dir.join("manifest.toml")).unwrap();
+    let tensors = std::fs::read(source.join("model.safetensors")).unwrap();
+    std::fs::write(dir.join("model.safetensors"), &tensors[..100]).unwrap();
+    let catalog =
+        ModelCatalog::scan_only_dirs::<instruments_piano::Piano>(&[dir.path().to_owned()]);
+    let broken = catalog
+        .entries
+        .iter()
+        .find(|e| e.key != default.key)
+        .unwrap()
+        .clone();
+    manager.replace_catalog(catalog);
+
+    let snapshot = Snapshot {
+        model: Some(broken.id.clone()),
+        params: vec![(A4, 415.0)],
+        tuning: Some(scala()),
+        transpose: 3,
+        ..Default::default()
+    };
+    load_state(&mut plugin, &snapshot.to_state(EDIT_LIMITS).unwrap());
+    assert_eq!(
+        manager.status(),
+        ModelSwitchStatus::Fallback {
+            requested: broken.id.clone(),
+            active_name: default.display_name.clone(),
+        }
+    );
+    assert_eq!(manager.active_entry(), default);
+    assert_eq!(param(&mut plugin, A4), Some(415.0));
+    let saved = comparable(&save_state(&mut plugin));
+    assert_eq!(saved.model, Some(broken.id));
+    assert_eq!(saved.tuning, Some(scala()));
+    assert_eq!(saved.transpose, 3);
+}
+
+#[test]
+fn a_pending_switch_is_saved_and_marks_the_project_when_it_arrives() {
+    let (_entry, mut plugin) = load();
+    let manager = testing::last_manager();
+    let external = common::install_physical();
+    let proc = plugin
+        .activate(
+            |_, _| HostAudio,
+            PluginAudioConfiguration {
+                sample_rate: 48000.,
+                min_frames_count: 1,
+                max_frames_count: BLOCK as u32,
+            },
+        )
+        .unwrap();
+    let mut proc = proc.start_processing().unwrap();
+    manager.request_switch(&external.key).unwrap();
+    // Nothing is installed before the next block, so the switch is still pending.
+    let saved = comparable(&save_state(&mut plugin));
+    assert_eq!(saved.model, Some(external.id.clone()));
+    plugin.call_on_main_thread_callback();
+    let marks = state_dirty_marks(&mut plugin);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while manager.loading() {
+        run(&mut proc, &EventBuffer::new(), 1);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    plugin.call_on_main_thread_callback();
+    assert_eq!(state_dirty_marks(&mut plugin), marks + 1);
+    plugin.deactivate(proc.stop_processing());
+}
+
+#[test]
+fn a_factory_preset_keeps_the_chosen_model() {
+    let (_entry, mut plugin) = load();
+    let manager = testing::last_manager();
+    let external = common::install_physical();
+    manager.switch_sync(&external.key).unwrap();
+    for through_editor in [false, true] {
+        load_state(
+            &mut plugin,
+            &Snapshot {
+                params: vec![(A4, 440.0)],
+                ..Default::default()
+            }
+            .to_state(EDIT_LIMITS)
+            .unwrap(),
+        );
+        if through_editor {
+            testing::queue_factory_import_last_instance(c"baroque-pitch").unwrap();
+            plugin.call_on_main_thread_callback();
+        } else {
+            let handle = plugin.plugin_handle();
+            let presets = handle.get_extension::<PluginPresetLoad>().unwrap();
+            presets
+                .load_from_location(&handle, Location::Plugin, Some(c"baroque-pitch"))
+                .unwrap();
+        }
+        assert_eq!(param(&mut plugin, A4), Some(415.0));
+        assert_eq!(manager.active_entry().key, external.key);
+    }
+}
+
+#[test]
+fn active_state_defers_string_validation_to_loaded_model() {
+    let (_entry, mut plugin) = load();
+    let manager = testing::last_manager();
+    let external = common::install_physical();
+    let proc = plugin
+        .activate(
+            |_, _| HostAudio,
+            PluginAudioConfiguration {
+                sample_rate: 48000.,
+                min_frames_count: 1,
+                max_frames_count: BLOCK as u32,
+            },
+        )
+        .unwrap();
+    let mut proc = proc.start_processing().unwrap();
+    let snapshot = Snapshot {
+        model: Some(external.id),
+        strings: vec![StringRecord {
+            midi: 60,
+            string: 1,
+            field: 1,
+            value: 4.,
+        }],
+        ..Default::default()
+    };
+    load_state(&mut plugin, &snapshot.to_state(EDIT_LIMITS).unwrap());
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while manager.loading() {
+        run(&mut proc, &EventBuffer::new(), 1);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let saved = comparable(&save_state(&mut plugin));
+    assert_eq!(saved.model, snapshot.model);
+    assert_eq!(saved.strings, snapshot.strings);
+    plugin.deactivate(proc.stop_processing());
+}

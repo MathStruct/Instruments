@@ -10,6 +10,7 @@ use instruments_dsp::parallel::ExternalPoolHandle;
 use instruments_dsp::{Event, Processor, db_to_gain};
 use instruments_instrument::{Engine, travel};
 use instruments_params::midi_map::Message;
+use std::sync::atomic::Ordering;
 
 use crate::gui::Editor;
 use crate::midi::AudioMidi;
@@ -25,7 +26,8 @@ pub(crate) struct InstrumentAudioProcessor<'a, I: Editor> {
     host: HostAudioProcessorHandle<'a>,
     shared: &'a InstrumentShared<I>,
     pool: Option<(HostThreadPool, &'a ExternalPoolHandle)>,
-    engine: I::Engine,
+    slot: instruments_instrument::AudioEngineSlot<I>,
+    cpu: f32,
     midi: AudioMidi,
     transpose: i8,
     epochs: Box<[u32]>,
@@ -47,26 +49,31 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         config: PluginAudioConfiguration,
     ) -> Result<Self, PluginError> {
         let instrument = shared.instrument.as_ref();
-        let mut engine = instrument.engine().map_err(|e| {
-            eprintln!("{}: cannot create the engine: {e}", plugin_name::<I>());
-            PluginError::Message("Cannot create the instrument engine")
-        })?;
         instrument.sync_params();
         main_thread.warn_if_needed();
-        engine
-            .activate(
-                instrument,
-                config.sample_rate,
-                config.max_frames_count as usize,
-            )
+        let mut slot = shared
+            .model_manager
+            .activate(config.sample_rate, config.max_frames_count as usize)
             .map_err(|e| {
-                eprintln!("{}: cannot activate the engine: {e}", plugin_name::<I>());
+                eprintln!("{}: {e}", plugin_name::<I>());
                 PluginError::Message("Cannot activate the instrument engine")
             })?;
+        let latency = shared.model_manager.active_latency_samples();
+        shared.model_manager.take_latency_changed();
+        let previous = shared.reported_latency.swap(latency, Ordering::Relaxed);
+        shared.active.store(true, Ordering::Release);
+        shared.meters.publish(&slot.telemetry(0.));
+        if latency != previous
+            && let Some(ext) = main_thread
+                .host
+                .get_extension::<clack_extensions::latency::HostLatency>()
+        {
+            ext.changed(&main_thread.host);
+        }
         let gain_db = instrument.store().cells()[I::GAIN].value();
-        engine.event(Event::Gain(db_to_gain(gain_db)));
-        engine.reset(); // start at the target gain, no fade-in
-        engine.initialize_params(instrument);
+        slot.event(Event::Gain(db_to_gain(gain_db)));
+        slot.reset(); // start at the target gain, no fade-in
+
         let pool = host.get_extension::<HostThreadPool>().map(|extension| {
             let n = crate::testing::max_tasks();
             let handle = shared.pools[n - 1].get_or_init(|| ExternalPoolHandle::new(n));
@@ -79,7 +86,8 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             pool,
             host,
             shared,
-            engine,
+            slot,
+            cpu: 0.,
             transpose: 0,
             midi: shared.midi.activate(),
             epochs: vec![0; instrument.store().cells().len()].into_boxed_slice(),
@@ -116,9 +124,14 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             .ok_or(PluginError::Message("Expected at least one output channel"))?;
         let mut right = if stereo { rest.channel_mut(0) } else { None };
 
-        self.engine.begin_block();
+        let start = std::time::Instant::now();
+        let before = self.slot.installed_generation();
+        let latency = self.shared.model_manager.active_latency_samples();
+        self.slot
+            .set_offline(self.shared.offline.load(Ordering::Acquire));
+        self.slot.begin_block();
         self.sync_params(events.output);
-        self.engine.apply_params(&self.shared.instrument);
+        self.slot.engine_mut().apply_params(&self.shared.instrument);
 
         // The editor's notes start the block (T-046 D1).
         let shared = self.shared;
@@ -154,9 +167,18 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             }
         }
         // One load observation per host block, however many segments it was split into.
-        self.engine.end_block();
+        self.slot.end_block();
+        self.shared
+            .meters
+            .publish(&self.slot.timed_telemetry(start, left.len(), &mut self.cpu));
+        if before != self.slot.installed_generation()
+            || latency != self.shared.model_manager.active_latency_samples()
+            || self.shared.model_manager.switch_committed()
+        {
+            self.host.request_callback();
+        }
 
-        I::publish_editor_state(&self.shared.editor_state, &self.engine);
+        I::publish_editor_state(&self.shared.editor_state, self.slot.engine());
         self.shared.peaks.publish_peaks(left, right.as_deref());
 
         if changes.gain {
@@ -171,11 +193,13 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             self.host.request_callback(); // Main thread repaints or schedules another flush.
         }
 
-        Ok(if self.engine.is_active() {
-            ProcessStatus::Continue
-        } else {
-            ProcessStatus::Sleep
-        })
+        Ok(
+            if self.slot.engine().is_active() || self.shared.model_manager.loading() {
+                ProcessStatus::Continue
+            } else {
+                ProcessStatus::Sleep
+            },
+        )
     }
 
     fn deactivate(self, _main_thread: &InstrumentMainThread<'a, I>) {
@@ -183,39 +207,41 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         self.shared
             .active_pool
             .store(0, std::sync::atomic::Ordering::Release);
+        self.shared.active.store(false, Ordering::Release);
+        self.shared.meters.publish(&Default::default());
         self.shared.midi.deactivate();
         drop(self);
     }
 
     fn stop_processing(&mut self) {
-        self.engine.event(Event::AllNotesOff);
+        self.slot.event(Event::AllNotesOff);
         self.notes.clear();
-        I::publish_editor_state(&self.shared.editor_state, &self.engine);
+        I::publish_editor_state(&self.shared.editor_state, self.slot.engine());
     }
 
     fn reset(&mut self) {
-        self.engine.reset();
+        self.slot.reset();
         self.notes.clear();
-        I::publish_editor_state(&self.shared.editor_state, &self.engine);
+        I::publish_editor_state(&self.shared.editor_state, self.slot.engine());
     }
 }
 
 impl<I: Editor> InstrumentAudioProcessor<'_, I> {
     fn render_segment(&mut self, left: &mut [f32], right: &mut [f32]) {
         if let Some((pool, handle)) = self.pool {
-            self.engine
+            self.slot
                 .render_segment_with_external(left, right, handle, |n| {
                     pool.request_exec(&mut self.host, n as u32).is_ok()
                 });
         } else {
-            self.engine.render_segment(left, right);
+            self.slot.render_segment(left, right);
         }
     }
     fn apply_gain(&mut self, db: f32) {
         self.gain_db = self.shared.instrument.store().cells()[I::GAIN]
             .desc()
             .clamp(db);
-        self.engine.event(Event::Gain(db_to_gain(self.gain_db)));
+        self.slot.event(Event::Gain(db_to_gain(self.gain_db)));
     }
 
     /// Takes each host flag and snapshots its epoch before applying input automation.
@@ -234,9 +260,8 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
 
     fn strike(&mut self, key: u8, velocity: f32, address: Pckn) {
         let next = self.shared.instrument.sounding_key(key, self.transpose);
-        self.notes.release_moved(address, next, |key| {
-            self.engine.event(Event::NoteOff { key })
-        });
+        self.notes
+            .release_moved(address, next, |key| self.slot.event(Event::NoteOff { key }));
         if let Some(key) = next
             && self.notes.strike_host(key, address)
         {
@@ -250,7 +275,7 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
             .instrument
             .shape_velocity(velocity.max(f32::MIN_POSITIVE))
             .max(f32::MIN_POSITIVE); // a shaped positive strike can underflow
-        self.engine.event(Event::NoteOn { key, velocity });
+        self.slot.event(Event::NoteOn { key, velocity });
     }
 
     /// A strike and/or release from the editor (T-046): its own holder of the key, shaped
@@ -264,12 +289,12 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
             self.strike_engine(key, f32::from(velocity) / 127.0);
         }
         if !held && self.notes.release_editor(key) {
-            self.engine.event(Event::NoteOff { key });
+            self.slot.event(Event::NoteOff { key });
         }
     }
 
     fn end_notes(&mut self, target: Pckn, choke: bool) {
-        let engine = &mut self.engine;
+        let engine = &mut self.slot;
         self.notes.end_host(target, choke, |key, end| match end {
             End::Choke => engine.choke(key),
             End::Release => engine.event(Event::NoteOff { key }),
@@ -284,7 +309,7 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
             let instrument = self.shared.instrument.as_ref();
             instrument.store().cells()[index].publish_from_audio(value, self.epochs[index]);
             instrument.param_changed(index);
-            self.engine.param_changed(instrument, index);
+            self.slot.engine_mut().param_changed(instrument, index);
             changes.recompute = true;
         }
     }
@@ -345,9 +370,9 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                     0x90 if data2 > 0 => self.strike(key, data2 as f32 / 127.0, address),
                     0x80 | 0x90 => self.end_notes(address, false),
                     // the pedals (T-010): sustain and soft by travel, sostenuto on/off
-                    0xB0 if data1 == 64 => self.engine.event(Event::Sustain(travel(data2))),
-                    0xB0 if data1 == 66 => self.engine.event(Event::Sostenuto(data2 >= 64)),
-                    0xB0 if data1 == 67 => self.engine.event(Event::Soft(travel(data2))),
+                    0xB0 if data1 == 64 => self.slot.event(Event::Sustain(travel(data2))),
+                    0xB0 if data1 == 66 => self.slot.event(Event::Sostenuto(data2 >= 64)),
+                    0xB0 if data1 == 67 => self.slot.event(Event::Soft(travel(data2))),
                     // reset all controllers: the pedals up
                     0xB0 if data1 == 121 => {
                         for e in [
@@ -355,12 +380,12 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                             Event::Sostenuto(false),
                             Event::Soft(0.0),
                         ] {
-                            self.engine.event(e);
+                            self.slot.event(e);
                         }
                     }
                     // all sound off, all notes off
                     0xB0 if data1 == 120 || data1 == 123 => {
-                        self.engine.event(Event::AllNotesOff);
+                        self.slot.event(Event::AllNotesOff);
                         self.notes.clear();
                     }
                     _ => {}

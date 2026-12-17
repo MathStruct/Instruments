@@ -9,6 +9,7 @@
 //! lists equal.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -17,6 +18,30 @@ use instruments_model_format::{
     Array, Error, GOLDEN_FILE, MANIFEST_FILE, MODEL_FILE, Result, TensorEntry, TensorFile,
     decode_manifest, invalid, read_file,
 };
+
+/// Enforce the discovery limit again at selection time, even if a file changed.
+pub(crate) fn read_manifest(dir: &Path) -> Result<String> {
+    const LIMIT: u64 = 256 * 1024;
+    let path = dir.join(MANIFEST_FILE);
+    if !path
+        .metadata()
+        .map_err(|source| Error::Io {
+            path: path.clone(),
+            source,
+        })?
+        .is_file()
+    {
+        return invalid!("Missing manifest.toml");
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path)
+        .and_then(|f| f.take(LIMIT + 1).read_to_end(&mut bytes))
+        .map_err(|source| Error::Io { path, source })?;
+    if bytes.len() as u64 > LIMIT {
+        return invalid!("Manifest exceeds 256 KiB");
+    }
+    String::from_utf8(bytes).map_err(|_| Error::Invalid("manifest.toml is not UTF-8".into()))
+}
 
 /// The format name this module reads.
 pub const FORMAT: &str = "piano-modal";
@@ -1261,9 +1286,7 @@ impl PianoModelV8 {
     /// Loads and validates `dir/manifest.toml` and `dir/model.safetensors`. Also checks that the
     /// manifest has a `[golden]` table exactly when `dir/golden.safetensors` exists.
     pub fn load(dir: &Path) -> Result<Self> {
-        let manifest = read_file(dir.join(MANIFEST_FILE))?;
-        let manifest = String::from_utf8(manifest)
-            .map_err(|_| Error::Invalid("manifest.toml is not UTF-8".into()))?;
+        let manifest = read_manifest(dir)?;
         let model = read_file(dir.join(MODEL_FILE))?;
         let m = Self::from_bytes(&manifest, &model)?;
         match (m.manifest.golden.is_some(), dir.join(GOLDEN_FILE).is_file()) {

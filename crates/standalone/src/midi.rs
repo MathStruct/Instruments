@@ -1,5 +1,5 @@
-use instruments_dsp::{Event, Processor, db_to_gain};
-use instruments_instrument::{Engine, Instrument, travel};
+use instruments_dsp::{Event, db_to_gain};
+use instruments_instrument::{AudioEngineSlot, Engine, Instrument, travel};
 use instruments_params::{
     ParamTable,
     midi_map::{CcTable, Mapper, Message as Controller, MidiMap},
@@ -115,7 +115,7 @@ impl Midi {
             },
         )
     }
-    pub fn drain<I: Instrument>(&mut self, instrument: &I, engine: &mut I::Engine) {
+    pub fn drain<I: Instrument>(&mut self, instrument: &I, engine: &mut AudioEngineSlot<I>) {
         while let Ok(port) = self.pending.pop() {
             let i = port.slot;
             self.ports[i] = Some(port);
@@ -145,7 +145,7 @@ impl Midi {
             self.ports[slot] = Some(port);
         }
     }
-    fn release_port(&mut self, slot: usize, engine: &mut impl Engine) {
+    fn release_port(&mut self, slot: usize, engine: &mut AudioEngineSlot<impl Instrument>) {
         self.sounding[slot].fill([NO_KEY; 128]);
         for (key, holders) in self.held.iter_mut().enumerate() {
             if std::mem::take(&mut holders[slot]) != 0 && holders.iter().all(|&h| h == 0) {
@@ -158,7 +158,13 @@ impl Midi {
             }
         }
     }
-    fn pedal(&mut self, slot: usize, i: usize, value: u8, engine: &mut impl Engine) {
+    fn pedal(
+        &mut self,
+        slot: usize,
+        i: usize,
+        value: u8,
+        engine: &mut AudioEngineSlot<impl Instrument>,
+    ) {
         self.pedals[i][slot] = value;
         let value = self.pedals[i].into_iter().max().unwrap_or(0);
         engine.event(match i {
@@ -167,7 +173,13 @@ impl Midi {
             _ => Event::Soft(travel(value)),
         });
     }
-    fn release(&mut self, slot: usize, channel: usize, played: u8, engine: &mut impl Engine) {
+    fn release(
+        &mut self,
+        slot: usize,
+        channel: usize,
+        played: u8,
+        engine: &mut AudioEngineSlot<impl Instrument>,
+    ) {
         let keys = &mut self.sounding[slot][channel];
         let key = std::mem::replace(&mut keys[usize::from(played)], NO_KEY);
         // Two played keys may converge on one sounding key after a transpose change.
@@ -186,7 +198,7 @@ impl Midi {
         slot: usize,
         [status, key, value]: Message,
         instrument: &I,
-        engine: &mut I::Engine,
+        engine: &mut AudioEngineSlot<I>,
     ) {
         let channel = usize::from(status & 15);
         match status & 0xf0 {
@@ -242,7 +254,7 @@ impl Midi {
                         engine.event(Event::Gain(db_to_gain(mapped)));
                     } else {
                         instrument.param_changed(index);
-                        engine.param_changed(instrument, index);
+                        engine.engine_mut().param_changed(instrument, index);
                     }
                 }
             }
@@ -289,7 +301,8 @@ mod playing_tests {
     }
     fn held(player: &Player<Piano>, key: u8) -> bool {
         player
-            .engine
+            .slot
+            .engine()
             .key_states()
             .nth(usize::from(key - 21))
             .unwrap()
@@ -354,13 +367,13 @@ mod playing_tests {
                 a.send(&[0xb2, pedal, value]);
             }
             player.render(&mut [], 2);
-            let p = player.engine.pedals();
+            let p = player.slot.engine().pedals();
             assert_eq!(p.sustain, 50. / 127.);
             assert!(p.sostenuto);
             assert_eq!(p.soft, 99. / 127.);
             b.send(&[0xb1, cc, 0]);
             player.render(&mut [], 2);
-            assert_eq!(player.engine.pedals(), Default::default());
+            assert_eq!(player.slot.engine().pedals(), Default::default());
             assert_eq!(held(&player, 60), cc == 121);
             assert_eq!(held(&player, 64), cc == 121);
         }
@@ -374,17 +387,17 @@ mod playing_tests {
         a.send(&[0xb0, 64, 127]);
         b.send(&[0xb0, 64, 60]);
         player.render(&mut [], 2);
-        assert_eq!(player.engine.pedals().sustain, 1.);
+        assert_eq!(player.slot.engine().pedals().sustain, 1.);
         b.send(&[0xb0, 64, 0]);
         player.render(&mut [], 2);
-        assert_eq!(player.engine.pedals().sustain, 1.);
+        assert_eq!(player.slot.engine().pedals().sustain, 1.);
         b.send(&[0xb0, 64, 60]);
         drop(b);
         player.render(&mut [], 2);
-        assert_eq!(player.engine.pedals().sustain, 1.);
+        assert_eq!(player.slot.engine().pedals().sustain, 1.);
         a.send(&[0xb0, 64, 0]);
         player.render(&mut [], 2);
-        assert_eq!(player.engine.pedals().sustain, 0.);
+        assert_eq!(player.slot.engine().pedals().sustain, 0.);
     }
     #[test]
     fn overflow_and_removal_release_only_owned_keys_and_pedals() {
@@ -410,8 +423,8 @@ mod playing_tests {
             assert!(!held(&player, 60));
             assert!(held(&player, 62));
             assert!(!held(&player, 70));
-            assert_eq!(player.engine.pedals().sustain, 0.);
-            assert_eq!(player.engine.pedals().soft, 1.);
+            assert_eq!(player.slot.engine().pedals().sustain, 0.);
+            assert_eq!(player.slot.engine().pedals().soft, 1.);
         }
     }
 }
@@ -479,7 +492,7 @@ mod tuning_tests {
                 input.send(&[0x90, key, 100]);
             }
             player.render(&mut [], 2);
-            let mut states = player.engine.key_states().skip(60 - 21);
+            let mut states = player.slot.engine().key_states().skip(60 - 21);
             assert_eq!(states.next().unwrap().held, !follow);
             assert_eq!(states.next().unwrap().held, follow);
         }

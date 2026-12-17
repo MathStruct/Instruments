@@ -454,3 +454,57 @@ fn mapped_midi_learn_and_table_swap_do_not_allocate() {
     assert_eq!(controls.poll_learn(), Some((Source::Cc(13), 0)));
     plugin.deactivate(processor.stop_processing());
 }
+
+#[test]
+fn live_model_install_and_timed_blocks_do_not_allocate() {
+    let (_entry, mut plugin) = load();
+    let target = common::install_physical();
+    let manager = instruments_plugin::testing::last_manager();
+    let processor = plugin
+        .activate(
+            |_, _| HostAudio,
+            PluginAudioConfiguration {
+                sample_rate: 48000.,
+                min_frames_count: 1,
+                max_frames_count: BLOCK as u32,
+            },
+        )
+        .unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    let mut chord = EventBuffer::with_capacity(2);
+    chord.push(&MidiEvent::new(0, 0, [0x90, 60, 100]));
+    let empty = EventBuffer::new();
+    let mut out = [[0f32; BLOCK]; 2];
+    let mut events = EventBuffer::with_capacity(16);
+    let mut ports = AudioPorts::with_capacity(2, 1);
+    let inputs = InputAudioBuffers::empty();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    for i in 0.. {
+        if i == 1 {
+            manager.request_switch(&target.key).unwrap();
+        }
+        let mut outputs = ports.with_output_buffers([AudioPortBuffer {
+            channels: AudioPortBufferType::f32_output_only(
+                out.iter_mut().map(|b| b.as_mut_slice()),
+            ),
+            latency: 0,
+        }]);
+        let input = if i == 0 { &chord } else { &empty }.as_input();
+        let mut output = events.as_output();
+        assert_no_alloc(|| {
+            processor
+                .process(&inputs, &mut outputs, &input, &mut output, None, None)
+                .unwrap();
+        });
+        if manager.active_entry().key == target.key {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{:?}",
+            manager.status()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    plugin.deactivate(processor.stop_processing());
+}

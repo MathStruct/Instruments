@@ -35,8 +35,10 @@ const LABEL_MAX_CHARS: usize = 64;
 const ERROR_MAX_CHARS: usize = 160;
 
 /// The context the Presets view needs for one frame.
-pub(super) struct Frame<'a, I> {
+pub(super) struct Frame<'a, I: Instrument> {
     pub instrument: &'a I,
+    /// Knows what to save while a model is loading or missing.
+    pub manager: &'a instruments_instrument::ModelManager<I>,
     pub host: &'a dyn EditorHost,
     pub pending: &'a Mutex<Option<PendingImport>>,
     pub feedback: &'a Mutex<Option<ImportFeedback>>,
@@ -524,7 +526,7 @@ impl<I: Instrument> PresetsPanel<I> {
 
     /// Encodes the current settings and writes them atomically (D1, D6).
     fn write(&mut self, frame: &Frame<'_, I>, target: &Path) {
-        let snapshot = frame.instrument.snapshot();
+        let snapshot = frame.manager.snapshot();
         let metadata = PresetMetadata {
             name: self.export_name.trim().to_owned(),
             creator: self.export_creator.trim().to_owned(),

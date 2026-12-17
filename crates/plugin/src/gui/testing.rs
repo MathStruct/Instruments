@@ -5,9 +5,9 @@ use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use instruments_params::{ModelId, PresetMetadata};
+use instruments_instrument::ModelManager;
+use instruments_params::PresetMetadata;
 use instruments_piano::dsp::{ExternalTuning, NoteField, SettingsRequests};
-use instruments_piano::params::SharedParams;
 use instruments_tuning::MtsClient;
 
 /// The per-note fields' metadata (T-047), for preset round trips in tests.
@@ -24,33 +24,27 @@ thread_local! {
     static EXTERNAL: RefCell<Option<Arc<dyn ExternalTuning>>> = const { RefCell::new(None) };
     static EDITOR_START: Cell<(bool, u8)> = const { Cell::new((false, 0)) };
     static REQUESTS: RefCell<Option<Arc<SettingsRequests>>> = const { RefCell::new(None) };
-    static PARAMS: RefCell<Option<(Arc<SharedParams>, ModelId)>> = const { RefCell::new(None) };
+    static MANAGER:RefCell<std::sync::Weak<ModelManager<Piano>>>=const{RefCell::new(std::sync::Weak::new())};
     static PENDING: RefCell<Option<Arc<Mutex<Option<PendingImport>>>>> = const { RefCell::new(None) };
     static FEEDBACK: RefCell<Option<Arc<Mutex<Option<ImportFeedback>>>>> = const { RefCell::new(None) };
     static PRESET_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static EDITOR_PRESETS: Cell<bool> = const { Cell::new(false) };
 }
 
+pub fn last_manager() -> Arc<ModelManager<Piano>> {
+    MANAGER.with_borrow(|weak| weak.upgrade().expect("live instance on this thread"))
+}
 pub(crate) fn created_requests(requests: &Arc<SettingsRequests>) {
     REQUESTS.with_borrow_mut(|r| *r = Some(Arc::clone(requests)));
 }
 
 /// Remembers the instance this thread created last, for T-030's export and import hooks.
 pub(crate) fn created_shared(
-    piano: &Piano,
+    manager: &Arc<ModelManager<Piano>>,
     pending: &Arc<Mutex<Option<PendingImport>>>,
     feedback: &Arc<Mutex<Option<ImportFeedback>>>,
 ) {
-    let model = piano.model().manifest();
-    PARAMS.with_borrow_mut(|params| {
-        *params = Some((
-            Arc::clone(piano.params()),
-            ModelId {
-                name: model.name.clone(),
-                version: model.model_version.clone(),
-            },
-        ));
-    });
+    MANAGER.with_borrow_mut(|m| *m = Arc::downgrade(manager));
     PENDING.with_borrow_mut(|p| *p = Some(Arc::clone(pending)));
     FEEDBACK.with_borrow_mut(|f| *f = Some(Arc::clone(feedback)));
 }
@@ -58,10 +52,7 @@ pub(crate) fn created_shared(
 /// Exports the settings of the plugin instance this thread created last (T-030 D1): all
 /// parameters, the model identity, the Scala tuning and the note and string edits.
 pub fn export_last_instance(path: &Path, metadata: &PresetMetadata) -> Result<(), String> {
-    let (params, model) = PARAMS
-        .with_borrow(Clone::clone)
-        .expect("a plugin instance on this thread");
-    let snapshot = instruments_piano::presets::export_snapshot_with_id(&params, model);
+    let snapshot = last_manager().snapshot();
     instruments_piano::presets::write_preset_file(path, &snapshot, metadata)
 }
 

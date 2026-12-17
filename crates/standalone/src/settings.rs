@@ -19,6 +19,7 @@ pub struct Settings {
     pub preset: Option<String>,
     pub web: Web,
     pub model: Option<PathBuf>,
+    pub models_dir: Option<PathBuf>,
     pub quality: Option<Quality>,
     pub room: Room,
     pub audio: Audio,
@@ -31,6 +32,7 @@ impl Default for Settings {
             preset: None,
             web: Web::default(),
             model: None,
+            models_dir: None,
             quality: None,
             room: Room::default(),
             audio: Audio::default(),
@@ -297,8 +299,8 @@ impl Cli {
                 }
                 "--instrument" | "--config" | "--stats" | "--device" | "--rate" | "--buffer"
                 | "--threads" | "--rt-priority" | "--web" | "--web-dir" | "--web-bind"
-                | "--port" | "--pairing-code" | "--model" | "--preset" | "--quality" | "--midi"
-                | "--room" | "--ble-midi" | "--ble-name" => {
+                | "--port" | "--pairing-code" | "--models-dir" | "--model" | "--preset"
+                | "--quality" | "--midi" | "--room" | "--ble-midi" | "--ble-name" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -369,6 +371,7 @@ impl Cli {
                 "--web-bind" => s.web.bind = v.clone(),
                 "--web-dir" => s.web.dir = Some(resolve(cwd, v.as_ref())?),
                 "--pairing-code" => s.web.pairing_code = Some(v.clone()),
+                "--models-dir" => s.models_dir = Some(resolve(cwd, v.as_ref())?),
                 "--model" => s.model = Some(resolve(cwd, v.as_ref())?),
                 "--quality" => {
                     s.quality = Some(match v.as_str() {
@@ -430,6 +433,7 @@ impl Cli {
                         .map(|p| preset(&info, base, p))
                         .transpose()?;
                     s.web.dir = s.web.dir.take().map(|p| resolve(base, &p)).transpose()?;
+                    s.models_dir = s.models_dir.take().map(|p| resolve(base, &p)).transpose()?;
                     s.model = s.model.take().map(|p| resolve(base, &p)).transpose()?;
                 }
                 Err(e) if self.config.is_none() && e.kind() == std::io::ErrorKind::NotFound => {}

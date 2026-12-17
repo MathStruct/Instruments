@@ -6,6 +6,8 @@
 //! * `render-demos [--out DIR] [--no-ogg]` — render the dry and room demo set with the release build
 //!   of `instruments-demos` to `target/demos/` (WAV, Ogg Vorbis, `listing.md`); publish it with
 //!   `scripts/publish-demos.sh`.
+//! * `toolbox-bench [--models-dir DIR] [--threads N] [--seconds S] [--update-doc FILE]` — benchmark
+//!   all discovered piano models and print (or update) the living modelling-toolbox comparison table.
 
 mod package;
 #[path = "../../instrument/src/version.rs"]
@@ -31,6 +33,7 @@ fn main() -> ExitCode {
             .map(print_path),
         Some("bundle") => bundle(&args[1..]).map(print_path),
         Some("render-demos") => render_demos(&args[1..]).map(print_path),
+        Some("toolbox-bench") => toolbox_bench(&args[1..]),
         _ => Err(usage()),
     };
     match result {
@@ -47,8 +50,32 @@ fn print_path(path: PathBuf) {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask bundle [--release]\n       cargo xtask package [--third-party FILE]\n       cargo xtask check-tag TAG\n       cargo xtask release-version\n       cargo xtask render-demos [--out DIR] [--no-ogg]"
+    "usage: cargo xtask bundle [--release]\n       cargo xtask package [--third-party FILE]\n       cargo xtask check-tag TAG\n       cargo xtask release-version\n       cargo xtask render-demos [--out DIR] [--no-ogg]\n       cargo xtask toolbox-bench [--models-dir DIR] [--threads N] [--seconds S] [--update-doc FILE]"
         .into()
+}
+
+fn toolbox_bench(args: &[String]) -> Result<(), String> {
+    let root = workspace_root();
+    let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let status = Command::new(cargo)
+        .current_dir(&root)
+        .args([
+            "run",
+            "--quiet",
+            "--release",
+            "--package",
+            "instruments-piano",
+            "--example",
+            "toolbox_bench",
+            "--",
+        ])
+        .args(args)
+        .status()
+        .map_err(|e| format!("running cargo: {e}"))?;
+    if !status.success() {
+        return Err("toolbox-bench failed".into());
+    }
+    Ok(())
 }
 
 fn render_demos(args: &[String]) -> Result<PathBuf, String> {

@@ -65,14 +65,14 @@ impl Editor for Piano {
     fn connected(shared: &InstrumentShared<Self>) {
         testing::created_requests(&shared.instrument.params().recompute);
         testing::created_shared(
-            &shared.instrument,
+            &shared.model_manager,
             &shared.pending_import,
             &shared.import_feedback,
         );
     }
 
     fn editor_state(&self) -> EditorState {
-        EditorState::new(self.model())
+        EditorState::new(&self.model())
     }
 
     fn publish_editor_state(state: &EditorState, engine: &Self::Engine) {

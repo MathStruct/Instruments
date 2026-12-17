@@ -727,3 +727,30 @@ fn offline_reference_on_the_physical_model_restores_low_on_realtime() {
     assert_eq!(value(&mut plugin, PARAM_QUALITY), Some(LOW));
     plugin.deactivate(processor.stop_processing());
 }
+
+#[test]
+fn latency_is_stable_until_restart_and_notified_during_activation() {
+    use clack_extensions::latency::PluginLatency;
+    let _physical = PhysicalGuard::new();
+    let (_entry, mut plugin) = load();
+    let latency = plugin
+        .plugin_handle()
+        .get_extension::<PluginLatency>()
+        .unwrap();
+    assert_eq!(latency.get(&plugin.plugin_handle()), 0);
+    set_inactive(&mut plugin, &[(PARAM_QUALITY, LOW)]);
+    let processor = plugin.activate(|_, _| HostAudio, config(48000.)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    set_mode(&mut plugin, RenderMode::Offline);
+    run(&mut processor, &EventBuffer::new(), 8);
+    plugin.call_on_main_thread_callback();
+    assert_eq!(latency.get(&plugin.plugin_handle()), 0);
+    plugin.access_shared_handler(|h| {
+        assert!(h.restarts.load(std::sync::atomic::Ordering::Relaxed) > 0)
+    });
+    plugin.deactivate(processor.stop_processing());
+    let processor = plugin.activate(|_, _| HostAudio, config(48000.)).unwrap();
+    assert_eq!(latency.get(&plugin.plugin_handle()), 40);
+    plugin.access_handler(|h| assert_eq!(h.latency_changes.get(), 1));
+    plugin.deactivate(processor);
+}

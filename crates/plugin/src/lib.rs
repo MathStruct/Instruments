@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use clack_extensions::audio_ports::*;
 use clack_extensions::gui::PluginGui;
+use clack_extensions::latency::{PluginLatency, PluginLatencyImpl};
 use clack_extensions::note_ports::*;
 use clack_extensions::params::*;
 use clack_extensions::preset_discovery::prelude::{HostPresetLoad, Location, PluginPresetLoad};
@@ -29,6 +30,7 @@ use clack_plugin::entry::DefaultPluginFactory;
 use clack_plugin::prelude::*;
 use instruments_dsp::parallel::{ExternalPoolHandle, MAX_THREADS};
 use instruments_instrument::{Instrument, presets::ApplyReport};
+use instruments_instrument::{ModelCatalog, ModelManager, swap::TelemetryMeters};
 use instruments_params::{Snapshot, Theme};
 
 use audio::InstrumentAudioProcessor;
@@ -62,6 +64,7 @@ impl<I: Editor> Plugin for InstrumentPlugin<I> {
         builder
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
+            .register::<PluginLatency>()
             .register::<PluginRender>()
             .register::<PluginThreadPool>()
             .register::<PluginParams>()
@@ -73,6 +76,15 @@ impl<I: Editor> Plugin for InstrumentPlugin<I> {
     }
 }
 
+impl<I: Editor> PluginLatencyImpl for InstrumentMainThread<'_, I> {
+    fn get(&self) -> u32 {
+        if self.shared.active.load(Ordering::Acquire) {
+            self.shared.reported_latency.load(Ordering::Relaxed)
+        } else {
+            0
+        }
+    }
+}
 impl<I: Editor> PluginRenderImpl for InstrumentMainThread<'_, I> {
     fn has_hard_realtime_requirement(&self) -> bool {
         false
@@ -81,10 +93,19 @@ impl<I: Editor> PluginRenderImpl for InstrumentMainThread<'_, I> {
         // The mode is committed (and the worker woken) whether or not the worker finishes the
         // build within the wait; reporting a timeout as an error would leave the host believing
         // the old mode while the plugin already follows the new one (review L1).
+        self.shared
+            .offline
+            .store(mode == RenderMode::Offline, Ordering::Release);
         self.shared.instrument.set_offline(
             mode == RenderMode::Offline,
             std::time::Duration::from_millis(250),
         );
+        // A bounce starts on the chosen model, if it can be prepared in time.
+        if mode == RenderMode::Offline {
+            self.shared
+                .model_manager
+                .wait_pending(std::time::Duration::from_millis(250));
+        }
         Ok(())
     }
 }
@@ -151,6 +172,11 @@ pub(crate) struct InstrumentShared<I: Editor> {
     pools: [std::sync::OnceLock<Arc<ExternalPoolHandle>>; MAX_THREADS],
     active_pool: AtomicU8,
     midi: Arc<midi::MidiState>,
+    model_manager: Arc<ModelManager<I>>,
+    meters: Arc<TelemetryMeters>,
+    active: AtomicBool,
+    offline: AtomicBool,
+    reported_latency: std::sync::atomic::AtomicU32,
     instrument: Arc<I>,
     editor_state: Arc<I::EditorState>,
     peaks: Arc<OutputPeaks>,
@@ -172,6 +198,7 @@ pub(crate) struct InstrumentShared<I: Editor> {
 
 impl<I: Editor> InstrumentShared<I> {
     fn new(instrument: I) -> Self {
+        let instrument = Arc::new(instrument);
         let editor_notes = Arc::new(EditorNotes::default());
         Self {
             pools: Default::default(),
@@ -179,7 +206,15 @@ impl<I: Editor> InstrumentShared<I> {
             midi: Arc::new(midi::MidiState::new(I::PARAMETERS, I::INFO.name)),
             editor_state: Arc::new(instrument.editor_state()),
             peaks: Arc::default(),
-            instrument: Arc::new(instrument),
+            model_manager: Arc::new(ModelManager::new(
+                instrument.clone(),
+                ModelCatalog::scan::<I>(&[], &[]),
+            )),
+            meters: Arc::default(),
+            active: false.into(),
+            offline: false.into(),
+            reported_latency: 0.into(),
+            instrument,
             transpose: Arc::default(),
             theme: Arc::new(AtomicU8::new(Theme::System as u8)),
             editor_size: Arc::default(),
@@ -219,6 +254,13 @@ pub(crate) struct InstrumentMainThread<'a, I: Editor> {
 impl<'a, I: Editor> PluginMainThread<'a, InstrumentShared<I>> for InstrumentMainThread<'a, I> {
     /// Deliver editor notifications and repaint after host automation.
     fn on_main_thread(&self) {
+        if self.shared.model_manager.take_latency_changed()
+            && self.shared.active.load(Ordering::Acquire)
+            && self.shared.model_manager.active_latency_samples()
+                != self.shared.reported_latency.load(Ordering::Relaxed)
+        {
+            self.host.as_shared().request_restart();
+        }
         self.handle_grip_request();
         if self.shared.midi.service() {
             self.host.as_shared().request_process();
@@ -227,8 +269,12 @@ impl<'a, I: Editor> PluginMainThread<'a, InstrumentShared<I>> for InstrumentMain
         // `apply_snapshot` here, on the main thread, off the audio thread. The mutex guard is
         // dropped before `apply_snapshot`, so host callbacks during it can queue imports.
         let pending = self.shared.pending_import.lock().unwrap().take();
-        if let Some(pending) = pending {
-            let result = self.apply_snapshot(&pending.snapshot);
+        if let Some(mut pending) = pending {
+            // A factory preset changes settings, not the player's choice of model.
+            if matches!(pending.origin, Some(PresetOrigin::Factory(_))) {
+                pending.snapshot.model = None;
+            }
+            let result = self.apply_snapshot(&pending.snapshot, false);
             if result.is_ok() {
                 // Applied below, in this callback, through the shared `state_dirty` flag.
                 self.shared.state_dirty.store(true, Ordering::Release);
@@ -260,6 +306,10 @@ impl<'a, I: Editor> PluginMainThread<'a, InstrumentShared<I>> for InstrumentMain
             if let Some(gui) = self.gui.borrow().as_ref() {
                 gui.request_repaint();
             }
+        }
+        // The project changed again when the chosen model arrived.
+        if self.shared.model_manager.take_switch_committed() {
+            self.shared.state_dirty.store(true, Ordering::Release);
         }
         if self.shared.state_dirty.swap(false, Ordering::AcqRel)
             && let Some(state) = self.host.get_extension::<HostState>()

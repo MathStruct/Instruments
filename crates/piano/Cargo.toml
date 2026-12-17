@@ -28,5 +28,6 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 
 [dev-dependencies]
+tempfile = "3.27"
 assert_no_alloc = { workspace = true }
 safetensors = "0.7"

@@ -7,7 +7,22 @@ mod midi;
 pub mod priority;
 pub mod settings;
 pub mod stats;
-use instruments_dsp::{Event, Processor, db_to_gain};
+use instruments_dsp::{Event, db_to_gain};
+use instruments_instrument::{
+    AudioEngineSlot, ModelCatalog, ModelManager,
+    swap::{TelemetryMeters, ThreadHook},
+};
+#[derive(Clone, Default)]
+pub struct ModelPaths {
+    pub extra: Option<std::path::PathBuf>,
+    pub explicit: Option<std::path::PathBuf>,
+}
+impl ModelPaths {
+    pub fn scan<I: Instrument>(&self) -> ModelCatalog {
+        ModelCatalog::scan::<I>(self.extra.as_slice(), self.explicit.as_slice())
+    }
+}
+
 mod instruments;
 pub use instruments::{InstrumentChoice, RemoteInstrument};
 use std::sync::{
@@ -17,6 +32,7 @@ use std::sync::{
 pub mod web;
 #[derive(Default)]
 pub struct RemoteTelemetry {
+    pub engine: TelemetryMeters,
     pub held: [AtomicU64; 2],
     pub sounding: [AtomicU64; 2],
     pub sustain: AtomicU8,
@@ -36,7 +52,10 @@ use instruments_params::midi_map::MidiMap;
 pub use midi::{Input, MAX_PORTS, Ports};
 
 pub struct Player<I: Instrument> {
-    engine: I::Engine,
+    slot: AudioEngineSlot<I>,
+    cpu: f32,
+    pub model_manager: Arc<ModelManager<I>>,
+    paths: ModelPaths,
     instrument: Arc<I>,
     transpose: Arc<AtomicI8>,
     telemetry: Arc<RemoteTelemetry>,
@@ -47,9 +66,10 @@ pub struct Player<I: Instrument> {
 }
 impl<I: RemoteInstrument> Player<I> {
     pub fn use_normal_priority(&mut self) -> std::io::Result<()> {
-        let threads = self.engine.threads();
-        self.engine.set_threads(1)?;
-        self.engine.set_threads(threads)?;
+        let threads = self.slot.engine().threads();
+        self.model_manager.set_thread_hook(None);
+        self.slot.engine_mut().set_threads(1)?;
+        self.slot.engine_mut().set_threads(threads)?;
         self.rt_priority = 0;
         Ok(())
     }
@@ -105,6 +125,55 @@ impl<I: RemoteInstrument> Player<I> {
         transpose: Arc<AtomicI8>,
         telemetry: Arc<RemoteTelemetry>,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
+        let paths = ModelPaths::default();
+        Self::managed(
+            Arc::new(ModelManager::new(instrument, paths.scan::<I>())),
+            paths,
+            rate,
+            scratch,
+            threads,
+            priority,
+            map,
+            transpose,
+            telemetry,
+        )
+    }
+    pub fn with_models(
+        manager: Arc<ModelManager<I>>,
+        paths: ModelPaths,
+        rate: u32,
+        scratch: usize,
+        threads: usize,
+        priority: i32,
+    ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
+        let map = midi_map_file::path(I::INFO.name).map_or_else(MidiMap::new, |path| {
+            midi_map_file::load(&path, I::PARAMETERS)
+        });
+        Self::managed(
+            manager,
+            paths,
+            rate,
+            scratch,
+            threads,
+            priority,
+            &map,
+            Arc::default(),
+            Arc::default(),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn managed(
+        model_manager: Arc<ModelManager<I>>,
+        paths: ModelPaths,
+        rate: u32,
+        scratch: usize,
+        threads: usize,
+        priority: i32,
+        map: &MidiMap,
+        transpose: Arc<AtomicI8>,
+        telemetry: Arc<RemoteTelemetry>,
+    ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
+        let instrument = model_manager.instrument().clone();
         let mut engine = instrument.engine()?;
         instrument.sync_params();
         engine.activate(&instrument, f64::from(rate), scratch)?;
@@ -117,18 +186,35 @@ impl<I: RemoteInstrument> Player<I> {
             policy.restore()?;
         }
         workers?;
-        engine.event(Event::Gain(db_to_gain(
+        // The workers of a switched-in model need the same priority as the first ones.
+        model_manager.set_thread_hook((rt_priority > 0).then(|| -> ThreadHook {
+            Arc::new(move |create: &mut dyn FnMut()| {
+                let policy = priority::Policy::raise(priority);
+                create();
+                if let Some(policy) = policy
+                    && let Err(error) = policy.restore()
+                {
+                    eprintln!("Cannot restore the loader's scheduling: {error}");
+                }
+            })
+        }));
+        let mut slot = model_manager.attach_audio(engine, f64::from(rate), scratch);
+        telemetry.engine.publish(&slot.telemetry(0.));
+        slot.event(Event::Gain(db_to_gain(
             instrument.store().cells()[I::GAIN].applied_value(),
         )));
-        engine.reset();
-        engine.apply_params(&instrument);
+        slot.reset();
+        slot.engine_mut().apply_params(&instrument);
         for cell in instrument.store().cells() {
             cell.take_host_change();
         }
         let (midi, ports) = midi::Midi::new(map, I::PARAMETERS);
         Ok((
             Self {
-                engine,
+                slot,
+                model_manager,
+                paths,
+                cpu: 0.,
                 instrument,
                 midi,
                 transpose,
@@ -155,28 +241,32 @@ impl<I: RemoteInstrument> Player<I> {
         channels: usize,
         convert: impl Fn(f32) -> T,
     ) {
+        let start = std::time::Instant::now();
+        self.slot.begin_block();
         self.midi.transpose = self.transpose.load(Relaxed);
         for (index, cell) in self.instrument.store().cells().iter().enumerate() {
             if cell.take_host_change().0 {
                 if index == I::GAIN {
-                    self.engine
+                    self.slot
                         .event(Event::Gain(db_to_gain(cell.applied_value())));
                 } else {
                     self.instrument.param_changed(index);
-                    self.engine.param_changed(&self.instrument, index);
+                    self.slot
+                        .engine_mut()
+                        .param_changed(&self.instrument, index);
                 }
             }
         }
-        self.midi.drain(self.instrument.as_ref(), &mut self.engine);
-        self.engine.begin_block();
-        self.engine.apply_params(&self.instrument);
+        self.midi.drain(self.instrument.as_ref(), &mut self.slot);
+
+        self.slot.engine_mut().apply_params(&self.instrument);
         let (mut l, mut r) = (0f32, 0f32);
         if channels > 0 {
             let frames = out.chunks_exact_mut(channels);
             frames.into_remainder().fill(convert(0.));
             for chunk in out.chunks_mut(channels.saturating_mul(self.left.len())) {
                 let n = chunk.len() / channels;
-                self.engine
+                self.slot
                     .render_segment(&mut self.left[..n], &mut self.right[..n]);
                 for (i, frame) in chunk.chunks_exact_mut(channels).enumerate() {
                     l = l.max(self.left[i].abs());
@@ -191,11 +281,16 @@ impl<I: RemoteInstrument> Player<I> {
                 }
             }
         }
-        self.engine.end_block();
+        self.slot.end_block();
+        self.telemetry.engine.publish(&self.slot.timed_telemetry(
+            start,
+            out.len().checked_div(channels).unwrap_or(0),
+            &mut self.cpu,
+        ));
         // Nonnegative IEEE floats sort in unsigned bit order.
         self.telemetry.peak_left.fetch_max(l.to_bits(), Relaxed);
         self.telemetry.peak_right.fetch_max(r.to_bits(), Relaxed);
         self.instrument
-            .publish_telemetry(&self.engine, &self.telemetry);
+            .publish_telemetry(self.slot.engine(), &self.telemetry);
     }
 }

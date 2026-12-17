@@ -75,6 +75,7 @@ fn file_and_command_line_paths_and_overrides() {
     config.write(
         r#"preset="p.inpiano"
 model="models/p"
+models_dir="extra"
 quality="high"
 [audio]
 device="out"
@@ -93,6 +94,7 @@ transpose=-48
         Some(config.0.join("config/p.inpiano").as_path())
     );
     assert_eq!(s.model, Some(config.0.join("config/models/p")));
+    assert_eq!(s.models_dir, Some(config.0.join("config/extra")));
     assert_eq!(s.quality, Some(Quality::High));
     assert_eq!(s.audio.device.as_deref(), Some("out"));
     assert_eq!(s.midi.transpose, -48);
@@ -118,10 +120,13 @@ transpose=-48
             "medium",
             "--midi=one",
             "--model=y",
+            "--models-dir",
+            "other",
             "--preset=x",
         ]))
         .unwrap();
     assert_eq!(s.model, Some(config.0.join("y")));
+    assert_eq!(s.models_dir, Some(config.0.join("other")));
     assert_eq!(s.preset.unwrap(), config.0.join("x").to_str().unwrap());
     assert_eq!(s.quality, Some(Quality::Medium));
     assert_eq!(s.midi.input.as_deref(), Some("one"));

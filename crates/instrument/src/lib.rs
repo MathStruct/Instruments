@@ -7,7 +7,11 @@ use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snaps
 
 pub mod editor_notes;
 pub mod midi_map_file;
+pub mod models;
 pub mod presets;
+pub mod swap;
+pub use models::*;
+pub use swap::{AudioEngineSlot, ModelManager, ModelSwapper};
 pub mod state;
 pub mod version;
 
@@ -46,6 +50,59 @@ pub trait Instrument: Send + Sync + Sized + 'static {
 
     type Engine: Engine<Instrument = Self>;
 
+    /// Control-side ownership retained until the audio slot acknowledges installation.
+    type LoadedModel: Send + Sync + 'static;
+    /// Model hooks run off the audio thread, including parameter availability.
+    fn embedded_models() -> Vec<ModelEntry> {
+        vec![]
+    }
+    fn inspect_model_directory(_path: &Path) -> Result<ModelEntry, String> {
+        Err("No external models".into())
+    }
+    fn load_model(&self, _entry: &ModelEntry) -> Result<Self::LoadedModel, String> {
+        Err("No selectable models".into())
+    }
+    fn active_model(&self) -> ModelEntry {
+        Self::embedded_models()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| ModelEntry {
+                key: format!("builtin:{}:", Self::INFO.id),
+                id: instruments_params::ModelId {
+                    name: Self::INFO.id.into(),
+                    version: String::new(),
+                },
+                display_name: Self::INFO.name.into(),
+                kind: Self::INFO.id.into(),
+                kind_label: Self::INFO.name.into(),
+                license: String::new(),
+                sources_summary: String::new(),
+                size_bytes: 0,
+                capabilities: ModelCapabilities {
+                    live_capable: true,
+                    ..Default::default()
+                },
+                source: ModelSource::Embedded,
+            })
+    }
+    fn set_loaded_model(&self, loaded: Self::LoadedModel);
+    fn engine_for_model(&self, loaded: &Self::LoadedModel) -> Result<Self::Engine, String>;
+    fn prepare_engine_for_entry(
+        &self,
+        entry: &ModelEntry,
+        rate: f64,
+        max_block: usize,
+    ) -> Result<(Self::LoadedModel, Box<Self::Engine>), String> {
+        let loaded = self.load_model(entry)?;
+        let mut engine = Box::new(self.engine_for_model(&loaded)?);
+        engine.activate(self, rate, max_block)?;
+        engine.initialize_params(self);
+        engine.apply_params(self);
+        Ok((loaded, engine))
+    }
+    fn param_disabled_reason(&self, _index: usize) -> Option<&'static str> {
+        None
+    }
     fn new() -> Result<Self, String>;
     fn with_model_directory(path: &Path) -> Result<Self, String>;
     /// Cells in the order of `PARAMETERS`.
@@ -55,6 +112,8 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// Publish one parameter change to the instrument on either thread.
     fn param_changed(&self, index: usize);
     fn snapshot(&self) -> Snapshot;
+    /// Revalidate per-string state off the audio thread after an asynchronous model load.
+    fn restore_string_edits(&self, _records: &[instruments_params::StringRecord]) {}
     /// Apply a snapshot on the main thread. An error leaves the instrument unchanged.
     fn apply(&self, snapshot: &Snapshot) -> Result<(presets::ApplyReport, Vec<String>), String>;
     fn set_offline(&self, offline: bool, wait: Duration);
@@ -95,6 +154,15 @@ pub trait Engine: Processor + Send {
         sample_rate: f64,
         max_block: usize,
     ) -> Result<(), String>;
+    fn active_voices(&self) -> u32 {
+        0
+    }
+    fn active_partials(&self) -> u32 {
+        0
+    }
+    fn latency_samples(&self) -> u32 {
+        0
+    }
     fn begin_block(&mut self);
     fn end_block(&mut self);
     fn choke(&mut self, key: u8);

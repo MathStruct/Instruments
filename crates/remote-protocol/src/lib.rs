@@ -3,7 +3,7 @@
 use instruments_params::{Class, ParamDesc, Scale};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_MESSAGE_BYTES: usize = 262_144;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +108,10 @@ pub struct PianoInit {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
+    SelectModel { key: String },
+    AssignAbSlot { is_b: bool, key: String },
+    ToggleAb,
+    RescanModels,
     Pair { code: String },
     SetParam { id: u32, value: f32 },
     GestureBegin { id: u32 },
@@ -134,7 +138,18 @@ fn present_name<'de, D: serde::Deserializer<'de>>(
     reason = "Keep the one-time Hello payload directly constructible by both peers"
 )]
 pub enum ServerMessage {
+    ModelsChanged {
+        models: ModelsStateWire,
+        attribution: String,
+        piano_init: Option<PianoInit>,
+        disabled_reasons: Vec<(u32, String)>,
+    },
+    DisabledReasonsChanged {
+        disabled_reasons: Vec<(u32, String)>,
+    },
     Hello {
+        models: ModelsStateWire,
+        disabled_reasons: Vec<(u32, String)>,
         protocol_version: u32,
         instrument_id: String,
         instrument_name: String,
@@ -183,6 +198,11 @@ pub enum ServerMessage {
         scala_has_mapping: Option<bool>,
     },
     Telemetry {
+        active_voices: u32,
+        active_partials: u32,
+        latency_samples: u32,
+        sample_rate_hz: u32,
+        cpu_load_percent: f32,
         held: [u64; 2],
         sounding: [u64; 2],
         sustain: u8,
@@ -239,6 +259,13 @@ mod tests {
     fn client_messages() {
         use ClientMessage::*;
         for msg in [
+            SelectModel { key: "one".into() },
+            AssignAbSlot {
+                key: "two".into(),
+                is_b: true,
+            },
+            ToggleAb,
+            RescanModels,
             Pair {
                 code: "1234".into(),
             },
@@ -287,7 +314,22 @@ mod tests {
         assert_eq!(spec.key, desc.key);
         let value = ParamValue { id: 1, value: 1. };
         for msg in [
+            ModelsChanged {
+                models: ModelsStateWire {
+                    status: ModelSwitchStatusWire::Fallback("lost".into(), "current".into()),
+                    models: vec![ModelEntryWire::default()],
+                    ..Default::default()
+                },
+                attribution: "credit".into(),
+                piano_init: None,
+                disabled_reasons: vec![],
+            },
+            DisabledReasonsChanged {
+                disabled_reasons: vec![(3, "reason.room_off".into())],
+            },
             Hello {
+                models: Default::default(),
+                disabled_reasons: vec![],
                 protocol_version: PROTOCOL_VERSION,
                 instrument_id: "piano".into(),
                 instrument_name: "Piano".into(),
@@ -328,6 +370,11 @@ mod tests {
                 scala_has_mapping: None,
             },
             Telemetry {
+                active_voices: 0,
+                active_partials: 0,
+                latency_samples: 0,
+                sample_rate_hz: 48000,
+                cpu_load_percent: 0.,
                 held: [u64::MAX, 1],
                 sounding: [0, 1],
                 sustain: 50,
@@ -360,3 +407,6 @@ mod tests {
         }
     }
 }
+
+mod models;
+pub use models::*;

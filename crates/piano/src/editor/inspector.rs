@@ -210,7 +210,7 @@ impl Inspector {
                 controls,
                 frame.host,
                 frame.palette,
-                &|_| true,
+                &|index| frame.params.param_disabled_reason(index).is_none(),
             );
         }
         if !shown {

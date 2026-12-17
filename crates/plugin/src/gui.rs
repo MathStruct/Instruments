@@ -276,7 +276,32 @@ impl EditorHost for ClapEditorHost {
 }
 
 /// The egui application: draws the shell and the instrument panels each frame.
-struct EditorApp<I> {
+struct NativeParams<I>(Arc<I>);
+impl<I: Instrument> instruments_gui::ParamAccess for NativeParams<I> {
+    fn table(&self) -> instruments_params::ParamTable {
+        I::PARAMETERS
+    }
+    fn value(&self, i: usize) -> f32 {
+        self.0.store().value(i)
+    }
+    fn set(&self, i: usize, v: f32) {
+        self.0.store().set(i, v)
+    }
+    fn set_gesture(&self, i: usize, v: bool) -> bool {
+        self.0.store().set_gesture(i, v)
+    }
+    fn param_disabled_reason(&self, i: usize) -> Option<String> {
+        self.0.param_disabled_reason(i).map(String::from)
+    }
+}
+use instruments_gui::models::{self, ModelAction, TelemetryView, ToolboxStateView};
+struct EditorApp<I: Instrument> {
+    params: NativeParams<I>,
+    manager: Arc<instruments_instrument::ModelManager<I>>,
+    telemetry: Arc<instruments_instrument::swap::TelemetryMeters>,
+    models: ToolboxStateView,
+    generation: u64,
+    models_open: bool,
     midi: Arc<crate::midi::MidiState>,
     host: Arc<dyn EditorHost>,
     instrument: Arc<I>,
@@ -397,6 +422,12 @@ impl<I: Editor> EditorApp<I> {
     ) -> Self {
         Self {
             midi: Arc::clone(&shared.midi),
+            params: NativeParams(shared.instrument.clone()),
+            manager: shared.model_manager.clone(),
+            telemetry: shared.meters.clone(),
+            generation: shared.model_manager.generation(),
+            models: ToolboxStateView::read(&shared.model_manager),
+            models_open: false,
             editor: I::create_editor(shared, Arc::clone(&host)),
             host,
             instrument: Arc::clone(&shared.instrument),
@@ -425,6 +456,21 @@ impl<I: Editor> EditorApp<I> {
         let now = Instant::now();
         for (meter, peak) in self.meters.iter_mut().zip(self.peaks.take_peaks()) {
             meter.update(peak, now);
+        }
+        let generation = self.manager.generation();
+        if self.generation != generation {
+            self.generation = generation;
+            self.models = ToolboxStateView::read(&self.manager);
+            // A committed switch marks the project changed on the main thread.
+            if self.manager.switch_committed() {
+                self.host.request_callback();
+            }
+        }
+        if matches!(
+            self.models.status,
+            models::ModelSwitchStatusView::Loading(_)
+        ) {
+            self.host.request_process();
         }
         let instrument_active = self.editor.update();
         // Losing the window's focus lets go of the editor's notes (T-046 D3).
@@ -473,7 +519,7 @@ impl<I: Editor> EditorApp<I> {
                 let frame = Self::panel_frame(
                     ui,
                     self.host.as_ref(),
-                    self.instrument.as_ref(),
+                    &self.params,
                     &mut self.meters,
                     palette,
                     self.tab,
@@ -488,7 +534,11 @@ impl<I: Editor> EditorApp<I> {
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| grip.show(ui, host, palette));
         egui::CentralPanel::default().frame(frame()).show(ui, |ui| {
-            if self.details_open {
+            if self.models_open {
+                if let Some(a) = models::models_overlay(ui, &self.models, &self.read_telemetry()) {
+                    self.model_action(a)
+                }
+            } else if self.details_open {
                 self.details(ui, palette);
             } else if self.presets_open {
                 self.presets(ui, palette);
@@ -496,7 +546,7 @@ impl<I: Editor> EditorApp<I> {
                 let frame = Self::panel_frame(
                     ui,
                     self.host.as_ref(),
-                    self.instrument.as_ref(),
+                    &self.params,
                     &mut self.meters,
                     palette,
                     self.tab,
@@ -519,7 +569,7 @@ impl<I: Editor> EditorApp<I> {
     fn panel_frame<'a>(
         ui: &Ui,
         host: &'a dyn EditorHost,
-        instrument: &'a I,
+        params: &'a NativeParams<I>,
         meters: &'a mut [Meter; 2],
         palette: Palette,
         tab: Tab,
@@ -530,15 +580,59 @@ impl<I: Editor> EditorApp<I> {
             class: WidthClass::of(ui.ctx().content_rect().width()),
             tab,
             meters,
-            params: instrument.store(),
+            params,
         }
     }
 
+    fn read_telemetry(&self) -> TelemetryView {
+        let t = self.telemetry.read();
+        TelemetryView {
+            active_voices: t.active_voices,
+            active_partials: t.active_partials,
+            latency_samples: t.latency_samples,
+            sample_rate_hz: t.sample_rate_hz,
+            cpu_load_percent: t.cpu_load_percent,
+        }
+    }
+    fn model_action(&self, a: ModelAction) {
+        if a == ModelAction::Rescan {
+            // Discovery reads directories: never inside a frame.
+            self.manager
+                .rescan_in_background(|| instruments_instrument::ModelCatalog::scan::<I>(&[], &[]));
+        } else if a
+            .apply(&self.manager, || {
+                instruments_instrument::ModelCatalog::scan::<I>(&[], &[])
+            })
+            .is_ok()
+        {
+            self.host.mark_dirty();
+            self.host.request_process();
+            self.host.request_callback();
+        }
+    }
+    fn model_controls(&mut self, ui: &mut Ui, palette: Palette) {
+        if models::models_button(ui, self.models_open, palette).clicked() {
+            self.models_open = !self.models_open;
+            self.details_open = false;
+            self.presets_open = false;
+        }
+        if let Some(a) = models::ab_header_toggle(ui, &self.models) {
+            self.model_action(a)
+        }
+    }
     fn header(&mut self, ui: &mut Ui, palette: Palette, effective: Theme) {
+        let previous = self.view();
+        let compact = ui.available_width() < 560.;
+        let split = compact && self.models.models.len() >= 2;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+            if compact {
+                ui.spacing_mut().button_padding.x = 2.;
+                ui.spacing_mut().item_spacing.x = 2.;
+            } else {
+                ui.spacing_mut().item_spacing.x = 6.;
+            }
             // Reserve room for all performance controls at the minimum editor width.
-            if ui.available_width() >= 620.0 {
+            if ui.available_width() >= 760.0 {
                 Wordmark::show(&mut self.wordmark, ui, 26.0, palette.ink);
                 ui.add_space(12.0);
             }
@@ -548,9 +642,11 @@ impl<I: Editor> EditorApp<I> {
                 ui.label(eyebrow(self.editor.title(), palette));
                 ui.add_space(12.0);
             }
-            let previous = self.view();
             for (tab, label) in [(Tab::Play, &texts::PLAY), (Tab::Edit, &texts::EDIT)] {
-                let selected = self.tab == tab && !self.details_open && !self.presets_open;
+                let selected = self.tab == tab
+                    && !self.models_open
+                    && !self.details_open
+                    && !self.presets_open;
                 if describe(pill(ui, label.short(), selected, palette), label).clicked() {
                     self.select_tab(tab);
                 }
@@ -575,6 +671,7 @@ impl<I: Editor> EditorApp<I> {
                 )
                 .clicked()
                 {
+                    self.models_open = false;
                     self.details_open = !self.details_open;
                     self.presets_open = false;
                 }
@@ -584,26 +681,39 @@ impl<I: Editor> EditorApp<I> {
                 )
                 .clicked()
                 {
+                    self.models_open = false;
                     self.presets_open = !self.presets_open;
                     self.details_open = false;
                 }
+                if !split {
+                    self.model_controls(ui, palette);
+                }
             });
-            self.finish_view_change(previous);
         });
+        if split {
+            ui.horizontal(|ui| self.model_controls(ui, palette));
+        }
+        self.finish_view_change(previous);
     }
 
-    fn view(&self) -> (Tab, bool, bool) {
-        (self.tab, self.details_open, self.presets_open)
+    fn view(&self) -> (Tab, bool, bool, bool) {
+        (
+            self.tab,
+            self.details_open,
+            self.presets_open,
+            self.models_open,
+        )
     }
 
     fn select_tab(&mut self, tab: Tab) {
+        self.models_open = false;
         self.tab = tab;
         self.details_open = false;
         self.presets_open = false;
     }
 
-    fn finish_view_change(&mut self, previous: (Tab, bool, bool)) {
-        let (_, _, presets_were_open) = previous;
+    fn finish_view_change(&mut self, previous: (Tab, bool, bool, bool)) {
+        let (_, _, presets_were_open, _) = previous;
         if presets_were_open && !self.presets_open {
             // Closing the overlay voids its pending overwrite confirmation.
             self.presets_panel.close();
@@ -660,6 +770,7 @@ impl<I: Editor> EditorApp<I> {
                 language::chooser(ui, self.language.as_deref(), &mut self.language_error);
                 ui.separator();
                 ui.label(eyebrow(texts::MODEL.text(), palette));
+                models::telemetry_section(ui, self.models.active(), &self.read_telemetry());
                 ui.label(self.editor.details());
                 ui.separator();
                 for (credit, licence) in CREDITS {
@@ -686,6 +797,7 @@ impl<I: Editor> EditorApp<I> {
             ui,
             &presets::Frame {
                 instrument: &self.instrument,
+                manager: &self.manager,
                 host: self.host.as_ref(),
                 pending: &self.pending_import,
                 feedback: &self.import_feedback,

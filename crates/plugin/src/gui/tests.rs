@@ -1313,7 +1313,9 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
                 _,
                 field @ ("short" | "description"),
             ] => *field,
-            ["ui", "gui", _] | ["ui", "piano" | "plugin", ..] | ["unit", _] => continue,
+            ["reason", _] | ["ui", "gui", _] | ["ui", "piano" | "plugin", ..] | ["unit", _] => {
+                continue;
+            }
             ["param" | "note" | "string", _, "value", index] => {
                 assert!(index.parse::<usize>().is_ok(), "{key}");
                 continue;
@@ -1629,5 +1631,49 @@ fn opening_key_settings_in_the_inspector_switches_to_edit_and_closes_overlays() 
         assert!(h.editor.tab == Tab::Edit);
         assert!(!h.editor.details_open);
         assert!(!h.editor.presets_open);
+    }
+}
+
+#[test]
+fn models_and_details_follow_measured_and_physical_models() {
+    use instruments_gui::ParamAccess;
+    let mut editor = test_editor::<Piano>(Tab::Play);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical/2026-12-10");
+    let catalog = instruments_instrument::ModelCatalog::scan::<Piano>(&[], &[path]);
+    let key = catalog
+        .entries
+        .iter()
+        .find(|e| e.kind_label == "physical")
+        .unwrap()
+        .key
+        .clone();
+    editor.manager.replace_catalog(catalog);
+    editor
+        .manager
+        .set_ab_slots(Some(editor.manager.active_entry().key), Some(key.clone()));
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    for (kind, disabled) in [("measured-modal", true), ("physical", false)] {
+        if !disabled {
+            editor.manager.switch_sync(&key).unwrap();
+        }
+        editor.models_open = true;
+        editor.details_open = false;
+        let texts = draw_at(&mut editor, &ctx, [1100, 700]);
+        assert!(texts.iter().any(|(s, _)| s.contains(" | ")));
+        assert_eq!(editor.models.active().unwrap().kind, kind);
+        assert_eq!(
+            editor
+                .params
+                .param_disabled_reason(instruments_piano::params::SOFT_DEPTH)
+                .is_some(),
+            !disabled
+        );
+        editor.models_open = false;
+        editor.details_open = true;
+        let texts = draw_at(&mut editor, &ctx, [1100, 700]);
+        assert!(texts.iter().any(|(s, _)| s.contains("Block CPU load")));
+        assert!(texts.iter().any(|(s, _)| s.starts_with(kind)));
     }
 }

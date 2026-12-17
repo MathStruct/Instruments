@@ -1708,6 +1708,7 @@ version = "20261216.2.0"
 dependencies = [
  "egui",
  "instruments-params",
+ "instruments-remote-protocol",
  "skrifa",
  "toml",
  "web-time",
@@ -1719,6 +1720,7 @@ version = "20261216.2.0"
 dependencies = [
  "instruments-dsp",
  "instruments-params",
+ "rtrb",
  "tempfile",
  "toml",
 ]
@@ -1757,6 +1759,7 @@ dependencies = [
  "rtrb",
  "safetensors",
  "serde",
+ "tempfile",
  "toml",
  "web-time",
 ]
@@ -1778,6 +1781,7 @@ dependencies = [
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
+ "instruments-remote-protocol",
  "instruments-tuning",
  "rtrb",
  "sys-locale",
@@ -1790,6 +1794,7 @@ dependencies = [
 name = "instruments-remote-protocol"
 version = "20261216.2.0"
 dependencies = [
+ "instruments-instrument",
  "instruments-params",
  "serde",
  "serde_json",

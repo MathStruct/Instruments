@@ -6,7 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+native = ["dep:instruments-instrument"]
+
 [dependencies]
+instruments-instrument = { workspace = true, optional = true }
 instruments-params.workspace = true
 serde = { version = "1", features = ["derive"] }
 

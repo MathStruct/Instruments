@@ -25,7 +25,7 @@ const HELP: &str =
     "Usage: instruments-standalone [--instrument piano] [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
        [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
-       [--preset KEY|FILE] [--model DIR]
+       [--preset KEY|FILE] [--model DIR] [--models-dir DIR]
        [--quality ultra|high|medium|low] [--room off|on|full|60db|40db] [--stats SECONDS]
        [--list] [--help] [--version]
 
@@ -77,18 +77,28 @@ fn play<I: instruments_standalone::RemoteInstrument>(
         Some(path) => I::with_model_directory(path)?,
         None => I::new()?,
     };
-    if let Some(attribution) = instrument.attribution() {
+    let paths = instruments_standalone::ModelPaths {
+        explicit: settings.model.clone(),
+        extra: settings.models_dir.clone(),
+    };
+    let manager = Arc::new(instruments_instrument::ModelManager::new(
+        Arc::new(instrument),
+        paths.scan::<I>(),
+    ));
+    parameters_with_models(settings, manager.instrument().as_ref(), Some(&manager))?;
+    if let Some(attribution) = manager.instrument().attribution() {
         eprintln!("{attribution}");
     }
-    parameters(settings, &instrument)?;
+
     let audio = output::Output::select(&settings.audio)?;
     let rt_priority = if audio.allows_realtime() {
         settings.audio.rt_priority
     } else {
         0
     };
-    let (mut player, ports) = Player::new(
-        instrument,
+    let (mut player, ports) = Player::with_models(
+        manager,
+        paths,
         audio.config.sample_rate,
         settings.audio.buffer as usize,
         settings.audio.threads,
@@ -198,22 +208,54 @@ fn start_ble(ports: Arc<Mutex<Ports>>, name: &str) -> Option<ble_bluez::Server> 
     }
 }
 
+#[cfg(test)]
 fn parameters<I: Instrument>(settings: &Settings, instrument: &I) -> Result<()> {
+    parameters_with_models(settings, instrument, None)
+}
+fn parameters_with_models<I: Instrument>(
+    settings: &Settings,
+    instrument: &I,
+    manager: Option<&instruments_instrument::ModelManager<I>>,
+) -> Result<()> {
     let quality_cell = I::QUALITY.map(|index| &instrument.store().cells()[index]);
     let room_cell = I::ROOM.map(|index| &instrument.store().cells()[index]);
     let mut preset_has_quality = false;
     let mut preset_has_room = false;
     if let Some(preset) = &settings.preset {
-        let (snapshot, _) = if let Some(key) = factory_key(&I::INFO, preset) {
-            read_factory_preset::<I>(key).map_err(|error| error.to_string())?
+        let snapshot = if let Some(key) = factory_key(&I::INFO, preset) {
+            let (mut snapshot, _) =
+                read_factory_preset::<I>(key).map_err(|error| error.to_string())?;
+            // A factory preset changes settings, not the player's choice of model.
+            snapshot.model = None;
+            snapshot
         } else {
-            read_preset_file::<I>(preset.as_ref()).map_err(|e| format!("{preset}: {e}"))?
+            read_preset_file::<I>(preset.as_ref())
+                .map_err(|e| format!("{preset}: {e}"))?
+                .0
         };
         preset_has_quality = quality_cell
             .is_some_and(|cell| snapshot.params.iter().any(|&(id, _)| id == cell.desc().id));
         preset_has_room = room_cell
             .is_some_and(|cell| snapshot.params.iter().any(|&(id, _)| id == cell.desc().id));
-        for warning in instrument.apply(&snapshot)?.1 {
+        // `--model` overrides the preset's model.
+        let (_, warnings) = match manager.filter(|_| settings.model.is_none()) {
+            Some(manager) => {
+                let applied = manager.apply_snapshot(&snapshot)?;
+                if let (
+                    Some(id),
+                    instruments_instrument::ModelSwitchStatus::Fallback { active_name, .. },
+                ) = (&snapshot.model, manager.status())
+                {
+                    eprintln!(
+                        "Missing model {} {}, using {active_name}",
+                        id.name, id.version
+                    );
+                }
+                applied
+            }
+            None => instrument.apply(&snapshot)?,
+        };
+        for warning in warnings {
             eprintln!("{warning}");
         }
     }

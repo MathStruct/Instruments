@@ -1,7 +1,7 @@
 //! The piano model the plugin plays: the committed `salamander-c5` model, compiled into the
 //! plugin (T-009 D1) and parsed once per process (D2).
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::model_file::PianoModelV8;
 
@@ -13,12 +13,15 @@ macro_rules! model_dir {
 }
 
 const MANIFEST: &str = include_str!(concat!(model_dir!(), "manifest.toml"));
-const TENSORS: &[u8] = include_bytes!(concat!(model_dir!(), "model.safetensors"));
+pub(crate) const TENSORS: &[u8] = include_bytes!(concat!(model_dir!(), "model.safetensors"));
 
 /// The parsed and validated model. Parsed on the first call (main thread, `new_shared`); an
 /// invalid model fails the plugin's instantiation, with the cause on stderr for the host's log.
 pub fn model() -> Result<&'static PianoModelV8, &'static str> {
-    static MODEL: OnceLock<Option<PianoModelV8>> = OnceLock::new();
+    shared().map(Arc::as_ref)
+}
+pub(crate) fn shared() -> Result<&'static Arc<PianoModelV8>, &'static str> {
+    static MODEL: OnceLock<Option<Arc<PianoModelV8>>> = OnceLock::new();
     MODEL
         .get_or_init(|| {
             PianoModelV8::from_bytes(MANIFEST, TENSORS)
@@ -26,6 +29,7 @@ pub fn model() -> Result<&'static PianoModelV8, &'static str> {
                     eprintln!("Instruments Piano: the built-in piano model is invalid: {e}")
                 })
                 .ok()
+                .map(Arc::new)
         })
         .as_ref()
         .ok_or("The built-in piano model is invalid")

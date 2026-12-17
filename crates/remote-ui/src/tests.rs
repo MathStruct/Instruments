@@ -5,6 +5,8 @@ use instruments_remote_protocol::{ParamValue, PianoInit};
 fn app() -> RemoteApp {
     let mut app = RemoteApp::new();
     app.handle_server_message(S::Hello {
+        models: Default::default(),
+        disabled_reasons: vec![],
         protocol_version: PROTOCOL_VERSION,
         instrument_id: "piano".into(),
         instrument_name: "Piano".into(),
@@ -85,6 +87,11 @@ fn round_trip() {
         ]
     );
     a.handle_server_message(S::Telemetry {
+        active_voices: 0,
+        active_partials: 0,
+        latency_samples: 0,
+        sample_rate_hz: 48000,
+        cpu_load_percent: 0.,
         held: [1, 0],
         sounding: [1, 0],
         sustain: 50,
@@ -143,6 +150,7 @@ fn header_fits_phone() {
     let ctx = egui::Context::default();
     instruments_gui::configure(&ctx);
     let mut a = app();
+    a.models.models = vec![models::ModelEntryView::default(); 2];
     for paired in [false, true] {
         a.pair(paired);
         let mut output = ctx.run_ui(
@@ -207,4 +215,59 @@ fn local_edit_supersedes_deferred_update() {
     a.params.set(GAIN, -4.);
     a.params.set_gesture(GAIN, false);
     assert_eq!(a.params.value(GAIN), -4.);
+}
+
+#[test]
+fn model_change_replaces_piano_metadata_reasons_and_telemetry() {
+    let mut a = app();
+    let init = PianoInit {
+        undamped: [0, 7],
+        string_counts: Some(vec![3; 88]),
+        ..Default::default()
+    };
+    let model = models::ModelEntryView {
+        key: "physical".into(),
+        display_name: "Grand".into(),
+        capabilities: models::ModelCapabilityBadges {
+            per_string_edits: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    a.handle_server_message(S::ModelsChanged {
+        models: ToolboxStateView {
+            active_key: model.key.clone(),
+            models: vec![model],
+            ..Default::default()
+        },
+        piano_init: Some(init.clone()),
+        attribution: "Credit".into(),
+        disabled_reasons: vec![(GAIN_ID, "reason.room_off".into())],
+    });
+    assert_eq!(a.backend.state.lock().unwrap().init, init);
+    assert_eq!(a.editor.details(), "Credit");
+    assert!(a.models.active().unwrap().capabilities.per_string_edits);
+    assert_eq!(
+        a.params.param_disabled_reason(GAIN).as_deref(),
+        Some("reason.room_off")
+    );
+    a.handle_server_message(S::DisabledReasonsChanged {
+        disabled_reasons: vec![],
+    });
+    assert_eq!(a.params.param_disabled_reason(GAIN), None);
+    a.handle_server_message(S::Telemetry {
+        active_voices: 3,
+        active_partials: 270,
+        latency_samples: 40,
+        sample_rate_hz: 48000,
+        cpu_load_percent: 12.5,
+        held: [0; 2],
+        sounding: [0; 2],
+        sustain: 0,
+        sostenuto: false,
+        soft: 0,
+        peaks: [0.; 2],
+    });
+    assert_eq!(a.telemetry.active_partials, 270);
+    assert_eq!(a.telemetry.cpu_load_percent, 12.5);
 }

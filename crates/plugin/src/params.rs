@@ -126,7 +126,7 @@ impl<I: Editor> PluginMainThreadParams for InstrumentMainThread<'_, I> {
 
 impl<I: Editor> PluginStateImpl for InstrumentMainThread<'_, I> {
     fn save(&self, output: &mut OutputStream) -> Result<(), PluginError> {
-        let mut snapshot = self.shared.instrument.snapshot();
+        let mut snapshot = self.shared.model_manager.snapshot();
         snapshot.theme = self.shared.theme.load(Ordering::Relaxed).into();
         snapshot.editor_size = self.shared.editor_size.kept();
         snapshot.transpose = self.shared.transpose.load(Ordering::Relaxed);
@@ -161,7 +161,8 @@ impl<I: Editor> PluginStateImpl for InstrumentMainThread<'_, I> {
         };
         let snapshot = Snapshot::from_state(I::EDIT_LIMITS, payload, I::LEGACY_STATE)
             .ok_or_else(|| state_error::<I>("unknown or corrupt state payload"))?;
-        self.apply_snapshot(&snapshot).map_err(state_error::<I>)?;
+        self.apply_snapshot(&snapshot, true)
+            .map_err(state_error::<I>)?;
         self.shared
             .transpose
             .store(snapshot.transpose, Ordering::Relaxed);
@@ -212,8 +213,21 @@ impl<I: Editor> InstrumentMainThread<'_, I> {
 
     /// Apply either project state or a preset, with the same worker and host notifications.
     /// A Scala tuning that does not parse refuses the whole snapshot, before anything changes.
-    pub(crate) fn apply_snapshot(&self, snapshot: &Snapshot) -> Result<ApplyReport, String> {
-        let (report, warnings) = self.shared.instrument.apply(snapshot)?;
+    pub(crate) fn apply_snapshot(
+        &self,
+        snapshot: &Snapshot,
+        preserve_missing: bool,
+    ) -> Result<ApplyReport, String> {
+        I::validate_preset(snapshot)?;
+        let manager = &self.shared.model_manager;
+        let (report, warnings) = if preserve_missing {
+            manager.apply_snapshot(snapshot)?
+        } else {
+            manager.apply_preset_snapshot(snapshot)?
+        };
+        if manager.loading() && self.shared.active.load(Ordering::Acquire) {
+            self.host.as_shared().request_process();
+        }
         for warning in warnings {
             self.log_warning(warning);
         }

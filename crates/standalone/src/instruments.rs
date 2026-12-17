@@ -46,21 +46,22 @@ pub trait RemoteInstrument: Instrument {
 }
 impl RemoteInstrument for Piano {
     fn title(&self) -> String {
-        format!("Piano · {}", self.model().manifest().name)
+        format!("Piano · {}", self.active_model().display_name)
     }
     fn piano_init(&self) -> Option<PianoInit> {
         let params = self.params();
         let mts = params.recompute.external().filter(|s| s.has_master());
         let scala = params.scala.view();
+        let model = self.model();
         let mut undamped = [0; 2];
         for i in 0..KEYS {
-            if self.model().has_damper().at(&[i]) == 0 {
+            if model.has_damper().at(&[i]) == 0 {
                 undamped[i / 64] |= 1 << (i % 64);
             }
         }
         Some(PianoInit {
             undamped,
-            string_counts: string_counts(self.model()).map(Vec::from),
+            string_counts: string_counts(&model).map(Vec::from),
             note_edits: note_records(&params.recompute.note_edits())
                 .into_iter()
                 .map(|r| NoteEditWire {
@@ -127,7 +128,7 @@ impl RemoteInstrument for Piano {
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let (values, dropped) = string_edits_from(&records, string_counts(self.model()).as_ref());
+        let (values, dropped) = string_edits_from(&records, string_counts(&self.model()).as_ref());
         if dropped != 0 {
             return Err("Invalid string edit".into());
         }

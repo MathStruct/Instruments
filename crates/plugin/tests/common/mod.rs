@@ -23,11 +23,13 @@ use instruments_plugin::{PLUGIN_ID, PLUGIN_NAME, PianoEntry};
 pub struct Host;
 #[derive(Default)]
 pub struct HostShared {
+    pub restarts: AtomicU64,
     pub logs: Mutex<Vec<(LogSeverity, String)>>,
 }
 
 #[derive(Default)]
 pub struct HostMainThread {
+    pub latency_changes: Cell<usize>,
     pub loaded_keys: RefCell<Vec<Option<CString>>>,
     /// The location of every `preset-load` notification: the path of a file, `None` for a
     /// factory preset.
@@ -67,6 +69,11 @@ impl HostPresetLoadImpl for HostMainThread {
 }
 pub struct HostAudio;
 
+impl clack_extensions::latency::HostLatencyImpl for HostMainThread {
+    fn changed(&self) {
+        self.latency_changes.set(self.latency_changes.get() + 1);
+    }
+}
 impl HostStateImpl for HostMainThread {
     fn mark_dirty(&self) {
         self.state_dirty_marks.set(self.state_dirty_marks.get() + 1);
@@ -90,7 +97,9 @@ impl HostParamsImplMainThread for HostMainThread {
 }
 
 impl SharedHandler<'_> for HostShared {
-    fn request_restart(&self) {}
+    fn request_restart(&self) {
+        self.restarts.fetch_add(1, Ordering::Relaxed);
+    }
     fn request_process(&self) {}
     fn request_callback(&self) {}
 }
@@ -106,6 +115,7 @@ impl HostHandlers for Host {
             .register::<HostLog>()
             .register::<HostPresetLoad>()
             .register::<HostParams>()
+            .register::<clack_extensions::latency::HostLatency>()
             .register::<HostState>();
     }
 }
@@ -206,4 +216,21 @@ pub fn set_transpose(plugin: &mut PluginInstance<Host>, transpose: i8) {
             .transpose,
         transpose
     );
+}
+
+pub fn install_physical() -> instruments_instrument::ModelEntry {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/piano/salamander-c5-physical/2026-12-10");
+    let catalog =
+        instruments_instrument::ModelCatalog::scan::<instruments_piano::Piano>(&[], &[path]);
+    let physical = catalog
+        .entries
+        .iter()
+        .find(|e| e.kind_label == "physical")
+        .unwrap()
+        .clone();
+    let manager = instruments_plugin::testing::last_manager();
+    manager.replace_catalog(catalog);
+    manager.set_ab_slots(Some(manager.active_entry().key), Some(physical.key.clone()));
+    physical
 }

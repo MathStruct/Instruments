@@ -20,7 +20,7 @@ use instruments_gui::{
     palette::Palette,
     size::WidthClass,
 };
-use instruments_instrument::editor_notes::EditorNotes;
+use instruments_instrument::{Instrument, editor_notes::EditorNotes};
 use instruments_params::{ParamDesc, ParamTable, TuningFiles};
 
 use crate::{
@@ -201,6 +201,7 @@ impl PianoBackend for SharedParams {
 }
 
 pub struct PianoEditor {
+    local_model: Option<(Arc<Piano>, Arc<PianoModelV8>)>,
     backend: Arc<dyn PianoBackend>,
     state: Arc<EditorState>,
     keys: KeySnapshot,
@@ -216,23 +217,49 @@ pub struct PianoEditor {
 }
 
 impl PianoEditor {
+    fn refresh_undamped(state: &EditorState, m: &PianoModelV8) {
+        let mut bits = [0; 2];
+        for i in 0..crate::model_file::KEYS {
+            if m.has_damper().at(&[i]) == 0 {
+                bits[i / 64] |= 1 << (i % 64);
+            }
+        }
+        state.set_undamped(bits);
+    }
+
+    pub fn update_model(
+        &mut self,
+        title: String,
+        attribution: String,
+        counts: Option<[u8; crate::model_file::KEYS]>,
+    ) {
+        self.title = title;
+        self.attribution = attribution;
+        self.string_counts = counts;
+    }
     pub fn new(
-        piano: &Piano,
+        piano: &Arc<Piano>,
         state: Arc<EditorState>,
         notes: Arc<EditorNotes>,
         host: Arc<dyn EditorHost>,
         zoom: u8,
         scope: u8,
     ) -> Self {
-        Self::with_params(
-            piano.model(),
+        let model = piano.model();
+        let mut editor = Self::with_params(
+            &model,
             Arc::clone(piano.params()),
             state,
             notes,
             host,
             zoom,
             scope,
-        )
+        );
+        Self::refresh_undamped(&editor.state, &model);
+        // The display name tells variants of one model apart.
+        editor.title = format!("Piano · {}", piano.active_model().display_name);
+        editor.local_model = Some((piano.clone(), model));
+        editor
     }
 
     fn with_params(
@@ -332,6 +359,7 @@ impl PianoEditor {
         );
         dock.set_zoom(keyboard::Zoom::ALL[usize::from(zoom).min(2)]);
         Self {
+            local_model: None,
             backend,
             keys: state.view.keys(),
             state,
@@ -356,6 +384,16 @@ impl InstrumentEditor for PianoEditor {
     }
 
     fn update(&mut self) -> bool {
+        if let Some((piano, old)) = &mut self.local_model {
+            let m = piano.model();
+            if !Arc::ptr_eq(old, &m) {
+                self.title = format!("Piano · {}", piano.active_model().display_name);
+                self.attribution = crate::model::attribution(&m);
+                self.string_counts = crate::params::string_counts(&m);
+                Self::refresh_undamped(&self.state, &m);
+                *old = m;
+            }
+        }
         self.keys = self.state.view.keys();
         self.keys.is_active()
     }
@@ -427,8 +465,10 @@ impl InstrumentEditor for PianoEditor {
             let tunings = &mut self.tunings;
             let mts_following = params.value(MTS) >= 0.5 && backend.mts_status().has_master;
             let has_mapping = backend.has_scala_mapping();
-            let enabled =
-                |index| !is_inactive_with(index, |i| params.value(i), mts_following, has_mapping);
+            let enabled = |index| {
+                params.param_disabled_reason(index).is_none()
+                    && !is_inactive_with(index, |i| params.value(i), mts_following, has_mapping)
+            };
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 let meters_beside = class == WidthClass::Wide;

@@ -10,6 +10,7 @@ pub mod texts;
 
 pub use texts::{UiString, UiText, describe, describe_param, describe_template};
 pub mod meter;
+pub mod models;
 mod outline;
 pub mod palette;
 pub mod size;
@@ -22,6 +23,9 @@ use egui::Ui;
 use instruments_params::{ParamStore, ParamTable};
 /// Parameter values and gesture notifications served by a local store or a WebSocket mirror.
 pub trait ParamAccess {
+    fn param_disabled_reason(&self, _index: usize) -> Option<String> {
+        None
+    }
     fn table(&self) -> ParamTable;
     fn value(&self, index: usize) -> f32;
     fn set(&self, index: usize, value: f32);

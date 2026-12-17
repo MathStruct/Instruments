@@ -51,7 +51,12 @@ impl Drop for WebServer {
         }
     }
 }
-struct Shared<I> {
+use instruments_remote_protocol::{ModelAction, ModelSwitchStatusWire, ModelsStateWire};
+/// A broadcast message: what everyone gets, and what paired clients get instead.
+type Event = (String, Option<String>);
+struct Shared<I: RemoteInstrument> {
+    manager: Arc<instruments_instrument::ModelManager<I>>,
+    paths: crate::ModelPaths,
     instrument: Arc<I>,
     ports: Arc<Mutex<Ports>>,
     transpose: Arc<AtomicI8>,
@@ -59,8 +64,10 @@ struct Shared<I> {
     dir: Option<PathBuf>,
     code: String,
     attempts: Mutex<auth::Attempts>,
-    events: broadcast::Sender<String>,
+    events: broadcast::Sender<Event>,
     wake: Notify,
+    /// Model keys behind the wire keys `m0`, `m1`, …: keys name filesystem paths.
+    model_keys: Mutex<Vec<String>>,
 }
 /// Construct the remote for a custom transport. Supply trusted peer addresses via
 /// ConnectInfo and drive the returned polling future alongside the HTTP service.
@@ -80,6 +87,8 @@ pub fn router<I: RemoteInstrument>(
             .as_deref(),
     )?;
     let shared = Arc::new(Shared {
+        manager: player.model_manager.clone(),
+        paths: player.paths.clone(),
         instrument: player.instrument().clone(),
         ports,
         transpose: player.transpose().clone(),
@@ -89,6 +98,7 @@ pub fn router<I: RemoteInstrument>(
         attempts: Mutex::default(),
         events: broadcast::channel(128).0,
         wake: Notify::new(),
+        model_keys: Mutex::default(),
     });
     let router = Router::new()
         .route("/ws", get(upgrade::<I>))
@@ -192,10 +202,86 @@ impl<I: RemoteInstrument> Shared<I> {
             })
     }
     fn broadcast(&self, msg: S) {
-        let _ = self.events.send(serde_json::to_string(&msg).unwrap());
+        let _ = self
+            .events
+            .send((serde_json::to_string(&msg).unwrap(), None));
+    }
+    fn broadcast_models(&self, disabled_reasons: Vec<(u32, String)>) {
+        let public = self.models_changed(disabled_reasons.clone(), false);
+        let paired = self.models_changed(disabled_reasons, true);
+        let _ = self.events.send((
+            serde_json::to_string(&public).unwrap(),
+            Some(serde_json::to_string(&paired).unwrap()),
+        ));
+    }
+    /// The model list as a client may see it: keys are opaque for all, and filesystem
+    /// paths (folder, scan warnings, load errors) are for paired clients only.
+    fn models(&self, paired: bool) -> ModelsStateWire {
+        let mut models = ModelsStateWire::read(&self.manager);
+        let mut known = self.model_keys.lock().unwrap_or_else(|p| p.into_inner());
+        let mut hide = |key: &mut String| {
+            if key.starts_with("builtin:") {
+                return;
+            }
+            let index = known.iter().position(|k| *k == *key).unwrap_or_else(|| {
+                known.push(key.clone());
+                known.len() - 1
+            });
+            *key = format!("m{index}");
+        };
+        for entry in &mut models.models {
+            hide(&mut entry.key);
+        }
+        hide(&mut models.active_key);
+        for key in [&mut models.slot_a, &mut models.slot_b]
+            .into_iter()
+            .flatten()
+        {
+            hide(key);
+        }
+        if !paired {
+            models.user_models_dir = None;
+            models.warnings.clear();
+            if let ModelSwitchStatusWire::Failed(_, message) = &mut models.status {
+                message.clear();
+            }
+        }
+        models
+    }
+    fn model_key(&self, wire: String) -> Result<String, String> {
+        if wire.starts_with("builtin:") {
+            return Ok(wire);
+        }
+        let known = self.model_keys.lock().unwrap_or_else(|p| p.into_inner());
+        wire.strip_prefix('m')
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| known.get(n).cloned())
+            .ok_or_else(|| "Unknown model".into())
+    }
+    fn reasons(&self) -> Vec<(u32, String)> {
+        I::PARAMETERS
+            .entries()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, d)| {
+                self.instrument
+                    .param_disabled_reason(i)
+                    .map(|key| (d.id, key.into()))
+            })
+            .collect()
+    }
+    fn models_changed(&self, disabled_reasons: Vec<(u32, String)>, paired: bool) -> S {
+        S::ModelsChanged {
+            models: self.models(paired),
+            attribution: self.instrument.attribution().unwrap_or_default(),
+            piano_init: self.instrument.piano_init(),
+            disabled_reasons,
+        }
     }
     fn hello(&self) -> S {
         S::Hello {
+            models: self.models(false),
+            disabled_reasons: self.reasons(),
             protocol_version: PROTOCOL_VERSION,
             instrument_id: I::INFO.id.into(),
             instrument_name: I::INFO.name.into(),
@@ -217,7 +303,14 @@ impl<I: RemoteInstrument> Shared<I> {
 async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
     let mut last: Vec<_> = s.values().collect();
     let mut shift = s.transpose.load(Relaxed);
+    let mut generation = s.manager.generation();
+    let mut reasons = s.reasons();
     let idle = S::Telemetry {
+        active_voices: 0,
+        active_partials: 0,
+        latency_samples: 0,
+        sample_rate_hz: 0,
+        cpu_load_percent: 0.,
         held: [0; 2],
         sounding: [0; 2],
         sustain: 0,
@@ -263,11 +356,34 @@ async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
             shift = transpose;
             s.broadcast(S::TransposeChanged { transpose });
         }
+        let current = s.manager.generation();
+        let next = s.reasons();
+        if generation != current {
+            generation = current;
+            s.broadcast_models(next.clone());
+        } else if next != reasons {
+            s.broadcast(S::DisabledReasonsChanged {
+                disabled_reasons: next.clone(),
+            });
+        }
+        reasons = next;
         let t = &s.telemetry;
         let held = t.held.each_ref().map(|a| a.load(Relaxed));
         let sounding = t.sounding.each_ref().map(|a| a.load(Relaxed));
         let peaks = t.take_peaks();
+        let instruments_instrument::EngineTelemetry {
+            active_voices,
+            active_partials,
+            latency_samples,
+            sample_rate_hz,
+            cpu_load_percent,
+        } = t.engine.read();
         let frame = S::Telemetry {
+            active_voices,
+            active_partials,
+            latency_samples,
+            sample_rate_hz,
+            cpu_load_percent,
             held,
             sounding,
             peaks,
@@ -319,7 +435,22 @@ fn apply<I: RemoteInstrument>(
     msg: C,
 ) -> Result<Option<S>, String> {
     let index = |id| I::PARAMETERS.index(id).ok_or("Unknown parameter");
+    // Errors name no model key: those contain paths.
+    let action = |a: ModelAction| {
+        a.apply(&s.manager, || s.paths.scan::<I>())
+            .map_err(|_| "Model not available".to_string())
+    };
     match msg {
+        C::SelectModel { key } => action(ModelAction::Select(s.model_key(key)?))?,
+        C::AssignAbSlot { is_b, key } => {
+            let key = s.model_key(key)?;
+            action(if is_b {
+                ModelAction::AssignSlotB(key)
+            } else {
+                ModelAction::AssignSlotA(key)
+            })?
+        }
+        C::ToggleAb => action(ModelAction::ToggleAb)?,
         C::SetParam { id, value } if value.is_finite() => {
             s.instrument.store().cells()[index(id)?].set_from_host(value);
             s.wake.notify_one();
@@ -410,13 +541,16 @@ async fn connection<I: RemoteInstrument>(
             }
             event = events.recv() => {
                 match event {
-                    Ok(json) => if !send(&mut socket,json).await {break;},
+                    Ok((public, private)) => {
+                        let json = private.filter(|_| paired).unwrap_or(public);
+                        if !send(&mut socket,json).await {break;}
+                    }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         // Skip queued deltas older than the snapshot.
                         events = events.resubscribe();
                         let params = S::ParamsChanged { values:s.values().collect() };
                         let transpose = S::TransposeChanged { transpose:s.transpose.load(Relaxed) };
-                        if !send(&mut socket,serde_json::to_string(&params).unwrap()).await
+                        if !send(&mut socket,serde_json::to_string(&s.models_changed(s.reasons(), paired)).unwrap()).await || !send(&mut socket,serde_json::to_string(&params).unwrap()).await
                             || !send(&mut socket,serde_json::to_string(&transpose).unwrap()).await {break;}
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
@@ -460,6 +594,20 @@ async fn connection<I: RemoteInstrument>(
                 code: "unauthorized".into(),
                 message: "Pairing required before changing settings".into(),
             },
+            Ok(C::RescanModels) => {
+                // Discovery reads directories: keep it off the runtime thread.
+                let shared = s.clone();
+                let scan = tokio::task::spawn_blocking(move || {
+                    ModelAction::Rescan.apply(&shared.manager, || shared.paths.scan::<I>())
+                });
+                match scan.await {
+                    Ok(Ok(())) => continue,
+                    _ => S::Error {
+                        code: "invalid".into(),
+                        message: "Rescan failed".into(),
+                    },
+                }
+            }
             Ok(msg) => match apply(&s, &mut notes, msg) {
                 Ok(None) => continue,
                 Ok(Some(reply)) => reply,
@@ -475,6 +623,13 @@ async fn connection<I: RemoteInstrument>(
         };
         if !send(&mut socket, serde_json::to_string(&reply).unwrap()).await {
             break;
+        }
+        // What was withheld before pairing.
+        if matches!(reply, S::Paired { ok: true, .. }) {
+            let update = s.models_changed(s.reasons(), true);
+            if !send(&mut socket, serde_json::to_string(&update).unwrap()).await {
+                break;
+            }
         }
         if failures >= 5 {
             write(&mut socket, Message::Close(None)).await;

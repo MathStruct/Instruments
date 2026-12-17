@@ -409,8 +409,12 @@ fn a_string_edit_of_the_last_instance_is_kept_and_changes_only_its_note() {
 #[test]
 fn physical_file_preset_and_state_restore_the_same_strings() {
     use clack_extensions::preset_discovery::prelude::{Location, PluginPresetLoad};
-    let _guard = PhysicalGuard::new();
+    let (_entry, mut plugin) = load();
+    // The intervening factory preset now selects the measured model. Identify
+    // the physical destination explicitly in both formats.
+    let physical = common::install_physical();
     let snapshot = Snapshot {
+        model: Some(physical.id),
         strings: vec![rec(60, 0, DETUNE, 5.0), rec(61, 1, SUSTAIN, 1.5)],
         ..Default::default()
     };
@@ -434,7 +438,7 @@ fn physical_file_preset_and_state_restore_the_same_strings() {
     ));
     std::fs::write(&path, text).unwrap();
     let clap_path = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
-    let (_entry, mut plugin) = load();
+
     let handle = plugin.plugin_handle();
     let presets = handle.get_extension::<PluginPresetLoad>().unwrap();
     let loaded = presets.load_from_location(&handle, Location::File { path: &clap_path }, None);

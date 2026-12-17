@@ -75,6 +75,11 @@ impl Instrument for Sine {
         string_records: 0,
     };
     type Engine = SineEngine;
+    type LoadedModel = ();
+    fn set_loaded_model(&self, _: ()) {}
+    fn engine_for_model(&self, _: &()) -> Result<Self::Engine, String> {
+        self.engine()
+    }
 
     fn new() -> Result<Self, String> {
         Ok(Self(ParamStore::new(Self::PARAMETERS)))

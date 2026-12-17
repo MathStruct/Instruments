@@ -2,15 +2,18 @@ use std::{
     io,
     path::Path,
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicU8, Ordering::Relaxed},
     },
     time::Duration,
 };
 
 use instruments_dsp::{parallel::ExternalPoolHandle, room::RoomTail};
-use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyReport};
-use instruments_params::{EditLimits, ParamStore, ParamTable, Snapshot};
+use instruments_instrument::{
+    Engine, Instrument, InstrumentInfo, ModelCapabilities, ModelEntry, ModelSource,
+    presets::ApplyReport,
+};
+use instruments_params::{EditLimits, ModelId, ParamStore, ParamTable, Snapshot};
 use instruments_tuning::MtsClient;
 
 use crate::{
@@ -18,16 +21,112 @@ use crate::{
 };
 
 pub struct Piano {
-    model: Model,
+    model: RwLock<LoadedPianoModel>,
     params: Arc<SharedParams>,
     room_tail: AtomicU8,
 }
 
-enum Model {
-    BuiltIn(&'static PianoModelV8),
-    Custom(Box<PianoModelV8>),
+#[derive(Clone)]
+pub struct LoadedPianoModel {
+    pub entry: ModelEntry,
+    pub model: Arc<PianoModelV8>,
 }
 
+fn describe(
+    m: &crate::model_file::PianoManifest,
+    path: Option<&Path>,
+    size_bytes: u64,
+) -> ModelEntry {
+    use crate::model_file::{FittedBoard, ManifestKind, PhysicalStrings};
+    let id = ModelId {
+        name: m.name.clone(),
+        version: m.model_version.clone(),
+    };
+    let variant = path
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .and_then(|s| s.to_str())
+        .unwrap_or(&m.name);
+    let label = match &m.kind {
+        ManifestKind::Physical(p) if p.strings == PhysicalStrings::Uncoupled => {
+            "physical (uncoupled)"
+        }
+        ManifestKind::Physical(_)
+            if m.attack
+                .as_ref()
+                .is_some_and(|a| a.fitted_for_board == FittedBoard::Convolution) =>
+        {
+            "physical (conv)"
+        }
+        ManifestKind::Physical(_) if m.format_version == 11 => "physical (pulse)",
+        ManifestKind::Physical(_) => "physical",
+        ManifestKind::Measured(_)
+            if m.name.contains("student")
+                || variant.contains("student")
+                || m.sources
+                    .iter()
+                    .any(|s| s.author.as_deref().is_some_and(|a| a.contains("teacher"))) =>
+        {
+            "measured-modal (student)"
+        }
+        ManifestKind::Measured(_) => "measured-modal",
+    };
+    let multi = m.is_physical() && m.max_strings > 1;
+    let capabilities = ModelCapabilities {
+        per_note_edits: true,
+        per_string_edits: multi,
+        real_una_corda: multi,
+        extended_key_range: m.keys.count > 88,
+        mechanical_noises: m.noises.is_some(),
+        sympathetic_resonance: true,
+        live_capable: true,
+        live_latency_samples: 0,
+        offline_latency_samples: if m.is_physical() {
+            instruments_dsp::resample::Decimator::LATENCY_HOST_SAMPLES as u32
+        } else {
+            0
+        },
+    };
+    let (key, source) = match path {
+        None => (
+            format!("builtin:{}:{}", id.name, id.version),
+            ModelSource::Embedded,
+        ),
+        Some(p) => (
+            match p.to_str() {
+                Some(path) => format!("path:{path}"),
+                None => format!("native:{:02x?}", p.as_os_str().as_encoded_bytes()),
+            },
+            ModelSource::UserDir(p.to_owned()),
+        ),
+    };
+    let display_name = if variant != m.name && variant.starts_with(&m.name) {
+        format!("{variant} {}", id.version)
+    } else {
+        format!("{} {}", id.name, id.version)
+    };
+    ModelEntry {
+        key,
+        id,
+        source,
+        display_name,
+        kind: m.model.clone(),
+        kind_label: label.into(),
+        capabilities,
+        size_bytes,
+        license: m.license.clone(),
+        sources_summary: m
+            .sources
+            .iter()
+            .map(|s| {
+                s.attribution
+                    .clone()
+                    .unwrap_or_else(|| format!("{} ({})", s.name, s.license))
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
+    }
+}
 impl Piano {
     pub fn from_model(model: &'static PianoModelV8, params: SharedParams) -> Self {
         Self::with_external(model, params, || Arc::new(MtsClient::new()))
@@ -39,11 +138,30 @@ impl Piano {
         params: SharedParams,
         external: impl FnOnce() -> Arc<dyn ExternalTuning>,
     ) -> Self {
-        Self::build(Model::BuiltIn(model), params, external)
+        let shared = model::shared()
+            .ok()
+            .filter(|v| std::ptr::eq(v.as_ref(), model));
+        let entry = describe(
+            model.manifest(),
+            None,
+            if shared.is_some() {
+                model::TENSORS.len() as u64
+            } else {
+                0
+            },
+        );
+        Self::build(
+            LoadedPianoModel {
+                entry,
+                model: shared.cloned().unwrap_or_else(|| Arc::new(model.clone())),
+            },
+            params,
+            external,
+        )
     }
 
     fn build(
-        model: Model,
+        model: LoadedPianoModel,
         params: SharedParams,
         external: impl FnOnce() -> Arc<dyn ExternalTuning>,
     ) -> Self {
@@ -51,17 +169,15 @@ impl Piano {
             params.recompute.set_external(external());
         }
         Self {
-            model,
+            model: RwLock::new(model),
             params: Arc::new(params),
             room_tail: AtomicU8::new(RoomTail::Full as u8),
         }
     }
 
-    pub fn model(&self) -> &PianoModelV8 {
-        match &self.model {
-            Model::BuiltIn(model) => model,
-            Model::Custom(model) => model,
-        }
+    /// Control-thread snapshot. The callback uses its own prepared engine.
+    pub fn model(&self) -> Arc<PianoModelV8> {
+        self.model.read().unwrap().model.clone()
     }
 
     pub fn params(&self) -> &Arc<SharedParams> {
@@ -88,15 +204,97 @@ impl Instrument for Piano {
     const ROOM: Option<usize> = Some(ROOM);
 
     type Engine = PianoEngine;
+    type LoadedModel = LoadedPianoModel;
+    fn embedded_models() -> Vec<ModelEntry> {
+        model::model()
+            .map(|m| vec![describe(m.manifest(), None, model::TENSORS.len() as u64)])
+            .unwrap_or_default()
+    }
+    fn inspect_model_directory(path: &Path) -> Result<ModelEntry, String> {
+        let path = path.canonicalize().map_err(|e| e.to_string())?;
+        let text = crate::model_file::read_manifest(&path).map_err(|e| e.to_string())?;
+        let m = crate::model_file::parse_manifest(&text).map_err(|e| e.to_string())?;
+        let meta = path
+            .join("model.safetensors")
+            .metadata()
+            .map_err(|e| e.to_string())?;
+        if !meta.is_file() {
+            return Err("Missing model.safetensors".into());
+        }
+        Ok(describe(&m, Some(&path), meta.len()))
+    }
+    fn load_model(&self, entry: &ModelEntry) -> Result<LoadedPianoModel, String> {
+        let model = match &entry.source {
+            ModelSource::Embedded => model::shared()?.clone(),
+            ModelSource::UserDir(path) | ModelSource::ExplicitPath(path) => {
+                Arc::new(PianoModelV8::load(path).map_err(|e| e.to_string())?)
+            }
+        };
+        let path = match &entry.source {
+            ModelSource::Embedded => None,
+            ModelSource::UserDir(p) | ModelSource::ExplicitPath(p) => Some(p.as_path()),
+        };
+        let size = match path {
+            Some(p) => p
+                .join("model.safetensors")
+                .metadata()
+                .map_err(|e| e.to_string())?
+                .len(),
+            None => model::TENSORS.len() as u64,
+        };
+        let mut actual = describe(model.manifest(), path, size);
+        actual.source = entry.source.clone();
+        if actual != *entry {
+            return Err("Model changed since discovery".into());
+        }
+        Ok(LoadedPianoModel {
+            entry: actual,
+            model,
+        })
+    }
+    fn active_model(&self) -> ModelEntry {
+        self.model.read().unwrap().entry.clone()
+    }
+    fn set_loaded_model(&self, loaded: LoadedPianoModel) {
+        *self.model.write().unwrap() = loaded
+    }
+    fn engine_for_model(&self, loaded: &LoadedPianoModel) -> Result<Self::Engine, String> {
+        PianoEngine::new(&loaded.model).map_err(|e| e.to_string())
+    }
+    fn param_disabled_reason(&self, index: usize) -> Option<&'static str> {
+        let cells = self.store().cells();
+        let mts = cells[MTS].value() >= 0.5
+            && self
+                .params
+                .recompute
+                .external()
+                .is_some_and(|e| e.has_master());
+        let model = self.model();
+        disabled_reason(
+            index,
+            |i| cells[i].value(),
+            mts,
+            self.params.scala.has_mapping(),
+            Some(&model),
+            self.params.recompute.is_offline(),
+        )
+    }
 
     fn new() -> Result<Self, String> {
         Ok(Self::from_model(model::model()?, SharedParams::default()))
     }
 
     fn with_model_directory(path: &Path) -> Result<Self, String> {
+        let mut entry = Self::inspect_model_directory(path)?;
+        if let ModelSource::UserDir(p) = entry.source {
+            entry.source = ModelSource::ExplicitPath(p)
+        }
         let model = PianoModelV8::load(path).map_err(|error| error.to_string())?;
         Ok(Self::build(
-            Model::Custom(Box::new(model)),
+            LoadedPianoModel {
+                entry,
+                model: Arc::new(model),
+            },
             SharedParams::default(),
             || Arc::new(MtsClient::new()),
         ))
@@ -114,12 +312,16 @@ impl Instrument for Piano {
         self.params.update_recompute(index);
     }
 
+    fn restore_string_edits(&self, records: &[instruments_params::StringRecord]) {
+        let (strings, _) = string_edits_from(records, string_counts(&self.model()).as_ref());
+        self.params.recompute.set_string_edits(&strings);
+    }
     fn snapshot(&self) -> Snapshot {
-        presets::export_snapshot(&self.params, self.model())
+        presets::export_snapshot(&self.params, &self.model())
     }
 
     fn apply(&self, snapshot: &Snapshot) -> Result<(ApplyReport, Vec<String>), String> {
-        presets::apply_snapshot(&self.params, self.model(), snapshot)
+        presets::apply_snapshot(&self.params, &self.model(), snapshot)
     }
 
     fn set_offline(&self, offline: bool, wait: Duration) {
@@ -133,12 +335,12 @@ impl Instrument for Piano {
 
     fn notice(&self) -> Option<&'static str> {
         self.params
-            .stretch_unavailable(self.model())
+            .stretch_unavailable(&self.model())
             .then_some(STRETCH_WARNING)
     }
 
     fn attribution(&self) -> Option<String> {
-        Some(model::attribution(self.model()))
+        Some(model::attribution(&self.model()))
     }
 
     fn validate_preset(snapshot: &Snapshot) -> Result<(), String> {
@@ -162,12 +364,21 @@ impl Instrument for Piano {
     }
 
     fn engine(&self) -> Result<Self::Engine, String> {
-        PianoEngine::new(self.model()).map_err(|error| error.to_string())
+        self.engine_for_model(&self.model.read().unwrap())
     }
 }
 
 impl Engine for PianoEngine {
     type Instrument = Piano;
+    fn active_voices(&self) -> u32 {
+        self.active_keys() as u32
+    }
+    fn active_partials(&self) -> u32 {
+        self.active_resonators() as u32
+    }
+    fn latency_samples(&self) -> u32 {
+        PianoEngine::latency_samples(self) as u32
+    }
 
     fn activate(
         &mut self,

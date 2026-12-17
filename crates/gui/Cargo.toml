@@ -12,6 +12,7 @@ default = ["embedded-cjk-font"]
 embedded-cjk-font = []
 
 [dependencies]
+instruments-remote-protocol = { workspace = true }
 egui.workspace = true
 instruments-params.workspace = true
 # std's Instant panics on wasm32 (T-027); web-time is std's Instant everywhere else.

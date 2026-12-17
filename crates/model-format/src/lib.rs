@@ -26,12 +26,61 @@ pub const MODEL_FILE: &str = "model.safetensors";
 /// Golden test vectors.
 pub const GOLDEN_FILE: &str = "golden.safetensors";
 
-/// Reads a model file, retaining its path on I/O errors.
+/// Largest tensor file that is read: a damaged or hostile directory must not exhaust memory.
+pub const MAX_MODEL_FILE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Reads a model file of at most [`MAX_MODEL_FILE_BYTES`], retaining its path on I/O errors.
 pub fn read_file(path: PathBuf) -> Result<Vec<u8>> {
-    std::fs::read(&path).map_err(|source| Error::Io { path, source })
+    use std::io::Read as _;
+    let too_large = |path: &std::path::Path| {
+        Error::Invalid(format!(
+            "{} exceeds {} MiB",
+            path.display(),
+            MAX_MODEL_FILE_BYTES / (1024 * 1024)
+        ))
+    };
+    let io = |source| Error::Io {
+        path: path.clone(),
+        source,
+    };
+    let file = std::fs::File::open(&path).map_err(io)?;
+    let size = file.metadata().map_err(io)?.len();
+    if size > MAX_MODEL_FILE_BYTES {
+        return Err(too_large(&path));
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    // The file may grow while it is read.
+    file.take(MAX_MODEL_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io)?;
+    if bytes.len() as u64 > MAX_MODEL_FILE_BYTES {
+        return Err(too_large(&path));
+    }
+    Ok(bytes)
 }
 
 /// Deserializes manifest TOML into the caller's format.
 pub fn decode_manifest<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     toml::from_str(text).map_err(Error::Manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_oversized_tensor_file_is_refused() {
+        let path = std::env::temp_dir().join(format!(
+            "instruments-oversized-{}.safetensors",
+            std::process::id()
+        ));
+        // Sparse: takes no space on disk.
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_MODEL_FILE_BYTES + 1)
+            .unwrap();
+        let result = read_file(path.clone());
+        std::fs::remove_file(&path).unwrap();
+        assert!(matches!(result, Err(Error::Invalid(m)) if m.contains("256 MiB")));
+    }
 }

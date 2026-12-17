@@ -152,6 +152,7 @@ macro_rules! ui_texts {
 pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
     controls::text_pairs()
         .chain(crate::midi::text_pairs())
+        .chain(crate::models::text_pairs())
         .chain(UNITS.into_iter().map(|(key, text)| (key.to_owned(), text)))
 }
 
@@ -187,7 +188,7 @@ pub(crate) fn describe_param_detail(
 ) -> Response {
     let description = lookup_field(namespace, desc.key, "description", desc.description);
     if let Some(detail) = detail {
-        describe_text(response, format!("{description}\n{detail}"))
+        describe_text(response, format!("{description}\n\n{detail}"))
     } else {
         describe_text(response, description)
     }
@@ -223,7 +224,7 @@ fn fill_template(mut rest: &str, fields: &[(&str, &str)]) -> String {
     formatted
 }
 
-fn describe_text(response: Response, description: impl AsRef<str>) -> Response {
+pub(crate) fn describe_text(response: Response, description: impl AsRef<str>) -> Response {
     if response.ctx.has_accesskit_node(response.id) {
         response.ctx.accesskit_node_builder(response.id, |node| {
             node.set_description(description.as_ref());

@@ -113,3 +113,48 @@ fn ui_string_fills_repeated_fields_and_keeps_inserted_braces() {
         "{missing} /  / {missing}"
     );
 }
+
+#[test]
+fn disabled_hover_appends_reason_below_description() {
+    let ctx = egui::Context::default();
+    let mut pos = egui::pos2(10., 10.);
+    let desc = instruments_params::ParamDesc {
+        id: 1,
+        name: "Gain",
+        key: "test",
+        short: "G",
+        description: "Normal description",
+        group: "Test",
+        unit: "",
+        labels: &[],
+        min: 0.,
+        max: 1.,
+        default: 0.,
+        scale: instruments_params::Scale::Linear,
+        class: instruments_params::Class::Smoothed,
+        decimals: 1,
+        automatable: true,
+    };
+    let reason = crate::models::reason("reason.room_off");
+    for frame in 0..10 {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                time: Some(frame as f64 * 0.3),
+                events: if frame == 1 {
+                    vec![egui::Event::PointerMoved(pos)]
+                } else {
+                    vec![]
+                },
+                ..Default::default()
+            },
+            |ui| {
+                let response = ui.add_enabled(false, egui::Button::new("Gain"));
+                pos = response.rect.center();
+                texts::describe_param_detail(response, "param", &desc, Some(&reason));
+            },
+        );
+        out.textures_delta.clear();
+        if out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==format!("Normal description\n\n{reason}"))){return}
+    }
+    panic!("missing disabled tooltip");
+}

@@ -57,7 +57,7 @@ impl ExternalTuning for MtsClient {
 #[derive(Debug)]
 pub struct SettingsRequests {
     offline: AtomicBool,
-    worker_progress: Mutex<Option<usize>>,
+    worker_progress: Mutex<Vec<Option<usize>>>,
     wake: std::sync::Condvar,
     quality_level: AtomicUsize,
     partial_fmax_hz: AtomicU32,
@@ -95,7 +95,7 @@ impl Default for SettingsRequests {
         let settings = Settings::default();
         Self {
             offline: AtomicBool::new(false),
-            worker_progress: Mutex::new(None),
+            worker_progress: Mutex::new(Vec::new()),
             wake: Default::default(),
             quality_level: AtomicUsize::new(settings.quality.level as usize),
             partial_fmax_hz: AtomicU32::new(settings.quality.custom.partial_fmax_hz.to_bits()),
@@ -303,9 +303,11 @@ impl SettingsRequests {
         self.wake.notify_all();
         let (progress, _) = self
             .wake
-            .wait_timeout_while(progress, timeout, |p| p.is_some_and(|g| g < generation))
+            .wait_timeout_while(progress, timeout, |p| {
+                p.iter().flatten().any(|&g| g < generation)
+            })
             .unwrap_or_else(PoisonError::into_inner);
-        progress.is_none_or(|g| g >= generation)
+        progress.iter().flatten().all(|&g| g >= generation)
     }
     pub(super) fn build_settings(&self) -> Settings {
         let mut settings = self.settings();
@@ -590,6 +592,37 @@ impl<T> AudioExchange<T> {
     }
 }
 
+// Active and prepared engines share requests. Offline mode must wait for
+// every registered builder, even while the previous engine is retiring.
+struct Registration {
+    requests: Arc<SettingsRequests>,
+    index: usize,
+}
+impl Registration {
+    fn new(requests: Arc<SettingsRequests>, seen: usize) -> Self {
+        let mut slots = requests.worker_progress.lock().unwrap();
+        let index = slots
+            .iter()
+            .position(Option::is_none)
+            .unwrap_or(slots.len());
+        if index == slots.len() {
+            slots.push(None)
+        }
+        slots[index] = Some(seen);
+        drop(slots);
+        Self { requests, index }
+    }
+    fn publish(&self, progress: Option<usize>) {
+        self.requests.worker_progress.lock().unwrap()[self.index] = progress;
+        self.requests.wake.notify_all();
+    }
+}
+impl Drop for Registration {
+    fn drop(&mut self) {
+        self.publish(None)
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Worker<T> {
     mailbox: Arc<SettingsRequests>,
@@ -641,7 +674,7 @@ impl<T: Send + Sync + 'static> Worker<T> {
         #[cfg(test)]
         let thread_stats = Arc::clone(&stats);
         let mailbox = Arc::clone(&requests);
-        *requests.worker_progress.lock().unwrap() = Some(seen);
+        let registration = Registration::new(requests.clone(), seen);
         // A finished build the incoming ring had no room for (the audio thread is not taking
         // sets, e.g. the host paused callbacks); a newer build replaces it here, on the worker.
         let mut unsent: Option<Arc<T>> = None;
@@ -704,8 +737,7 @@ impl<T: Send + Sync + 'static> Worker<T> {
                         && edits == applied_edits
                         && (!watch_strings || string_edits == applied_string_edits)
                     {
-                        *requests.worker_progress.lock().unwrap() = Some(seen);
-                        requests.wake.notify_all();
+                        registration.publish(Some(seen));
                         continue;
                     }
                     let next = build(&BuildRequest {
@@ -720,8 +752,7 @@ impl<T: Send + Sync + 'static> Worker<T> {
                     // A superseded unsent build is freed here, on the worker.
                     drop(unsent.replace(next));
                     send(&mut incoming, &mut unsent);
-                    *requests.worker_progress.lock().unwrap() = Some(seen);
-                    requests.wake.notify_all();
+                    registration.publish(Some(seen));
                     applied = latest;
                     applied_targets = targets;
                     applied_edits = edits;
@@ -744,8 +775,6 @@ impl<T: Send + Sync + 'static> Worker<T> {
         let _ = self.shutdown.send(Shutdown { exchange, current });
         self.mailbox.wake.notify_all();
         let _ = self.thread.join();
-        *self.mailbox.worker_progress.lock().unwrap() = None;
-        self.mailbox.wake.notify_all();
     }
 }
 
@@ -800,6 +829,17 @@ impl Drop for DropProbe {
 mod string_tests {
     use super::*;
     use crate::dsp::StringField;
+
+    #[test]
+    fn retiring_one_builder_keeps_the_offline_barrier_for_the_other() {
+        let requests = Arc::new(SettingsRequests::default());
+        let old = Registration::new(requests.clone(), requests.generation());
+        let next = Registration::new(requests.clone(), requests.generation());
+        drop(old);
+        assert!(!requests.set_offline_sync(true, Duration::ZERO));
+        drop(next);
+        assert!(requests.set_offline_sync(false, Duration::ZERO));
+    }
 
     #[test]
     fn only_a_changed_string_override_publishes_a_generation() {

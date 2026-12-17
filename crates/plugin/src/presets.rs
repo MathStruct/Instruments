@@ -158,8 +158,12 @@ impl<I: Editor> PluginPresetLoadImpl for InstrumentMainThread<'_, I> {
     ) -> Result<(), PluginError> {
         let host_preset_load = self.host.get_extension::<HostPresetLoad>();
         match read_preset::<I>(location, load_key) {
-            Ok((snapshot, _)) => {
-                if let Err(error) = self.apply_snapshot(&snapshot) {
+            Ok((mut snapshot, _)) => {
+                // A factory preset changes settings, not the player's choice of model.
+                if matches!(location, Location::Plugin) {
+                    snapshot.model = None;
+                }
+                if let Err(error) = self.apply_snapshot(&snapshot, false) {
                     let error = io::Error::new(io::ErrorKind::InvalidData, error);
                     if let Some(host) = host_preset_load {
                         let message = CString::new(error.to_string().replace('\0', "\\0")).unwrap();

@@ -3,7 +3,7 @@ title: "T-107 — Plan: model-kind selector and modelling comparison toolbox acr
 ---
 # T-107 — Plan: model-kind selector and modelling comparison toolbox across plugin, standalone, and CLI
 
-**Status:** open (planning; D1–D5 proposed, waiting for the maintainer) · **Area:** rust, gui, plugin, standalone, docs · **Depends on:** [[adr-0010-interchangeable-model-kinds|ADR-0010]] (accepted), [[t-070-model-variants-and-selector|T-070]] (done), [[t-030-settings-export-import|T-030]] (done), [[t-027-egui-web-remote|T-027]] (done)
+**Status:** done (2026-12-17; D1–D5 accepted; interactive DAW/standalone/web-remote check pending) · **Area:** rust, gui, plugin, standalone, docs · **Depends on:** [[adr-0010-interchangeable-model-kinds|ADR-0010]] (accepted), [[t-070-model-variants-and-selector|T-070]] (done), [[t-030-settings-export-import|T-030]] (done), [[t-027-egui-web-remote|T-027]] (done)
 
 **Read for that:** [[adr-0010-interchangeable-model-kinds|ADR-0010]], [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]], [[t-070-model-variants-and-selector|T-070]], [[t-030-settings-export-import|T-030]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[spec-003-piano-editor|Spec 003]].
 
@@ -22,7 +22,7 @@ title: "T-107 — Plan: model-kind selector and modelling comparison toolbox acr
 4. **Shipped default vs opt-in toolbox models (D5):**
    - Keep the shipped binary lean and clean (1–2 curated default models under MIT / CC BY), while experimental, ultra-fast, NC-licensed (T-085), or research toolbox models install cleanly as drop-in model directories (zero recompile, zero binary bloat) — updating T-070 D6's rule so toolbox kinds can stay as opt-in/selectable models without cluttering the default player experience.
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (accepted 2026-12-17)
 
 | | Question | Options | Proposal |
 | --- | --- | --- | --- |
@@ -36,4 +36,12 @@ title: "T-107 — Plan: model-kind selector and modelling comparison toolbox acr
 
 - Model discovery, validated off-thread loading, and fade-out atomic model switching working in `crates/plugin`, `instruments-standalone`, and the web remote, with state/preset persistence and missing-model fallback.
 - Capability-driven control dimming + live telemetry (kind, licence, latency, CPU %) tested across at least two distinct model kinds (`measured-modal`, `physical`, and one additional kind).
-- Unified comparative benchmark script and `docs/evaluation/modelling-toolbox.md` scorecard live, with all Rust, `clap-validator`, and GUI smoke gates green.
+- Unified comparative benchmark script and [[modelling-toolbox|modelling-toolbox.md]] scorecard live, with all Rust, `clap-validator`, `vst3-validator`, and GUI smoke gates green.
+
+## Outcome (2026-12-17)
+
+- **Generic discovery & swap (`crates/instrument/src/models.rs`, `crates/instrument/src/swap.rs`):** instrument-free `ModelCatalog`, `ModelCapabilities`, `ModelEntry`, `EngineTelemetry`, `ModelManager<I>`, and wait-free `rtrb` `AudioEngineSlot<I>` (15 ms fade-out / 5 ms fade-in splitting large blocks, pedal/gain/held & pedalled-staccato strike replay, instant silent/offline swap, `Condvar` idle sleep, stale sample-rate rebuild, bounded scan caps ≤ 512 dirs / ≤ 128 models / ≤ 256 KiB manifest, tensor read cap ≤ 256 MiB in `crates/model-format`).
+- **Piano integration (`crates/piano/`):** `RwLock<LoadedPianoModel>` decoupled from `SharedParams` (never locked on audio thread), manifest-only inspection covering all 6 model variants (`measured-modal`, `measured-modal (student)`, `physical`, `physical (uncoupled)`, `physical (conv)`, `physical (pulse)`), and `param_disabled_reason` across every parameter and model capability.
+- **Plugin, GUI, standalone & web remote (`crates/gui/src/models.rs`, `crates/plugin/`, `crates/standalone/`, `crates/remote-protocol/`, `crates/remote-ui/`):** shared Models overlay, compact header `A | B` toggle (when ≥ 2 models installed), Details live telemetry (kind, licence, latency ms/samples, active voices/partials, EMA CPU %, rate), capability-driven disabled hover reasons in `en` / `de` / `zh-Hans`, CLAP `PluginLatency` (`changed()` at activate, `request_restart()` live), project state preservation during missing-model fallback vs preset import drop, standalone `--models-dir` + RT thread-priority preservation across switches, opaque WebSocket model keys & path redaction for unpaired clients.
+- **Comparative benchmark & living scorecard:** `cargo xtask toolbox-bench` (`crates/piano/examples/toolbox_bench.rs`) and [[modelling-toolbox|docs/evaluation/modelling-toolbox.md]].
+- **Independent review (Claude Opus, read-only):** 0 Critical, 5 Major, 11 Minor findings — all 16 confirmed & fixed with regression tests (audio-thread zero-alloc/lock/drop, CLAP latency, and web pairing auth verified clean).

@@ -77,7 +77,10 @@ pub fn control(
     host: &dyn EditorHost,
     palette: Palette,
 ) {
-    ui.add_enabled_ui(enabled(index), |ui| {
+    let reason = params
+        .param_disabled_reason(index)
+        .filter(|s| !s.trim().is_empty());
+    ui.add_enabled_ui(enabled(index) && reason.is_none(), |ui| {
         let desc = &params.table().entries()[index];
         let original = params.value(index);
         let mut value = original;
@@ -85,6 +88,7 @@ pub fn control(
         let mapping = midi.and_then(|midi| midi.mapping(desc.id));
         let detail = midi.and_then(|midi| crate::midi::detail(midi, desc.id, mapping));
         let learning = midi.is_some_and(|midi| midi.learning() == Some(desc.id));
+        let detail = reason.as_deref().map(crate::models::reason).or(detail);
         let describe_control =
             |response| texts::describe_param_detail(response, "param", desc, detail.as_deref());
         let highlight = |ui: &Ui, response: &egui::Response| {
@@ -177,7 +181,8 @@ pub fn control(
             let rail = describe_control(rail);
             // The rail has drag sense. Check the pointer's double-click over this rail, leaving
             // the numeric field free for text entry.
-            let reset = rail.contains_pointer()
+            let reset = rail.enabled()
+                && rail.contains_pointer()
                 && ui.input(|input| {
                     input
                         .pointer
@@ -231,7 +236,14 @@ pub fn pill(ui: &mut Ui, label: &str, selected: bool, palette: Palette) -> egui:
             .fill(fill)
             .stroke(egui::Stroke::new(1.0, stroke))
             .corner_radius(PILL)
-            .min_size(egui::vec2(52.0, 24.0)),
+            .min_size(egui::vec2(
+                if ui.spacing().button_padding.x <= 2. {
+                    36.
+                } else {
+                    52.
+                },
+                24.0,
+            )),
     )
     .on_hover_cursor(egui::CursorIcon::PointingHand)
 }

@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtrb = "0.4"
 instruments-dsp.workspace = true
 instruments-params.workspace = true
 toml = "0.9"

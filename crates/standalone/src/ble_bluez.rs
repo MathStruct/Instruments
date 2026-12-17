@@ -625,26 +625,27 @@ mod tests {
         player.render(&mut [], 2);
         fn held(player: &crate::Player<Piano>, key: u8) -> bool {
             player
-                .engine
+                .slot
+                .engine()
                 .key_states()
                 .nth(usize::from(key - 21))
                 .unwrap()
                 .held
         }
         assert!(held(&player, 60) && held(&player, 64));
-        assert_eq!(player.engine.pedals().sustain, 1.);
-        assert_eq!(player.engine.pedals().soft, 1.);
+        assert_eq!(player.slot.engine().pedals().sustain, 1.);
+        assert_eq!(player.slot.engine().pedals().soft, 1.);
         // Central A walks out of range: only its note and pedal retire.
         sessions.disconnect(&dev_a);
         player.render(&mut [], 2);
         assert!(!held(&player, 60) && held(&player, 64));
-        assert_eq!(player.engine.pedals().sustain, 0.);
-        assert_eq!(player.engine.pedals().soft, 1.);
+        assert_eq!(player.slot.engine().pedals().sustain, 0.);
+        assert_eq!(player.slot.engine().pedals().soft, 1.);
         // BlueZ stops the notifications: everything retires.
         sessions.disconnect_all();
         player.render(&mut [], 2);
         assert!(!held(&player, 64));
-        assert_eq!(player.engine.pedals().soft, 0.);
+        assert_eq!(player.slot.engine().pedals().soft, 0.);
     }
 
     #[test]

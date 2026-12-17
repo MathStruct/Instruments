@@ -10,7 +10,7 @@ pub mod tuning;
 pub use dsp::PianoEngine;
 
 mod instrument;
-pub use instrument::Piano;
+pub use instrument::{LoadedPianoModel, Piano};
 pub use instruments_instrument::travel;
 
 pub const PRESET_FORMAT: instruments_params::PresetFormat =

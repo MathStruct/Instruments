@@ -947,17 +947,75 @@ pub fn is_inactive_with(
     mts_following: bool,
     scala_has_mapping: bool,
 ) -> bool {
-    let scala = value(TUNING) as usize == Settings::TUNING_SCALA;
-    match index {
-        PARTIAL_FMAX_HZ..=ADAPTIVE_QUALITY if value(QUALITY_LEVEL) != 4. => true,
-        SYMPATHETIC_FMAX_HZ | SYMPATHETIC_RATE if value(SYMPATHETIC_PARTIALS) < 0.5 => true,
-        A4 => mts_following || (scala && scala_has_mapping),
-        TUNING => mts_following,
-        STRETCH | TEMPERAMENT | ROOT => mts_following || scala,
-        _ => false,
-    }
+    disabled_reason(index, value, mts_following, scala_has_mapping, None, false).is_some()
 }
-
+/// Context shared by the generic editor and the instrument. Without a loaded
+/// model the legacy editor applies only the global quality and tuning rules.
+pub fn disabled_reason(
+    index: usize,
+    value: impl Fn(usize) -> f32,
+    mts: bool,
+    mapping: bool,
+    model: Option<&PianoModelV8>,
+    offline: bool,
+) -> Option<&'static str> {
+    let scala = value(TUNING) as usize == Settings::TUNING_SCALA;
+    let manifest = model.map(PianoModelV8::manifest);
+    let quality = QualityLevel::from_index(value(QUALITY_LEVEL) as usize);
+    let reason = match index {
+        QUALITY_LEVEL..=ADAPTIVE_QUALITY if offline => "reason.offline_reference",
+        PARTIAL_FMAX_HZ..=ADAPTIVE_QUALITY if quality != QualityLevel::Custom => {
+            "reason.quality_not_custom"
+        }
+        SYMPATHETIC
+            if !offline
+                && (quality == QualityLevel::Low
+                    || (quality == QualityLevel::Custom && value(SYMPATHETIC_PARTIALS) < 0.5)) =>
+        {
+            "reason.sympathetic_off"
+        }
+        SYMPATHETIC_FMAX_HZ | SYMPATHETIC_RATE
+            if value(SYMPATHETIC_PARTIALS) < 0.5 || value(SYMPATHETIC) <= 0. =>
+        {
+            "reason.sympathetic_off"
+        }
+        A4 | TUNING | STRETCH | TEMPERAMENT | ROOT if mts => "reason.mts_active",
+        A4 if scala && mapping => "reason.scala_active",
+        STRETCH | TEMPERAMENT | ROOT if scala => "reason.scala_active",
+        STRETCH if model.is_some() && value(TUNING) as usize != Settings::TUNING_STRETCHED => {
+            "reason.stretch_mode_required"
+        }
+        STRETCH if model.is_some_and(|m| !m.curves().contains_key("log10_B")) => {
+            "reason.no_stiffness_curve"
+        }
+        ROOT if model.is_some() && value(TEMPERAMENT) == 0. => "reason.equal_temperament",
+        BRIGHTNESS | CONTACT if !offline && manifest.is_some_and(|m| m.format_version == 11) => {
+            "reason.precomputed_pulse"
+        }
+        ROOM_LEVEL if model.is_some() && value(ROOM) < 0.5 => "reason.room_off",
+        RELEASE_NOISE | PEDAL_NOISE if manifest.is_some_and(|m| m.noises.is_none()) => {
+            "reason.no_mechanical_noises"
+        }
+        SECOND_POLARISATION_PARTIALS | PHANTOM_MAX_KEY
+            if manifest.is_some_and(|m| !m.is_physical()) =>
+        {
+            "reason.requires_physical_model"
+        }
+        PHANTOM_MAX_KEY
+            if manifest.is_some_and(|m| m.physical().is_some_and(|p| p.phantom.is_none())) =>
+        {
+            "reason.no_phantom_partials"
+        }
+        SEPARATE_STRING_PARTIALS if manifest.is_some_and(|m| m.max_strings <= 1) => {
+            "reason.requires_multi_string"
+        }
+        SOFT_DEPTH | SYMPATHETIC_RATE if manifest.is_some_and(|m| m.is_physical()) => {
+            "reason.requires_measured_model"
+        }
+        _ => return None,
+    };
+    Some(reason)
+}
 pub fn param_index(id: u32) -> Option<usize> {
     PARAMETERS.index(id)
 }
