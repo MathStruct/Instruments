@@ -382,3 +382,11 @@ reference): `fit_db` of the sample's own fit, `table_db` after the check against
 **t108_check.csv** — T-063's envelope error against the recordings, columns as in `t063_check.csv`.
 **t108_between.csv** — level between the partials, model less recording (dB, 0–0.5 s): without noise, with T-063's
 and with T-108's table; `band_hz` 0 is the whole note's level over the first 0.1 s.
+
+## T-109 — the low bass's partials above the fits (t109_lines.csv, t109_caps.csv)
+
+Written by `training/scripts/t109_partials.jl measure`; method and result: [T-109](../../../docs/backlog/piano/t-109-missing-string-energy.md).
+
+**t109_lines.csv** — A0–C2, per sample and partial from 25 up: the line's frequency, T-038's frequency for it, level over the
+local floor, fitted level at the strike (dB), T-038's prompt and slow rates and the envelope's measured rate (1/s).
+**t109_caps.csv** — band level, model less recording (dB), per sample, tables (shipped, caps, up to 5 kHz) and time span.

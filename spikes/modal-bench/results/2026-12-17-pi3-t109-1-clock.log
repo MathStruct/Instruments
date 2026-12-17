@@ -1,0 +1,17 @@
+# pi-clock-log start 2026-12-17T15:49:32+01:00 governor=performance cmd=[taskset -c 3 ./bass_cost shipped p75 p5k p120]
+2026-12-17T15:49:32+01:00 clock=1200000000 temp=61.2'C throttled=0x0
+2026-12-17T15:50:03+01:00 clock=1200002000 temp=61.2'C throttled=0x0
+2026-12-17T15:50:33+01:00 clock=1200002000 temp=61.2'C throttled=0x0
+2026-12-17T15:51:03+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-17T15:51:33+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-17T15:52:03+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-17T15:52:33+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-17T15:53:03+01:00 clock=1200002000 temp=62.3'C throttled=0x0
+2026-12-17T15:53:33+01:00 clock=1200000000 temp=61.8'C throttled=0x0
+2026-12-17T15:54:03+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-17T15:54:33+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+2026-12-17T15:55:03+01:00 clock=1199998000 temp=62.3'C throttled=0x0
+2026-12-17T15:55:33+01:00 clock=1199998000 temp=62.3'C throttled=0x0
+2026-12-17T15:55:49+01:00 clock=1200000000 temp=62.3'C throttled=0x0
+# pi-clock-log end 2026-12-17T15:55:49+01:00 exit=0
+# summary min_clock=1199998000 throttled_nonzero=none

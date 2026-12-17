@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-079-ssm-reverb|T-079]] **SSM room** (2026-12-17): `SsmRoom` in `crates/dsp`, in the standalone as `--room ssm` and in the plugin as *Room engine* (id 33, Convolution by default, live switching with a ringing tail). Timed on the Pi 3: 2.4 µs/sample with a 0.40–0.44 ms peak, against 3.4–4.2 µs and 2.6–2.7 ms for the convolutions. The Pi's default stays off, because the piano alone misses the deadline at Medium on one thread (§10).
+[[t-109-missing-string-energy|T-109]] **measured** (2026-12-17; no model changed): one B per key misplaces the low bass's partials (19–47 Hz at n = 50 on A0–F#1), so T-038 measured A0–D#1's amplitudes beside the lines. With the right frequencies and partials up to 5 kHz (101 at A0) those keys come within about 4 dB up to 5 kHz. On the Pi 3 that adds at most 3 % on average up to High, 15 % at Ultra.
 
 ## Next task
 
-The maintainer selects the next proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]] (MIT-licensed physical piano), [[t-109-missing-string-energy|T-109]] (missing string energy), or one of [[t-097-spectral-modelling-piano|T-097]]–[[t-106-neural-latent-codec-piano|T-106]].
+[[t-109-missing-string-energy|T-109]]'s fix, once the maintainer has decided D1–D3 on its page. Otherwise another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]] or one of [[t-097-spectral-modelling-piano|T-097]]–[[t-106-neural-latent-codec-piano|T-106]].
 
-**Read for that** — [[backlog|Backlog]] and the chosen task's page; [[modelling-toolbox|modelling-toolbox.md]] for how the existing models compare.
+**Read for that** — T-109's page, [[t-038-slow-tail-beyond-six-seconds|T-038]], [[t-108-bass-strings-noise|T-108]], [[piano-notes|Piano notes]].
 
 ## Hints for the next session
 
