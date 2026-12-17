@@ -103,7 +103,7 @@ fn model(core: Core) -> &'static PianoModelV8 {
     static P: OnceLock<PianoModelV8> = OnceLock::new();
     match core {
         Core::Measured => M.get_or_init(|| {
-            PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-16")).unwrap()
+            PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-17")).unwrap()
         }),
         Core::Physical => P.get_or_init(|| {
             PianoModelV8::load(&repo_dir("models/piano/salamander-c5-physical/2026-12-10")).unwrap()

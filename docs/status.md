@@ -8,11 +8,11 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-109-missing-string-energy|T-109]]'s bass fix, as model version `salamander-c5/2026-12-17` (2026-12-17): A0–C2 have their partials on the recorded lines and up to 5 kHz, with the attack noise fitted again. A0 at 2–3 kHz goes from −13.9 to −4.9 dB, A0–D#1 at 3–5 kHz from −10…−16 to within 3 dB of the recordings. Everything from D#2 up is unchanged. **The plugin still plays `2026-12-16`.**
+[[t-109-missing-string-energy|T-109]]'s bass fix is the plugin's default (2026-12-17): model version `salamander-c5/2026-12-17`, A0–C2 with their partials on the recorded lines and up to 5 kHz, and the attack noise fitted again. A0 at 2–3 kHz goes from −13.9 to −4.9 dB, A0–D#1 at 3–5 kHz from −10…−16 to within 3 dB of the recordings. Timed on the Pi 3: at most 5–6 % more per block up to *High*. `2026-12-16` is deleted.
 
 ## Next task
 
-Once the maintainer has listened to `data/t109/listening/`: make `2026-12-17` the default (places on T-109's page) and time it on the Pi 3; then D#7–C8's first 100 ms, the rest of [[t-109-missing-string-energy|T-109]]. Otherwise another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]].
+The rest of [[t-109-missing-string-energy|T-109]]: D#7–C8's first 100 ms, about 4 dB too soft (measure the modes' attack first). Otherwise another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]].
 
 **Read for that** — T-109's page, [[piano-notes|Piano notes]].
 

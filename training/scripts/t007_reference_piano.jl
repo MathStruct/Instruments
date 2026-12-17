@@ -22,7 +22,7 @@ using SHA: sha256
 
 const OUT7 = joinpath(ROOT, "data", "t007")
 const PARTIALS38 = joinpath(T006, "t038_partials.csv")
-const MODEL_VERSION = "2026-12-16"              # T-108 attack noise from between the partials; 2026-12-09 (v6): T-057 mechanical noises (key release, pedal thump + physical string breath); 2026-12-07-r4 (v5): T-065 attack rises with the contact; r3: T-064 six layers; r2: T-063 parametric attack; 2026-12-07: T-062 fast fourth component
+const MODEL_VERSION = "2026-12-17"              # T-109 low bass on its recorded lines (built by `t109_low_bass.jl build`); 2026-12-16: T-108 attack noise from between the partials; 2026-12-09 (v6): T-057 mechanical noises (key release, pedal thump + physical string breath); 2026-12-07-r4 (v5): T-065 attack rises with the contact; r3: T-064 six layers; r2: T-063 parametric attack; 2026-12-07: T-062 fast fourth component
 const MODEL_DIR = joinpath(ROOT, "models", "piano", "salamander-c5", MODEL_VERSION)
 const LAYER_VEL = [40.0, 60.5, 92.5, 124.0]        # H3: middle of each layer's MIDI range (SFZ)
 # T-051/T-064: Salamander v1 and v2 as excitation layers of their own (fitted with the rates held,
@@ -327,6 +327,9 @@ function listening(T)
 end
 
 function build()
+    # these tables lack T-109's low bass: written here they would replace the shipped model with an older sound
+    m = joinpath(MODEL_DIR, "manifest.toml")
+    isfile(m) && "T-109" in TOML.parsefile(m)["fit"]["tasks"] && error("$(MODEL_VERSION) is built by `t109_low_bass.jl build`; set another MODEL_VERSION to build without T-109")
     t = @elapsed (T, resid) = build_tables6()
     @printf("tables: %d keys, up to %d partials × %d components, %.1f s\n", 88, size(T.freq, 3), ncomp(T), t)
     residual_table(resid)

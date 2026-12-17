@@ -868,7 +868,7 @@ fn malformed_safetensors_is_refused() {
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-16")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-17")
 }
 
 #[test]
@@ -884,9 +884,9 @@ fn committed_salamander_model_loads() {
     );
     assert_eq!(
         (man.max_partials, mm.velocity_layers, man.channels),
-        (60, 6, 2)
+        (105, 6, 2) // T-109: the low bass up to 5 kHz, 105 partials at A0
     );
-    assert_eq!(dm.excite_db().shape(), &[6, 88, 4, 1, 60]);
+    assert_eq!(dm.excite_db().shape(), &[6, 88, 4, 1, 105]);
     // T-062's fast fourth component: partials 1–2 at most, at C3 (MIDI 48) both
     let np = m.n_partials();
     assert!((0..88).all(|k| np.at(&[k, 3]) <= 2));

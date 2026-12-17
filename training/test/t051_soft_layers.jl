@@ -48,15 +48,6 @@ end
     @test unadorned.excite_db == shipped.excite_db
     expected = piano_tensors(shipped, C; extra_curves = damper_curves())
     @test expected == piano_tensors(explicit, C; extra_curves = damper_curves())
-    # T-064: the shipped model is the six-layer build
-    six_shipped, _ = build_tables6()
-    expected = piano_tensors(six_shipped, C; extra_curves = damper_curves())
-    on_disk = read_model(MODEL_DIR).tensors
-    @test keys(expected) == keys(on_disk)
-    @testset "$name" for (name, tensor) in expected
-        same = isequal(tensor, on_disk[name])
-        @test same
-    end
 
     # The soft fit for C4 deliberately contains an extra high partial.
     ref = only(s for s in shipped_samples if s.key == 60 && s.layer == 8)

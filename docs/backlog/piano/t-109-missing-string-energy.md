@@ -3,7 +3,7 @@ title: "T-109 — String energy the measured model lacks: above partial 60 in th
 ---
 # T-109 — String energy the measured model lacks: above partial 60 in the low bass, and the top keys' attack
 
-**Status:** open (A0–C2 fixed 2026-12-17 as model version `2026-12-17`, not the default until the maintainer has listened; D#7–C8 not started) · **Area:** julia, rust, piano · **Depends on:** [[t-108-bass-strings-noise|T-108]]
+**Status:** open (A0–C2 fixed and the plugin's default since 2026-12-17, model version `2026-12-17`; D#7–C8 not started) · **Area:** julia, rust, piano · **Depends on:** [[t-108-bass-strings-noise|T-108]]
 
 **What:** T-063's noise covered two gaps in the strings themselves, which T-108 uncovered:
 
@@ -70,7 +70,7 @@ Not started: D#7–C8's first 100 ms (gap 2 above).
 
 ## The fix (2026-12-17)
 
-`models/piano/salamander-c5/2026-12-17`, built by `training/scripts/t109_low_bass.jl` (`freq`, `fit`, `residual`, `noise`, `build`, `check`, `listen`). The plugin still plays `2026-12-16`.
+`models/piano/salamander-c5/2026-12-17`, built by `training/scripts/t109_low_bass.jl` (`freq`, `fit`, `residual`, `noise`, `build`, `check`, `listen`).
 
 - **D1 Frequencies.** `Curves` carries a deviation in cents per partial number and sampled key (`FreqDeviation`): the recorded line where at least two layers agree within 10 cents of a smooth curve, the curve elsewhere. 0 for partials 1–8 (the tuning stays), whole from 16, 0 again at D#2, linear between the keys.
 - **D2 Partials** to 5 kHz on A0–C#2: 105 at A0, 65 at C2. The measurement's 101 came from a rougher curve.
@@ -90,8 +90,27 @@ Not started: D#7–C8's first 100 ms (gap 2 above).
 
 **Against "about 4 dB":** A0 stays 4.9 dB low at 2–3 kHz. C1 is 4.6 dB low at 100–300 Hz, as shipped. Single layers miss by more: D#1 −11.3 dB at 3–5 kHz, 0.3–1.5 s.
 
-**Checked:** the string tables from D#2 up, and level and balance of the 290 partials up to 60 that were not refitted, equal the shipped ones; Rust reproduces the golden vectors at every block size. Desktop mean cost per block up to 12 % more (Medium, 16 low keys: 0.048 → 0.054 ms). The Pi 3 figures above are from the measurement's 101-partial tables; this version was not timed there.
+**Checked:** the string tables from D#2 up, and level and balance of the 290 partials up to 60 that were not refitted, equal the shipped ones; Rust reproduces the golden vectors at every block size. Desktop mean cost per block up to 12 % more (Medium, 16 low keys: 0.048 → 0.054 ms). The Pi 3 figures above are from the measurement's 101-partial tables; this version's are under *The default*.
 
 **Reviews.** Codex twice (`gpt-6.3-astra`, then `gpt-6.2-sol` on the corrected code, not told of the first); Gemini and GLM had no quota left, so there was no reviewer from another provider. 13 findings, accepted by reading and from the tables. Fixed, among others: decay laws drifting in the fit, gap filling that changed levels by up to 33 dB and, later, the balance of 16 kept partials, per-key counts missing 5 kHz, lines above 5.5 kHz taken for noise, stale intermediate files. Left: D2 takes D#2's 56 partials and ends at 4.6 kHz, as in the shipped model; partials 9–15 are blended towards the old curve on purpose.
 
-**Open:** the maintainer's listening (`data/t109/listening/`: recording, shipped, new), then making it the default (`crates/piano/src/model.rs`, `crates/xtask/src/package.rs`, `MODEL_VERSION`); timing on the Pi 3; D#7–C8's first 100 ms.
+## The default (2026-12-17)
+
+The plugin plays `2026-12-17` since the maintainer's go-ahead; `2026-12-16` is deleted (git keeps it). `t007_reference_piano.jl build` refuses to write over it, as its tables lack the low bass. The test that the shipped model is what the scripts build from the committed results is now `training/test/t109_low_bass.jl`. The structural ceiling of T-093 for the measured bank went from 8,000 to 8,750 modes (8,708 now); its wall-clock budget holds (real-time factor 0.037, limit 0.25; warm first block 0.28 ms, limit 1.33).
+
+**Pi 3**, as under *Cost* above, `2026-12-16` → `2026-12-17`, two runs:
+
+| level | all 16 keys A0–C2 | dense passage + 5 low keys |
+| --- | --- | --- |
+| Low | 1.12 → 1.15 | 1.25 → 1.26 |
+| Medium | 1.44 → 1.51–1.52 | 1.77 → 1.80 |
+| High | 2.39–2.47 → 2.47–2.52 | 2.97–2.98 → 2.96–3.01 |
+| Ultra | 4.06–4.09 → 4.70–4.73 | 4.72–4.76 → 4.87–4.96 |
+
+Mean ms per block of 2.667 ms. At most 5–6 % more up to High, 16 % at Ultra, which the Pi could not play before either. p99.9 at Medium on the 16 keys: 3.28 → 3.51–3.54 ms, over the deadline with both. Raw: `spikes/modal-bench/results/2026-12-17-pi3-t109-default-*`.
+
+## Open
+
+1. **D#7–C8's first 100 ms** (gap 2): about 4 dB too soft, aim 2 dB. Not started; needs a measurement of the modes' attack first.
+2. **Bands still outside "about 4 dB":** A0 at 2–3 kHz (−4.9 dB), C1 at 100–300 Hz (−4.6 dB, as before T-109), single layers up to −11.3 dB (D#1, 3–5 kHz, 0.3–1.5 s).
+3. **Review by another provider:** only Codex has reviewed the fix.

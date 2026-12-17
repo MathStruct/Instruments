@@ -1232,7 +1232,7 @@ fn choke_silences_one_key() {
 
 #[test]
 fn measured_modal_and_physical_models_coexist() {
-    let modal = PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-16"))
+    let modal = PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-17"))
         .expect("measured-modal model loads");
     let mut a = PianoEngine::new(&modal).expect("measured-modal engine");
     a.prepare(RATE, 512);

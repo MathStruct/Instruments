@@ -14,7 +14,7 @@ use instruments_piano::model_file::{EventKind, PianoGolden, PianoModelV8};
 static ALLOC: AllocDisabler = AllocDisabler;
 
 fn model_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-16")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-17")
 }
 
 fn model() -> &'static (PianoModelV8, PianoGolden) {
@@ -123,18 +123,6 @@ fn student_model_matches_the_golden_vectors_at_every_block_size() {
         "student manifest must carry teacher provenance with sha256 and quality=reference"
     );
     assert_matches_golden(&m, &g, "student");
-}
-
-/// T-109's version, beside the shipped one until it has been listened to: more than 60 partials,
-/// so it also covers a model file wider than the shipped one.
-#[test]
-fn low_bass_model_matches_the_golden_vectors_at_every_block_size() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../models/piano/salamander-c5/2026-12-17");
-    let m = PianoModelV8::load(&dir).expect("T-109 model loads");
-    let g = PianoGolden::load(&dir, &m).expect("T-109 golden vectors load");
-    assert!(m.manifest().fit.tasks.iter().any(|t| t == "T-109"));
-    assert_matches_golden(&m, &g, "T-109");
 }
 
 /// Plays the golden events of `g` with `m` at every block size and compares the output.

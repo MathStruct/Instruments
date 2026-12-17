@@ -21,7 +21,7 @@ KEYS = (60, *range(95, 109))
 VELOCITIES = (13.5, 30.5, 35.5, 40, 45, 48.5, 53.5, 60.5,
               68.5, 76.5, 84.5, 92.5, 100.5, 108.5, 116.5, 124)
 HELD_OUT = (3, 6, 10, 14)
-MODELS = {"measured": Path("models/piano/salamander-c5/2026-12-16"),
+MODELS = {"measured": Path("models/piano/salamander-c5/2026-12-17"),
           "physical": Path("models/piano/salamander-c5-physical/2026-12-10")}
 SAMPLES = Path("data/salamander/samples/SalamanderGrandPianoV3_48khz24bit/48khz24bit")
 OUT = Path("data/t075")

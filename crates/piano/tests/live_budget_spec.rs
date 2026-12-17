@@ -61,7 +61,7 @@ fn model(kind: Kind) -> &'static PianoModelV8 {
         Kind::Measured => {
             static M: OnceLock<PianoModelV8> = OnceLock::new();
             M.get_or_init(|| {
-                PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-16"))
+                PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-17"))
                     .expect("committed measured model loads")
             })
         }
@@ -169,7 +169,8 @@ fn reference_is_unreachable_from_live_indices() {
 #[test]
 fn bank_resonators_stay_within_the_live_ceilings() {
     for (kind, ceiling) in [
-        (Kind::Measured, 8_000),
+        // 8,708 modes since T-109 (the low bass up to 5 kHz); 8,000 was the ceiling before
+        (Kind::Measured, 8_750),
         (Kind::Physical, 16_500),
         // The committed v10 uncoupled bank has 6,430 modes at Ultra, including both polarisations.
         (Kind::Uncoupled, 6_430),

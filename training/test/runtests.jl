@@ -112,6 +112,7 @@ end
     include("performanceerror.jl")
     include("attack.jl")
     include("t051_soft_layers.jl")
+    include("t109_low_bass.jl")
     include("physicalpiano.jl")
     include("phantom_spec.jl")
     include("board_response.jl")
