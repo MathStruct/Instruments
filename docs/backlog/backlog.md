@@ -31,7 +31,7 @@ No open tasks.
 - [[t-104-ssm-piano|T-104]] Plan: State-Space Model (SSM) piano kind — linear & deep nonlinear SSMs (proposed)
 - [[t-105-neural-audio-piano|T-105]] Plan: black-box neural audio piano — causal GRU / FiLM-TCN / WaveNet (proposed)
 - [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
-- [[t-109-missing-string-energy|T-109]] String energy the measured model lacks: above partial 60 at A0–D#1, the attack at D#7–C8 (bass fixed and shipped as model version `2026-12-17`; D#7–C8 open)
+- [[t-109-missing-string-energy|T-109]] String energy the measured model lacks: above partial 60 at A0–D#1, the attack at D#7–C8 (bass fixed and shipped as model version `2026-12-17`; D#7–C8 measured: partial 1's prompt decay is missing, fix to decide)
 
 ## [[backlog-electric-piano|Electric piano]]
 

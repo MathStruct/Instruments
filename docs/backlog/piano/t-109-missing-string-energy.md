@@ -3,7 +3,7 @@ title: "T-109 — String energy the measured model lacks: above partial 60 in th
 ---
 # T-109 — String energy the measured model lacks: above partial 60 in the low bass, and the top keys' attack
 
-**Status:** open (A0–C2 fixed and the plugin's default since 2026-12-17, model version `2026-12-17`; D#7–C8 not started) · **Area:** julia, rust, piano · **Depends on:** [[t-108-bass-strings-noise|T-108]]
+**Status:** open (A0–C2 fixed and the plugin's default since 2026-12-17, model version `2026-12-17`; D#7–C8 measured 2026-12-18, fix to decide) · **Area:** julia, rust, piano · **Depends on:** [[t-108-bass-strings-noise|T-108]]
 
 **What:** T-063's noise covered two gaps in the strings themselves, which T-108 uncovered:
 
@@ -66,7 +66,7 @@ The levels' own frequency limits (Low 4 kHz, Medium 6 kHz) and culling keep it s
 | **D2** | How many partials | Up to 5 kHz per key instead of 60 (`max_partials` = 101) |
 | **D3** | Fit | T-038's joint fit again for A0–C2 with those frequencies; then T-012's residual and T-108's noise, which contain what the misplaced partials left over |
 
-Not started: D#7–C8's first 100 ms (gap 2 above).
+D#7–C8's first 100 ms (gap 2 above): see *Measurement, the top keys*.
 
 ## The fix (2026-12-17)
 
@@ -109,8 +109,40 @@ The plugin plays `2026-12-17` since the maintainer's go-ahead; `2026-12-16` is d
 
 Mean ms per block of 2.667 ms. At most 5–6 % more up to High, 16 % at Ultra, which the Pi could not play before either. p99.9 at Medium on the 16 keys: 3.28 → 3.51–3.54 ms, over the deadline with both. Raw: `spikes/modal-bench/results/2026-12-17-pi3-t109-default-*`.
 
+## Measurement, the top keys (2026-12-18)
+
+`training/scripts/t109_treble.jl` (`measure`, `rates`) splits each 10.7 ms frame (2 ms hop, from the strike) of recording and model into each partial's band (±0.35 f1), the rest up to 20 kHz, and the sum; output `t109_treble.csv`. The model is the shipped `2026-12-17` with and without T-108's noise. No model changed.
+
+**1. The missing level is partial 1's.** Model less recording, whole note / partial 1's band, dB, median over 4 layers and 2 mics (with the noise; frames by their centres):
+
+| key | 10–30 ms | 30–100 ms | 100–300 ms | 0.3–1 s |
+| --- | --- | --- | --- | --- |
+| F#6 | −4.7 / −4.9 | −3.8 / −3.8 | −1.0 / −0.8 | +0.3 / +0.8 |
+| A6 | −7.4 / −7.8 | −5.7 / −5.8 | +3.3 / +3.5 | −2.0 / −1.9 |
+| C7 | −10.4 / −11.6 | −6.3 / −6.5 | −0.1 / +0.4 | −0.5 / +0.6 |
+| D#7 | −7.0 / −8.6 | −6.5 / −6.9 | −3.2 / −2.8 | −2.5 / −0.4 |
+| F#7 | −4.4 / −7.8 | −2.6 / −2.7 | −1.1 / +0.4 | −3.9 / −0.9 |
+| A7 | −6.7 / −8.5 | −4.1 / −4.7 | +0.3 / +0.7 | −2.6 / −0.4 |
+| C8 | −3.7 / −8.7 | −5.4 / −6.1 | −3.4 / −2.0 | −10.3 / +0.2 |
+
+In the recordings partial 1 carries 79–97 % of the first 100 ms (all layers and mics pooled; C8 66 %), partials 2 and up 0–1 %, the rest lies between the partials. The gap is not only D#7–C8's: it reaches down to F#6 (the lowest key measured here). The noise between the partials is within 1–4 dB over these slices; partial frequencies are within 10 Hz (C8: 128 Hz, at a fifth of the 0–100 ms level).
+
+**2. Cause: a prompt decay of partial 1 the model lacks.** Partial 1's band level falls 130–360 dB/s over 20–100 ms in the recordings (F#6 50–80), then 40–90 dB/s; the model's falls 26–65 dB/s throughout. From 20 to 300 ms the recording drops 5–20 dB more than the model, more at higher layers (C7: 9.5, 11.3, 13.0, 15.3 dB at v4–v16). After 100 ms the model is right again. The recordings rise later than the model (3–7 ms after the strike, the model within 1 ms), which only touches the first 10 ms; from 20 ms the frames are past both rises.
+
+**3. Why the model lacks it.** [[t-062-fast-fourth-component|T-062]]'s fast component is meant for exactly this but is used nowhere above F#4. Its fits at C6–C8 give the fast part 5–20 dB more than the prompt at v12/v16 (at its extrapolated rate 21.2/s, 184 dB/s), but leave −2 to −9 dB of partial 1's band unexplained against its gate of −10 dB (C8 −1 to −5 dB), so all were rejected (`t062_fast.csv`, `resid_db`).
+
+**Review** (Codex, read-only): 6 points. Right and tested: the recording's later rise could steepen its first slope; with the slopes and drop taken from 20 ms instead of 10 ms the result holds (the numbers above). Right, wording: the share was a median over layers; the pooled share is given now. Right, small: frames reach 5 ms beyond their slice's edge (the first two slices smear; 30 ms on not); the onset was stamped at the start of its 2 ms window (fixed); partial bands were not limited to 20 kHz (fixed, no change in the numbers). Plausible, not shown: a broadband transient inside partial 1's band would count as the partial; the energy between the partials, 3–14 % over a band about ten times wider, makes that small except at C8 and F#7.
+
+### Proposal (to decide)
+
+| | Question | Proposal |
+| --- | --- | --- |
+| **D4** | Which keys | Partial 1 from F#6 to C8, and C6/D#6 if the same measure shows the gap there; partial 2 carries under 1 % |
+| **D5** | Fit | Not T-062's complex fit with its −10 dB gate: fit partial 1's band level 20–300 ms per sample with the prompt and slow as the tables play them, plus a fast component, its rate free per key and smoothed over the keys, its amplitude per layer; in phase with the prompt at the strike |
+| **D6** | Model | A new model version; T-062's fast component at these keys (format unchanged: the fast component already exists at every key, with `n_partials` = 2). Check: the whole note and partial 1, 0–100 ms within 2 dB at those keys, the tail no worse, cost on the Pi 3 (no new modes, so none expected) |
+
 ## Open
 
-1. **D#7–C8's first 100 ms** (gap 2): about 4 dB too soft, aim 2 dB. Not started; needs a measurement of the modes' attack first.
+1. **The top keys' first 100 ms** (gap 2): partial 1's prompt decay is missing at F#6–C8 (C6/D#6 not measured), 3–12 dB too soft over 10–100 ms, aim 2 dB. Measured; D4–D6 to decide.
 2. **Bands still outside "about 4 dB":** A0 at 2–3 kHz (−4.9 dB), C1 at 100–300 Hz (−4.6 dB, as before T-109), single layers up to −11.3 dB (D#1, 3–5 kHz, 0.3–1.5 s).
 3. **Review by another provider:** only Codex has reviewed the fix.
