@@ -109,6 +109,13 @@ impl Room {
     pub fn effective_tail(&self) -> RoomTail {
         self.tail.unwrap_or_else(default_room_tail)
     }
+
+    /// The convolution's tail. With `ssm` selected, the default one stays available to switch to.
+    pub fn convolution_tail(&self) -> RoomTail {
+        self.tail
+            .filter(|&tail| tail != RoomTail::Ssm)
+            .unwrap_or_else(default_room_tail)
+    }
 }
 
 fn default_room_tail() -> RoomTail {

@@ -47,6 +47,8 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     const QUALITY: Option<usize> = None;
     /// Index of the room on/off parameter, when present.
     const ROOM: Option<usize> = None;
+    /// Index of the room engine parameter (0 convolution, 1 SSM), when present.
+    const ROOM_ENGINE: Option<usize> = None;
 
     type Engine: Engine<Instrument = Self>;
 
@@ -117,7 +119,7 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// Apply a snapshot on the main thread. An error leaves the instrument unchanged.
     fn apply(&self, snapshot: &Snapshot) -> Result<(presets::ApplyReport, Vec<String>), String>;
     fn set_offline(&self, offline: bool, wait: Duration);
-    /// Select the room tail for the next activation.
+    /// Select the convolution room's tail for the next activation.
     fn set_room_tail(&self, _tail: RoomTail) -> Result<(), String> {
         Err(format!("{} has no room", Self::INFO.name))
     }

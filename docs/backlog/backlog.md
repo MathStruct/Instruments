@@ -51,7 +51,7 @@ No open tasks.
 
 ## Left over from done tasks
 
-- Time the production SSM room on the Pi 3 (`room_cost`, then `--room ssm` live), and decide whether it becomes the `aarch64` default and whether the plugin gets a *Room engine* parameter ([[t-079-ssm-reverb|T-079]] §9).
+- Maintainer: in a DAW, switch *Room engine* (Edit tab, *Quality*) while the reverb is ringing, and compare both engines by ear; on the Pi 3, try `--room ssm` live ([[t-079-ssm-reverb|T-079]] §10).
 - Maintainer: test the interactive **Models** overlay, header **A | B** toggle, capability-disabled hover tooltips, and live **Details** telemetry across plugin, `instruments-standalone --models-dir models/piano`, and the web remote ([[t-107-model-selector-and-comparison-toolbox|T-107]]).
 - Maintainer: load `Instruments.vst3` in a VST3 DAW (Ableton Live, Reaper, Cubase or Bitwig) and verify audio, MIDI/pedals, parameter automation, state save/reload, presets overlay, and editor resize/DPI ([[t-110-vst3-wrapper|T-110]]).
 

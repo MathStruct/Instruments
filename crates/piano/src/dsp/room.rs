@@ -17,23 +17,29 @@ const SWITCH_SECONDS: f64 = 0.020;
 // Longer than the longest FDN delay line (56 ms) so single-sample zero crossings cannot reset it.
 const QUIET_HOLD_SECONDS: f64 = 0.060;
 
-// Room is already boxed by the engine. Keep the active processor in that allocation.
-#[allow(clippy::large_enum_variant)]
-#[derive(Clone)]
-enum RoomCore {
-    Convolution(Convolver<2>),
-    Ssm(SsmRoom),
-}
-
+/// Both room engines, fed by one mono input. Changing the engine moves only the *input* from one
+/// to the other over the switch ramp. Both are linear, so the old tail rings out and the sum has
+/// no click.
 #[derive(Clone)]
 pub(super) struct Room {
-    core: RoomCore,
+    convolver: Convolver<2>,
     kernel_len: usize,
-    mono: [f32; MAX_BLOCK],
-    wet: [[f32; MAX_BLOCK]; 2],
     tail: usize,
+    ssm: SsmRoom,
+    ssm_len: usize,
+    ssm_tail: usize,
     quiet_samples: usize,
     quiet_hold: usize,
+    mono: [f32; MAX_BLOCK],
+    ssm_mono: [f32; MAX_BLOCK],
+    wet: [[f32; MAX_BLOCK]; 2],
+    /// The engine that receives the input, or will at the end of the ramp.
+    use_ssm: bool,
+    requested_ssm: bool,
+    /// Share of the input that feeds the SSM room.
+    split: f32,
+    split_start: f32,
+    split_pos: usize,
     requested: bool,
     enabled: bool,
     blend: f32,
@@ -71,13 +77,15 @@ fn shift_kernel(kernel: &[[f64; 2]]) -> Result<&[[f64; 2]], RoomError> {
 }
 
 impl Room {
+    /// Builds both engines. `Ssm` starts on the SSM room, with the full convolution as the other.
     pub(super) fn selected(rate: f64, tail: RoomTail) -> Result<Self, Box<dyn Error>> {
-        if tail == RoomTail::Ssm {
-            let setup = SsmRoomSetup::parse(SELECTED_SSM_SETUP)?;
-            return Ok(Self::from_ssm(rate, SsmRoom::new(&setup, rate)?));
-        }
+        let ssm = tail == RoomTail::Ssm;
+        let tail = if ssm { RoomTail::Full } else { tail };
         let setup = RoomSetup::parse(SELECTED_SETUP)?;
-        Self::new(rate, &setup.octave_wet_kernel_with_tail(rate, tail)?)
+        let mut room = Self::new(rate, &setup.octave_wet_kernel_with_tail(rate, tail)?)?;
+        room.set_engine(ssm);
+        room.snap_engine();
+        Ok(room)
     }
 
     pub(super) fn new(rate: f64, kernel: &[[f64; 2]]) -> Result<Self, Box<dyn Error>> {
@@ -85,33 +93,26 @@ impl Room {
         let kernel_len = kernel.len();
         let mut convolver = Convolver::prepare(kernel_len, MAX_BLOCK, Partitioning::default())?;
         convolver.set_kernel(kernel)?;
-        Ok(Self::from_core(
-            rate,
-            RoomCore::Convolution(convolver),
-            kernel_len,
-        ))
-    }
-
-    pub(super) fn from_ssm(rate: f64, ssm: SsmRoom) -> Self {
-        let tail = ssm.tail_samples();
-        Self::from_core(rate, RoomCore::Ssm(ssm), tail)
-    }
-
-    pub(super) fn is_ssm(&self) -> bool {
-        matches!(self.core, RoomCore::Ssm(_))
-    }
-
-    fn from_core(rate: f64, core: RoomCore, kernel_len: usize) -> Self {
+        let ssm = SsmRoom::new(&SsmRoomSetup::parse(SELECTED_SSM_SETUP)?, rate)?;
         let ramp_len = (rate * SWITCH_SECONDS).round().max(1.0) as usize;
         let quiet_hold = (rate * QUIET_HOLD_SECONDS).round().max(1.0) as usize;
-        Self {
-            core,
+        Ok(Self {
+            convolver,
             kernel_len,
-            mono: [0.; MAX_BLOCK],
-            wet: [[0.; MAX_BLOCK]; 2],
             tail: 0,
+            ssm_len: ssm.tail_samples(),
+            ssm,
+            ssm_tail: 0,
             quiet_samples: 0,
             quiet_hold,
+            mono: [0.; MAX_BLOCK],
+            ssm_mono: [0.; MAX_BLOCK],
+            wet: [[0.; MAX_BLOCK]; 2],
+            use_ssm: false,
+            requested_ssm: false,
+            split: 0.,
+            split_start: 0.,
+            split_pos: ramp_len,
             requested: false,
             enabled: false,
             blend: 0.,
@@ -122,11 +123,13 @@ impl Room {
             level: 1.,
             level_target: 1.,
             level_coef: (1. - (-1. / (GAIN_SMOOTH_S * rate)).exp()) as f32,
-        }
+        })
     }
 
+    /// Starts at the requested state without a ramp.
     pub(super) fn initialize(&mut self, enabled: bool, db: f32) {
         self.set(enabled, db);
+        self.snap_engine();
         self.enabled = enabled;
         self.blend = f32::from(u8::from(enabled));
         self.ramp_pos = self.ramp_len;
@@ -142,21 +145,45 @@ impl Room {
         }
     }
 
+    /// Selects the SSM room or the convolution from the next block on.
+    pub(super) fn set_engine(&mut self, ssm: bool) {
+        self.requested_ssm = ssm;
+    }
+
+    fn snap_engine(&mut self) {
+        self.use_ssm = self.requested_ssm;
+        self.split = f32::from(u8::from(self.use_ssm));
+        self.split_pos = self.ramp_len;
+    }
+
+    pub(super) fn is_ssm(&self) -> bool {
+        self.requested_ssm
+    }
+
     pub(super) fn reset(&mut self) {
-        match &mut self.core {
-            RoomCore::Convolution(convolver) => convolver.reset(),
-            RoomCore::Ssm(ssm) => ssm.reset(),
-        }
+        self.convolver.reset();
         self.tail = 0;
+        self.reset_ssm();
+        self.snap_engine();
+    }
+
+    fn reset_ssm(&mut self) {
+        self.ssm.reset();
+        self.ssm_tail = 0;
         self.quiet_samples = 0;
     }
 
     pub(super) fn is_active(&self) -> bool {
-        self.tail > 0
+        self.tail > 0 || self.ssm_tail > 0
     }
 
     pub(super) fn configuration(&self) -> (bool, usize) {
-        (self.enabled, self.kernel_len)
+        let len = if self.requested_ssm {
+            self.ssm_len
+        } else {
+            self.kernel_len
+        };
+        (self.enabled, len)
     }
 
     pub(super) fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -174,6 +201,14 @@ impl Room {
             self.ramp_start = self.blend;
             self.ramp_pos = 0;
         }
+        if !self.is_active() {
+            // Nothing rings, so there is nothing to fade, and the host may now stop calling.
+            self.snap_engine();
+        } else if self.requested_ssm != self.use_ssm {
+            self.use_ssm = self.requested_ssm;
+            self.split_start = self.split;
+            self.split_pos = 0;
+        }
         let count = if self.enabled {
             left.len()
         } else {
@@ -187,10 +222,7 @@ impl Room {
         }
         if !self.enabled && self.ramp_pos == self.ramp_len {
             self.tail = 0;
-            self.quiet_samples = 0;
-            if let RoomCore::Ssm(ssm) = &mut self.core {
-                ssm.reset();
-            }
+            self.reset_ssm();
         }
     }
 
@@ -200,42 +232,74 @@ impl Room {
         for ((x, &l), &r) in mono.iter_mut().zip(left.iter()).zip(right.iter()) {
             *x = ((f64::from(l) + f64::from(r)) * 0.5) as f32;
         }
-        let prev_tail = self.tail;
-        self.tail = match mono.iter().rposition(|&x| x != 0.) {
-            Some(last) => {
-                self.quiet_samples = 0;
-                self.kernel_len.saturating_sub(n - last - 1)
+        let ssm_mono = &mut self.ssm_mono[..n];
+        ssm_mono.fill(0.);
+        if self.split_pos < self.ramp_len {
+            let target = f32::from(u8::from(self.use_ssm));
+            for (x, s) in mono.iter_mut().zip(ssm_mono.iter_mut()) {
+                *s = *x * self.split;
+                *x -= *s;
+                if self.split_pos < self.ramp_len {
+                    self.split_pos += 1;
+                    self.split = if self.split_pos == self.ramp_len {
+                        target
+                    } else {
+                        let t = self.split_pos as f32 / self.ramp_len as f32;
+                        self.split_start + (target - self.split_start) * t
+                    };
+                }
             }
-            None => self.tail.saturating_sub(n),
-        };
+        } else if self.use_ssm {
+            ssm_mono.copy_from_slice(mono);
+            mono.fill(0.);
+        }
         let [wet_l, wet_r] = &mut self.wet;
         wet_l[..n].fill(0.);
         wet_r[..n].fill(0.);
-        match &mut self.core {
-            RoomCore::Convolution(convolver) => convolver.process_add(mono, [wet_l, wet_r]),
-            RoomCore::Ssm(ssm) if prev_tail != 0 || self.tail != 0 => {
-                ssm.process_add(mono, [&mut wet_l[..n], &mut wet_r[..n]]);
-                if self.tail == 0 {
-                    let peak = wet_l[..n]
-                        .iter()
-                        .chain(&wet_r[..n])
-                        .fold(0.0_f32, |peak, &sample| peak.max(sample.abs()));
-                    if peak > 1e-6 {
-                        self.quiet_samples = 0;
-                        self.tail = 1;
-                    } else {
-                        self.quiet_samples = self.quiet_samples.saturating_add(n);
-                        if self.quiet_samples >= self.quiet_hold {
-                            ssm.reset();
-                            self.quiet_samples = 0;
-                        } else {
-                            self.tail = 1;
-                        }
-                    }
+
+        let last = mono.iter().rposition(|&x| x != 0.);
+        // The selected convolver always runs, the other one only until its tail has rung out.
+        if !self.use_ssm || self.tail > 0 || last.is_some() {
+            self.convolver.process_add(mono, [wet_l, wet_r]);
+            self.tail = match last {
+                Some(last) => self.kernel_len.saturating_sub(n - last - 1),
+                None => self.tail.saturating_sub(n),
+            };
+            if self.use_ssm && self.tail == 0 {
+                self.convolver.reset();
+            }
+        }
+
+        let last = ssm_mono.iter().rposition(|&x| x != 0.);
+        if self.ssm_tail > 0 || last.is_some() {
+            // Measure the SSM room alone: the convolution may still ring in `wet`.
+            let mut out = [[0.; MAX_BLOCK]; 2];
+            let [l, r] = &mut out;
+            self.ssm.process_add(ssm_mono, [&mut l[..n], &mut r[..n]]);
+            self.ssm_tail = match last {
+                Some(last) => {
+                    self.quiet_samples = 0;
+                    self.ssm_len.saturating_sub(n - last - 1)
+                }
+                None => self.ssm_tail.saturating_sub(n),
+            };
+            if self.ssm_tail == 0 {
+                let loud = l[..n].iter().chain(&r[..n]).any(|x| x.abs() > 1e-6);
+                self.quiet_samples = if loud { 0 } else { self.quiet_samples + n };
+                if self.quiet_samples >= self.quiet_hold {
+                    self.ssm.reset();
+                    self.quiet_samples = 0;
+                } else {
+                    self.ssm_tail = 1;
                 }
             }
-            RoomCore::Ssm(_) => {}
+            for (wet, out) in [(wet_l, l), (wet_r, r)] {
+                for (wet, out) in wet[..n].iter_mut().zip(out.iter()) {
+                    *wet += out;
+                }
+            }
         }
+        let [wet_l, wet_r] = &self.wet;
 
         let target = f32::from(u8::from(self.enabled));
         for (((l, r), &wl), &wr) in left

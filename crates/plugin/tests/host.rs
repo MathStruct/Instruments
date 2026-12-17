@@ -377,7 +377,7 @@ fn parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 32);
+    assert_eq!(params.count(&handle), 33);
     let mut info = ParamInfoBuffer::new();
     for (index, id, name, min, max, default) in [
         (1, 2, b"String sustain".as_slice(), 0.25, 4.0, 1.0),
@@ -1404,7 +1404,7 @@ fn noise_parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 32);
+    assert_eq!(params.count(&handle), 33);
     let mut buffer = ParamInfoBuffer::new();
     for (index, id, name) in [
         (17, PARAM_RELEASE_NOISE, b"Key release noise".as_slice()),
@@ -1591,14 +1591,15 @@ fn room_has_stable_automatable_host_parameters() {
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
     let mut buffer = ParamInfoBuffer::new();
-    for (index, id, name, min, max, stepped) in [
-        (30, 31, b"Room".as_slice(), 0., 1., true),
-        (31, 32, b"Room level".as_slice(), -24., 12., false),
+    for (index, id, name, module, min, max, stepped) in [
+        (30, 31, b"Room".as_slice(), "Room", 0., 1., true),
+        (31, 32, b"Room level".as_slice(), "Room", -24., 12., false),
+        (32, 33, b"Room engine".as_slice(), "Quality", 0., 1., true),
     ] {
         let info = params.get_info(&handle, index, &mut buffer).unwrap();
         assert_eq!(info.id, ClapId::new(id));
         assert_eq!(info.name, name);
-        assert_eq!(info.module, b"Room");
+        assert_eq!(info.module, module.as_bytes());
         assert!(info.flags.contains(ParamInfoFlags::IS_AUTOMATABLE));
         assert_eq!(info.flags.contains(ParamInfoFlags::IS_STEPPED), stepped);
         assert_eq!(

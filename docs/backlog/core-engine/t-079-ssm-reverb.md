@@ -3,7 +3,7 @@ title: "T-079 — Plan: a state-space-model reverb as an opt-in alternative"
 ---
 # T-079 — Plan: a state-space-model reverb as an opt-in alternative
 
-**Status:** done (2026-12-17; D1(b) built as a standalone opt-in, `--room ssm`; Pi 3 timing of the production build pending) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
+**Status:** done (2026-12-17; D1(b) built: standalone `--room ssm`, plugin *Room engine*; timed on the Pi 3) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
 
 **Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*), [[t-078-room-in-the-products|T-078]].
 
@@ -195,7 +195,7 @@ Reproducible via `training/scripts/t079_d1a_eval.jl` (`fit-and-render`, `check-r
 
 ### Real Raspberry Pi 3 and desktop measurements (supersedes §5 Pi 3 estimates)
 
-Pi 3 Model B Rev 1.2, 6.18.65 RT, isolated core 3 (`taskset -c 3`), `performance` governor, 48 kHz, 128-frame callbacks (2.667 ms budget), 1,024 warm-up + 3,000 timed callbacks, zero heap allocations verified by a counting `GlobalAlloc`. Three consecutive release runs with 2-second under-load clock sampling (`spikes/modal-bench/results/2026-12-17-pi3-t079-{1,2,3}-{clock.log,output.md}`): every sample 1.200 GHz (`min_clock=1200000000`), max 49.9 °C, `throttled=0x0`. Desktop: Ryzen 7 7800X3D, release.
+Pi 3 Model B Rev 1.2, 6.18.65 **stock kernel, core 3 not isolated** (`taskset -c 3`; corrected 2026-12-17, this said "RT, isolated core 3", but the Pi had been running the stock kernel since 2026-12-15), `performance` governor, 48 kHz, 128-frame callbacks (2.667 ms budget), 1,024 warm-up + 3,000 timed callbacks, zero heap allocations verified by a counting `GlobalAlloc`. Three consecutive release runs with 2-second under-load clock sampling (`spikes/modal-bench/results/2026-12-17-pi3-t079-{1,2,3}-{clock.log,output.md}`): every sample 1.200 GHz (`min_clock=1200000000`), max 49.9 °C, `throttled=0x0`. Desktop: Ryzen 7 7800X3D, release.
 
 | Case | State (KiB) | Desktop mean (ns/s) | Desktop peak (ms) | Pi 3 mean (ns/s, 3 runs) | Pi 3 p99.9 (ms, 3 runs) | Pi 3 peak (ms, 3 runs) |
 |---|---:|---:|---:|---|---|---|
@@ -253,9 +253,9 @@ Rendered at 48 kHz 24-bit stereo across 3 dry pieces (`ballad`, `test_velocity_r
 
 ## 9. D1(b) The production room (2026-12-17)
 
-`instruments_dsp::room::SsmRoom` (`crates/dsp/src/room/ssm.rs`) is `F16-S6` plus `early24`, with its 15 parameters and 24 taps in `crates/dsp/data/room-t079.txt`. It is selected as `RoomTail::Ssm`: `--room ssm`, or `tail = "ssm"` in `[room]` ([[t-026-standalone-app|T-026]]). Defaults are unchanged, and the plugin cannot select it.
+`instruments_dsp::room::SsmRoom` (`crates/dsp/src/room/ssm.rs`) is `F16-S6` plus `early24`, with its 15 parameters and 24 taps in `crates/dsp/data/room-t079.txt`. The standalone selects it with `--room ssm`, or `tail = "ssm"` in `[room]` ([[t-026-standalone-app|T-026]]); plugin and web remote with *Room engine* (§10). Defaults are unchanged.
 
-- **Piano room** (`crates/piano/src/dsp/room.rs`): `RoomCore` holds either the convolver or the `SsmRoom`. Switch ramp and level smoothing are shared.
+- **Piano room** (`crates/piano/src/dsp/room.rs`): holds the convolver and the `SsmRoom` (§10). Switch ramp and level smoothing are shared.
 - **Going idle:** the room counts down `tail_samples()` (148,729 samples = 3.1 s at 48 kHz, from the slowest loop decay). It then stays active until the wet output has been at or below 1e-6 (−120 dBFS) for 60 ms, longer than the longest delay line, and clears its state. An idle room skips the processing.
 - **Deviation from D5:** the seven mono EQ sections run in `f64`. In `f32` their poles near z = 1 raise the rounding noise to about −73 dB at 192 kHz (−92 dB at 48 kHz). The delay lines, loop filters and early taps stay `f32`.
 - **Sample rates:** 8 to 768 kHz; others are rejected.
@@ -270,7 +270,7 @@ Rendered at 48 kHz 24-bit stereo across 3 dry pieces (`ballad`, `test_velocity_r
 | `40db` | 101.8 ns/sample | 0.060 ms | 0.061 ms | 0.182 / 0.441 ms |
 | **`ssm`** | **122.2 ns/sample** | **0.021 ms** | **0.022 ms** | 0.183 / 0.441 ms |
 
-On the desktop the SSM room costs slightly more on average than the convolution, but its peak is 2.8 times lower. The gain is expected on the Pi 3. §8 measured the spike there, not this build, which adds the `f64` EQ.
+On the desktop the SSM room costs slightly more on average than the convolution, but its peak is 2.8 times lower. On the Pi 3 it wins on both (§10).
 
 **Review** (Claude Opus, read-only, of Codex's implementation): 0 critical or major, 4 minor findings, all addressed:
 
@@ -279,4 +279,32 @@ On the desktop the SSM room costs slightly more on average than the convolution,
 3. The golden test did not constrain the late tail → tighter and relative tolerances, and a tail RMS check.
 4. No allocation checks on the SSM path → `assert_no_alloc` in the DSP, room and engine tests.
 
-**Open:** time `--room ssm` on the Pi 3 before considering it as the `aarch64` default; a plugin *Room engine* parameter (D6) if the maintainer wants it there. The acoustic gaps of §8 remain: 125 Hz energy −3.8 dB, C50 6/16.
+The acoustic gaps of §8 remain: 125 Hz energy −3.8 dB, C50 6/16.
+
+## 10. Pi 3 timing and the plugin parameter (2026-12-17)
+
+### Pi 3
+
+`room_cost` from `f1b114f`, cross-built with `cargo-zigbuild`. Pi 3 Model B Rev 1.2, 6.18.65 stock kernel, core 3 pinned but not isolated, `performance` governor, 48 kHz, 128 frames (budget 2.667 ms), single-thread engine at Medium playing the dense passage. Three consecutive valid runs: 1.2 GHz throughout, at most 54.8 °C, no throttling. Raw output: `spikes/modal-bench/results/2026-12-17-pi3-room-ssm-{1,2,3}-{clock.log,output.md}`.
+
+| Room | Room mean (ns/sample) | Room p99.9 (ms) | Room peak (ms) | Engine p99.9 (ms) | Engine peak (ms) |
+|---|---|---|---|---|---|
+| off | — | — | — | 3.970–4.052 | 9.898–10.438 |
+| `full` | 4172.6–4199.9 | 2.614–2.635 | 2.625–2.713 | 4.922–4.964 | 9.786–9.875 |
+| `60db` | 3700.3–3733.8 | 2.499–2.598 | 2.559–2.719 | 4.807–4.864 | 9.819–9.848 |
+| `40db` | 3373.3–3389.5 | 2.568–2.592 | 2.580–2.629 | 4.783–4.884 | 9.511–9.599 |
+| **`ssm`** | **2410.6–2422.1** | **0.323–0.402** | **0.397–0.443** | **4.353–4.418** | 9.884–10.032 |
+
+- The SSM room takes about 12 % of a 128-frame callback on average and 17 % at its peak. Every convolution tail peaks at about a whole callback.
+- The `f64` EQ costs under 1 % against the spike's 2401–2410 ns/sample.
+- **The piano decides, not the room:** at Medium on one thread it misses the deadline in this passage with the room off. So this measurement cannot justify a room by default on `aarch64`, and the default stays off. `--room on` there still means the −40 dB convolution; `--room ssm` is the cheaper choice.
+- Not measured: live audio at the Pi's own defaults (Low, 3 threads, 192 frames).
+
+### *Room engine* in the plugin
+
+- **Parameter:** id 33, *Convolution* (default) or *SSM*, automatable. Old projects and presets load as *Convolution*. It sits under *Quality* on the Edit tab, because the Play tab is full at the default window size; *Room* and *Room level* stay on Play. It is greyed out while the room is off.
+- **Switching** is live. Both engines are built at activation. A change moves the mono input from one to the other over 20 ms, so the old reverb rings out and the new one builds up without a click. Until the old tail ends, both engines run. A choice made while the room is off applies at once when it is switched on.
+- **Standalone:** an explicit tail (`--room full|60db|40db|ssm` or `[room] tail`) also sets *Room engine*, over a preset. `on` and `off` leave it alone.
+- **Rates:** the room needs a rate above 11.3 kHz, also with `--room ssm`, because the convolution is always built.
+
+**Review** (Codex): 4 findings. A reset, or a host that stops calling while nothing rings, left the switch half done, so the next note fed both engines: two findings, fixed, `reset_and_silence_complete_the_engine_change`. Accepted unchanged: the rate limit above, and the sample at which a tail below −120 dBFS is cut depends on the block size by up to 63 samples.

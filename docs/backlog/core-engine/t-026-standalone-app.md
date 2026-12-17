@@ -64,7 +64,7 @@ ble = true                        # Linux BlueZ BLE MIDI peripheral; default: tr
 ble_name = "Instruments"          # advertised BLE name (1..=29 bytes, no control chars)
 ```
 
-`--room off|on|full|60db|40db|ssm` overrides `[room]`: `on` and `off` set only the switch, a tail also switches the room on. The plugin's *Room* stays off by default and always uses the full tail.
+`--room off|on|full|60db|40db|ssm` overrides `[room]`: `on` and `off` set only the switch, a tail also switches the room on. The plugin's *Room* stays off by default; its convolution always uses the full tail, and *Room engine* switches to the SSM room ([[t-079-ssm-reverb|T-079]]).
 
 Real-time priority needs the right to it, as on the Pi ([[t-028-raspberry-pi-3|T-028]], *Pi setup*: `@audio - rtprio 95`); without it the app says so once and runs at normal priority.
 

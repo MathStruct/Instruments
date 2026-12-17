@@ -1059,7 +1059,14 @@ impl PianoEngine {
         }
     }
 
-    /// Select the room tail for the next activation.
+    /// Selects the SSM room (`true`) or the convolution. Applies on the next rendered segment.
+    pub fn set_room_engine(&mut self, ssm: bool) {
+        if let Some(room) = &mut self.room {
+            room.set_engine(ssm);
+        }
+    }
+
+    /// Select the room tail for the next activation. `Ssm` starts on the SSM room.
     pub fn set_room_tail(&mut self, tail: RoomTail) {
         self.room_tail = tail;
     }

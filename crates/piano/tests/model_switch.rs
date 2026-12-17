@@ -83,7 +83,7 @@ fn variants() {
             let expected = match index {
                 STRETCH => Some("reason.stretch_mode_required"),
                 ROOT => Some("reason.equal_temperament"),
-                ROOM_LEVEL => Some("reason.room_off"),
+                ROOM_LEVEL | ROOM_ENGINE => Some("reason.room_off"),
                 BRIGHTNESS | CONTACT if label.contains("pulse") => Some("reason.precomputed_pulse"),
                 SOFT_DEPTH | SYMPATHETIC_RATE if physical => Some("reason.requires_measured_model"),
                 SECOND_POLARISATION_PARTIALS | PHANTOM_MAX_KEY if !physical => {

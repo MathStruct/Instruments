@@ -278,7 +278,18 @@ fn parameters_with_models<I: Instrument>(
             }
         });
         cell.set_from_host(f32::from(u8::from(enabled)));
-        instrument.set_room_tail(settings.room.effective_tail())?;
+        instrument.set_room_tail(settings.room.convolution_tail())?;
+        // An explicit tail also selects the engine, over the preset's.
+        if let Some(tail) = settings.room.tail {
+            let ssm = tail == instruments_dsp::room::RoomTail::Ssm;
+            match I::ROOM_ENGINE {
+                Some(index) => {
+                    instrument.store().cells()[index].set_from_host(f32::from(u8::from(ssm)))
+                }
+                None if ssm => return Err(format!("{} has no SSM room", I::INFO.name).into()),
+                None => {}
+            }
+        }
     } else if settings.room.enabled.is_some() || settings.room.tail.is_some() {
         return Err(format!("{} has no room", I::INFO.name).into());
     }
@@ -460,6 +471,23 @@ mod tests {
                 engine.room_configuration(),
                 Some((enabled, kernel.len() - LATENCY))
             );
+        }
+    }
+
+    #[test]
+    fn explicit_room_tail_selects_the_engine_over_the_preset() {
+        let index = Piano::ROOM_ENGINE.unwrap();
+        for (before, args, expected) in [
+            (1., vec![], 1.),
+            (1., vec!["--room=on".into()], 1.),
+            (1., vec!["--room=40db".into()], 0.),
+            (0., vec!["--room=ssm".into()], 1.),
+        ] {
+            let piano = Piano::new().unwrap();
+            piano.store().cells()[index].set_from_host(before);
+            let settings = Cli::parse(args).unwrap().load(None, ".".as_ref()).unwrap();
+            parameters(&settings, &piano).unwrap();
+            assert_eq!(piano.store().cells()[index].value(), expected);
         }
     }
 }

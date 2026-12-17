@@ -247,7 +247,7 @@ fn room_cost() {
         let switch_peak = engine_switch_peak(tail);
         let (engine_p999, engine_peak, boost) = dense_passage(Some(tail));
         let length = if room.is_ssm() {
-            format!("{} tail samples", room.kernel_len)
+            format!("{} tail samples", room.ssm_len)
         } else {
             format!(
                 "{} kernel frames ({} shifted)",
@@ -314,7 +314,7 @@ fn ssm_tail_extends_for_loud_output_and_then_resets() {
     let mut room = Room::selected(RATE, RoomTail::Ssm).unwrap();
     room.initialize(true, 0.);
     assert_no_alloc(|| room.process(&mut [1e15], &mut [1e15]));
-    let tail = room.kernel_len;
+    let tail = room.ssm_len;
     let mut left = vec![0.; tail - 1];
     let mut right = left.clone();
     assert_no_alloc(|| room.process(&mut left, &mut right));
@@ -344,7 +344,7 @@ fn ssm_energy_floor_does_not_reset_on_single_sample_zero_crossing() {
     single.initialize(true, 0.);
     // Wet peak around ~1e-5 at tail expiry (~10x floor): 1-sample blocks hit zero crossings <= 1e-6.
     assert_no_alloc(|| single.process(&mut [100.], &mut [100.]));
-    let tail = single.kernel_len;
+    let tail = single.ssm_len;
     let mut left = vec![0.; tail - 1];
     let mut right = left.clone();
     assert_no_alloc(|| single.process(&mut left, &mut right));
@@ -368,4 +368,136 @@ fn ssm_energy_floor_does_not_reset_on_single_sample_zero_crossing() {
         assert_eq!(r[0].to_bits(), br[i].to_bits());
     }
     assert!(saw_zero_crossing, "expected at least one quiet sample");
+}
+
+/// Reference: each engine convolves its own share of the input, and the shares add up.
+#[test]
+fn changing_the_engine_moves_the_input_and_lets_the_old_tail_ring() {
+    use assert_no_alloc::assert_no_alloc;
+
+    let _guard = instruments_dsp::DenormalGuard::new();
+    const FRAMES: usize = 12_000;
+    let input: Vec<f32> = (0..FRAMES)
+        .map(|i| {
+            if i < 9000 {
+                (i as f32 * 0.05).sin()
+            } else {
+                0.
+            }
+        })
+        .collect();
+    // To the SSM room at 2000, back at 2480 (halfway up the ramp), to it again at 6000.
+    let changes = [(2000, true), (2480, false), (6000, true)];
+    let share = |i: usize| -> f32 {
+        let up = |from: usize| (i.saturating_sub(from) as f32 / RAMP as f32).min(1.);
+        match i {
+            0..2000 => 0.,
+            2000..2480 => up(2000),
+            2480..6000 => 0.5 * (1. - up(2480)),
+            _ => up(6000),
+        }
+    };
+    let start = Room::selected(RATE, RoomTail::Cut40).unwrap();
+    let expected = {
+        let mut sum = vec![[0.; 2]; FRAMES];
+        for ssm in [false, true] {
+            let mut room = start.clone();
+            room.set_engine(ssm);
+            room.initialize(true, 0.);
+            let part: Vec<f32> = (0..FRAMES)
+                .map(|i| input[i] * if ssm { share(i) } else { 1. - share(i) })
+                .collect();
+            let (mut l, mut r) = (part.clone(), part.clone());
+            room.process(&mut l, &mut r);
+            for (i, sum) in sum.iter_mut().enumerate() {
+                sum[0] += l[i] - part[i];
+                sum[1] += r[i] - part[i];
+            }
+        }
+        sum
+    };
+    for block in [1, 40, 80] {
+        let mut room = start.clone();
+        room.initialize(true, 0.);
+        let (mut l, mut r) = (input.clone(), input.clone());
+        for at in (0..FRAMES).step_by(block) {
+            if let Some(&(_, ssm)) = changes.iter().find(|(change, _)| *change == at) {
+                room.set_engine(ssm);
+            }
+            let range = at..(at + block).min(FRAMES);
+            assert_no_alloc(|| room.process(&mut l[range.clone()], &mut r[range]));
+        }
+        for i in 0..FRAMES {
+            for (actual, expected) in [(l[i], expected[i][0]), (r[i], expected[i][1])] {
+                let error = (actual - input[i] - expected).abs();
+                assert!(error < 2e-5, "block {block}, sample {i}: {error}");
+            }
+        }
+        // Both tails are counted until each has rung out.
+        assert!(room.tail > 0 && room.ssm_tail > 0);
+        let (mut l, mut r) = (vec![0.; 2000], vec![0.; 2000]);
+        let mut frames = 0;
+        while room.is_active() {
+            l.fill(0.);
+            r.fill(0.);
+            assert_no_alloc(|| room.process(&mut l, &mut r));
+            frames += 2000;
+            assert!(frames < 1_000_000);
+        }
+        assert!(frames >= room.ssm_len - 3000);
+        l.fill(0.);
+        r.fill(0.);
+        room.process(&mut l, &mut r);
+        assert!(l.iter().chain(r.iter()).all(|&x| x == 0.));
+    }
+}
+
+#[test]
+fn engine_chosen_during_bypass_starts_clean() {
+    let mut room = Room::selected(RATE, RoomTail::Cut40).unwrap();
+    room.set_engine(true);
+    let (mut l, mut r) = ([0.5; 64], [0.5; 64]);
+    room.process(&mut l, &mut r);
+    assert_eq!(l, [0.5; 64]);
+    room.set(true, 0.);
+    let mut reference = Room::selected(RATE, RoomTail::Ssm).unwrap();
+    reference.set(true, 0.);
+    let [mut a, mut b] = [[0.5; 4000]; 2];
+    let [mut c, mut d] = [a, b];
+    room.process(&mut a, &mut b);
+    reference.process(&mut c, &mut d);
+    assert_eq!(a, c);
+    assert_eq!(b, d);
+    assert_eq!(room.tail, 0);
+}
+
+/// A reset, or a host that sleeps while nothing rings, must not leave the switch half done:
+/// the next note belongs to the chosen engine alone.
+#[test]
+fn reset_and_silence_complete_the_engine_change() {
+    let start = {
+        let mut room = Room::selected(RATE, RoomTail::Cut40).unwrap();
+        room.initialize(true, 0.);
+        room
+    };
+    let mut reset = start.clone();
+    reset.process(&mut [0.5; 64], &mut [0.5; 64]);
+    reset.set_engine(true);
+    reset.process(&mut [0.5; 64], &mut [0.5; 64]);
+    reset.reset();
+    let mut silent = start;
+    silent.set_engine(true);
+    silent.process(&mut [0.; 64], &mut [0.; 64]);
+    assert!(!silent.is_active());
+
+    for mut room in [reset, silent] {
+        let mut reference = Room::selected(RATE, RoomTail::Ssm).unwrap();
+        reference.initialize(true, 0.);
+        let [mut a, mut b] = [[0.5; 4000]; 2];
+        let [mut c, mut d] = [a, b];
+        room.process(&mut a, &mut b);
+        reference.process(&mut c, &mut d);
+        assert_eq!(a, c);
+        assert_eq!(b, d);
+    }
 }

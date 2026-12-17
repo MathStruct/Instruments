@@ -54,7 +54,8 @@ pub const ENGINE_RATE_CAP: usize = 28;
 pub const ADAPTIVE_QUALITY: usize = 29;
 pub const ROOM: usize = 30;
 pub const ROOM_LEVEL: usize = 31;
-pub const PARAM_COUNT: usize = 32;
+pub const ROOM_ENGINE: usize = 32;
+pub const PARAM_COUNT: usize = 33;
 
 // IDs are stable forever. Hosts store automation and state by id.
 pub const GAIN_ID: u32 = 1;
@@ -78,6 +79,7 @@ pub const RELEASE_NOISE_ID: u32 = 18;
 pub const PEDAL_NOISE_ID: u32 = 19;
 pub const ROOM_ID: u32 = 31;
 pub const ROOM_LEVEL_ID: u32 = 32;
+pub const ROOM_ENGINE_ID: u32 = 33;
 pub const LEGACY_STATE: &[&[u32]] = &[&[GAIN_ID], &[GAIN_ID, SUSTAIN_ID, A4_ID]];
 
 pub const GAIN_MIN_DB: f32 = -60.0;
@@ -625,7 +627,7 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         name: "Room",
         key: "room",
         short: "Room",
-        description: "Turn the modelled room on or off. The Salamander piano already carries the colour of the hall where it was recorded, and this adds a second room. Turning it on adds convolution work to the audio processing.",
+        description: "Turn the modelled room on or off. The Salamander piano already carries the colour of the hall where it was recorded, and this adds a second room. Turning it on uses more CPU.",
         group: "Room",
         unit: "",
         labels: &["Off", "On"],
@@ -652,6 +654,23 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         scale: Scale::Linear,
         class: Class::Smoothed,
         decimals: 1,
+        automatable: true,
+    },
+    ParamDesc {
+        id: ROOM_ENGINE_ID,
+        name: "Room engine",
+        key: "room_engine",
+        short: "Room engine",
+        description: "Chooses how the room is computed. Convolution plays the modelled room response in full detail. SSM approximates it with a network of delays, which spreads the CPU load evenly and has slightly less bass.",
+        group: "Quality",
+        unit: "",
+        labels: &["Convolution", "SSM"],
+        min: 0.,
+        max: 1.,
+        default: 0.,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
         automatable: true,
     },
 ];
@@ -992,7 +1011,7 @@ pub fn disabled_reason(
         BRIGHTNESS | CONTACT if !offline && manifest.is_some_and(|m| m.format_version == 11) => {
             "reason.precomputed_pulse"
         }
-        ROOM_LEVEL if model.is_some() && value(ROOM) < 0.5 => "reason.room_off",
+        ROOM_LEVEL | ROOM_ENGINE if model.is_some() && value(ROOM) < 0.5 => "reason.room_off",
         RELEASE_NOISE | PEDAL_NOISE if manifest.is_some_and(|m| m.noises.is_none()) => {
             "reason.no_mechanical_noises"
         }
@@ -1163,6 +1182,11 @@ impl SharedParams {
     pub fn apply_room(&self, engine: &mut PianoEngine) {
         let (enabled, db) = self.room_settings();
         engine.set_room(enabled, db);
+        engine.set_room_engine(self.room_is_ssm());
+    }
+
+    pub(crate) fn room_is_ssm(&self) -> bool {
+        self.store.cells()[ROOM_ENGINE].applied_value() >= 0.5
     }
 
     /// Whether the active tuning leaves `key` unmapped (T-049 D4, D5): the MTS-ESP master's
@@ -1236,6 +1260,7 @@ mod text_tests {
                 "Adaptive quality",
                 "Room",
                 "Room level",
+                "Room engine",
             ]
         );
     }

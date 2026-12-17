@@ -202,6 +202,7 @@ impl Instrument for Piano {
     const BARE_STATE: bool = true;
     const QUALITY: Option<usize> = Some(QUALITY_LEVEL);
     const ROOM: Option<usize> = Some(ROOM);
+    const ROOM_ENGINE: Option<usize> = Some(ROOM_ENGINE);
 
     type Engine = PianoEngine;
     type LoadedModel = LoadedPianoModel;
@@ -329,6 +330,9 @@ impl Instrument for Piano {
     }
 
     fn set_room_tail(&self, tail: RoomTail) -> Result<(), String> {
+        if tail == RoomTail::Ssm {
+            return Err("ssm is a room engine, not a convolution tail".into());
+        }
         self.room_tail.store(tail as u8, Relaxed);
         Ok(())
     }
@@ -389,13 +393,13 @@ impl Engine for PianoEngine {
         let tail = match piano.room_tail.load(Relaxed) {
             value if value == RoomTail::Cut60 as u8 => RoomTail::Cut60,
             value if value == RoomTail::Cut40 as u8 => RoomTail::Cut40,
-            value if value == RoomTail::Ssm as u8 => RoomTail::Ssm,
             _ => RoomTail::Full,
         };
         self.set_room_tail(tail);
         self.activate(sample_rate, piano.params.recompute.clone())
             .map_err(|error| error.to_string())?;
         let (enabled, db) = piano.params.room_settings();
+        self.set_room_engine(piano.params.room_is_ssm());
         self.initialize_room(enabled, db);
         Ok(())
     }
@@ -447,7 +451,7 @@ impl Engine for PianoEngine {
         if matches!(index, RELEASE_NOISE | PEDAL_NOISE) {
             piano.params.apply_noises(self);
         }
-        if matches!(index, ROOM | ROOM_LEVEL) {
+        if matches!(index, ROOM | ROOM_LEVEL | ROOM_ENGINE) {
             piano.params.apply_room(self);
         }
     }

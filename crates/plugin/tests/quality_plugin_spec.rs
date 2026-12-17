@@ -248,7 +248,7 @@ fn quality_parameters_have_stable_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 32);
+    assert_eq!(params.count(&handle), 33);
     let mut info = ParamInfoBuffer::new();
     // (id, name, min, max, default, enum)
     for (id, name, min, max, default, is_enum) in [
