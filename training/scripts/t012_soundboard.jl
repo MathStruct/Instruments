@@ -13,7 +13,7 @@ include(joinpath(@__DIR__, "t007_reference_piano.jl"))
 
 using InstrumentsTraining.Piano.Soundboard
 using FFTW: rfft
-using InstrumentsTraining.Piano.ReferencePiano: contact_s, f0_of, B_of, mode_freq, rates
+using InstrumentsTraining.Piano.ReferencePiano: contact_s, f0_of, B_of, mode_freq, partial_freq, rates
 
 const OUT12 = joinpath(ROOT, "data", "t012")
 const ALIGN_KEYS = ["C1", "C3", "C4", "C6"]            # D2 (c)
@@ -161,12 +161,12 @@ function starts_for(T, C, rows, k, c, seg, fs)
             push!(starts, PartialStart(f, T.freq[i, 3, n] - f, max(T.decay[i, 1, n], T.decay[i, 2, n]), T.decay[i, 2, n]))
         end
     end
-    f0 = f0_of(C, k); B = B_of(C, k)
+    f0 = f0_of(C, k)
     P = abs2.(rfft(seg)); M = length(seg)
     df = fs / M
     nadd = 0
     for n in T.npart[i]+1:10_000
-        f = mode_freq(f0, B, n)
+        f = partial_freq(C, k, n)
         f < 0.45fs || break
         w = max(1.0, f * (exp2(5 / 1200) - 1))
         near = max(1, floor(Int, (f - w) / df)):ceil(Int, (f + w) / df)
@@ -185,8 +185,8 @@ noise_share(freqs, fs, n) = min(1.0, length(freqs) * (2SHARE_HALFWIDTH + fs / n)
 
 # per sample: the residual and the recording's excerpt as float wav (32 bit), the fits as CSV
 # (`cache`: a header line `note,vel,key,fs,on,secs,nfit1,nadd1,nfit2,nadd2`, then one line per fit)
-function save_sample(path, q)
-    base = joinpath(OUT12, "resid", "$(q.note)v$(q.vel)")
+function save_sample(path, q; out = OUT12)
+    base = joinpath(out, "resid", "$(q.note)v$(q.vel)")
     write_wav(base * ".wav", q.r, q.fs; bits = 32, float = true)
     write_wav(base * "_recording.wav", q.rec, q.fs; bits = 32, float = true)
     open(path * ".tmp", "w") do io
@@ -199,7 +199,7 @@ function save_sample(path, q)
     mv(path * ".tmp", path; force = true)              # a killed run leaves no half-written cache
 end
 
-function load_sample(path)
+function load_sample(path; out = OUT12)
     lines = readlines(path)
     h = split(lines[1], ",")
     fits = [PartialFit[], PartialFit[]]
@@ -209,7 +209,7 @@ function load_sample(path)
         push!(fits[parse(Int, v[1])], PartialFit(x[1:4]..., (complex(x[5], x[6]), complex(x[7], x[8]), complex(x[9], x[10])), x[11]))
     end
     note = String(h[1]); vel = parse(Int, h[2])
-    base = joinpath(OUT12, "resid", "$(note)v$(vel)")
+    base = joinpath(out, "resid", "$(note)v$(vel)")
     r, _ = read_wav(base * ".wav"); rec, _ = read_wav(base * "_recording.wav")
     info = [(; nfit = parse(Int, h[6+2c-1]), nadd = parse(Int, h[6+2c]), fits = fits[c]) for c in 1:2]
     return (; note, vel, key = parse(Int, h[3]), fs = parse(Float64, h[4]), on = parse(Int, h[5]),

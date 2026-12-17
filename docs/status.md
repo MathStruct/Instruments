@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-109-missing-string-energy|T-109]] **measured** (2026-12-17; no model changed): one B per key misplaces the low bass's partials (19–47 Hz at n = 50 on A0–F#1), so T-038 measured A0–D#1's amplitudes beside the lines. With the right frequencies and partials up to 5 kHz (101 at A0) those keys come within about 4 dB up to 5 kHz. On the Pi 3 that adds at most 3 % on average up to High, 15 % at Ultra.
+[[t-109-missing-string-energy|T-109]]'s bass fix, as model version `salamander-c5/2026-12-17` (2026-12-17): A0–C2 have their partials on the recorded lines and up to 5 kHz, with the attack noise fitted again. A0 at 2–3 kHz goes from −13.9 to −4.9 dB, A0–D#1 at 3–5 kHz from −10…−16 to within 3 dB of the recordings. Everything from D#2 up is unchanged. **The plugin still plays `2026-12-16`.**
 
 ## Next task
 
-[[t-109-missing-string-energy|T-109]]'s fix, once the maintainer has decided D1–D3 on its page. Otherwise another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]] or one of [[t-097-spectral-modelling-piano|T-097]]–[[t-106-neural-latent-codec-piano|T-106]].
+Once the maintainer has listened to `data/t109/listening/`: make `2026-12-17` the default (places on T-109's page) and time it on the Pi 3; then D#7–C8's first 100 ms, the rest of [[t-109-missing-string-energy|T-109]]. Otherwise another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]].
 
-**Read for that** — T-109's page, [[t-038-slow-tail-beyond-six-seconds|T-038]], [[t-108-bass-strings-noise|T-108]], [[piano-notes|Piano notes]].
+**Read for that** — T-109's page, [[piano-notes|Piano notes]].
 
 ## Hints for the next session
 
@@ -22,4 +22,4 @@ title: "Status — handover: what was last done and what comes next"
 - Build the embedded web remote before building/cross-compiling `instruments-standalone`: `nix develop -c scripts/build-web-remote.sh`, then build with `INSTRUMENTS_WEB_DIR=target/web-remote` (or pass `--web-dir target/web-remote` at runtime).
 - Cross-build standalone for Pi 3 inside `nix develop` with `INSTRUMENTS_WEB_DIR=target/web-remote` + `PKG_CONFIG_ALLOW_CROSS=1` + `PKG_CONFIG_LIBDIR`/`PKG_CONFIG_PATH` pointing at a temp `alsa.pc` + Pi's `libasound.so.2`, then `cargo-zigbuild build --release --target aarch64-unknown-linux-gnu.2.38 -p instruments-standalone`.
 - `cargo xtask bundle --release` builds both `target/bundled/Instruments.clap` and `target/bundled/Instruments.vst3`; validate with `clap-validator validate target/bundled/Instruments.clap` and `vst3-validator target/bundled/Instruments.vst3`.
-- Live hardware/DAW checks pending with the maintainer: T-079 *Room engine* in a DAW; T-107 interactive Models/A-B/telemetry check; T-110 VST3 DAW check; T-108 bass listening; T-027 phone + Pi web remote acceptance; listening packs T-094, T-091, T-092, T-070; DAW checks T-090, T-082, T-080/081, T-046/047, T-030, T-029.
+- Live hardware/DAW checks pending with the maintainer: T-079 *Room engine* in a DAW; T-107 interactive Models/A-B/telemetry check; T-110 VST3 DAW check; T-109 and T-108 bass listening; T-027 phone + Pi web remote acceptance; listening packs T-094, T-091, T-092, T-070; DAW checks T-090, T-082, T-080/081, T-046/047, T-030, T-029.

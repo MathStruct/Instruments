@@ -2,7 +2,7 @@
 # renderer against the closed form, re-strikes, dampers, pedal, and the model-file export.
 using InstrumentsTraining.Piano.ReferencePiano
 using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model
-using InstrumentsTraining.Piano.ReferencePiano: Curves, f0_of, B_of, loglaws, logdevs, PianoTables,
+using InstrumentsTraining.Piano.ReferencePiano: Curves, rates, f0_of, B_of, loglaws, logdevs, PianoTables,
     BELOW_FIRST_TILT_KNOTS, BELOW_FIRST_TILT_DB_PER_OCTAVE_PER_VELOCITY, BELOW_FIRST_TILT_PIVOT_OCTAVES, below_first_tilt
 using InstrumentsTraining.Piano.KeyboardFit: KeyboardFit, JointConfig, joint_index, render_joint_closed!
 using Random: Xoshiro
@@ -139,6 +139,29 @@ onset_sample(θ) = round(Int, ReferencePiano.onset_s(θ) * 48000)
         end
         # keys beyond the sampled ones take the nearest
         @test T.excite_db[:, 21-20, :, :] ≈ e57
+    end
+
+    @testset "frequency deviation (T-109)" begin
+        D = FreqDeviation([30, 36], [[0.0, 12.0, -24.0], [0.0, 0.0]])
+        @test dev_cents(nothing, 30, 2) == 0
+        @test dev_cents(D, 30, 2) == 12 && dev_cents(D, 25, 2) == 12       # held below the first key
+        @test dev_cents(D, 33, 2) ≈ 6 && dev_cents(D, 33, 3) ≈ -12         # linear between the keys
+        @test dev_cents(D, 30, 9) == -24                                   # the last value beyond the vector
+        @test dev_cents(D, 36, 2) == 0 && dev_cents(D, 37, 2) == 0         # 0 above the last key
+        @test_throws ArgumentError FreqDeviation([36, 30], [[0.0], [0.0]])
+        @test_throws ArgumentError FreqDeviation([30, 30], [[0.0], [0.0]])
+        @test_throws ArgumentError FreqDeviation([30], [Float64[]])
+        C0 = C; k = 60
+        C1 = Curves(C0.tuning, C0.laws, FreqDeviation([k, k + 1], [[0.0, 100.0], [0.0]]))
+        @test partial_freq(C0, k, 2) === mode_freq(f0_of(C0, k), B_of(C0, k), 2)
+        @test partial_freq(C1, k, 1) === partial_freq(C0, k, 1)
+        @test partial_freq(C1, k, 2) ≈ partial_freq(C0, k, 2) * exp2(1 / 12)
+        T0, _ = expand(samples, C0; layers = LAYERS, layer_vel = LVEL); T1, _ = expand(samples, C1; layers = LAYERS, layer_vel = LVEL); i = k - 20
+        @test T1.freq[i, 1, 2] ≈ T0.freq[i, 1, 2] * exp2(1 / 12)
+        @test T1.freq[i, 3, 2] - T1.freq[i, 1, 2] ≈ T0.freq[i, 3, 2] - T0.freq[i, 1, 2]     # the beat stays
+        @test T1.decay[i, 2, 2] == rates(C1, k, 2)[2] > T0.decay[i, 2, 2]  # the law at the true frequency
+        @test T1.freq[i+1:end, :, :] == T0.freq[i+1:end, :, :] && T1.excite_db == T0.excite_db && T1.out_gain == T0.out_gain
+        @test_throws ArgumentError joint_theta(T1, C1, k, 80, 0.0)
     end
 
     @testset "missing layers and partials" begin

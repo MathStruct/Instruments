@@ -43,7 +43,7 @@ using ..KeyboardFit: KeyboardFit, JointConfig, nglobal, nper, joint_index
 using ..Attack: BandFilter, xorshift32, noise_value, noise_seed, band_filter, band_active, filter_step!
 
 export SampleFit, PianoTables, Event, expand, render_events, excitation_db, onset_s, joint_theta,
-       sample_amplitudes, mode_freq, ON, OFF, PEDAL_DOWN, PEDAL_UP, piano_tensors, golden_events,
+       sample_amplitudes, mode_freq, FreqDeviation, dev_cents, partial_freq, ON, OFF, PEDAL_DOWN, PEDAL_UP, piano_tensors, golden_events,
        DAMPED_T60, FIRST_KEY, NKEYS, piano_manifest, golden_tensors, contact_s, contact_share,
        hann_rise, with_contact, AttackTable, with_attack, attack_db, NoisesTable, with_noises, release_db
 
@@ -114,16 +114,49 @@ evalseg(segs, k) = (s = only(filter(s -> s["lo"] <= k < s["hi"], segs)); x = (k 
                     sum(c * x^(p - 1) for (p, c) in enumerate(s["coeffs"])))
 
 """
-    Curves(tuning, laws)
+    FreqDeviation(keys, cents)
+
+T-109: what one ``B`` per key leaves of the partials' frequencies. `cents[j][n]` is partial `n`'s
+distance (cents, + = sharper) from the curves' stiff-string frequency at MIDI key `keys[j]`
+(increasing); partials beyond the vector hold its last value. Linear in cents between the keys,
+the first key's values below it, 0 above the last one.
+"""
+struct FreqDeviation
+    keys::Vector{Int}
+    cents::Vector{Vector{Float64}}
+    function FreqDeviation(keys, cents)
+        length(keys) == length(cents) && !isempty(keys) && issorted(keys; lt = <=) && !any(isempty, cents) ||
+            throw(ArgumentError("a deviation needs increasing keys with one non-empty vector each"))
+        return new(keys, cents)
+    end
+end
+
+"Partial `n`'s deviation (cents) at key `k`; 0 without one."
+dev_cents(::Nothing, k, n) = 0.0
+function dev_cents(D::FreqDeviation, k, n)
+    at(j) = D.cents[j][min(n, end)]
+    k > D.keys[end] && return 0.0
+    k <= D.keys[1] && return at(1)
+    j = findlast(<=(k), D.keys)
+    j == length(D.keys) && return at(j)
+    w = (k - D.keys[j]) / (D.keys[j+1] - D.keys[j])
+    return (1 - w) * at(j) + w * at(j + 1)
+end
+
+"""
+    Curves(tuning, laws, dev = nothing)
 
 `tuning`: T-006's `curves.toml` (`cents_et`, `log10_B`); `laws`: T-038's `t038_curves.toml`
-(`log_alpha_s` … `log_beta_d`, `dev_slow`, `dev_prompt`). Evaluated from the segments (full
+(`log_alpha_s` … `log_beta_d`, `dev_slow`, `dev_prompt`); `dev`: T-109's frequencies
+([`FreqDeviation`](@ref)). Evaluated from the segments (full
 precision), not from the rounded `values`.
 """
 struct Curves
     tuning::Dict{String,Any}
     laws::Dict{String,Any}
+    dev::Union{Nothing,FreqDeviation}
 end
+Curves(tuning, laws) = Curves(tuning, laws, nothing)
 
 f0_of(C::Curves, k) = 440 * exp2((k - 69) / 12 + evalseg(C.tuning["cents_et"]["segments"], k) / 1200)
 B_of(C::Curves, k) = exp10(evalseg(C.tuning["log10_B"]["segments"], k))
@@ -136,11 +169,17 @@ function logdevs(C::Curves, k, n)
 end
 
 mode_freq(f0, B, n) = n * f0 * sqrt(1 + B * n * n)
+"Frequency of partial `n` at key `k`: the stiff string of the curves, with T-109's deviation if they have one."
+function partial_freq(C::Curves, k, n)
+    f = mode_freq(f0_of(C, k), B_of(C, k), n)
+    d = dev_cents(C.dev, k, n)
+    return d == 0 ? f : f * exp2(d / 1200)
+end
 
 "Prompt and slow rate of partial `n` at key `k` (1/s)."
 function rates(C::Curves, k, n)
     la = loglaws(C, k)
-    f = mode_freq(f0_of(C, k), B_of(C, k), n)
+    f = partial_freq(C, k, n)
     ds, dp = logdevs(C, k, n)
     σs = (exp(la[1]) + exp(la[2]) * f^2) * exp(ds)
     return σs + (exp(la[3]) + exp(la[4]) * f^2) * exp(dp), σs
@@ -400,9 +439,8 @@ function expand(samples::Vector{SampleFit}, C::Curves; layers = [4, 8, 12, 16],
         near = w <= 0.5 ? k1 : k2
         far = near == k1 ? k2 : k1
         m = kf[near].m
-        f0 = f0_of(C, k); B = B_of(C, k)
         for n in 1:m
-            fn = mode_freq(f0, B, n)
+            fn = partial_freq(C, k, n)
             fn < fs_ref / 2 || break
             npart[i] = n
             σp, σs = rates(C, k, n)
@@ -883,6 +921,7 @@ modes struck at `t_on` (s) of the window, the onset gate a step there. With
 curves, since θ carries the laws rather than the rates.
 """
 function joint_theta(T::PianoTables, C::Curves, key, vel, t_on; fs = T.fs_ref, m = T.npart[key-FIRST_KEY+1])
+    C.dev === nothing || throw(ArgumentError("a joint θ has one B; the curves have a frequency deviation (T-109)"))
     ncomp(T) == NCOMP || throw(ArgumentError("a joint θ has three components; the tables have $(ncomp(T))"))
     i = key - FIRST_KEY + 1
     nch = nchannels(T)

@@ -10,7 +10,7 @@
 include(joinpath(@__DIR__, "t063_attack.jl"))
 
 using InstrumentsTraining.Piano.Attack: blackman_harris, RING_RATES, RING_DELAYS, RING_ENERGY, fit_ring, ring_shape, ring_targets, decay_power
-using InstrumentsTraining.Piano.ReferencePiano: f0_of, B_of, mode_freq
+using InstrumentsTraining.Piano.ReferencePiano: f0_of, B_of, mode_freq, partial_freq
 
 const SHAPE_KEYS = 5          # the shape below the resolved keys: from this many lowest resolved ones
 
@@ -22,7 +22,7 @@ function line_freqs(q, c, C)
     end
     fitted = copy(f); f0 = f0_of(C, q.key)
     for n in 1:10_000
-        g = mode_freq(f0, B_of(C, q.key), n)
+        g = partial_freq(C, q.key, n)
         g < 0.45q.fs || break
         minimum(x -> abs(x - g), fitted) > f0 / 4 && push!(f, g)
     end

@@ -390,3 +390,11 @@ Written by `training/scripts/t109_partials.jl measure`; method and result: [T-10
 **t109_lines.csv** — A0–C2, per sample and partial from 25 up: the line's frequency, T-038's frequency for it, level over the
 local floor, fitted level at the strike (dB), T-038's prompt and slow rates and the envelope's measured rate (1/s).
 **t109_caps.csv** — band level, model less recording (dB), per sample, tables (shipped, caps, up to 5 kHz) and time span.
+
+Written by `training/scripts/t109_low_bass.jl`, the sources of model version `2026-12-17`:
+
+**t109_freq.csv** — A0–C2, per partial: median line over the layers (Hz), number of layers that show it, its distance from
+T-006's curve and the deviation used (cents).
+**t109_partials.csv** — the refitted partials, columns as in `t038_partials.csv`; `over_beside_db`: the line's energy over what lies beside it.
+**t109_attack/** — T-108's attack noise with A0–C2 fitted again.
+**t109_check.csv** — band level, model less recording (dB), shipped model and T-109, per sample, time span and band.

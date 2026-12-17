@@ -3,7 +3,7 @@ title: "T-109 — String energy the measured model lacks: above partial 60 in th
 ---
 # T-109 — String energy the measured model lacks: above partial 60 in the low bass, and the top keys' attack
 
-**Status:** open (measured 2026-12-17; the fix waits for the maintainer) · **Area:** julia, rust, piano · **Depends on:** [[t-108-bass-strings-noise|T-108]]
+**Status:** open (A0–C2 fixed 2026-12-17 as model version `2026-12-17`, not the default until the maintainer has listened; D#7–C8 not started) · **Area:** julia, rust, piano · **Depends on:** [[t-108-bass-strings-noise|T-108]]
 
 **What:** T-063's noise covered two gaps in the strings themselves, which T-108 uncovered:
 
@@ -58,7 +58,7 @@ The levels' own frequency limits (Low 4 kHz, Medium 6 kHz) and culling keep it s
 
 **Review** (Codex, read-only, before the final numbers): 7 findings, all accepted and fixed: new amplitudes were played at the old frequencies; the 60-partial case differed from the refit by more than the cap; gaps in the reference layer decided for the others; the search ended below 8 kHz; the phase was not the least-squares one; strikes were not timed; the time origin was one sample early. The fixes moved the table by a few dB, not the conclusion.
 
-## Proposal (waiting for the maintainer)
+## Proposal (accepted 2026-12-17 as a new model version)
 
 | | Question | Proposal |
 | --- | --- | --- |
@@ -67,3 +67,31 @@ The levels' own frequency limits (Low 4 kHz, Medium 6 kHz) and culling keep it s
 | **D3** | Fit | T-038's joint fit again for A0–C2 with those frequencies; then T-012's residual and T-108's noise, which contain what the misplaced partials left over |
 
 Not started: D#7–C8's first 100 ms (gap 2 above).
+
+## The fix (2026-12-17)
+
+`models/piano/salamander-c5/2026-12-17`, built by `training/scripts/t109_low_bass.jl` (`freq`, `fit`, `residual`, `noise`, `build`, `check`, `listen`). The plugin still plays `2026-12-16`.
+
+- **D1 Frequencies.** `Curves` carries a deviation in cents per partial number and sampled key (`FreqDeviation`): the recorded line where at least two layers agree within 10 cents of a smooth curve, the curve elsewhere. 0 for partials 1–8 (the tuning stays), whole from 16, 0 again at D#2, linear between the keys.
+- **D2 Partials** to 5 kHz on A0–C#2: 105 at A0, 65 at C2. The measurement's 101 came from a rougher curve.
+- **D3 Amplitudes.** Not T-038's joint fit again (its checkpoints are gone). Its decay laws are held, and only partials it lacks or measured more than f0/8 beside the line are fitted: the components on the layer where the partial stands clearest, then each layer's level on the line itself, less what lies beside it. The envelopes cannot give soft layers' levels: they take the highest peak within f0/4, often noise (up to +20 dB).
+- **Noise** of A0–C2 fitted again from a new residual: within 0.6 dB below 5 kHz, 1.6–3.3 dB lower at 5–13 kHz, where string lines had counted as noise. The whole level there moves by at most 0.4 dB.
+
+**Model less recording**, 0–0.3 s, dB, median over the layers, shipped → new (all spans and layers: `t109_check.csv`):
+
+| key | 1–2 kHz | 2–3 kHz | 3–5 kHz |
+| --- | --- | --- | --- |
+| A0 | −1.5 → −1.6 | −13.9 → −4.9 | −15.7 → +0.4 |
+| C1 | −1.5 → −1.1 | −2.5 → −2.4 | −9.5 → −2.0 |
+| D#1 | −1.3 → −1.2 | −6.8 → −2.3 | −9.7 → −2.9 |
+| F#1 | −0.9 → −1.2 | −0.6 → −0.8 | −4.3 → −3.4 |
+| A1 | −1.8 → −1.8 | −2.2 → −2.2 | −4.4 → −4.3 |
+| C2 | −1.3 → −1.3 | +0.3 → +0.4 | −0.9 → −0.9 |
+
+**Against "about 4 dB":** A0 stays 4.9 dB low at 2–3 kHz. C1 is 4.6 dB low at 100–300 Hz, as shipped. Single layers miss by more: D#1 −11.3 dB at 3–5 kHz, 0.3–1.5 s.
+
+**Checked:** the string tables from D#2 up, and level and balance of the 290 partials up to 60 that were not refitted, equal the shipped ones; Rust reproduces the golden vectors at every block size. Desktop mean cost per block up to 12 % more (Medium, 16 low keys: 0.048 → 0.054 ms). The Pi 3 figures above are from the measurement's 101-partial tables; this version was not timed there.
+
+**Reviews.** Codex twice (`gpt-6.3-astra`, then `gpt-6.2-sol` on the corrected code, not told of the first); Gemini and GLM had no quota left, so there was no reviewer from another provider. 13 findings, accepted by reading and from the tables. Fixed, among others: decay laws drifting in the fit, gap filling that changed levels by up to 33 dB and, later, the balance of 16 kept partials, per-key counts missing 5 kHz, lines above 5.5 kHz taken for noise, stale intermediate files. Left: D2 takes D#2's 56 partials and ends at 4.6 kHz, as in the shipped model; partials 9–15 are blended towards the old curve on purpose.
+
+**Open:** the maintainer's listening (`data/t109/listening/`: recording, shipped, new), then making it the default (`crates/piano/src/model.rs`, `crates/xtask/src/package.rs`, `MODEL_VERSION`); timing on the Pi 3; D#7–C8's first 100 ms.

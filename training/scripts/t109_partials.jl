@@ -173,13 +173,13 @@ capped(T, cap) = trimmed(T, [i in LOW109 ? min(n, cap) : n for (i, n) in enumera
 capped_hz(T, hz) = trimmed(T, [i in LOW109 ? min(n, count(f -> 0 < f < hz, T.freq[i, 1, :])) : n for (i, n) in enumerate(T.npart)])
 
 "Energy of a signal per band (rows) and span (columns), Hann frames of 2048."
-function band_energy(x, fs, t0)
+function band_energy(x, fs, t0; bands = BANDS109)
     W = 2048; hop = 512; w = [0.5 - 0.5cospi(2i / W) for i in 0:W-1]; f = (0:W÷2) .* (fs / W)
-    E = zeros(length(BANDS109), length(SPANS109))
+    E = zeros(length(bands), length(SPANS109))
     for (k, (ta, tb)) in enumerate(SPANS109), a in t0 + round(Int, ta * fs):hop:t0+round(Int, tb * fs)-W
         a + W - 1 <= length(x) || break
         P = abs2.(rfft(w .* view(x, a:a+W-1)))
-        for (b, (lo, hi)) in enumerate(BANDS109)
+        for (b, (lo, hi)) in enumerate(bands)
             E[b, k] += sum(P[lo .<= f .< hi])
         end
     end
