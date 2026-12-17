@@ -26,7 +26,7 @@ const HELP: &str =
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
        [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
        [--preset KEY|FILE] [--model DIR] [--models-dir DIR]
-       [--quality ultra|high|medium|low] [--room off|on|full|60db|40db] [--stats SECONDS]
+       [--quality ultra|high|medium|low] [--room off|on|full|60db|40db|ssm] [--stats SECONDS]
        [--list] [--help] [--version]
 
 \
@@ -439,6 +439,7 @@ mod tests {
             (vec![], !cfg!(target_arch = "aarch64"), default_tail),
             (vec!["--room=on".into()], true, default_tail),
             (vec!["--room=60db".into()], true, RoomTail::Cut60),
+            (vec!["--room=ssm".into()], true, RoomTail::Ssm),
         ] {
             let settings = Cli::parse(args).unwrap().load(None, ".".as_ref()).unwrap();
             let piano = Piano::new().unwrap();
@@ -446,6 +447,11 @@ mod tests {
             piano.sync_params();
             let mut engine = piano.engine().unwrap();
             Engine::activate(&mut engine, &piano, RATE, 128).unwrap();
+            assert_eq!(engine.room_is_ssm(), Some(tail == RoomTail::Ssm));
+            if tail == RoomTail::Ssm {
+                assert!(matches!(engine.room_configuration(), Some((true, frames)) if frames > 0));
+                continue;
+            }
             let kernel = RoomSetup::parse(SELECTED_SETUP)
                 .unwrap()
                 .octave_wet_kernel_with_tail(RATE, tail)

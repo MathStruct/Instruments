@@ -254,6 +254,7 @@ fn room_defaults_and_config() {
         ("full", RoomTail::Full),
         ("60db", RoomTail::Cut60),
         ("40db", RoomTail::Cut40),
+        ("ssm", RoomTail::Ssm),
     ] {
         config.write(&format!("[room]\nenabled=false\ntail='{name}'"));
         let room = config.load(&cli(&[])).unwrap().room;
@@ -275,13 +276,14 @@ fn room_cli_values_and_precedence() {
     use instruments_dsp::room::RoomTail;
 
     let config = Config::new("room-cli");
-    config.write("[room]\nenabled=false\ntail='60db'");
+    config.write("[room]\nenabled=false\ntail='ssm'");
     for (name, enabled, tail) in [
         ("off", false, Some(RoomTail::Cut40)),
         ("on", true, Some(RoomTail::Cut40)),
         ("full", true, Some(RoomTail::Full)),
         ("60db", true, Some(RoomTail::Cut60)),
         ("40db", true, Some(RoomTail::Cut40)),
+        ("ssm", true, Some(RoomTail::Ssm)),
     ] {
         let settings = config.load(&cli(&["--room=40db", "--room", name])).unwrap();
         assert_eq!(settings.room.enabled, Some(enabled));
@@ -291,7 +293,7 @@ fn room_cli_values_and_precedence() {
     for (name, enabled) in [("on", true), ("off", false)] {
         let settings = config.load(&cli(&["--room", name])).unwrap();
         assert_eq!(settings.room.enabled, Some(enabled));
-        assert_eq!(settings.room.tail, Some(RoomTail::Cut60));
+        assert_eq!(settings.room.tail, Some(RoomTail::Ssm));
     }
     assert!(Cli::parse(["--room=50db".into()]).is_err());
 }

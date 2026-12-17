@@ -205,7 +205,12 @@ fn room_cost() {
         "off: engine (Medium) p99.9 {p999:.3} ms, peak {peak:.3} ms, max adaptive boost {boost:.1} dB"
     );
     let input = std::array::from_fn::<_, BLOCK, _>(|i| (i as f32 * 0.13).sin());
-    for tail in [RoomTail::Full, RoomTail::Cut60, RoomTail::Cut40] {
+    for tail in [
+        RoomTail::Full,
+        RoomTail::Cut60,
+        RoomTail::Cut40,
+        RoomTail::Ssm,
+    ] {
         let mut room = Room::selected(RATE, tail).unwrap();
         room.initialize(true, 0.);
         let mut times = Vec::with_capacity(TIMED);
@@ -241,13 +246,126 @@ fn room_cost() {
 
         let switch_peak = engine_switch_peak(tail);
         let (engine_p999, engine_peak, boost) = dense_passage(Some(tail));
+        let length = if room.is_ssm() {
+            format!("{} tail samples", room.kernel_len)
+        } else {
+            format!(
+                "{} kernel frames ({} shifted)",
+                room.kernel_len + LATENCY,
+                room.kernel_len
+            )
+        };
         println!(
-            "{}: {} kernel frames ({} shifted), room mean {mean:.1} ns/sample, p99.9 {room_p999:.3} ms, peak {room_peak:.3} ms, engine (Medium) p99.9 {engine_p999:.3} ms, peak {engine_peak:.3} ms, max adaptive boost {boost:.1} dB, peak switch-on (room incl. reset / engine) {:.3} / {:.3} ms",
+            "{}: {length}, room mean {mean:.1} ns/sample, p99.9 {room_p999:.3} ms, peak {room_peak:.3} ms, engine (Medium) p99.9 {engine_p999:.3} ms, peak {engine_peak:.3} ms, max adaptive boost {boost:.1} dB, peak switch-on (room incl. reset / engine) {:.3} / {:.3} ms",
             tail.as_str(),
-            room.kernel_len + LATENCY,
-            room.kernel_len,
             ms(reset_peak),
             ms(switch_peak),
         );
     }
+}
+
+#[test]
+fn ssm_switch_and_turnaround_follow_the_wet_blend() {
+    use assert_no_alloc::assert_no_alloc;
+
+    let _guard = instruments_dsp::DenormalGuard::new();
+    let mut room = Room::selected(RATE, RoomTail::Ssm).unwrap();
+    let mut reference = room.clone();
+    reference.initialize(true, 0.);
+    room.set(true, 0.);
+    let half = RAMP / 2;
+    for (count, start, end) in [
+        (RAMP, 0., 1.),
+        (half, 1., 0.5),
+        (RAMP, 0.5, 1.),
+        (RAMP, 1., 0.),
+        (64, 0., 0.),
+    ] {
+        room.set(end >= start && end > 0., 0.);
+        let mut left = vec![1.; count];
+        let mut right = left.clone();
+        let mut full_left = left.clone();
+        let mut full_right = right.clone();
+        assert_no_alloc(|| room.process(&mut left, &mut right));
+        assert_no_alloc(|| reference.process(&mut full_left, &mut full_right));
+        for (i, ((l, r), (full_l, full_r))) in left
+            .into_iter()
+            .zip(right)
+            .zip(full_left.into_iter().zip(full_right))
+            .enumerate()
+        {
+            let blend = start + (end - start) * i as f32 / count as f32;
+            assert!((l - (1. + blend * (full_l - 1.))).abs() < 3e-7);
+            assert!((r - (1. + blend * (full_r - 1.))).abs() < 3e-7);
+            if start == 0. && end == 0. {
+                assert_eq!([l.to_bits(), r.to_bits()], [1_f32.to_bits(); 2]);
+            }
+        }
+    }
+    assert!(!room.is_active());
+    assert_no_alloc(|| room.reset());
+}
+
+#[test]
+fn ssm_tail_extends_for_loud_output_and_then_resets() {
+    use assert_no_alloc::assert_no_alloc;
+
+    let _guard = instruments_dsp::DenormalGuard::new();
+    let mut room = Room::selected(RATE, RoomTail::Ssm).unwrap();
+    room.initialize(true, 0.);
+    assert_no_alloc(|| room.process(&mut [1e15], &mut [1e15]));
+    let tail = room.kernel_len;
+    let mut left = vec![0.; tail - 1];
+    let mut right = left.clone();
+    assert_no_alloc(|| room.process(&mut left, &mut right));
+    assert!(room.is_active());
+    assert_no_alloc(|| room.process(&mut [0.; 128], &mut [0.; 128]));
+    assert!(room.is_active());
+    for _ in 0..10_000 {
+        assert_no_alloc(|| room.process(&mut [0.; 128], &mut [0.; 128]));
+        if !room.is_active() {
+            break;
+        }
+    }
+    assert!(!room.is_active());
+    let mut left = [0.; 128];
+    let mut right = left;
+    assert_no_alloc(|| room.process(&mut left, &mut right));
+    assert_eq!(left, [0.; 128]);
+    assert_eq!(right, [0.; 128]);
+}
+
+#[test]
+fn ssm_energy_floor_does_not_reset_on_single_sample_zero_crossing() {
+    use assert_no_alloc::assert_no_alloc;
+
+    let _guard = instruments_dsp::DenormalGuard::new();
+    let mut single = Room::selected(RATE, RoomTail::Ssm).unwrap();
+    single.initialize(true, 0.);
+    // Wet peak around ~1e-5 at tail expiry (~10x floor): 1-sample blocks hit zero crossings <= 1e-6.
+    assert_no_alloc(|| single.process(&mut [100.], &mut [100.]));
+    let tail = single.kernel_len;
+    let mut left = vec![0.; tail - 1];
+    let mut right = left.clone();
+    assert_no_alloc(|| single.process(&mut left, &mut right));
+    let mut block = single.clone();
+
+    let mut bl = [0.; 4096];
+    let mut br = [0.; 4096];
+    assert_no_alloc(|| block.process(&mut bl, &mut br));
+    assert!(block.is_active());
+    assert!(bl.iter().chain(&br).any(|x| x.abs() > 5e-6));
+
+    let mut saw_zero_crossing = false;
+    for i in 0..4096 {
+        let (mut l, mut r) = ([0.], [0.]);
+        assert_no_alloc(|| single.process(&mut l, &mut r));
+        if l[0].abs() <= 1e-6 && r[0].abs() <= 1e-6 {
+            saw_zero_crossing = true;
+        }
+        assert!(single.is_active(), "prematurely reset at sample {i}");
+        assert_eq!(l[0].to_bits(), bl[i].to_bits());
+        assert_eq!(r[0].to_bits(), br[i].to_bits());
+    }
+    assert!(saw_zero_crossing, "expected at least one quiet sample");
 }

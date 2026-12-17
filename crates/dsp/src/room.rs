@@ -6,6 +6,9 @@ use instruments_convolution::{Convolver, Partitioning};
 use std::{error::Error, f64::consts::PI, fmt, str::FromStr};
 
 mod setup;
+mod ssm;
+pub use ssm::{SsmEarlyTap, SsmRoom, SsmRoomSetup};
+pub const SELECTED_SSM_SETUP: &str = include_str!("../data/room-t079.txt");
 
 pub use setup::RoomSetup;
 
@@ -24,12 +27,13 @@ pub enum RoomTail {
     Full,
     Cut60,
     Cut40,
+    Ssm,
 }
 
 impl RoomTail {
     pub fn cut_db(self) -> Option<f64> {
         match self {
-            Self::Full => None,
+            Self::Full | Self::Ssm => None,
             Self::Cut60 => Some(60.),
             Self::Cut40 => Some(40.),
         }
@@ -40,6 +44,7 @@ impl RoomTail {
             Self::Full => "full",
             Self::Cut60 => "60db",
             Self::Cut40 => "40db",
+            Self::Ssm => "ssm",
         }
     }
 }
@@ -52,7 +57,8 @@ impl FromStr for RoomTail {
             "full" => Ok(Self::Full),
             "60db" => Ok(Self::Cut60),
             "40db" => Ok(Self::Cut40),
-            _ => Err("expected full, 60db or 40db"),
+            "ssm" => Ok(Self::Ssm),
+            _ => Err("expected full, 60db, 40db or ssm"),
         }
     }
 }

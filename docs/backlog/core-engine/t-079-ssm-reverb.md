@@ -3,7 +3,7 @@ title: "T-079 — Plan: a state-space-model reverb as an opt-in alternative"
 ---
 # T-079 — Plan: a state-space-model reverb as an opt-in alternative
 
-**Status:** open (D1(a) listening pack & Pi 3 measurements done — waiting for maintainer listening & D1–D6 decision) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
+**Status:** done (2026-12-17; D1(b) built as a standalone opt-in, `--room ssm`; Pi 3 timing of the production build pending) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
 
 **Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*), [[t-078-room-in-the-products|T-078]].
 
@@ -140,7 +140,11 @@ The second condition is essential (caught in review, F4): reciprocal delay paths
   - **Standalone:** extend `--room off|on|full|60db|40db` with `--room ssm` (and `[room] tail = "ssm"` or `mode = "ssm"` in `settings.rs`). Default stays `Full` convolution on desktop and `Off` on `aarch64` until real Pi 3 timing and listening pass.
   - **Demos:** `cargo xtask render-demos` keeps T-076 full convolution as the reference room; add an opt-in A/B render (`data/t079/`) of the ballad excerpt comparing `conv` vs `F16-S6` before promoting anything.
 
-### 7. Decisions (proposed, waiting for the maintainer)
+### 7. Decisions
+
+> [!note] Outcome (2026-12-17)
+> The maintainer listened to `data/t079/` ("did not hear anything that sounds off") and asked for the next item. Built as **D1(b)**, with the recommended options for the rest: **D2(a)** `F16-S6`, **D3(a)** `early24`, **D4(a)** 0.58 s total delay, **D5(a)** `f32` (except the mono EQ, §9), **D6(a)** standalone first. The table keeps the proposals as they were written.
+
 
 | | Question | Options | Proposal |
 |---|---|---|---|
@@ -244,3 +248,35 @@ Rendered at 48 kHz 24-bit stereo across 3 dry pieces (`ballad`, `test_velocity_r
   - **M3:** RMS matching jumped dry piano level up to +4.9 dB on `bass_check` → **fixed** by logging exact `direct_offset_dB` in `README.md` and adding `pairs_equal_direct/` with common gain.
   - **L1–L4:** strengthened `decay_with_ftz` to assert exact `0.0` + no subnormals (L1); separated `tail_sig_rms` and `tail_err_rms` (L2); added `early24` rate sweep and documented the 8 kHz linear-interp rolloff (L3); added direct `nyquist_guards_bypass_above_limit` unit test (L4); re-ran Pi 3 with 2-second under-load clock sampling.
   - **Verified clean by Opus:** Julia↔Rust parity (`f64` within `1e-16`, worst D5 ΔT60 `0.0039%`), Placement B scaling, 24-sample gauge, pole/loop passivity at all 4 rates, stereo masks, RMS/ceiling math, A/B pair alignment, allocation counter, `black_box`, and 3-run Pi consistency.
+
+---
+
+## 9. D1(b) The production room (2026-12-17)
+
+`instruments_dsp::room::SsmRoom` (`crates/dsp/src/room/ssm.rs`) is `F16-S6` plus `early24`, with its 15 parameters and 24 taps in `crates/dsp/data/room-t079.txt`. It is selected as `RoomTail::Ssm`: `--room ssm`, or `tail = "ssm"` in `[room]` ([[t-026-standalone-app|T-026]]). Defaults are unchanged, and the plugin cannot select it.
+
+- **Piano room** (`crates/piano/src/dsp/room.rs`): `RoomCore` holds either the convolver or the `SsmRoom`. Switch ramp and level smoothing are shared.
+- **Going idle:** the room counts down `tail_samples()` (148,729 samples = 3.1 s at 48 kHz, from the slowest loop decay). It then stays active until the wet output has been at or below 1e-6 (−120 dBFS) for 60 ms, longer than the longest delay line, and clears its state. An idle room skips the processing.
+- **Deviation from D5:** the seven mono EQ sections run in `f64`. In `f32` their poles near z = 1 raise the rounding noise to about −73 dB at 192 kHz (−92 dB at 48 kHz). The delay lines, loop filters and early taps stay `f32`.
+- **Sample rates:** 8 to 768 kHz; others are rejected.
+
+**Desktop measurement** (`room_cost`, release, Ryzen 7 7800X3D, 48 kHz, 128 frames, one run):
+
+| Room | Mean | p99.9 | Peak | Engine (Medium, passage) p99.9 / peak |
+|---|---:|---:|---:|---|
+| off | — | — | — | 0.167 / 0.455 ms |
+| `full` | 116.9 ns/sample | 0.059 ms | 0.062 ms | 0.188 / 0.467 ms |
+| `60db` | 108.7 ns/sample | 0.059 ms | 0.063 ms | 0.186 / 0.453 ms |
+| `40db` | 101.8 ns/sample | 0.060 ms | 0.061 ms | 0.182 / 0.441 ms |
+| **`ssm`** | **122.2 ns/sample** | **0.021 ms** | **0.022 ms** | 0.183 / 0.441 ms |
+
+On the desktop the SSM room costs slightly more on average than the convolution, but its peak is 2.8 times lower. The gain is expected on the Pi 3. §8 measured the spike there, not this build, which adds the `f64` EQ.
+
+**Review** (Claude Opus, read-only, of Codex's implementation): 0 critical or major, 4 minor findings, all addressed:
+
+1. `f32` EQ precision at high rates → `f64` EQ, `eq_keeps_f64_precision_at_high_sample_rates`.
+2. The energy floor could trigger on one quiet sample, so the result depended on the block size → the 60 ms hold, `ssm_energy_floor_does_not_reset_on_single_sample_zero_crossing`.
+3. The golden test did not constrain the late tail → tighter and relative tolerances, and a tail RMS check.
+4. No allocation checks on the SSM path → `assert_no_alloc` in the DSP, room and engine tests.
+
+**Open:** time `--room ssm` on the Pi 3 before considering it as the `aarch64` default; a plugin *Room engine* parameter (D6) if the maintainer wants it there. The acoustic gaps of §8 remain: 125 Hz energy −3.8 dB, C50 6/16.

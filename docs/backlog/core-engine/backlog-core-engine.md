@@ -10,6 +10,4 @@ Workspace, `crates/params`, model-file tooling, CI, packaging, standalone app. U
 
 Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
-| Task | What | Area | Depends on | Status |
-| --- | --- | --- | --- | --- |
-| [[t-079-ssm-reverb\|T-079]] | Plan: a state-space-model reverb as an opt-in alternative to convolution | julia, rust, dsp | T-076, T-078 | open (D1(a) listening pack & Pi 3 bench done; waiting for maintainer) |
+No open tasks.

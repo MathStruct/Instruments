@@ -13,7 +13,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- [[t-079-ssm-reverb|T-079]] Plan: a state-space-model reverb as an opt-in alternative — D1(a) listening pack (`data/t079/`) & Pi 3 measurements done; waiting for maintainer listening & D1–D6 decision
+No open tasks.
 
 ## [[backlog-piano|Piano]]
 
@@ -51,6 +51,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## Left over from done tasks
 
+- Time the production SSM room on the Pi 3 (`room_cost`, then `--room ssm` live), and decide whether it becomes the `aarch64` default and whether the plugin gets a *Room engine* parameter ([[t-079-ssm-reverb|T-079]] §9).
 - Maintainer: test the interactive **Models** overlay, header **A | B** toggle, capability-disabled hover tooltips, and live **Details** telemetry across plugin, `instruments-standalone --models-dir models/piano`, and the web remote ([[t-107-model-selector-and-comparison-toolbox|T-107]]).
 - Maintainer: load `Instruments.vst3` in a VST3 DAW (Ableton Live, Reaper, Cubase or Bitwig) and verify audio, MIDI/pedals, parameter automation, state save/reload, presets overlay, and editor resize/DPI ([[t-110-vst3-wrapper|T-110]]).
 

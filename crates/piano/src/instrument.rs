@@ -389,6 +389,7 @@ impl Engine for PianoEngine {
         let tail = match piano.room_tail.load(Relaxed) {
             value if value == RoomTail::Cut60 as u8 => RoomTail::Cut60,
             value if value == RoomTail::Cut40 as u8 => RoomTail::Cut40,
+            value if value == RoomTail::Ssm as u8 => RoomTail::Ssm,
             _ => RoomTail::Full,
         };
         self.set_room_tail(tail);

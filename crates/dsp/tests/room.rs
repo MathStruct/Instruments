@@ -363,3 +363,32 @@ fn wet_gain_is_referenced_to_one_metre() {
     }
     assert!(LateResponse::compute_at_distance(&params, 48_000., 0.05).is_ok());
 }
+
+#[test]
+fn ssm_room_never_allocates_during_process_or_reset() {
+    use instruments_dsp::{
+        DenormalGuard,
+        room::{SELECTED_SSM_SETUP, SsmRoom, SsmRoomSetup},
+    };
+
+    let _guard = DenormalGuard::new();
+    let setup = SsmRoomSetup::parse(SELECTED_SSM_SETUP).unwrap();
+    let mut room = SsmRoom::new(&setup, 48_000.).unwrap();
+    let mut input = [0.0_f32; 128];
+    input[0] = 1.0;
+    let mut left = [0.0_f32; 128];
+    let mut right = [0.0_f32; 128];
+    assert_no_alloc(|| {
+        for block in 0..16 {
+            let src = if block == 0 {
+                &input[..]
+            } else {
+                &[0.0; 128][..]
+            };
+            room.process_add(src, [&mut left, &mut right]);
+        }
+        room.reset();
+        room.process_add(&[0.0; 128], [&mut left, &mut right]);
+    });
+    assert!(left.iter().chain(&right).any(|x| x.abs() > 1e-4));
+}

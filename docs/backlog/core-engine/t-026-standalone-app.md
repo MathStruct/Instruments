@@ -49,7 +49,8 @@ quality = "high"                  # ultra, high, medium, low; overrides the pres
                                   # instrument default (ultra) elsewhere
 [room]                            # Standalone default off on aarch64, on elsewhere (T-078)
 enabled = true                    # false = off; a --preset that sets Room wins over the default
-tail = "full"                     # full, 60db, 40db (late tail cut at −60/−40 dB); default:
+tail = "full"                     # full, 60db, 40db (late tail cut at −60/−40 dB), or
+                                  # ssm (feedback delay network, opt-in, T-079); default:
                                   # full elsewhere, 40db when enabled on aarch64
 [audio]
 device = "pipewire"               # part of a name or id in --list; default: the system's output
@@ -63,7 +64,7 @@ ble = true                        # Linux BlueZ BLE MIDI peripheral; default: tr
 ble_name = "Instruments"          # advertised BLE name (1..=29 bytes, no control chars)
 ```
 
-`--room off|on|full|60db|40db` overrides `[room]`: `on` and `off` set only the switch, a tail also switches the room on. The plugin's *Room* stays off by default and always uses the full tail.
+`--room off|on|full|60db|40db|ssm` overrides `[room]`: `on` and `off` set only the switch, a tail also switches the room on. The plugin's *Room* stays off by default and always uses the full tail.
 
 Real-time priority needs the right to it, as on the Pi ([[t-028-raspberry-pi-3|T-028]], *Pi setup*: `@audio - rtprio 95`); without it the app says so once and runs at normal priority.
 

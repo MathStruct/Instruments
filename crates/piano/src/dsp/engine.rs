@@ -1064,7 +1064,12 @@ impl PianoEngine {
         self.room_tail = tail;
     }
 
-    /// Return the current room switch and shifted kernel length, if the room was built.
+    /// Identify the selected room engine, if the room was built.
+    pub fn room_is_ssm(&self) -> Option<bool> {
+        self.room.as_deref().map(Room::is_ssm)
+    }
+
+    /// Return the current room switch and wet tail length, if the room was built.
     #[doc(hidden)]
     pub fn room_configuration(&self) -> Option<(bool, usize)> {
         self.room.as_deref().map(Room::configuration)

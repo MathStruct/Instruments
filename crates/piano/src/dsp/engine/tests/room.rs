@@ -8,7 +8,7 @@ use instruments_dsp::{
 fn render(engine: &mut PianoEngine, frames: usize, block: usize) -> [Vec<f32>; 2] {
     let (mut l, mut r) = (vec![0.; frames], vec![0.; frames]);
     for (l, r) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
-        engine.render(l, r);
+        assert_no_alloc(|| engine.render(l, r));
     }
     [l, r]
 }
@@ -115,5 +115,67 @@ fn piano_tail_keeps_engine_active_and_panic_and_reset_clear_it() {
                 .flatten()
                 .all(|x| *x == 0.)
         );
+    }
+}
+
+#[test]
+fn ssm_room_matches_independent_processor_and_clears_on_panic() {
+    use instruments_dsp::{
+        DenormalGuard,
+        room::{SELECTED_SSM_SETUP, SsmRoom, SsmRoomSetup},
+    };
+
+    let _guard = DenormalGuard::new();
+    const RATE: f64 = 48_000.;
+    const FRAMES: usize = 4352;
+    let mut dry = partial(C4);
+    dry.prepare(RATE, 4096);
+    dry.event(STRIKE);
+    let dry = render(&mut dry, FRAMES, 128);
+    let mono: Vec<_> = dry[0]
+        .iter()
+        .zip(&dry[1])
+        .map(|(&l, &r)| ((f64::from(l) + f64::from(r)) * 0.5) as f32)
+        .collect();
+    let setup = SsmRoomSetup::parse(SELECTED_SSM_SETUP).unwrap();
+    let mut reference = SsmRoom::new(&setup, RATE).unwrap();
+    let [mut left, mut right] = [vec![0.; FRAMES], vec![0.; FRAMES]];
+    reference.process_add(&mono, [&mut left, &mut right]);
+    assert!(left.iter().any(|sample| sample.abs() > 1e-4));
+    let mut base = partial(C4);
+    base.set_room_tail(RoomTail::Ssm);
+    base.activate(RATE, Arc::new(SettingsRequests::default()))
+        .unwrap();
+    assert_eq!(base.room_is_ssm(), Some(true));
+    for block in [1, 37, 128, 4096] {
+        for db in [0., -12.] {
+            let mut wet = base.clone();
+            wet.initialize_room(true, db);
+            wet.event(STRIKE);
+            let actual = render(&mut wet, FRAMES, block);
+            let gain = instruments_dsp::db_to_gain(db);
+            for (channel, reference) in [&left, &right].into_iter().enumerate() {
+                for ((&actual, &dry), &reference) in
+                    actual[channel].iter().zip(&dry[channel]).zip(reference)
+                {
+                    let expected = dry + gain * reference;
+                    assert!((actual - expected).abs() <= 3e-7 + expected.abs() * 3e-7);
+                }
+            }
+            wet.choke(60);
+            assert!(wet.is_active());
+            if db == 0. {
+                wet.event(Event::AllNotesOff);
+            } else {
+                wet.reset();
+            }
+            assert!(!wet.is_active());
+            assert!(
+                render(&mut wet, 128, block)
+                    .iter()
+                    .flatten()
+                    .all(|&x| x == 0.)
+            );
+        }
     }
 }

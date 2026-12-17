@@ -37,6 +37,9 @@ impl RoomSetup {
         rate: f64,
         tail: RoomTail,
     ) -> Result<Vec<[f64; 2]>, RoomError> {
+        if tail == RoomTail::Ssm {
+            return Err(RoomError::InvalidParameter);
+        }
         let images = self
             .octave_images
             .as_deref()
