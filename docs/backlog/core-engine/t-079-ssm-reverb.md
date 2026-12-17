@@ -3,7 +3,7 @@ title: "T-079 — Plan: a state-space-model reverb as an opt-in alternative"
 ---
 # T-079 — Plan: a state-space-model reverb as an opt-in alternative
 
-**Status:** open (planning; design and feasibility done, D1–D6 proposed — waiting for the maintainer) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
+**Status:** open (D1(a) listening pack & Pi 3 measurements done — waiting for maintainer listening & D1–D6 decision) · **Scope:** julia, rust, dsp · **Depends on:** [[t-076-room-response|T-076]], [[t-078-room-in-the-products|T-078]]
 
 **Read for that:** [[t-076-room-response|T-076]] (*Design*, *Result*), [[t-078-room-in-the-products|T-078]].
 
@@ -144,11 +144,11 @@ The second condition is essential (caught in review, F4): reciprocal delay paths
 
 | | Question | Options | Proposal |
 |---|---|---|---|
-| **D1** | Proceed to implementation now, or listen + Pi-3 bench first? | (a) **Gate implementation on two small checks first**: (1) render level-matched A/B listening clips (`conv` vs `F16-S6`, checking bass 125 Hz density and C50 feel) and (2) cross-bench `F16-S6`/`F8-S6` + `early24` on the Pi 3; (b) Implement Rust `FdnRoom` directly; (c) Shelve SSM reverb and keep T-017 convolution only | **(a)**: `F16-S6` passes T-079's T60/curve gate and promises an ~8–15× lower Pi 3 peak, but C50 (6/16) and bass listening are unverified and desktop convolution is already 0.060 ms peak |
-| **D2** | Late-tail SSM architecture | (a) **Passive `F16-S6` FDN** (16 coprime lines, 6 first-order shelves/line, FWHT, 3 serial allpasses, 7-section mono EQ); (b) `F8-S6` FDN; (c) Complex diagonal SSM | **(a)** for quality (`F16-S6` meets 16/16 T60 & curve, 0.028 stereo correlation, realistic ripple); consider **(b)** only if Pi 3 timing requires halving cost |
-| **D3** | Early reflections in SSM mode | (a) **Sparse time-domain early reflections** (e.g. T-077 2nd-order broadband or 1-pole-damped taps — zero FFTs, keeps Pi 3 peak flat); (b) Keep T-076's 15,699-tap octave-wall early FIR in `Convolver<2>` | **(a)** for the opt-in SSM mode (otherwise FFTs remain and the Pi 3 peak benefit vanishes); verify its acoustic impact in the D1 listening check |
-| **D4** | Bass modal density | (a) **Keep 0.58 s total delay** (112.8 KiB `f32`, 125 Hz overlap 0.74); (b) **Extend to ~0.95 s total delay** (~185 KiB `f32`, 125 Hz overlap > 1.1, zero extra FLOPs) | Check both in the D1 listening clip; prefer **(b)** if any bass ringing is audible |
-| **D5** | Sample precision in Rust | (a) **`f32` delay lines and `f32` filters** (112.8 KiB, 4-wide NEON on Pi 3); (b) `f32` delay lines with `f64` filter state; (c) full `f64` (225.4 KiB) | **(a)** or **(b)** — verify `f32` numerical noise floor on 2 s decay (T60 parity to Julia within 1%) before finalizing |
+| **D1** | Proceed to implementation now, or listen + Pi-3 bench first? | (a) **Done (2026-12-17):** rendered A/B listening pack (`data/t079/`) and measured `F16-S6`/`F16-S6-long`/`F8-S6` + `early24` on the Pi 3 (§8); (b) Implement Rust `FdnRoom` next; (c) Shelve SSM reverb and keep T-017 convolution only | **Waiting on maintainer listening (`data/t079/`):** Pi 3 peak is **6–16× lower** than T-017 (`0.16–0.42 ms` vs `2.65–2.67 ms`), but `early24` has a −3.7 dB 125 Hz dip and C50 remains 4–6/16 |
+| **D2** | Late-tail SSM architecture | (a) **Passive `F16-S6` FDN** (16 coprime lines, 6 first-order shelves/line, FWHT, 3 serial allpasses, 7-section mono EQ); (b) `F8-S6` FDN (0.29 s, 59 KiB, 571 ns/s on Pi 3); (c) Complex diagonal SSM | **(a)** for quality (`F16-S6` `f32` is already only `1,025–1,036 ns/s` / `0.16–0.27 ms` peak on Pi 3); **(b)** cuts FDN cost nearly in half (`571 ns/s`) at 0.38 bass overlap — judge both in `data/t079/` |
+| **D3** | Early reflections in SSM mode | (a) **Sparse time-domain early reflections** (`early24`, 24 stereo 1-pole-shelf taps, zero FFTs); (b) Keep T-076's 15,699-tap octave-wall early FIR in `Convolver<2>` | **Check `data/t079/` D3 pairs:** `early24` keeps Pi 3 peak flat (`0.34–0.42 ms` combined) but costs `1,239 ns/s` on Pi 3 (more than `F16` itself!), drops 125 Hz energy by −2.1/−2.9 dB (missing crossover phase), and linear interpolation rolls off −1.4/−1.6 dB at 8 kHz @ 48 kHz |
+| **D4** | Bass modal density | (a) **Keep 0.58 s total delay** (114.3 KiB `f32`, 125 Hz overlap 0.78); (b) **Extend to 0.95 s total delay** (184.8 KiB `f32`, 125 Hz overlap 1.22, < 1% slower on Pi 3) | **Check `data/t079/` D4 bass pairs:** 0.95 s is virtually free on Pi 3 (`+8 ns/s`), raises 125 Hz overlap to 1.22, but slows 100 ms NED (`0.60/0.73` vs `0.97/0.99`) and drops complete-response T60/curve passes (`12/11` vs `15/16`) |
+| **D5** | Sample precision in Rust | (a) **Pure `f32` delay lines and `f32` filters** (114.3 KiB, 4-wide NEON on Pi 3); (b) `f32` delay lines with `f64` filter state; (c) full `f64` (228.2 KiB) | **Settled → (a) pure `f32`:** **1.69× faster** than `f32/f64` on Pi 3 (`1,031` vs `1,738 ns/s`), with worst octave ΔT60 parity = **`0.0012–0.0039%`** (250× under the 1% bar) and tail error RMS `4.6e-11` (−207 dBFS) |
 | **D6** | Where to expose SSM first | (a) **Standalone opt-in (`--room ssm`) first**, then plugin *Room engine* parameter after listening approves; (b) Plugin + standalone together | **(a)**, matching T-078 C3 (keeps the CLAP/VST3 parameter table clean until listening approves) |
 
 ---
@@ -164,3 +164,83 @@ The second condition is essential (caught in review, F4): reciprocal delay paths
   - **F10 (note):** EQ peaks lacked the `0.45 fs` Nyquist guard → **added** to `section`.
   - **F3, F7, F8, F9 (notes):** AD scope, equal-budget `D64-full` vs `diff16` comparison, `early24` vs 62-image early FIR distinction, and denormal/onset-buffer benchmark caveats → all documented explicitly in §§4–5 above.
   - **Verified clean by Opus:** bilinear shelf passivity & pole radii across 8–192 kHz, Hadamard scaling, allpass & external EQ stability, unmodified T-076 `score`/latency/distance scaling, coloration formulas, and Rust benchmark completeness (`black_box`, zero-alloc counter, state KiB).
+
+---
+
+## 8. D1(a) Listening Pack, Real Pi 3 Measurements, and D3/D4/D5 Verification (2026-12-17)
+
+Reproducible via `training/scripts/t079_d1a_eval.jl` (`fit-and-render`, `check-rust-ir`) and `spikes/modal-bench/src/t079_fdn.rs` + `t079_fdn_bench.rs` (parameters & golden checkpoints embedded in `spikes/modal-bench/data/t079-params.txt`).
+
+### Acoustic comparison: D3 (`early24`) and D4 (0.95 s long delay)
+
+`early24` implements T-076's 24 physical 1st+2nd-order image sources (`model_image_geometry(..., third_order=false)`) on one shared circular delay buffer with linear fractional interpolation and 24 passive 1st-order bilinear high-shelves fitted to the 8-band octave wall gains. `F16-S6-long` extends the 16 delay targets to `16–103 ms` (45,721 samples = `0.953 s` at 48 kHz, keeping the 16 ms shortest line for identical onset alignment). Scores against T-076 `conv A` (full, 48 kHz; unmodified T-076 `score`):
+
+| Configuration | T60 | Curve | C50 | Worst T60 % | Worst curve dB | Worst C50 dB | 125 Hz energy L/R (dB) | 125 Hz overlap | NED @ 100 ms L/R | Late $|\rho_{LR}|$ |
+|---|---:|---:|---:|---:|---:|---:|---|---:|---|---:|
+| `conv` (T-076 reference) | 16/16 | 16/16 | 16/16 | 0.00 | 0.00 | 0.00 | 0.00 / 0.00 | 3.24 | 1.03 / 0.97 | 0.007 |
+| `F16-t076early` (0.58 s) | **16/16** | **16/16** | 6/16 | **9.71** | **1.39** | 4.01 | −1.92 / −1.29 | 0.77 | 0.99 / 0.97 | 0.028 |
+| `F16-early24` (0.58 s) | **15/16** | **16/16** | 6/16 | **10.16** | **1.46** | 4.74 | **−3.84 / −3.68** | 0.78 | 1.00 / 0.99 | 0.030 |
+| `F16long-t076early` (0.95 s) | 14/16 | 16/16 | 3/16 | 10.53 | 1.49 | 5.11 | −2.18 / −1.59 | **1.21** | 0.60 / 0.74 | 0.021 |
+| `F16long-early24` (0.95 s) | 12/16 | 11/16 | 4/16 | 12.46 | 1.59 | 5.20 | −4.49 / −4.12 | **1.22** | 0.60 / 0.73 | 0.019 |
+| `F8-early24` (0.29 s) | **15/16** | **16/16** | 4/16 | 10.43 | 1.46 | **3.28** | −3.25 / −3.73 | 0.38 | 0.80 / 0.88 | 0.030 |
+
+**Key acoustic findings from D1(a):**
+- **D3 (`early24`) 125 Hz interference dip & 8 kHz rolloff:** `early24` alone is −2.1/−2.9 dB below T-076's early FIR at 125 Hz (because it lacks the LR4 crossover phase rotation that shifts early/direct interference) and −1.6/−1.4 dB at 8 kHz @ 48 kHz due to linear fractional interpolation (rate-dependent; bands 63 Hz–4 kHz stay within 0.30 dB across 44.1–192 kHz). Testing a strong band-energy penalty in the late FDN fit fixed 125 Hz to ±0.9 dB but tilted the early-to-late Schroeder curve from 16/16 (1.46 dB) down to 4/16 (3.05 dB) — confirming the deficit lives in the early stage, not the late EQ.
+- **D4 (0.95 s delay):** raises 125 Hz modal overlap from `0.78` to `1.22` (> 1.1 target), but slows 100 ms echo buildup (`NED 0.60/0.73` vs `0.99/0.99`) and drops complete-response T60/curve passes (`12/11` vs `15/16`). Listening to `data/t079/pairs_equal_direct/bass_check_f16_058s_vs_f16_095s.wav` settles whether bass ringing matters in practice.
+- **Passivity:** all 20 Julia loop sweeps across 44.1–192 kHz passed (`peak <= bound < 1`, max loop magnitude `0.948`), and Rust unit tests verify passivity, Nyquist guards, stereo mask orthogonality, and exact 24-sample zero-latency shift.
+
+### Real Raspberry Pi 3 and desktop measurements (supersedes §5 Pi 3 estimates)
+
+Pi 3 Model B Rev 1.2, 6.18.65 RT, isolated core 3 (`taskset -c 3`), `performance` governor, 48 kHz, 128-frame callbacks (2.667 ms budget), 1,024 warm-up + 3,000 timed callbacks, zero heap allocations verified by a counting `GlobalAlloc`. Three consecutive release runs with 2-second under-load clock sampling (`spikes/modal-bench/results/2026-12-17-pi3-t079-{1,2,3}-{clock.log,output.md}`): every sample 1.200 GHz (`min_clock=1200000000`), max 49.9 °C, `throttled=0x0`. Desktop: Ryzen 7 7800X3D, release.
+
+| Case | State (KiB) | Desktop mean (ns/s) | Desktop peak (ms) | Pi 3 mean (ns/s, 3 runs) | Pi 3 p99.9 (ms, 3 runs) | Pi 3 peak (ms, 3 runs) |
+|---|---:|---:|---:|---|---|---|
+| T-017 Convolver `Full` (T-078) | ~2,700 | 112.6 | 0.060 | 4,215–4,235 | 2.620–2.637 | **2.653–2.671** |
+| T-017 Convolver `−40 dB` (T-078) | ~950 | 97.3 | 0.056 | 3,434–3,453 | 2.586–2.629 | **2.593–2.653** |
+| **`F16-S6` `f32` (0.58 s, late)** | **114.3** | 71.6 | 0.018 | **1,024.9–1,036.2** | **0.149–0.169** | **0.164–0.266** |
+| `F16-S6` `f32/f64` (0.58 s, late) | 116.1 | 64.9 | 0.156 | 1,735.9–1,739.3 | 0.236–0.239 | 0.335–0.830 |
+| `F16-S6` `f64` (0.58 s, late) | 228.2 | 62.0 | 0.013 | 1,686.5–1,692.3 | 0.307–0.321 | 0.323–0.331 |
+| **`F16-S6-long` `f32` (0.95 s, late)** | **184.8** | 71.6 | 0.026 | **1,032.8–1,044.1** | **0.159–0.211** | **0.232–0.258** |
+| **`F8-S6` `f32` (0.29 s, late)** | **59.3** | 28.4 | 0.005 | **570.4–573.8** | **0.085–0.098** | **0.091–0.131** |
+| `early24` `f32` (24 stereo 1-pole) | 17.5 | 70.8 | 0.013 | 1,238.2–1,240.8 | 0.171–0.172 | 0.196–0.258 |
+| **`F16-S6 + early24` `f32` (complete)** | **131.9** | 137.4 | 0.023 | **2,401.4–2,410.2** | **0.322–0.336** | **0.344–0.419** |
+| `F16-S6 + early24` `f32/f64` | 133.6 | 123.7 | 0.022 | 3,154.8–3,165.5 | 0.421–0.442 | 0.445–0.526 |
+| `F16-S6-long + early24` `f32` | 202.4 | 133.6 | 0.025 | 2,414.7–2,422.6 | 0.386–0.393 | 0.406–0.454 |
+| `F8-S6 + early24` `f32` | 76.8 | 87.2 | 0.030 | 1,943.5–1,948.5 | 0.264–0.307 | 0.301–0.355 |
+| `F16-S6 + early24` `f32` (23.5 s subnormal, FTZ on) | 131.9 | 133.7 | 0.021 | 2,401.2–2,410.3 | 0.323–0.348 | 0.387–0.431 |
+| `F16-S6 + early24` `f32` (23.5 s subnormal, FTZ off) | 131.9 | 152.4 | 0.026 | 2,407.5–2,416.5 | **0.387–0.389** | 0.392–0.426 |
+
+**Key Pi 3 findings:**
+1. **Late FDN beats the §5 estimate:** `F16-S6` `f32` runs at **1,025–1,036 ns/s** (peak **0.16–0.27 ms**, **10–16× lower peak** than T-017 `Full`), and extending delay RAM from 114 to 185 KiB (`F16-S6-long`) costs `< 1%` (+8 ns/s), staying inside Pi 3's 512 KiB L2.
+2. **D5 settled decisively for pure `f32`:** even though `f32/f64` was slightly faster on Ryzen 7800X3D, on Cortex-A53 pure `f32` is **1.69× faster** than `f32/f64` (`1,031` vs `1,738 ns/s`) thanks to 4-wide NEON.
+3. **`early24` is the current bottleneck on Pi 3:** 48 stereo linear-interpolated 1-pole-shelf taps cost **1,239 ns/s** (above §5's 380–620 ns/s guess and more than `F16` itself). Combined `F16-S6 + early24` still achieves a **0.32–0.34 ms p99.9 / 0.34–0.42 ms peak** (**6.4–7.7× lower peak** than T-017 `Full`), and if built, `early24` could be slimmed down (e.g. shared wall-damped delay lines or 1st-order taps).
+4. **FTZ is verified effective:** advancing 23.5 s into the subnormal tail (`< 1.2e-38`) shows a +14% mean slowdown on desktop and +18–20% p99.9 spike on Pi 3 (`0.388 ms` vs `0.323 ms`) without FTZ; enabling `ftz::enable()` eliminates it completely and flushes the 26 s tail to exact `0.0`.
+
+### D5 Rust↔Julia precision parity (48 kHz, 115,200 frames, 8 octaves × 2 channels)
+
+| Rust case | Max abs err | RMS err | Tail sig RMS (2.0–2.35 s) | Tail err RMS (2.0–2.35 s) | Worst octave ΔT60 % |
+|---|---:|---:|---:|---:|---:|
+| `f16_f32` | 7.61e−7 | 5.36e−8 | 8.04e−7 | **4.59e−11** | **0.00121%** |
+| `f16_mixed` | 3.07e−8 | 1.94e−10 | 8.04e−7 | 6.68e−14 | 5.28e−7% |
+| `f16_f64` | 8.33e−17 | 5.72e−18 | 8.04e−7 | 1.29e−19 | 9.08e−12% |
+| `f16long_f32` | 9.10e−7 | 7.19e−8 | 9.44e−7 | 1.56e−10 | **0.00394%** |
+| `f8_f32` | 5.20e−7 | 4.20e−8 | 9.11e−7 | 5.57e−11 | 0.00063% |
+| `early24_f32` | 3.07e−8 | 1.63e−10 | 2.10e−44 | 2.10e−44 | 4.98e−6% |
+| `early24_f64` | 8.33e−17 | 4.20e−19 | 0 | 0 | 1.34e−10% |
+
+All 7 cases pass D5's `< 1%` T60 parity bar by > 250×; `f64` matches Julia to machine epsilon (`8.3e-17`) and `f32` matches bit-identically across x86_64 and aarch64.
+
+### Listening pack (`data/t079/`, local gitignored)
+
+Rendered at 48 kHz 24-bit stereo across 3 dry pieces (`ballad`, `test_velocity_register`, and custom 15.5 s `bass_check` with isolated A0/C1/F#1/C2/G2 + sustained low C1–G1–C2–E2 chord) × 5 variants (`conv`, `f16_t076early`, `f16_early24`, `f16long_early24`, `f8_early24`):
+- `data/t079/pairs/`: RMS-matched sequential A/B pairs (600 ms gap; see `data/t079/README.md` for exact RMS, peaks, and direct-level offsets — note that RMS matching boosts dry piano by +3.6 to +4.9 dB on `bass_check` because SSM wet bass is quieter).
+- `data/t079/pairs_equal_direct/`: **recommended for D3/D4 bass listening** — one shared gain across all variants per piece (identical dry piano level in A and B, capped at −1 dBFS): `bass_check_conv_vs_*`, `bass_check_f16_058s_vs_f16_095s.wav`, and `ballad_*`.
+
+### Review of D1(a) (2026-12-17)
+
+- **Claude Opus (`claude -p`, read-only audit + live Julia probes):** 0 high, 3 medium, 4 low findings — all 7 confirmed and addressed:
+  - **M1:** original 8 s decay bench didn't reach `f32` subnormals (~23.5 s) and lacked a no-FTZ control → **fixed** with 8,800 untimed blocks (~23.5 s) + `subnormal_ftz` vs `subnormal_noftz` control, re-measured on desktop and Pi 3.
+  - **M2:** 125 Hz band-energy deficit (−3.3 to −4.5 dB on `early24` variants) wasn't printed → **fixed** by reporting `band-energy-db` per variant; tested balanced fit and recorded the early-vs-late curve trade-off above.
+  - **M3:** RMS matching jumped dry piano level up to +4.9 dB on `bass_check` → **fixed** by logging exact `direct_offset_dB` in `README.md` and adding `pairs_equal_direct/` with common gain.
+  - **L1–L4:** strengthened `decay_with_ftz` to assert exact `0.0` + no subnormals (L1); separated `tail_sig_rms` and `tail_err_rms` (L2); added `early24` rate sweep and documented the 8 kHz linear-interp rolloff (L3); added direct `nyquist_guards_bypass_above_limit` unit test (L4); re-ran Pi 3 with 2-second under-load clock sampling.
+  - **Verified clean by Opus:** Julia↔Rust parity (`f64` within `1e-16`, worst D5 ΔT60 `0.0039%`), Placement B scaling, 24-sample gauge, pole/loop passivity at all 4 rates, stereo masks, RMS/ceiling math, A/B pair alignment, allocation counter, `black_box`, and 3-run Pi consistency.

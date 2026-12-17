@@ -1,0 +1,13 @@
+# pi-clock-log start 2026-12-17T01:16:51+01:00 governor=performance cmd=[taskset -c 3 /tmp/t079/t079_fdn_bench]
+2026-12-17T01:16:51+01:00 clock=1200000000 temp=50.5'C throttled=0x0
+2026-12-17T01:16:54+01:00 clock=1200000000 temp=50.5'C throttled=0x0
+2026-12-17T01:16:56+01:00 clock=1200000000 temp=50.5'C throttled=0x0
+2026-12-17T01:16:58+01:00 clock=1200000000 temp=50.5'C throttled=0x0
+2026-12-17T01:17:00+01:00 clock=1200000000 temp=51.0'C throttled=0x0
+2026-12-17T01:17:02+01:00 clock=1200000000 temp=50.5'C throttled=0x0
+2026-12-17T01:17:04+01:00 clock=1200000000 temp=51.0'C throttled=0x0
+2026-12-17T01:17:06+01:00 clock=1200000000 temp=50.5'C throttled=0x0
+2026-12-17T01:17:08+01:00 clock=1200000000 temp=50.5'C throttled=0x0
+2026-12-17T01:17:09+01:00 clock=1200000000 temp=51.5'C throttled=0x0
+# pi-clock-log end 2026-12-17T01:17:09+01:00 exit=0
+# summary min_clock=1200000000 throttled_nonzero=none
