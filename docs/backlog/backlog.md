@@ -13,7 +13,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- [[t-113-distribution-packages|T-113]] Distribution packages: `.deb`, AUR PKGBUILD, the flake documented (decisions proposed)
+- [[t-113-distribution-packages|T-113]] Distribution packages: `.deb`, AUR PKGBUILD, the flake documented (decisions accepted, ready to build)
 
 ## [[backlog-piano|Piano]]
 
