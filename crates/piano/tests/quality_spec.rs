@@ -1,5 +1,5 @@
 //! Spec-driven tests of T-029 (quality levels and cost settings) in the piano engine, on both
-//! cores: the measured-modal model (`salamander-c5/2026-12-17`) and the physical model
+//! cores: the measured-modal model (`salamander-c5/2026-12-18`) and the physical model
 //! (`salamander-c5-physical/2026-12-10`).
 //!
 //! Written from the specification and the public API only, before the implementation exists:
@@ -54,7 +54,7 @@ fn repo_dir(relative: &str) -> PathBuf {
 fn measured_model() -> &'static PianoModelV8 {
     static M: OnceLock<PianoModelV8> = OnceLock::new();
     M.get_or_init(|| {
-        PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-17"))
+        PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-18"))
             .expect("committed measured model loads")
     })
 }

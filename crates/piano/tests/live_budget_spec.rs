@@ -61,7 +61,7 @@ fn model(kind: Kind) -> &'static PianoModelV8 {
         Kind::Measured => {
             static M: OnceLock<PianoModelV8> = OnceLock::new();
             M.get_or_init(|| {
-                PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-17"))
+                PianoModelV8::load(&repo_dir("models/piano/salamander-c5/2026-12-18"))
                     .expect("committed measured model loads")
             })
         }

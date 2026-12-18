@@ -8,7 +8,7 @@ use crate::model_file::PianoModelV8;
 /// The model directory, relative to this file.
 macro_rules! model_dir {
     () => {
-        "../../../models/piano/salamander-c5/2026-12-17/"
+        "../../../models/piano/salamander-c5/2026-12-18/"
     };
 }
 

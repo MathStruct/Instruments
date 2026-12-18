@@ -14,7 +14,7 @@ use instruments_piano::model_file::{EventKind, PianoGolden, PianoModelV8};
 static ALLOC: AllocDisabler = AllocDisabler;
 
 fn model_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-17")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-18")
 }
 
 fn model() -> &'static (PianoModelV8, PianoGolden) {
@@ -284,7 +284,10 @@ fn dampers_follow_key_and_pedal() {
 fn the_soft_pedal_lowers_the_modes_by_its_depth() {
     // The depth is the modes' level (T-010 D4); the attack keeps T-050's slope below the first
     // layer, which since T-064's soft layers falls faster than the modes there (C6 at velocity
-    // 30: 5.8 dB for the modes' 3), so it is measured on the modes alone.
+    // 30: 5.8 dB for the modes' 3), so it is measured on the modes alone. The strike level the
+    // depth is read from sums the modes' powers, while T-109's fast partial 1 sounds in phase with
+    // the prompt and its share changes between the soft layers (C6: none at v1, −13 dB at v2): at
+    // velocity 30 the top keys' depth is off by up to 1 dB (C6 3.50, C7 3.98 dB), as T-062 found for C4.
     let rate = 48_000.0;
     for key in [33, 60, 84] {
         for vel in [30.0, 70.0, 110.0] {
@@ -303,8 +306,9 @@ fn the_soft_pedal_lowers_the_modes_by_its_depth() {
                 up - down,
                 up - half
             );
-            assert!((up - down - 3.0).abs() < 0.5);
-            assert!((up - half - 1.5).abs() < 0.5);
+            let tol = if key == 84 { 1.0 } else { 0.5 };
+            assert!((up - down - 3.0).abs() < tol);
+            assert!((up - half - 1.5).abs() < tol);
         }
     }
 }

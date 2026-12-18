@@ -212,7 +212,7 @@ fn inactive_then_reactivate_and_coalesce() {
 #[test]
 fn scans_are_capped_and_can_leave_out_the_user_folder() {
     use std::fs;
-    let text = fs::read_to_string(root().join("salamander-c5/2026-12-17/manifest.toml")).unwrap();
+    let text = fs::read_to_string(root().join("salamander-c5/2026-12-18/manifest.toml")).unwrap();
     let embedded = ModelCatalog::scan_only_dirs::<Piano>(&[]);
     assert!(
         embedded
@@ -258,7 +258,7 @@ fn discovery_limits_and_metadata_only() {
     use std::fs;
     let temp = tempfile::tempdir().unwrap();
     let root_dir = temp.path().canonicalize().unwrap();
-    let text = fs::read_to_string(root().join("salamander-c5/2026-12-17/manifest.toml")).unwrap();
+    let text = fs::read_to_string(root().join("salamander-c5/2026-12-18/manifest.toml")).unwrap();
     let create = |name: &str, manifest: &str| {
         let path = root_dir.join(name);
         fs::create_dir_all(&path).unwrap();

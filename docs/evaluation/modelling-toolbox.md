@@ -17,12 +17,12 @@ Measured with `cargo xtask toolbox-bench --threads 1 --seconds 3` (40-key dense 
 
 | Model | Kind | Licence | Tensor (MiB) | Load (ms) | Live / Ref latency | Peak partials | CPU avg (µs / RTF) | Worst block (ms) | Capabilities |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `salamander-c5 2026-12-17` (shipped) | `measured-modal` | CC-BY-4.0 | 4.13 | 82.8 | 0 / 0 smp | 4286 | 54.1 µs (0.041) | 0.28 | symp, noises |
-| `salamander-c5-physical 2026-12-10` | `physical` | CC-BY-4.0 | 2.78 | 83.3 | 0 / 40 smp | 15930 | 379.3 µs (0.284) | 1.50 | per-string, una corda, symp, noises |
-| `salamander-c5-physical-pulse 2026-12-14` | `physical (pulse)` | CC-BY-4.0 | 5.51 | 88.0 | 0 / 40 smp | 15930 | 366.3 µs (0.275) | 0.48 | per-string, una corda, symp, noises |
-| `salamander-c5-physical-conv 2026-12-13` | `physical (conv)` | CC-BY-4.0 | 4.70 | 86.5 | 0 / 40 smp | 15930 | 381.5 µs (0.286) | 1.52 | per-string, una corda, symp, noises |
-| `salamander-c5-physical-uncoupled 2026-12-13` | `physical (uncoupled)` | CC-BY-4.0 | 2.37 | 79.4 | 0 / 40 smp | 4170 | 120.1 µs (0.090) | 0.53 | symp, noises |
-| `salamander-c5-student 2026-12-14` | `measured-modal (student)` | CC-BY-4.0 | 4.92 | 84.4 | 0 / 0 smp | 4304 | 56.4 µs (0.042) | 0.28 | symp, noises |
+| `salamander-c5 2026-12-18` (shipped) | `measured-modal` | CC-BY-4.0 | 4.13 | 83.3 | 0 / 0 smp | 4286 | 59.3 µs (0.044) | 0.29 | symp, noises |
+| `salamander-c5-physical 2026-12-10` | `physical` | CC-BY-4.0 | 2.78 | 83.0 | 0 / 40 smp | 15930 | 375.0 µs (0.281) | 1.48 | per-string, una corda, symp, noises |
+| `salamander-c5-physical-pulse 2026-12-14` | `physical (pulse)` | CC-BY-4.0 | 5.51 | 84.6 | 0 / 40 smp | 15930 | 371.2 µs (0.278) | 0.49 | per-string, una corda, symp, noises |
+| `salamander-c5-physical-conv 2026-12-13` | `physical (conv)` | CC-BY-4.0 | 4.70 | 86.2 | 0 / 40 smp | 15930 | 377.9 µs (0.283) | 1.54 | per-string, una corda, symp, noises |
+| `salamander-c5-physical-uncoupled 2026-12-13` | `physical (uncoupled)` | CC-BY-4.0 | 2.37 | 79.6 | 0 / 40 smp | 4170 | 137.7 µs (0.103) | 0.57 | symp, noises |
+| `salamander-c5-student 2026-12-14` | `measured-modal (student)` | CC-BY-4.0 | 4.92 | 84.8 | 0 / 0 smp | 4304 | 56.0 µs (0.042) | 0.28 | symp, noises |
 <!-- toolbox-bench:end -->
 
 ## Audio quality & Raspberry Pi 3 references (frozen T-022 / T-066 / Pi 3 runs)

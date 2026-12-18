@@ -7,7 +7,7 @@ license = "CC-BY-4.0"
 max_partials = 105
 max_strings = 4
 model = "measured-modal"
-model_version = "2026-12-17"
+model_version = "2026-12-18"
 name = "salamander-c5"
 polarisations = 1
 reference_rate_hz = 48000
@@ -29,7 +29,7 @@ below_first_layer_tilt_pivot_octaves = 0.244
 kind = "hann_contact"
 
 [fit]
-commit = "09cc1d0f0a7ce3cb23c624aeaed6629e5d35f152"
+commit = "551f6db787213b2c3d18a6c501ef017b05956412"
 julia_manifest_sha256 = "d6aa4cb42b3828c3a721578879a9c8c89ef4400c841bf13d5244b4213c5feb6e"
 tasks = ["T-006", "T-037", "T-038", "T-007", "T-039", "T-042", "T-062", "T-063", "T-064", "T-065", "T-057", "T-108", "T-109"]
 

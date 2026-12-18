@@ -368,7 +368,7 @@ function calibrate_modal_mass!(specs, sb, law, levels)
 end
 
 function save_params(specs,sb,law,curves)
-    provenance = TOML.parsefile(joinpath(ROOT,"models/piano/salamander-c5/2026-12-17/manifest.toml"))["sources"]
+    provenance = TOML.parsefile(joinpath(ROOT,"models/piano/salamander-c5/2026-12-18/manifest.toml"))["sources"]
     params = Dict("license"=>"CC-BY-4.0","sources"=>provenance,"y0"=>sb.y0,"n_coupled"=>sb.n_coupled,
         "direct_gain"=>sb.direct_gain,"velocity_law"=>Dict("v_min"=>law.v_min,"v_max"=>law.v_max,"gamma"=>law.gamma),
         "curves"=>curves,"curve_midi"=>collect(21:108),"half_pedal_start"=>0.35,"half_pedal_end"=>0.65)
@@ -434,7 +434,7 @@ function fit()
 end
 
 function load_reference()
-    m = read_model(joinpath(ROOT,"models/piano/salamander-c5/2026-12-17"))
+    m = read_model(joinpath(ROOT,"models/piano/salamander-c5/2026-12-18"))
     t = m.tensors
     G = dropdims(t["partial.out_gain"];dims=4)
     A = RP.AttackTable(Int.(t["attack.keys"]),t["attack.band_hz"],m.manifest["attack"]["step_s"],t["attack.power_db"])

@@ -1,4 +1,4 @@
-//! T-109: what more partials on the low keys cost. Times the whole measured-modal engine on one
+//! T-109: what more partials on the low keys, and the top keys' fast partial 1, cost. Times the whole measured-modal engine on one
 //! thread at every live quality level, with the adaptive controller left out (it only acts in
 //! `end_block`, which is not called), so every model does the work its tables ask for.
 //!
@@ -24,6 +24,11 @@ fn bass() -> Vec<u8> {
     (21..=36).collect()
 }
 
+/// Every key F#3..C8, pedal down: the keys T-109's fast partial 1 reaches.
+fn upper() -> Vec<u8> {
+    (54..=108).collect()
+}
+
 /// T-011's dense passage (40 keys over C2..C6) over five low keys, pedal down.
 fn passage() -> Vec<u8> {
     let dense = (0..40).map(|i| (36.0 + f64::from(i) * 48.0 / 39.0).round_ties_even() as u8);
@@ -47,7 +52,11 @@ fn run(dirs: &[String]) -> Result<(), String> {
             ("High", QualityLevel::High),
             ("Ultra", QualityLevel::Ultra),
         ] {
-            for (scene, keys) in [("A0–C2", bass()), ("dense + 5 low", passage())] {
+            for (scene, keys) in [
+                ("A0–C2", bass()),
+                ("dense + 5 low", passage()),
+                ("F#3–C8", upper()),
+            ] {
                 let mut e = PianoEngine::new(&model).map_err(|e| e.to_string())?;
                 e.prepare(RATE, BLOCK);
                 e.prepare_with_settings(

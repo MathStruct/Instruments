@@ -823,7 +823,7 @@ fn phantom_rules_are_refused() {
 
 #[test]
 fn committed_v8_measured_model_loads_without_phantom() {
-    let dir = repo_dir("models/piano/salamander-c5/2026-12-17");
+    let dir = repo_dir("models/piano/salamander-c5/2026-12-18");
     let m = PianoModelV8::load(&dir).expect("committed measured-modal v8 model loads");
     assert_eq!(m.manifest().format_version, 8);
     assert!(m.manifest().measured().is_some());

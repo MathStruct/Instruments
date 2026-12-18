@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-109-missing-string-energy|T-109]]'s top keys measured (2026-12-18, `t109_treble.jl`, no model change): from F#6 to C8 the first 100 ms lack partial 1's prompt decay. The recordings' partial 1 falls 130–360 dB/s over 20–100 ms and carries 79–97 % of that energy; the model's falls 26–65 dB/s, so it is 3–12 dB too soft at 10–100 ms and right after 100 ms. T-062's fast component would cover it but was rejected above F#4 by its −10 dB residual gate. Proposal D4–D6 on the page.
+[[t-109-missing-string-energy|T-109]]'s top keys fixed (2026-12-18), model version `salamander-c5/2026-12-18`, the plugin's default: a fast component of partial 1 at 15 sampled keys from F#3 to C8, fitted on partial 1's band 10–300 ms and written into the tables per layer (`t109_treble.jl fit | build | check`). Partial 1's first 100 ms are within 2 dB of the recordings at every fitted key (were 2–7 dB too soft), the tails unchanged; no cost on the Pi 3. `2026-12-17` is deleted.
 
 ## Next task
 
-The maintainer decides T-109's D4–D6 (a fast component for partial 1 at the top keys, fitted on the band level), then build it as a new model version. Otherwise another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]].
+What is left of T-109 (its *Open*: C8's whole note −3 dB, the soft pedal's depth with the fast component, a review by another provider), or another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]].
 
-**Read for that** — T-109's page (*Measurement, the top keys*), [[t-062-fast-fourth-component|T-062]], [[piano-notes|Piano notes]].
+**Read for that** — T-109's page, [[piano-notes|Piano notes]].
 
 ## Hints for the next session
 

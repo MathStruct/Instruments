@@ -868,7 +868,7 @@ fn malformed_safetensors_is_refused() {
 }
 
 fn salamander() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-17")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/piano/salamander-c5/2026-12-18")
 }
 
 #[test]
@@ -935,8 +935,8 @@ fn committed_salamander_model_loads() {
     assert_eq!(m.manifest().attack.as_ref().unwrap().step_s, 0.01);
     let peak = g.output().data().iter().fold(0f32, |a, x| a.max(x.abs()));
     // 1.08 since T-062 (the fast component gives back the bass's early fundamental, P-007;
-    // 0.85 before), 1.11 with T-063's attack
-    assert!((1.0..1.2).contains(&peak), "golden peak {peak}");
+    // 0.85 before), 1.11 with T-063's attack, 1.20 with T-109's fast partial 1 at the top keys
+    assert!((1.0..1.3).contains(&peak), "golden peak {peak}");
 }
 
 #[test]

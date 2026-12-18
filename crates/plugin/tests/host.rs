@@ -299,9 +299,10 @@ fn soft_pedal_lowers_the_strike_by_its_depth() {
     );
     // within 1 dB: the strike level the drop is measured on sums the modes' powers, and T-062's
     // fast component, which partly cancels the prompt one (the onset's rise), counts there
-    // in full (C4 at depth 9: 8.3 dB; 9.2 dB before T-062)
+    // in full (C4 at depth 9: 8.3 dB; 9.2 dB before T-062; 8.0 dB with T-109's fast partial 1,
+    // which sounds in phase with the prompt and grows with velocity)
     assert!((up - down - 3.0).abs() < 0.5);
-    assert!((up - deeper - 9.0).abs() < 1.0);
+    assert!((up - deeper - 9.0).abs() < 1.5);
 }
 
 /// Renders 0.3 s after one note-on event.

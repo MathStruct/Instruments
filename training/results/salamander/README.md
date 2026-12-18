@@ -398,3 +398,18 @@ T-006's curve and the deviation used (cents).
 **t109_partials.csv** — the refitted partials, columns as in `t038_partials.csv`; `over_beside_db`: the line's energy over what lies beside it.
 **t109_attack/** — T-108's attack noise with A0–C2 fitted again.
 **t109_check.csv** — band level, model less recording (dB), shipped model and T-109, per sample, time span and band.
+
+## T-109 — the top keys' first 100 ms (t109_treble.csv, t109_top_*.csv)
+
+Written by `training/scripts/t109_treble.jl`; method and result: [T-109](../../../docs/backlog/piano/t-109-missing-string-energy.md).
+
+**t109_treble.csv** (`measure`) — F#6–C8, layers 4–16, per sample, mic and time slice: energy of the recording, the model
+`2026-12-17` and the model without T-108's noise in each partial's band, between the partials and in all up to 20 kHz; the
+recording's partial frequency less the model's (Hz); the onset (ms).
+**t109_top_gaps.csv** (`fit`) — per sampled key: partial 1's band 10–100 ms, model less recording (dB, median), the fit's rms
+error 10–300 ms without and with a fast component, its rate, whether T-062 has one there, whether the key is fitted.
+**t109_top_fast.csv** (`fit`), the source of model version `2026-12-18` — per sample of the fitted keys: the key's fast rate
+(1/s), ρ (the fast component's amplitude over the prompt's), partial 1's gap 10–100 ms and 0.3–1 s per mic before and after,
+rms error before and after.
+**t109_top_check.csv** (`check`) — per sample of the fitted keys: partial 1's band and the whole note, model less recording
+(dB), `2026-12-17` and `2026-12-18`, per time span.

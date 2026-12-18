@@ -1,0 +1,13 @@
+# pi-clock-log start 2026-12-18T01:00:08+01:00 governor=performance cmd=[taskset -c 3 ./bass_cost 2026-12-17 2026-12-18]
+2026-12-18T01:00:08+01:00 clock=1199998000 temp=45.6'C throttled=0x0
+2026-12-18T01:00:38+01:00 clock=1200000000 temp=51.5'C throttled=0x0
+2026-12-18T01:01:08+01:00 clock=1200002000 temp=52.6'C throttled=0x0
+2026-12-18T01:01:38+01:00 clock=1200000000 temp=54.2'C throttled=0x0
+2026-12-18T01:02:08+01:00 clock=1200000000 temp=54.8'C throttled=0x0
+2026-12-18T01:02:38+01:00 clock=1200000000 temp=55.8'C throttled=0x0
+2026-12-18T01:03:08+01:00 clock=1199998000 temp=56.4'C throttled=0x0
+2026-12-18T01:03:38+01:00 clock=1199998000 temp=56.9'C throttled=0x0
+2026-12-18T01:04:08+01:00 clock=1200000000 temp=58.0'C throttled=0x0
+2026-12-18T01:04:36+01:00 clock=1200000000 temp=58.0'C throttled=0x0
+# pi-clock-log end 2026-12-18T01:04:36+01:00 exit=0
+# summary min_clock=1199998000 throttled_nonzero=none
