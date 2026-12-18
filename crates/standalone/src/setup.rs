@@ -7,9 +7,13 @@ use std::{io, path::Path, sync::mpsc};
 use tokio::sync::oneshot;
 
 /// A request to the audio thread. It answers with the page's state after the change.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a few requests per Apply, off the audio thread"
+)]
 pub enum Request {
     Get(oneshot::Sender<SetupWire>),
-    Set(SetupChoice, oneshot::Sender<SetupWire>),
+    Set(SetupChoice, SetupChoice, oneshot::Sender<SetupWire>),
 }
 
 /// The remote's end of the channel to the audio thread.
@@ -28,9 +32,9 @@ impl SetupHandle {
         rx.await.ok()
     }
     /// Applies `choice`; the answer carries `error` when it failed and the old setup plays on.
-    pub async fn set(&self, choice: SetupChoice) -> Option<SetupWire> {
+    pub async fn set(&self, base: SetupChoice, choice: SetupChoice) -> Option<SetupWire> {
         let (tx, rx) = oneshot::channel();
-        self.0.send(Request::Set(choice, tx)).ok()?;
+        self.0.send(Request::Set(base, choice, tx)).ok()?;
         rx.await.ok()
     }
 }
@@ -80,6 +84,11 @@ pub fn apply(settings: &mut Settings, choice: &SetupChoice) -> Result<(), String
 /// for the others what the file has. A value from the command line is only for its run, so it
 /// is not saved unless it was changed on the page (D4).
 pub fn to_save(file: &SetupChoice, before: &SetupChoice, after: &SetupChoice) -> SetupChoice {
+    merge(file, before, after)
+}
+
+/// Applies the fields edited relative to the draft's base to the current choice.
+pub fn merge(file: &SetupChoice, before: &SetupChoice, after: &SetupChoice) -> SetupChoice {
     fn pick<T: Clone + PartialEq>(file: &T, before: &T, after: &T) -> T {
         if after == before { file } else { after }.clone()
     }
@@ -114,10 +123,20 @@ pub fn save(path: &Path, choice: &SetupChoice) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(io::Error::other)?;
-    fn set<V: Into<toml_edit::Value>>(table: &mut toml_edit::Table, key: &str, value: Option<V>) {
+    fn set<V: Into<toml_edit::Value>>(
+        table: &mut dyn toml_edit::TableLike,
+        key: &str,
+        value: Option<V>,
+    ) {
         match value {
             Some(v) => {
-                table[key] = toml_edit::value(v);
+                let mut value = v.into();
+                if let Some(existing) = table.get_mut(key).and_then(toml_edit::Item::as_value_mut) {
+                    *value.decor_mut() = existing.decor().clone();
+                    *existing = value;
+                } else {
+                    table.insert(key, toml_edit::Item::Value(value));
+                }
             }
             None => {
                 table.remove(key);
@@ -127,10 +146,10 @@ pub fn save(path: &Path, choice: &SetupChoice) -> io::Result<()> {
     fn table<'a>(
         doc: &'a mut toml_edit::DocumentMut,
         name: &str,
-    ) -> io::Result<&'a mut toml_edit::Table> {
+    ) -> io::Result<&'a mut dyn toml_edit::TableLike> {
         doc.entry(name)
             .or_insert_with(toml_edit::table)
-            .as_table_mut()
+            .as_table_like_mut()
             .ok_or_else(|| io::Error::other(format!("[{name}] is not a table")))
     }
     set(doc.as_table_mut(), "gui", choice.gui);

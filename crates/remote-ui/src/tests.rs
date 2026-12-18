@@ -337,6 +337,7 @@ fn setup_page_asks_draws_and_applies() {
     assert_eq!(
         sent,
         Some(C::SetSetup {
+            base: wire.choice.clone(),
             choice: SetupChoice {
                 buffer: 256,
                 ..wire.choice.clone()

@@ -286,6 +286,7 @@ async fn unpaired_client_cannot_mutate_anything() {
         // The audio and MIDI setup is for paired clients only (T-112 D5).
         C::GetSetup,
         C::SetSetup {
+            base: Default::default(),
             choice: Default::default(),
         },
     ] {
@@ -939,7 +940,9 @@ fn setup_requests_reach_the_audio_thread() {
                 Request::Get(reply) => {
                     let _ = reply.send(current.clone());
                 }
-                Request::Set(choice, reply) => {
+                Request::Set(base, choice, reply) => {
+                    let choice =
+                        instruments_standalone::setup::merge(&current.choice, &base, &choice);
                     if choice.buffer < 16 {
                         current.error = Some("audio.buffer must be in 16..=8192".into());
                     } else {
@@ -962,6 +965,7 @@ fn setup_requests_reach_the_audio_thread() {
         ..Default::default()
     };
     client.send(&C::SetSetup {
+        base: setup.choice,
         choice: choice.clone(),
     });
     let Some(S::SetupChanged { setup }) = wait() else {
@@ -969,6 +973,7 @@ fn setup_requests_reach_the_audio_thread() {
     };
     assert_eq!((setup.choice, setup.error), (choice.clone(), None));
     client.send(&C::SetSetup {
+        base: choice.clone(),
         choice: SetupChoice {
             buffer: 4,
             ..Default::default()

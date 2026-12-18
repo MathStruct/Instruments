@@ -801,7 +801,7 @@ async fn connection<I: RemoteInstrument, L: Link>(
                     continue;
                 };
                 let answer = match msg {
-                    C::SetSetup { choice } => setup.set(choice).await,
+                    C::SetSetup { base, choice } => setup.set(base, choice).await,
                     _ => setup.get().await,
                 };
                 match answer {

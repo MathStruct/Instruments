@@ -107,6 +107,10 @@ pub struct PianoInit {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "SetSetup is rare and parsed once per message; boxing would only obscure the wire type"
+)]
 pub enum ClientMessage {
     SelectModel {
         key: String,
@@ -150,6 +154,7 @@ pub enum ClientMessage {
     /// The standalone's *Setup* page (T-112 C, protocol 3): paired clients only.
     GetSetup,
     SetSetup {
+        base: setup::SetupChoice,
         choice: setup::SetupChoice,
     },
 }

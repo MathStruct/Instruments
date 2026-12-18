@@ -42,11 +42,14 @@ impl SetupPage {
     }
     /// *Apply*: the draft, when it differs from what the app plays.
     pub(crate) fn apply(&mut self) -> Option<C> {
-        (self.changed() && !self.waiting).then(|| {
-            self.waiting = true;
-            C::SetSetup {
-                choice: self.draft.clone(),
-            }
+        let base = &self.wire.as_ref()?.choice;
+        if base == &self.draft || self.waiting {
+            return None;
+        }
+        self.waiting = true;
+        Some(C::SetSetup {
+            base: base.clone(),
+            choice: self.draft.clone(),
         })
     }
     fn changed(&self) -> bool {

@@ -162,6 +162,7 @@ fn show_window<I: instruments_standalone::RemoteInstrument>(
 fn show_window<I>(_: std::sync::mpsc::Receiver<Arc<instruments_standalone::web::Remote>>) {}
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::result_large_err, reason = "rare, off the audio thread")]
 fn run_audio<I: instruments_standalone::RemoteInstrument>(
     settings: &Settings,
     manager: Arc<instruments_instrument::ModelManager<I>>,
@@ -174,7 +175,8 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
 ) -> Result<()> {
     // What *Setup* changes while the app runs (T-112 C); `settings` is how it started.
     let mut current = settings.clone();
-    let mut audio = output::Output::select(&current.audio)?;
+    let (first, candidates, selection_error) = select_audio(&settings.audio)?;
+    let audio = &first;
     let rt_priority = if audio.allows_realtime() {
         current.audio.rt_priority
     } else {
@@ -235,7 +237,21 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
     if current.midi.ble_enabled() {
         eprintln!("BLE MIDI peripheral is only supported on Linux/BlueZ");
     }
-    let mut running = audio.start(player, stats.clone(), stats_interval.is_some())?;
+    let (mut audio, mut running) = try_audio_candidates(
+        std::iter::once((Ok(first), false)).chain(candidates.map(|candidate| (candidate, true))),
+        player,
+        |(candidate, reconfigure), player| {
+            start_candidate(
+                candidate,
+                player,
+                &settings.audio,
+                &stats,
+                stats_interval.is_some(),
+                reconfigure,
+            )
+        },
+    )
+    .map_err(|(error, _)| selection_error.unwrap_or(error))?;
     let mut scanned = None;
     let mut printed = Instant::now();
     let mut setup_error: Option<String> = None;
@@ -262,7 +278,8 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
         while let Ok(request) = setup_requests.try_recv() {
             let reply = match request {
                 setup::Request::Get(reply) => reply,
-                setup::Request::Set(choice, reply) => {
+                setup::Request::Set(base, choice, reply) => {
+                    let choice = setup::merge(&setup::choice(&current), &base, &choice);
                     setup_error = None;
                     let mut next = current.clone();
                     match setup::apply(&mut next, &choice) {
@@ -379,12 +396,120 @@ fn audio_changed(
         != (b.system, &b.device, b.rate, b.buffer, b.rt_priority)
 }
 
-type Switched<I> =
-    std::result::Result<(output::Output, output::Running<I>), (String, Result<output::Running<I>>)>;
+type Switched<I> = SwitchResult<output::Output, output::Running<I>>;
 
-/// Moves the player to the output `next` chooses. Held notes end: the new engine starts
-/// silent. If the new output does not start, the old one plays again (or the error says why
-/// it could not).
+type AudioError = Box<dyn std::error::Error>;
+type Selected<C> = (output::Output, C, Option<AudioError>);
+type Attempt<T, P> = std::result::Result<T, (AudioError, Option<P>)>;
+type SwitchResult<O, R> = std::result::Result<(O, R), (String, Result<R>)>;
+
+fn select_audio(
+    audio: &instruments_standalone::settings::Audio,
+) -> Result<Selected<impl Iterator<Item = Result<output::Output>> + '_>> {
+    let mut candidates = output::Output::candidates(audio)?;
+    let mut first_error = None;
+    for candidate in candidates.by_ref() {
+        match candidate {
+            Ok(output) => return Ok((output, candidates, first_error)),
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    Err(first_error.unwrap_or_else(|| "no audio system".into()))
+}
+
+fn try_audio_candidates<C, P, T>(
+    candidates: impl IntoIterator<Item = C>,
+    mut player: P,
+    mut start: impl FnMut(C, P) -> Attempt<T, P>,
+) -> Attempt<T, P> {
+    let mut first_error = None;
+    for candidate in candidates {
+        match start(candidate, player) {
+            Ok(started) => return Ok(started),
+            Err((error, returned)) => {
+                first_error.get_or_insert(error);
+                match returned {
+                    Some(returned) => player = returned,
+                    None => return Err((first_error.unwrap(), None)),
+                }
+            }
+        }
+    }
+    Err((
+        first_error.unwrap_or_else(|| "no audio system".into()),
+        Some(player),
+    ))
+}
+
+#[allow(clippy::result_large_err, reason = "rare, off the audio thread")]
+fn start_candidate<I: instruments_standalone::RemoteInstrument>(
+    candidate: Result<output::Output>,
+    player: Player<I>,
+    audio: &instruments_standalone::settings::Audio,
+    stats: &Arc<Stats>,
+    measure: bool,
+    reconfigure: bool,
+) -> Attempt<(output::Output, output::Running<I>), Player<I>> {
+    let output = match candidate {
+        Ok(output) => output,
+        Err(error) => return Err((error, Some(player))),
+    };
+    let player = if reconfigure {
+        reconfigure_for(&output, audio, player).map_err(|(error, player)| (error, Some(player)))?
+    } else {
+        player
+    };
+    let running = output
+        .start(player, stats.clone(), measure)
+        .map_err(|failure| (failure.error, failure.player))?;
+    eprintln!("Audio system: {}", output.system.label());
+    Ok((output, running))
+}
+
+#[allow(clippy::result_large_err, reason = "rare, off the audio thread")]
+fn reconfigure_for<I: instruments_standalone::RemoteInstrument>(
+    output: &output::Output,
+    audio: &instruments_standalone::settings::Audio,
+    player: Player<I>,
+) -> std::result::Result<Player<I>, (AudioError, Player<I>)> {
+    let priority = if output.allows_realtime() {
+        audio.rt_priority
+    } else {
+        0
+    };
+    player.reconfigure(
+        output.config.sample_rate,
+        output.frames(audio),
+        audio.threads,
+        priority,
+    )
+}
+
+fn switch_with_retry<S, P, O, R>(
+    mut select: impl FnMut() -> Result<S>,
+    stop: impl FnOnce() -> Result<P>,
+    start: impl FnOnce(S, P) -> Attempt<(O, R), P>,
+    restore: impl FnOnce(P) -> Result<R>,
+) -> SwitchResult<O, R> {
+    let selected = select();
+    let player = stop().map_err(|error| (error.to_string(), Err(error)))?;
+    let selected = match selected.or_else(|_| select()) {
+        Ok(selected) => selected,
+        Err(error) => return Err((error.to_string(), restore(player))),
+    };
+    match start(selected, player) {
+        Ok(started) => Ok(started),
+        Err((error, Some(player))) => Err((error.to_string(), restore(player))),
+        Err((error, None)) => Err((
+            error.to_string(),
+            Err(format!("the audio backend kept the player: {error}").into()),
+        )),
+    }
+}
+
+/// Moves the player to the chosen output, restoring the old stream on a recoverable failure.
 #[allow(clippy::result_large_err, reason = "rare, off the audio thread")]
 fn switch_audio<I: instruments_standalone::RemoteInstrument>(
     old: &output::Output,
@@ -394,62 +519,26 @@ fn switch_audio<I: instruments_standalone::RemoteInstrument>(
     stats: &Arc<Stats>,
     measure: bool,
 ) -> Switched<I> {
-    // Opening nothing yet: a device that is missing leaves the stream playing.
-    let new = match output::Output::select(next) {
-        Ok(new) => new,
-        Err(error) => return Err((error.to_string(), Ok(running))),
-    };
-    let player = match running.stop() {
-        Ok(player) => player,
-        Err(error) => return Err((error.to_string(), Err(error))),
-    };
-    let priority = if new.allows_realtime() {
-        next.rt_priority
-    } else {
-        0
-    };
-    let restore = |player: Player<I>, error: String| -> (String, Result<output::Running<I>>) {
-        let priority = if old.allows_realtime() {
-            previous.rt_priority
-        } else {
-            0
-        };
-        let player = match player.reconfigure(
-            old.config.sample_rate,
-            old.frames(previous),
-            previous.threads,
-            priority,
-        ) {
-            Ok(player) | Err((_, player)) => player,
-        };
-        let running = old
-            .start(player, stats.clone(), measure)
-            .map_err(Into::into);
-        (error, running)
-    };
-    let player = match player.reconfigure(
-        new.config.sample_rate,
-        new.frames(next),
-        next.threads,
-        priority,
-    ) {
-        Ok(player) => player,
-        Err((error, player)) => return Err(restore(player, error.to_string())),
-    };
-    match new.start(player, stats.clone(), measure) {
-        Ok(running) => Ok((new, running)),
-        Err(output::StartError {
-            error,
-            player: Some(player),
-        }) => Err(restore(player, error.to_string())),
-        Err(output::StartError {
-            error,
-            player: None,
-        }) => Err((
-            error.to_string(),
-            Err(format!("the audio backend kept the player: {error}").into()),
-        )),
-    }
+    switch_with_retry(
+        || select_audio(next),
+        || running.stop(),
+        |(first, candidates, selection_error), player| {
+            try_audio_candidates(
+                std::iter::once(Ok(first)).chain(candidates),
+                player,
+                |candidate, player| start_candidate(candidate, player, next, stats, measure, true),
+            )
+            .map_err(|(error, player)| (selection_error.unwrap_or(error), player))
+        },
+        |player| {
+            // A failed reconfigure hands back the player as it was: play that.
+            let player = match reconfigure_for(old, previous, player) {
+                Ok(player) | Err((_, player)) => player,
+            };
+            old.start(player, stats.clone(), measure)
+                .map_err(Into::into)
+        },
+    )
 }
 
 /// The *Setup* page's state.
@@ -784,5 +873,93 @@ mod tests {
             parameters(&settings, &piano).unwrap();
             assert_eq!(piano.store().cells()[index].value(), expected);
         }
+    }
+}
+
+#[cfg(test)]
+mod audio_setup_regressions {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn tries_next_audio_candidate_when_start_returns_player() {
+        let started = try_audio_candidates([1, 2], "player", |candidate, player| {
+            assert_eq!(player, "player");
+            if candidate == 1 {
+                Err(("first start failed".into(), Some(player)))
+            } else {
+                Ok(candidate)
+            }
+        })
+        .unwrap();
+        assert_eq!(started, 2);
+    }
+
+    #[test]
+    fn failed_audio_candidates_return_first_error_and_player() {
+        let mut attempts = Vec::new();
+        let (error, player) = try_audio_candidates([1, 2], "player", |candidate, player| {
+            attempts.push(candidate);
+            Err::<(), _>((format!("failed {candidate}").into(), Some(player)))
+        })
+        .unwrap_err();
+        assert_eq!(attempts, [1, 2]);
+        assert_eq!(error.to_string(), "failed 1");
+        assert_eq!(player, Some("player"));
+    }
+
+    #[test]
+    fn busy_output_can_be_selected_after_stop() {
+        let playing = Cell::new(true);
+        let attempts = Cell::new(0);
+        let result = switch_with_retry(
+            || {
+                attempts.set(attempts.get() + 1);
+                if playing.get() {
+                    Err("busy".into())
+                } else {
+                    Ok("output")
+                }
+            },
+            || {
+                assert!(playing.replace(false));
+                Ok("player")
+            },
+            |output, player| {
+                assert_eq!(player, "player");
+                Ok((output, "new stream"))
+            },
+            |_| panic!("unexpected restore"),
+        );
+        let (output, stream) = result.unwrap();
+        assert_eq!((output, stream), ("output", "new stream"));
+        assert_eq!(attempts.get(), 2);
+    }
+
+    #[test]
+    fn failed_selection_after_stop_restores_previous_output() {
+        let playing = Cell::new(true);
+        let attempts = Cell::new(0);
+        let result: SwitchResult<(), &str> = switch_with_retry(
+            || {
+                attempts.set(attempts.get() + 1);
+                Err::<(), _>(if playing.get() { "busy" } else { "unavailable" }.into())
+            },
+            || {
+                assert!(playing.replace(false));
+                Ok("player")
+            },
+            |_, _| panic!("unexpected start"),
+            |player| {
+                assert_eq!(player, "player");
+                assert!(!playing.replace(true));
+                Ok("old stream")
+            },
+        );
+        let (error, restored) = result.unwrap_err();
+        assert_eq!(error, "unavailable");
+        assert_eq!(restored.unwrap(), "old stream");
+        assert!(playing.get());
+        assert_eq!(attempts.get(), 2);
     }
 }

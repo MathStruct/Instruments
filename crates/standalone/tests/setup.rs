@@ -198,3 +198,62 @@ fn command_line_values_are_saved_only_when_changed_on_the_page() {
     assert_eq!(setup::saved(&path).unwrap().buffer, 256);
     fs::remove_dir_all(dir).unwrap();
 }
+
+fn check_table_round_trip(name: &str, original: &str) {
+    let dir = dir(name);
+    let path = dir.join("standalone.toml");
+    fs::write(&path, original).unwrap();
+    setup::save(&path, &choice()).unwrap();
+    assert_eq!(setup::saved(&path).unwrap(), choice());
+    assert_eq!(load(&path).audio.threads, 2);
+    assert!(fs::read_to_string(&path).unwrap().contains("# keep me"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn saves_standard_audio_table() {
+    check_table_round_trip("standard", "[audio]\nbuffer = 128 # keep me\nthreads = 2\n");
+}
+
+#[test]
+fn saves_inline_audio_table() {
+    check_table_round_trip(
+        "inline",
+        "audio = { buffer = 128, threads = 2 } # keep me\n",
+    );
+}
+
+#[test]
+fn saves_dotted_audio_table() {
+    check_table_round_trip(
+        "dotted",
+        "audio.buffer = 128 # keep me\naudio.threads = 2\n",
+    );
+}
+
+#[test]
+fn stale_setup_edits_merge_by_field() {
+    let base = choice();
+    let first = SetupChoice {
+        buffer: 512,
+        ..base.clone()
+    };
+    let second = SetupChoice {
+        rate: Some(48_000),
+        ..base.clone()
+    };
+    let live = setup::merge(&base, &base, &first);
+    let live = setup::merge(&live, &base, &second);
+    assert_eq!(live.buffer, 512);
+    assert_eq!(live.rate, Some(48_000));
+}
+
+#[test]
+fn applying_the_base_leaves_live_setup_unchanged() {
+    let base = choice();
+    let live = SetupChoice {
+        buffer: 512,
+        ..base.clone()
+    };
+    assert_eq!(setup::merge(&live, &base, &base), live);
+}

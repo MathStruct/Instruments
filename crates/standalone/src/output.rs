@@ -16,7 +16,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicU8, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -132,6 +132,63 @@ fn open_first_matching<D, O, E>(
     first_error.map(Err)
 }
 
+fn matching_devices<D>(
+    devices: impl IntoIterator<Item = D>,
+    text: &str,
+    labels: impl Fn(&D) -> (Option<&str>, &str),
+) -> Vec<D> {
+    let lowercase = text.to_lowercase();
+    let mut exact = Vec::new();
+    let mut partial = Vec::new();
+    for device in devices {
+        let (id, name) = labels(&device);
+        if id == Some(text) || name == text {
+            exact.push(device);
+        } else if name.to_lowercase().contains(&lowercase)
+            || id.is_some_and(|id| id.to_lowercase().contains(&lowercase))
+        {
+            partial.push(device);
+        }
+    }
+    if exact.is_empty() { partial } else { exact }
+}
+
+fn poll_until<T>(timeout: Duration, mut poll: impl FnMut() -> Option<T>) -> Option<T> {
+    let start = Instant::now();
+    loop {
+        if let Some(value) = poll() {
+            return Some(value);
+        }
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return None;
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(2)));
+    }
+}
+
+fn wait_for_start(
+    timeout: Duration,
+    played: impl Fn() -> bool,
+    mut failure: impl FnMut() -> Option<ErrorKind>,
+) -> Result<()> {
+    poll_until(timeout, || {
+        let played = played();
+        if let Some(kind) = failure() {
+            Some(Err(kind.to_string().into()))
+        } else {
+            played.then_some(Ok(()))
+        }
+    })
+    .unwrap_or_else(|| Err("audio callback did not run before startup timeout".into()))
+}
+
+fn wait_for_player<T>(timeout: Duration, pop: impl FnMut() -> Option<T>) -> Option<T> {
+    poll_until(timeout, pop)
+}
+
+const PLAYER_RETURN_TIMEOUT: Duration = Duration::from_secs(3);
+
 pub struct Output {
     pub system: AudioSystem,
     device: Device,
@@ -139,36 +196,27 @@ pub struct Output {
     format: SampleFormat,
 }
 impl Output {
-    /// Opens the output on the first system of [`audio_systems`] that has the device.
-    pub fn select(audio: &Audio) -> Result<Self> {
-        let systems = audio_systems(audio.system, running)?;
-        let mut first_error = None;
-        for &system in &systems {
-            match host(system).and_then(|host| Self::select_on(&host, audio)) {
-                Ok(mut output) => {
-                    output.system = system;
-                    eprintln!("Audio system: {}", system.label());
-                    return Ok(output);
-                }
-                Err(error) => {
-                    if systems.len() > 1 {
-                        eprintln!("{}: {error}", system.label());
-                    }
-                    first_error.get_or_insert(error);
-                }
-            }
-        }
-        Err(first_error.unwrap_or_else(|| "no audio system".into()))
+    pub fn candidates(audio: &Audio) -> Result<impl Iterator<Item = Result<Self>> + '_> {
+        Ok(audio_systems(audio.system, running)?
+            .into_iter()
+            .map(|system| {
+                let mut output = Self::select_on(&host(system)?, audio)?;
+                output.system = system;
+                Ok(output)
+            }))
     }
+
     fn select_on(host: &cpal::Host, audio: &Audio) -> Result<Self> {
         if let Some(text) = &audio.device {
-            let text = text.to_lowercase();
-            let matching = host.output_devices()?.filter(|d| {
-                name(d).to_lowercase().contains(&text)
-                    || d.id()
-                        .is_ok_and(|id| id.to_string().to_lowercase().contains(&text))
+            let devices = host.output_devices()?.map(|device| {
+                let id = device.id().ok().map(|id| id.to_string());
+                let name = name(&device);
+                (id, name, device)
             });
-            return open_first_matching(matching, |device| Self::open(device, audio))
+            let matching = matching_devices(devices, text, |(id, name, _)| {
+                (id.as_deref(), name.as_str())
+            });
+            return open_first_matching(matching, |(_, _, device)| Self::open(device, audio))
                 .unwrap_or_else(|| Err("no matching audio output device".into()));
         }
         let default = host
@@ -335,6 +383,9 @@ impl Output {
         let (mut fatal, failure) = RingBuffer::new(1);
         let mut first = self.raises_callback();
         let mut denied = false;
+        let played = Arc::new(AtomicBool::new(false));
+        let callback_played = played.clone();
+        let mut reported = false;
         let stream = self.device.build_output_stream(
             self.config,
             move |out: &mut [T], _| {
@@ -354,6 +405,10 @@ impl Output {
                 }
                 if let Some(start) = start {
                     stats.record(start.elapsed(), out.len() / channels, rate);
+                }
+                if !reported {
+                    callback_played.store(true, Relaxed);
+                    reported = true;
                 }
             },
             move |e| match e.kind() {
@@ -377,22 +432,29 @@ impl Output {
         let stream = match stream {
             Ok(stream) => stream,
             Err(error) => {
-                // The backend dropped the callback, which returned the player.
+                // The backend may still own the callback after a build timeout.
                 return Err(StartError {
                     error: error.into(),
-                    player: players.pop().ok(),
+                    player: wait_for_player(PLAYER_RETURN_TIMEOUT, || players.pop().ok()),
                 });
             }
         };
-        let running = Running {
+        let mut running = Running {
             stream,
             players,
             notices,
             failure,
         };
-        if let Err(error) = running.stream.play() {
+        let started = running.stream.play().map_err(Into::into).and_then(|()| {
+            wait_for_start(
+                Duration::from_secs(2),
+                || played.load(Relaxed),
+                || running.failure.pop().ok(),
+            )
+        });
+        if let Err(error) = started {
             return Err(StartError {
-                error: error.into(),
+                error,
                 player: running.stop().ok(),
             });
         }
@@ -440,9 +502,7 @@ pub struct Running<I: RemoteInstrument> {
 impl<I: RemoteInstrument> Running<I> {
     pub fn stop(mut self) -> Result<Player<I>> {
         drop(self.stream);
-        self.players
-            .pop()
-            .ok()
+        wait_for_player(PLAYER_RETURN_TIMEOUT, || self.players.pop().ok())
             .ok_or_else(|| "audio backend did not return player".into())
     }
 }
@@ -487,5 +547,71 @@ mod tests {
             Err::<&str, _>(format!("{d}: failed"))
         });
         assert_eq!(res, Some(Err("hw:UR22: failed".to_owned())));
+    }
+}
+
+#[cfg(test)]
+mod setup_regressions {
+    use super::*;
+
+    const DEVICES: [(&str, &str); 3] = [
+        ("alsa:hw:USB,10", "USB Speakers"),
+        ("alsa:hw:USB,1", "USB"),
+        ("alsa:hw:USB,2", "Headphones"),
+    ];
+
+    fn fake_matches(text: &str) -> Vec<(&'static str, &'static str)> {
+        matching_devices(DEVICES, text, |&(id, name)| (Some(id), name))
+    }
+
+    #[test]
+    fn exact_id_precedes_longer_id() {
+        assert_eq!(fake_matches("alsa:hw:USB,1"), [DEVICES[1]]);
+    }
+
+    #[test]
+    fn exact_name_precedes_longer_name() {
+        assert_eq!(fake_matches("USB"), [DEVICES[1]]);
+    }
+
+    #[test]
+    fn substring_matches_follow_device_order() {
+        assert_eq!(fake_matches("hw:USB"), DEVICES);
+    }
+
+    #[test]
+    fn only_substring_matching_ignores_case() {
+        assert_eq!(fake_matches("alsa:hw:usb,1"), [DEVICES[0], DEVICES[1]]);
+    }
+
+    #[test]
+    fn stream_start_times_out_without_a_callback() {
+        assert!(wait_for_start(Duration::ZERO, || false, || None).is_err());
+    }
+
+    #[test]
+    fn stream_start_rejects_fatal_error_before_callback() {
+        let error = wait_for_start(
+            Duration::ZERO,
+            || false,
+            || Some(ErrorKind::DeviceNotAvailable),
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), ErrorKind::DeviceNotAvailable.to_string());
+    }
+
+    #[test]
+    fn player_return_waits_for_a_later_poll() {
+        let mut polls = 0;
+        let player = wait_for_player(Duration::from_secs(3), || {
+            polls += 1;
+            (polls == 2).then_some("player")
+        });
+        assert_eq!(player, Some("player"));
+    }
+
+    #[test]
+    fn player_return_times_out_when_backend_keeps_it() {
+        assert_eq!(wait_for_player::<()>(Duration::ZERO, || None), None);
     }
 }
