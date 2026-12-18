@@ -3,7 +3,7 @@ title: "T-112 — The standalone app as a normal Linux desktop application: soun
 ---
 # T-112 — The standalone app as a normal Linux desktop application: sound on any distribution, its own window where there is a screen, audio and MIDI set in the app
 
-**Status:** in progress (D1–D6 accepted 2026-12-18; A done) · **Area:** rust, standalone, gui, nix · **Depends on:** T-026, T-027, T-028
+**Status:** in progress (D1–D6 accepted 2026-12-18; A and B done) · **Area:** rust, standalone, gui, nix · **Depends on:** T-026, T-027, T-028
 
 **Read for that:** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (point 4: the egui editor in an eframe window where there is a screen), [[t-026-standalone-app|T-026]] (D5 settings, D6 failures, *Using it*), [[t-027-egui-web-remote|T-027]], [[t-028-raspberry-pi-3|T-028]] (D1: what the Pi 3 can compile), [[releases|Releases]].
 
@@ -62,6 +62,15 @@ Today audio and MIDI are chosen only in `standalone.toml` or with options (`--de
 - Dev shell: `pipewire` in the libraries, `LIBCLANG_PATH` for bindgen, and `ALSA_PLUGIN_DIR` pointing at Nix's PipeWire + `alsa-plugins` ALSA plugins, so `--audio-system alsa` reaches the sound server too. The Nix package gets `bindgenHook`, `pipewire` and `libjack2`.
 - **Release archives (deviation from D1):** the Linux archive is built with `window,pulseaudio,jack`, without the native PipeWire host (`xtask package`, `LINUX_APP_FEATURES`). Linking `libpipewire` would make the archive refuse to start where the library is missing, and the `ubuntu-22.04` builder has 0.3.48 where cpal needs ≥ 0.3.53. PulseAudio is pure Rust and reaches PipeWire through `pipewire-pulse`; JACK is loaded at run time. CI installs `libpipewire-0.3-dev`, `libjack-jackd2-dev`, `libclang-dev`.
 - Checked on the maintainer's Arch PC (PipeWire): the binary built in `nix develop`, started from a plain environment without wrapper or variables, plays through PipeWire (750 callbacks / 2 s at 128 frames, 0 xruns); `--audio-system pulseaudio` plays; `--audio-system alsa` plays with the dev shell's `ALSA_PLUGIN_DIR` (and, as expected, not without it).
+
+### B — done (2026-12-18)
+
+- `--gui auto|on|off` / key `gui` (`Settings::window`, tested): `auto` opens the window where there is a screen (`!headless`) and the build has the `window` feature; `--gui on` without the feature is an error that says how to build. `--web` keeps its meaning; both may run at once.
+- **How the window is built (deviation from *Wanted*):** the window does not get a second editor shell over `SharedParams`. It runs the web remote's editor (`instruments_remote_ui::RemoteApp`) natively with eframe (`window.rs`), connected to the remote's own server code through an in-process channel (`web::Remote::connect_local` → `LocalClient`, the same JSON messages as `/ws`). The person at the screen is trusted: the window is paired from the start (`RemoteApp::set_local` hides the pairing status and *Forget pairing*). So window and phone show the same pages and change the engine on the same path, and C's *Setup* page is written once, for both (D6). `web::Remote` runs the poller and, only when the web remote is on, the HTTP server; the window works with `--web off`. `Link` makes `connection` serve a WebSocket or the window alike.
+- `main.rs`: audio, MIDI and the remote run in a scoped thread, the window on the main thread (winit). Closing the window sets `STOP`: the stream stops and the device is released. A signal or an audio failure closes the window. If the window cannot open, the app keeps playing without it.
+- Language: `INSTRUMENTS_LANGUAGE`, else `LC_ALL`/`LC_MESSAGES`/`LANG`. The CJK font comes from the binary's embedded copy (`web::cjk_font`).
+- `release/linux/instruments-standalone.desktop` and `instruments.png` (𝄞, 256 px) ship in the Linux archive, with the install step in `release/INSTALL.txt`; the Nix package installs them under `share/` and adds the window's libraries to the binary's RPATH.
+- Tests: `tests/web_remote.rs` `local_client_is_paired_and_changes_the_engine_without_http`; `tests/window_x11.rs` (ignored, run by `scripts/gui-smoke-test.sh` on Xvfb) starts the binary on ALSA `null`, waits for the window and closes it with SIGINT. Checked by screenshot on Xvfb: the full editor with the engine's values.
 
 ## Done when
 

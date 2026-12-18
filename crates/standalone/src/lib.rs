@@ -30,6 +30,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI8, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
 };
 pub mod web;
+#[cfg(feature = "window")]
+pub mod window;
 #[derive(Default)]
 pub struct RemoteTelemetry {
     pub engine: TelemetryMeters,

@@ -185,6 +185,8 @@
                     ./crates
                     ./spikes
                     ./models
+                    ./release/linux
+                    ./release/icon
                   ];
                 };
                 cargoLock = {
@@ -212,12 +214,19 @@
                   mv $out/lib/libinstruments_plugin.so $out/lib/clap/Instruments.clap
                   install -Dm755 $out/lib/libinstruments_vst3.so $out/${vst3Module}
                   rm -f $out/lib/*.rlib $out/lib/*.so
+                  install -Dm644 release/linux/instruments-standalone.desktop \
+                    $out/share/applications/instruments-standalone.desktop
+                  install -Dm644 release/icon/icon-256.png $out/share/icons/hicolor/256x256/apps/instruments.png
                 '';
                 postFixup = ''
                   patchelf --add-rpath ${
                     lib.makeLibraryPath (runtimeLibs ++ [ pkgs.stdenv.cc.cc.lib ])
                   } $out/${vst3Module}
                   patchelf --add-rpath ${lib.makeLibraryPath runtimeLibs} $out/lib/clap/Instruments.clap
+                  # The standalone's window (T-112 B): winit and glutin load these at run time.
+                  patchelf --add-rpath ${
+                    lib.makeLibraryPath (runtimeLibs ++ [ pkgs.wayland ])
+                  } $out/bin/instruments-standalone
                 '';
                 meta = {
                   description = "The Instruments CLAP and VST3 plugins and standalone app";

@@ -36,12 +36,17 @@ use std::{
 };
 use tokio::sync::{Notify, broadcast, oneshot};
 
-pub struct WebServer {
-    pub local_addr: SocketAddr,
+/// The remote's runtime: the parameter poller, and with HTTP the web server. Dropping it stops
+/// both and ends every connection, the window's ([`Remote::connect_local`]) included.
+pub struct Remote {
+    /// Where the web server listens, if it was started.
+    pub http: Option<SocketAddr>,
+    handle: tokio::runtime::Handle,
+    connect: Arc<dyn Fn(LocalLink) + Send + Sync>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<thread::JoinHandle<()>>,
 }
-impl Drop for WebServer {
+impl Drop for Remote {
     fn drop(&mut self) {
         if let Some(tx) = self.stop.take() {
             let _ = tx.send(());
@@ -50,6 +55,11 @@ impl Drop for WebServer {
             let _ = handle.join();
         }
     }
+}
+/// The web server alone (kept for the tests and callers of [`start`]).
+pub struct WebServer {
+    pub local_addr: SocketAddr,
+    _remote: Remote,
 }
 use instruments_remote_protocol::{ModelAction, ModelSwitchStatusWire, ModelsStateWire};
 /// A broadcast message: what everyone gets, and what paired clients get instead.
@@ -62,12 +72,49 @@ struct Shared<I: RemoteInstrument> {
     transpose: Arc<AtomicI8>,
     telemetry: Arc<RemoteTelemetry>,
     dir: Option<PathBuf>,
-    code: String,
+    /// The pairing code, when the web server runs; the window needs none.
+    code: Option<String>,
     attempts: Mutex<auth::Attempts>,
     events: broadcast::Sender<Event>,
     wake: Notify,
     /// Model keys behind the wire keys `m0`, `m1`, …: keys name filesystem paths.
     model_keys: Mutex<Vec<String>>,
+}
+fn shared<I: RemoteInstrument>(
+    settings: &Web,
+    player: &Player<I>,
+    ports: Arc<Mutex<Ports>>,
+    code: Option<String>,
+) -> Arc<Shared<I>> {
+    Arc::new(Shared {
+        manager: player.model_manager.clone(),
+        paths: player.paths.clone(),
+        instrument: player.instrument().clone(),
+        ports,
+        transpose: player.transpose().clone(),
+        telemetry: player.telemetry().clone(),
+        dir: settings.dir.clone(),
+        code,
+        attempts: Mutex::default(),
+        events: broadcast::channel(128).0,
+        wake: Notify::new(),
+        model_keys: Mutex::default(),
+    })
+}
+fn pairing_code(settings: &Web) -> io::Result<String> {
+    load_or_create_pairing_code(
+        settings.pairing_code.as_deref(),
+        default_path()
+            .map(|p| p.with_file_name("pairing-code"))
+            .as_deref(),
+    )
+}
+fn routes<I: RemoteInstrument>(shared: Arc<Shared<I>>) -> Router {
+    Router::new()
+        .route("/ws", get(upgrade::<I>))
+        .fallback(get(asset::<I>))
+        .layer(middleware::from_fn(local))
+        .with_state(shared)
 }
 /// Construct the remote for a custom transport. Supply trusted peer addresses via
 /// ConnectInfo and drive the returned polling future alongside the HTTP service.
@@ -80,83 +127,163 @@ pub fn router<I: RemoteInstrument>(
     impl Future<Output = ()> + Send + 'static + use<I>,
     String,
 )> {
-    let code = load_or_create_pairing_code(
-        settings.pairing_code.as_deref(),
-        default_path()
-            .map(|p| p.with_file_name("pairing-code"))
-            .as_deref(),
-    )?;
-    let shared = Arc::new(Shared {
-        manager: player.model_manager.clone(),
-        paths: player.paths.clone(),
-        instrument: player.instrument().clone(),
-        ports,
-        transpose: player.transpose().clone(),
-        telemetry: player.telemetry().clone(),
-        dir: settings.dir.clone(),
-        code: code.clone(),
-        attempts: Mutex::default(),
-        events: broadcast::channel(128).0,
-        wake: Notify::new(),
-        model_keys: Mutex::default(),
-    });
-    let router = Router::new()
-        .route("/ws", get(upgrade::<I>))
-        .fallback(get(asset::<I>))
-        .layer(middleware::from_fn(local))
-        .with_state(shared.clone());
-    Ok((router, poll(shared), code))
+    let code = pairing_code(settings)?;
+    let shared = shared(settings, player, ports, Some(code.clone()));
+    Ok((routes(shared.clone()), poll(shared), code))
 }
 pub fn start<I: RemoteInstrument>(
     settings: &Web,
     player: &Player<I>,
     ports: Arc<Mutex<Ports>>,
 ) -> io::Result<WebServer> {
-    let bind: SocketAddr = settings.bind.parse().map_err(io::Error::other)?;
-    let listener = std::net::TcpListener::bind(bind).map_err(|e| match e.kind() {
-        io::ErrorKind::AddrInUse => io::Error::new(
-            e.kind(),
-            format!(
-                "port {} is already in use; choose another with --port",
-                bind.port()
-            ),
-        ),
-        _ => io::Error::new(e.kind(), format!("{bind}: {e}")),
-    })?;
-    listener.set_nonblocking(true)?;
-    let local_addr = listener.local_addr()?;
-    let (router, poller, code) = router(settings, player, ports)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    let listener = {
-        let _guard = runtime.enter();
-        tokio::net::TcpListener::from_std(listener)?
-    };
-    let (stop, rx) = oneshot::channel();
-    let thread = thread::Builder::new()
-        .name("web-remote".into())
-        .spawn(move || {
-            runtime.block_on(async move {
-                tokio::spawn(poller);
-                let server = axum::serve(
-                    listener,
-                    router.into_make_service_with_connect_info::<SocketAddr>(),
-                )
-                .with_graceful_shutdown(async {
-                    let _ = rx.await;
-                });
-                if let Err(e) = server.await {
-                    eprintln!("Web remote unavailable: {e}");
-                }
-            })
-        })?;
-    eprintln!("Web remote listening on http://{local_addr} (pairing code: {code})");
+    let remote = Remote::start(settings, true, player, ports)?;
     Ok(WebServer {
-        local_addr,
-        stop: Some(stop),
-        thread: Some(thread),
+        local_addr: remote.http.expect("started with HTTP"),
+        _remote: remote,
     })
+}
+impl Remote {
+    /// Starts the remote's runtime thread, with the web server when `http`.
+    pub fn start<I: RemoteInstrument>(
+        settings: &Web,
+        http: bool,
+        player: &Player<I>,
+        ports: Arc<Mutex<Ports>>,
+    ) -> io::Result<Self> {
+        let listener = http
+            .then(|| -> io::Result<_> {
+                let bind: SocketAddr = settings.bind.parse().map_err(io::Error::other)?;
+                let listener = std::net::TcpListener::bind(bind).map_err(|e| match e.kind() {
+                    io::ErrorKind::AddrInUse => io::Error::new(
+                        e.kind(),
+                        format!(
+                            "port {} is already in use; choose another with --port",
+                            bind.port()
+                        ),
+                    ),
+                    _ => io::Error::new(e.kind(), format!("{bind}: {e}")),
+                })?;
+                listener.set_nonblocking(true)?;
+                Ok(listener)
+            })
+            .transpose()?;
+        let code = http.then(|| pairing_code(settings)).transpose()?;
+        let shared = shared(settings, player, ports, code.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let handle = runtime.handle().clone();
+        let (listener, local_addr) = match listener {
+            Some(listener) => {
+                let local_addr = listener.local_addr()?;
+                let _guard = runtime.enter();
+                (
+                    Some(tokio::net::TcpListener::from_std(listener)?),
+                    Some(local_addr),
+                )
+            }
+            None => (None, None),
+        };
+        let router = routes(shared.clone());
+        let poller = poll(shared.clone());
+        let (stop, rx) = oneshot::channel();
+        let thread = thread::Builder::new()
+            .name("web-remote".into())
+            .spawn(move || {
+                runtime.block_on(async move {
+                    tokio::spawn(poller);
+                    match listener {
+                        Some(listener) => {
+                            let server = axum::serve(
+                                listener,
+                                router.into_make_service_with_connect_info::<SocketAddr>(),
+                            )
+                            .with_graceful_shutdown(async {
+                                let _ = rx.await;
+                            });
+                            if let Err(e) = server.await {
+                                eprintln!("Web remote unavailable: {e}");
+                            }
+                        }
+                        None => {
+                            let _ = rx.await;
+                        }
+                    }
+                })
+            })?;
+        if let (Some(addr), Some(code)) = (local_addr, &code) {
+            eprintln!("Web remote listening on http://{addr} (pairing code: {code})");
+        }
+        let connect: Arc<dyn Fn(LocalLink) + Send + Sync> = {
+            let handle = handle.clone();
+            Arc::new(move |link| {
+                handle.spawn(connection(shared.clone(), link, None));
+            })
+        };
+        Ok(Self {
+            http: local_addr,
+            handle,
+            connect,
+            stop: Some(stop),
+            thread: Some(thread),
+        })
+    }
+    /// Connects the window: an in-process client, paired from the start. `wake` is called
+    /// (on the runtime thread) after each message for it, to repaint the window.
+    pub fn connect_local(&self, wake: impl Fn() + Send + Sync + 'static) -> LocalClient {
+        let (to_server, from_client) = tokio::sync::mpsc::unbounded_channel();
+        let (to_client, from_server) = std::sync::mpsc::channel();
+        let _guard = self.handle.enter();
+        (self.connect)(LocalLink {
+            rx: from_client,
+            tx: to_client,
+            wake: Box::new(wake),
+        });
+        LocalClient {
+            tx: to_server,
+            rx: from_server,
+        }
+    }
+}
+/// The window's end of an in-process connection. Messages travel as the same JSON as over
+/// `/ws`, so the window takes exactly the path a phone takes.
+pub struct LocalClient {
+    tx: tokio::sync::mpsc::UnboundedSender<String>,
+    rx: std::sync::mpsc::Receiver<String>,
+}
+impl LocalClient {
+    pub fn send(&self, msg: &C) {
+        let _ = self.tx.send(serde_json::to_string(msg).unwrap());
+    }
+    /// The next message, `Ok(None)` when there is none yet, `Err` when the remote has ended.
+    pub fn try_recv(&self) -> Result<Option<S>, Disconnected> {
+        match self.rx.try_recv() {
+            Ok(json) => Ok(serde_json::from_str(&json).ok()),
+            Err(std::sync::mpsc::TryRecvError::Empty) => Ok(None),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(Disconnected),
+        }
+    }
+    /// Waits up to `timeout` for the next message (for tests).
+    pub fn recv_timeout(&self, timeout: Duration) -> Option<S> {
+        self.rx
+            .recv_timeout(timeout)
+            .ok()
+            .and_then(|json| serde_json::from_str(&json).ok())
+    }
+}
+/// The remote of a [`LocalClient`] has ended.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Disconnected;
+
+/// The server's end of a [`LocalClient`].
+pub struct LocalLink {
+    rx: tokio::sync::mpsc::UnboundedReceiver<String>,
+    tx: std::sync::mpsc::Sender<String>,
+    wake: Box<dyn Fn() + Send + Sync>,
+}
+/// The CJK font the remote serves, for the window (it has no HTTP to fetch it with).
+pub fn cjk_font() -> io::Result<Vec<u8>> {
+    assets::cjk_font()
 }
 async fn local(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -188,7 +315,7 @@ async fn upgrade<I: RemoteInstrument>(
     }
     ws.max_message_size(MAX_MESSAGE_BYTES)
         .max_frame_size(MAX_MESSAGE_BYTES)
-        .on_upgrade(move |socket| connection(s, socket, peer.ip()))
+        .on_upgrade(move |socket| connection(s, socket, Some(peer.ip())))
 }
 impl<I: RemoteInstrument> Shared<I> {
     fn values(&self) -> impl Iterator<Item = ParamValue> + '_ {
@@ -278,16 +405,16 @@ impl<I: RemoteInstrument> Shared<I> {
             disabled_reasons,
         }
     }
-    fn hello(&self) -> S {
+    fn hello(&self, paired: bool) -> S {
         S::Hello {
-            models: self.models(false),
+            models: self.models(paired),
             disabled_reasons: self.reasons(),
             protocol_version: PROTOCOL_VERSION,
             instrument_id: I::INFO.id.into(),
             instrument_name: I::INFO.name.into(),
             title: self.instrument.title(),
             attribution: self.instrument.attribution().unwrap_or_default(),
-            paired: false,
+            paired,
             params: I::PARAMETERS
                 .entries()
                 .iter()
@@ -504,8 +631,56 @@ fn apply<I: RemoteInstrument>(
     }
     Ok(None)
 }
-async fn send(socket: &mut WebSocket, json: String) -> bool {
-    write(socket, Message::Text(json.into())).await
+/// What a connection receives.
+enum Frame {
+    Text(String),
+    Pong,
+    Skip,
+    Closed,
+}
+/// One client's connection: a WebSocket, or the window's in-process channel.
+trait Link: Send + 'static {
+    /// Does the client need pinging to find out it vanished (a phone leaving the Wi-Fi).
+    const HEARTBEAT: bool;
+    fn send(&mut self, json: String) -> impl Future<Output = bool> + Send;
+    fn recv(&mut self) -> impl Future<Output = Frame> + Send;
+    fn ping(&mut self) -> impl Future<Output = bool> + Send;
+    fn close(&mut self) -> impl Future<Output = ()> + Send;
+}
+impl Link for WebSocket {
+    const HEARTBEAT: bool = true;
+    async fn send(&mut self, json: String) -> bool {
+        write(self, Message::Text(json.into())).await
+    }
+    async fn recv(&mut self) -> Frame {
+        match WebSocket::recv(self).await {
+            Some(Ok(Message::Text(data))) => Frame::Text(data.to_string()),
+            Some(Ok(Message::Pong(_))) => Frame::Pong,
+            Some(Ok(Message::Ping(_))) => Frame::Skip,
+            _ => Frame::Closed,
+        }
+    }
+    async fn ping(&mut self) -> bool {
+        write(self, Message::Ping(Default::default())).await
+    }
+    async fn close(&mut self) {
+        write(self, Message::Close(None)).await;
+    }
+}
+impl Link for LocalLink {
+    const HEARTBEAT: bool = false;
+    async fn send(&mut self, json: String) -> bool {
+        let sent = self.tx.send(json).is_ok();
+        (self.wake)();
+        sent
+    }
+    async fn recv(&mut self) -> Frame {
+        self.rx.recv().await.map_or(Frame::Closed, Frame::Text)
+    }
+    async fn ping(&mut self) -> bool {
+        true
+    }
+    async fn close(&mut self) {}
 }
 async fn write(socket: &mut WebSocket, frame: Message) -> bool {
     matches!(
@@ -513,17 +688,22 @@ async fn write(socket: &mut WebSocket, frame: Message) -> bool {
         Ok(Ok(()))
     )
 }
-async fn connection<I: RemoteInstrument>(
+/// Serves one client. `peer_ip` is `None` for the window, which is trusted: paired from the
+/// start, with nothing to pair.
+async fn connection<I: RemoteInstrument, L: Link>(
     s: Arc<Shared<I>>,
-    mut socket: WebSocket,
-    peer_ip: IpAddr,
+    mut socket: L,
+    peer_ip: Option<IpAddr>,
 ) {
     let mut events = s.events.subscribe();
     s.wake.notify_one();
-    if !send(&mut socket, serde_json::to_string(&s.hello()).unwrap()).await {
+    let mut paired = peer_ip.is_none();
+    if !socket
+        .send(serde_json::to_string(&s.hello(paired)).unwrap())
+        .await
+    {
         return;
     }
-    let mut paired = false;
     let mut failures = 0;
     let mut notes = Notes::default();
     // A vanished Wi-Fi peer may never send a TCP close. Bound how long its
@@ -534,8 +714,8 @@ async fn connection<I: RemoteInstrument>(
     let mut awaiting_pong = false;
     loop {
         let msg = tokio::select! {
-            _ = heartbeat.tick() => {
-                if awaiting_pong || !write(&mut socket,Message::Ping(Default::default())).await { break; }
+            _ = heartbeat.tick(), if L::HEARTBEAT => {
+                if awaiting_pong || !socket.ping().await { break; }
                 awaiting_pong = true;
                 continue;
             }
@@ -543,35 +723,39 @@ async fn connection<I: RemoteInstrument>(
                 match event {
                     Ok((public, private)) => {
                         let json = private.filter(|_| paired).unwrap_or(public);
-                        if !send(&mut socket,json).await {break;}
+                        if !socket.send(json).await {break;}
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         // Skip queued deltas older than the snapshot.
                         events = events.resubscribe();
                         let params = S::ParamsChanged { values:s.values().collect() };
                         let transpose = S::TransposeChanged { transpose:s.transpose.load(Relaxed) };
-                        if !send(&mut socket,serde_json::to_string(&s.models_changed(s.reasons(), paired)).unwrap()).await || !send(&mut socket,serde_json::to_string(&params).unwrap()).await
-                            || !send(&mut socket,serde_json::to_string(&transpose).unwrap()).await {break;}
+                        if !socket.send(serde_json::to_string(&s.models_changed(s.reasons(), paired)).unwrap()).await || !socket.send(serde_json::to_string(&params).unwrap()).await
+                            || !socket.send(serde_json::to_string(&transpose).unwrap()).await {break;}
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
                 continue;
             }
             frame = socket.recv() => match frame {
-                Some(Ok(Message::Text(data))) => serde_json::from_str::<C>(&data),
-                Some(Ok(Message::Pong(_))) => {awaiting_pong=false;continue;}
-                Some(Ok(Message::Ping(_))) => continue,
-                _ => break,
+                Frame::Text(data) => serde_json::from_str::<C>(&data),
+                Frame::Pong => {awaiting_pong=false;continue;}
+                Frame::Skip => continue,
+                Frame::Closed => break,
             }
         };
         let reply = match msg {
             Ok(C::Pair { code }) => {
                 use auth::AuthOutcome;
-                let outcome = s
-                    .attempts
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .verify(peer_ip, &s.code, &code);
+                let outcome = match (peer_ip, &s.code) {
+                    (None, _) => AuthOutcome::Ok,
+                    (Some(ip), Some(expected)) => s
+                        .attempts
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .verify(ip, expected, &code),
+                    (Some(_), None) => AuthOutcome::Wrong,
+                };
                 let error = match outcome {
                     AuthOutcome::Ok => None,
                     AuthOutcome::Wrong => Some("Incorrect pairing code".into()),
@@ -621,18 +805,18 @@ async fn connection<I: RemoteInstrument>(
                 message: "Invalid message".into(),
             },
         };
-        if !send(&mut socket, serde_json::to_string(&reply).unwrap()).await {
+        if !socket.send(serde_json::to_string(&reply).unwrap()).await {
             break;
         }
         // What was withheld before pairing.
         if matches!(reply, S::Paired { ok: true, .. }) {
             let update = s.models_changed(s.reasons(), true);
-            if !send(&mut socket, serde_json::to_string(&update).unwrap()).await {
+            if !socket.send(serde_json::to_string(&update).unwrap()).await {
                 break;
             }
         }
         if failures >= 5 {
-            write(&mut socket, Message::Close(None)).await;
+            socket.close().await;
             break;
         }
     }

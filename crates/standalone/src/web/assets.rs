@@ -9,6 +9,14 @@ pub(super) fn font_url() -> String {
     FONT.into()
 }
 
+/// The embedded CJK font, unpacked.
+pub(super) fn cjk_font() -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(&include_bytes!(concat!(env!("OUT_DIR"), "/cjk.ttf.gz"))[..])
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 fn disk(root: &Path, file: &str) -> Option<(Vec<u8>, bool)> {
     let root = root.canonicalize().ok()?;
     for gzip in [true, false] {

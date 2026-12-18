@@ -25,7 +25,7 @@ const HELP: &str =
     "Usage: instruments-standalone [--instrument piano] [--config FILE]
        [--audio-system auto|pipewire|pulseaudio|jack|alsa] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
-       [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
+       [--gui auto|on|off] [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
        [--preset KEY|FILE] [--model DIR] [--models-dir DIR]
        [--quality ultra|high|medium|low] [--room off|on|full|60db|40db|ssm] [--stats SECONDS]
        [--list] [--help] [--version]
@@ -34,6 +34,8 @@ const HELP: &str =
 The web remote (--web auto) starts when there is no screen or over SSH, or when --port,
 \
 --web-bind, --web-dir or --pairing-code is given. Its port is 8080 unless --port says otherwise.
+\
+--gui auto opens the editor in a window where there is a screen; closing it ends the app.
 \
 --audio-system auto tries PipeWire, then PulseAudio, then ALSA (what this build has and what runs).";
 fn main() -> ExitCode {
@@ -76,6 +78,8 @@ fn play<I: instruments_standalone::RemoteInstrument>(
     stats_interval: Option<Duration>,
 ) -> Result<()> {
     priority::install_signals()?;
+    let headless = headless(|name| env::var_os(name));
+    let window = settings.window(headless)?;
     let instrument = match &settings.model {
         Some(path) => I::with_model_directory(path)?,
         None => I::new()?,
@@ -92,7 +96,62 @@ fn play<I: instruments_standalone::RemoteInstrument>(
     if let Some(attribution) = manager.instrument().attribution() {
         eprintln!("{attribution}");
     }
+    let web = settings.web.starts(headless);
+    if !web && !window && settings.web.enabled.is_none() {
+        eprintln!("Web remote off in a desktop session (--web on or --port N starts it)");
+    }
+    // The window needs the main thread (winit); audio, MIDI and the remote run beside it.
+    std::thread::scope(|scope| {
+        let (remote_tx, remote_rx) = std::sync::mpsc::channel();
+        let audio = scope.spawn(|| {
+            let result = run_audio(
+                settings,
+                manager,
+                paths,
+                web,
+                window,
+                stats_interval,
+                remote_tx,
+            );
+            // Closes the window when the audio ends first (a failure, or a signal).
+            priority::STOP.store(true, Relaxed);
+            result.map_err(|e| e.to_string())
+        });
+        if window {
+            show_window::<I>(remote_rx);
+        }
+        audio
+            .join()
+            .unwrap_or_else(|_| Err("audio thread panicked".into()))
+            .map_err(Into::into)
+    })
+}
 
+/// Shows the window until it is closed; closing it ends the app.
+#[cfg(feature = "window")]
+fn show_window<I: instruments_standalone::RemoteInstrument>(
+    remote: std::sync::mpsc::Receiver<Arc<instruments_standalone::web::Remote>>,
+) {
+    // Nothing arrives when the audio could not start: its error is reported by the caller.
+    let Ok(remote) = remote.recv() else { return };
+    let title = format!("Instruments {}", I::INFO.name);
+    match instruments_standalone::window::run(&remote, &title, &priority::STOP) {
+        Ok(()) => priority::STOP.store(true, Relaxed),
+        Err(e) => eprintln!("Window unavailable: {e}; running without it (Ctrl-C ends)"),
+    }
+}
+#[cfg(not(feature = "window"))]
+fn show_window<I>(_: std::sync::mpsc::Receiver<Arc<instruments_standalone::web::Remote>>) {}
+
+fn run_audio<I: instruments_standalone::RemoteInstrument>(
+    settings: &Settings,
+    manager: Arc<instruments_instrument::ModelManager<I>>,
+    paths: instruments_standalone::ModelPaths,
+    web: bool,
+    window: bool,
+    stats_interval: Option<Duration>,
+    remote_tx: std::sync::mpsc::Sender<Arc<instruments_standalone::web::Remote>>,
+) -> Result<()> {
     let audio = output::Output::select(&settings.audio)?;
     let rt_priority = if audio.allows_realtime() {
         settings.audio.rt_priority
@@ -112,17 +171,22 @@ fn play<I: instruments_standalone::RemoteInstrument>(
     // The audio thread never touches the mutex.
     let ports = Arc::new(Mutex::new(ports));
     player.set_transpose(settings.midi.transpose);
-    let web = settings.web.starts(headless(|name| env::var_os(name)));
-    if !web && settings.web.enabled.is_none() {
-        eprintln!("Web remote off in a desktop session (--web on or --port N starts it)");
-    }
-    let web_server = web
+    use instruments_standalone::web::Remote;
+    let mut remote = web
         .then(|| {
-            instruments_standalone::web::start(&settings.web, &player, ports.clone())
+            Remote::start(&settings.web, true, &player, ports.clone())
                 .map_err(|e| eprintln!("Web remote unavailable: {e}"))
                 .ok()
         })
         .flatten();
+    // The window talks to the remote's runtime even without the web server.
+    if window && remote.is_none() {
+        remote = Some(Remote::start(&settings.web, false, &player, ports.clone())?);
+    }
+    let remote = remote.map(Arc::new);
+    if window && let Some(remote) = &remote {
+        let _ = remote_tx.send(remote.clone());
+    }
     if cfg!(target_os = "linux") && player.rt_priority != rt_priority {
         eprintln!("SCHED_FIFO refused; using normal scheduling");
     }
@@ -185,7 +249,7 @@ fn play<I: instruments_standalone::RemoteInstrument>(
                 .clamp(Duration::from_millis(1), Duration::from_millis(50)),
         );
     };
-    drop(web_server);
+    drop(remote);
     drop(running);
     if stats_interval.is_some() {
         eprintln!("{stats}");

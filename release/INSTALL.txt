@@ -25,9 +25,19 @@ List audio and MIDI devices or show all options with:
   ./instruments-standalone --help
 On Windows use .\instruments-standalone.exe instead.
 
-The standalone has no window. Its controls are a web page for a phone or
-browser in the same network. It starts by itself without a screen or over SSH;
-on a desktop start it with --web on, or with a port of your choice if 8080 is
-taken:
+On a desktop the standalone opens its own window with the editor; closing the
+window ends it. Without a screen or over SSH it has no window: its controls are
+then a web page for a phone or browser in the same network. Start the web page
+on a desktop too with --web on, or with a port of your choice if 8080 is taken:
   ./instruments-standalone --port 8099
 Then open the printed address with the printed pairing code.
+
+Linux: to start the standalone from the desktop's menu, copy the program, the
+icon and the menu entry:
+  mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+  cp instruments-standalone ~/.local/bin/
+  cp instruments.png ~/.local/share/icons/hicolor/256x256/apps/
+  cp instruments-standalone.desktop ~/.local/share/applications/
+~/.local/bin must be on your PATH. The standalone plays through PipeWire or
+PulseAudio (through PipeWire's PulseAudio server), JACK when chosen with
+--audio-system jack, or ALSA.

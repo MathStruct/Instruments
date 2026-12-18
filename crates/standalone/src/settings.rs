@@ -17,6 +17,8 @@ use std::{
 pub struct Settings {
     pub instrument: String,
     pub preset: Option<String>,
+    /// The editor in a window: `None` (auto) where there is a screen (T-112 D2).
+    pub gui: Option<bool>,
     pub web: Web,
     pub model: Option<PathBuf>,
     pub models_dir: Option<PathBuf>,
@@ -30,6 +32,7 @@ impl Default for Settings {
         Self {
             instrument: InstrumentChoice::DEFAULT.info().id.into(),
             preset: None,
+            gui: None,
             web: Web::default(),
             model: None,
             models_dir: None,
@@ -64,6 +67,25 @@ impl Web {
     /// Is the remote started, where [`headless`] says whether this session has a screen.
     pub fn starts(&self, headless: bool) -> bool {
         self.enabled.unwrap_or(headless)
+    }
+}
+
+/// Is this build able to open a window (the cargo feature `window`, T-112 D3).
+pub const HAS_WINDOW: bool = cfg!(feature = "window");
+
+impl Settings {
+    /// Does the editor open in a window, where [`headless`] says whether there is a screen.
+    /// `gui = on` in a build without the `window` feature is an error.
+    pub fn window(&self, headless: bool) -> Result<bool, String> {
+        match self.gui {
+            Some(true) if !HAS_WINDOW => Err(
+                "this build has no window; build instruments-standalone with the default \
+                 features (cargo feature `window`) or use the web remote"
+                    .into(),
+            ),
+            Some(on) => Ok(on),
+            None => Ok(HAS_WINDOW && !headless),
+        }
     }
 }
 
@@ -409,7 +431,7 @@ impl Cli {
                 | "--threads" | "--rt-priority" | "--web" | "--web-dir" | "--web-bind"
                 | "--port" | "--pairing-code" | "--models-dir" | "--model" | "--preset"
                 | "--quality" | "--midi" | "--room" | "--ble-midi" | "--ble-name"
-                | "--audio-system" => {
+                | "--audio-system" | "--gui" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -476,6 +498,14 @@ impl Cli {
                 }
                 "--ble-name" => s.midi.ble_name = Some(v.clone()),
                 "--instrument" => {}
+                "--gui" => {
+                    s.gui = match v.as_str() {
+                        "true" | "on" => Some(true),
+                        "false" | "off" => Some(false),
+                        "auto" => None,
+                        _ => return Err(format!("invalid --gui: {v}")),
+                    }
+                }
                 "--preset" => s.preset = Some(preset(&info, cwd, v.clone())?),
                 "--web" => {
                     s.web.enabled = match v.as_str() {

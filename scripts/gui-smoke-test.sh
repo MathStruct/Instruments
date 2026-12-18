@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the ignored X11 GUI smoke test (crates/plugin/tests/gui_x11.rs) on a virtual X server.
+# Runs the ignored X11 GUI smoke tests on a virtual X server: the plugin's editor
+# (crates/plugin/tests/gui_x11.rs), then the standalone's window (crates/standalone/tests/window_x11.rs).
 # Run it in the `gui-test` dev shell, which brings Xvfb and Mesa's software OpenGL from Nix:
 #
 #   nix develop .#gui-test -c scripts/gui-smoke-test.sh
@@ -16,5 +17,7 @@ if [[ -n ${GUI_SMOKE_LANGUAGE:-} ]]; then
     export INSTRUMENTS_LANGUAGE="$GUI_SMOKE_LANGUAGE"
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-exec xvfb-run -a -s "-screen 0 2560x1600x24 +extension GLX" \
+xvfb-run -a -s "-screen 0 2560x1600x24 +extension GLX" \
   cargo test -p instruments-plugin --test gui_x11 -- --ignored --nocapture "$@"
+exec xvfb-run -a -s "-screen 0 1920x1200x24 +extension GLX" \
+  cargo test -p instruments-standalone --test window_x11 -- --ignored --nocapture

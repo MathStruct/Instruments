@@ -847,3 +847,52 @@ async fn paired_model_switch_and_ab_broadcast_to_other_clients() {
         S::ModelsChanged { .. }
     ));
 }
+
+/// The window's in-process client (T-112 B): no web server needed, paired from the start,
+/// and its changes reach the engine like a paired phone's.
+#[test]
+fn local_client_is_paired_and_changes_the_engine_without_http() {
+    let piano = Piano::new().unwrap();
+    let (player, ports) = Player::with_midi_map(piano, 48000, 64, 1, 0, &MidiMap::new()).unwrap();
+    let ports = Arc::new(Mutex::new(ports));
+    let remote = web::Remote::start(&Web::default(), false, &player, ports).unwrap();
+    assert_eq!(remote.http, None);
+    let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = woken.clone();
+    let client = remote.connect_local(move || {
+        counter.fetch_add(1, Relaxed);
+    });
+    let wait = || client.recv_timeout(Duration::from_secs(5));
+    let Some(S::Hello { paired, .. }) = wait() else {
+        panic!("no Hello")
+    };
+    assert!(paired);
+    assert!(woken.load(Relaxed) >= 1);
+    let gain = Piano::PARAMETERS.index(GAIN_ID).unwrap();
+    client.send(&C::SetParam {
+        id: GAIN_ID,
+        value: -12.,
+    });
+    client.send(&C::GestureEnd { id: GAIN_ID });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match wait() {
+            Some(S::ParamChanged { id, value }) if id == GAIN_ID && value == -12. => break,
+            Some(S::Error { message, .. }) => panic!("{message}"),
+            Some(_) if std::time::Instant::now() < deadline => {}
+            other => panic!("no ParamChanged: {other:?}"),
+        }
+    }
+    assert_eq!(player.instrument().store().cells()[gain].value(), -12.);
+    // A Pair from the window needs no code.
+    client.send(&C::Pair {
+        code: String::new(),
+    });
+    while !matches!(wait(), Some(S::Paired { ok: true, .. }) | None) {}
+    drop(remote);
+    // The remote has ended: the window sees the disconnect.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while client.try_recv().is_ok() {
+        assert!(std::time::Instant::now() < deadline);
+    }
+}

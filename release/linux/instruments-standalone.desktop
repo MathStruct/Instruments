@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Instruments Piano
+GenericName=Piano
+Comment=Play the Instruments piano with a MIDI keyboard
+Exec=instruments-standalone
+Icon=instruments
+Terminal=false
+Categories=AudioVideo;Audio;Music;Midi;
+Keywords=midi;synthesizer;instrument;
+StartupWMClass=instruments-standalone

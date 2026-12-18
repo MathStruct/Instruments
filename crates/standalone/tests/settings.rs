@@ -559,3 +559,31 @@ fn audio_systems_fallback_order() {
         }
     }
 }
+
+#[test]
+fn window_opens_where_there_is_a_screen_or_when_asked_for() {
+    use instruments_standalone::settings::HAS_WINDOW;
+    let config = Config::new("gui");
+    let window = |args: &[&str], headless| config.load(&cli(args)).unwrap().window(headless);
+    // auto: a window on a desktop (if the build has one), none headless.
+    assert_eq!(window(&[], false), Ok(HAS_WINDOW));
+    assert_eq!(window(&[], true), Ok(false));
+    assert_eq!(window(&["--gui", "auto"], false), Ok(HAS_WINDOW));
+    assert_eq!(window(&["--gui=off"], false), Ok(false));
+    if HAS_WINDOW {
+        assert_eq!(window(&["--gui", "on"], true), Ok(true));
+    } else {
+        assert!(
+            window(&["--gui", "on"], true)
+                .unwrap_err()
+                .contains("window")
+        );
+    }
+    // Window and remote together: the web remote keeps its own switch.
+    let s = config.load(&cli(&["--gui=on", "--web=on"])).unwrap();
+    assert_eq!((s.gui, s.web.starts(false)), (Some(true), true));
+    config.write("gui = false\n");
+    assert_eq!(window(&[], false), Ok(false));
+    assert_eq!(window(&["--gui=auto"], false), Ok(HAS_WINDOW));
+    assert!(Cli::parse(["--gui=maybe".to_string()]).is_err());
+}

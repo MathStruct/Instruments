@@ -83,6 +83,8 @@ pub struct RemoteApp {
     keys_open_on_phone: bool,
     dock_visible: bool,
     focused: bool,
+    /// In the standalone's own window (T-112 B): trusted, so no pairing status or controls.
+    local: bool,
 }
 impl Default for RemoteApp {
     fn default() -> Self {
@@ -136,7 +138,12 @@ impl RemoteApp {
             keys_open_on_phone: false,
             dock_visible: false,
             focused: true,
+            local: false,
         }
+    }
+    /// Shows the editor as the standalone's own window: no pairing status, code or *Forget*.
+    pub fn set_local(&mut self, local: bool) {
+        self.local = local;
     }
     fn pair(&mut self, ok: bool) {
         self.paired = ok;
@@ -520,17 +527,19 @@ impl RemoteApp {
             if phone && pill(ui, "Keys", self.keys_open_on_phone, palette).clicked() {
                 self.keys_open_on_phone = !self.keys_open_on_phone;
             }
-            ui.colored_label(
-                if self.paired {
-                    egui::Color32::from_rgb(35, 161, 109)
-                } else {
-                    palette.ink
-                },
-                "●",
-            )
-            .on_hover_text(self.status_label());
-            if !phone || ui.available_width() > 100. {
-                ui.label(self.status_label());
+            if !self.local {
+                ui.colored_label(
+                    if self.paired {
+                        egui::Color32::from_rgb(35, 161, 109)
+                    } else {
+                        palette.ink
+                    },
+                    "●",
+                )
+                .on_hover_text(self.status_label());
+                if !phone || ui.available_width() > 100. {
+                    ui.label(self.status_label());
+                }
             }
             if !split {
                 self.controls(ui, palette);
@@ -637,15 +646,17 @@ impl RemoteApp {
             models::telemetry_section(ui, self.models.active(), &self.telemetry);
             ui.label(self.editor.details());
             ui.separator();
-            ui.label(self.status_label());
-            if ui.button("Forget pairing").clicked() {
-                self.release_notes();
-                self.pair(false);
-                self.forget = true;
-                self.pairing_input.clear();
-                self.pairing_error = None;
+            if !self.local {
+                ui.label(self.status_label());
+                if ui.button("Forget pairing").clicked() {
+                    self.release_notes();
+                    self.pair(false);
+                    self.forget = true;
+                    self.pairing_input.clear();
+                    self.pairing_error = None;
+                }
+                ui.separator();
             }
-            ui.separator();
             ui.label("Language");
             for lang in Language::ALL {
                 let label = if lang == Language::SimplifiedChinese

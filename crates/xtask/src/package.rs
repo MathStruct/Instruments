@@ -309,9 +309,20 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
     fs::create_dir_all(&stage)?;
     stage_binaries(&root, &stage, platform)?;
 
-    for file in ["LICENSE", "NOTICE", "release/INSTALL.txt"] {
+    let mut files = vec!["LICENSE", "NOTICE", "release/INSTALL.txt"];
+    if cfg!(target_os = "linux") {
+        // The standalone in the desktop's menu (T-112 B); installed as INSTALL.txt says.
+        files.push("release/linux/instruments-standalone.desktop");
+    }
+    for file in files {
         let src = root.join(file);
         fs::copy(&src, stage.join(src.file_name().unwrap()))?;
+    }
+    if cfg!(target_os = "linux") {
+        fs::copy(
+            root.join("release/icon/icon-256.png"),
+            stage.join("instruments.png"),
+        )?;
     }
     if let Some(file) = third_party {
         fs::copy(file, stage.join("THIRD-PARTY-LICENSES.txt"))?;

@@ -23,6 +23,17 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 instruments-dsp = { workspace = true }
 instruments-params.workspace = true
+# The editor in a window (T-112 B): the web remote's editor, run natively by eframe.
+eframe = { version = "0.37", optional = true, default-features = false, features = [
+    "glow",
+    "wayland",
+    "x11",
+    "default_fonts",
+    "clipboard",
+] }
+egui = { workspace = true, optional = true }
+instruments-gui = { workspace = true, optional = true }
+instruments-remote-ui = { path = "../remote-ui", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -52,7 +63,7 @@ path = "src/main.rs"
 # --no-default-features: ALSA only, and no window (T-112 D3).
 [features]
 default = ["window", "pipewire", "pulseaudio", "jack"]
-window = []
+window = ["dep:eframe", "dep:egui", "dep:instruments-gui", "dep:instruments-remote-ui"]
 pipewire = ["cpal/pipewire"]
 pulseaudio = ["cpal/pulseaudio"]
 jack = ["cpal/jack"]
