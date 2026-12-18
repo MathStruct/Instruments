@@ -8,7 +8,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-112-standalone-as-a-desktop-app|T-112]] (2026-12-18), in three commits. **A:** cpal's native PipeWire, PulseAudio and JACK hosts (cargo features, on by default; `--audio-system`, auto PipeWire → PulseAudio → ALSA), so a binary built in `nix develop` plays on a non-NixOS PipeWire system; the Linux release archive leaves out the native PipeWire host and plays through PulseAudio. **B:** where there is a screen the app opens the editor in an eframe window (`--gui`, feature `window`): the web remote's `RemoteApp` over an in-process channel, paired from the start; `.desktop` entry and icon. **C:** a *Setup* page (window and paired phone, protocol 3) switches audio system, device, rate, buffer, MIDI input and BLE while it plays (the old stream stays if the new one fails) and saves them to `standalone.toml`, keeping its comments. Desktop and phone checks by the maintainer are pending (T-112, *Left to check*).
+[[t-112-standalone-as-a-desktop-app|T-112]] follow-up (2026-12-18): on the maintainer's Arch PC the window did not open (the app played on without it). Nix's `libglvnd` finds OpenGL drivers only in `/run/opengl-driver` (NixOS). `flake.nix` `useNixMesa` points it at Nix's Mesa outside NixOS, in the dev shell's hook and in a wrapper around `nix build .#instruments`'s `instruments-standalone`. Checked here: the window opens on Wayland and X11, from `nix develop` and from the package started in an empty environment (models found, `.desktop` runs it). Before that, T-112 A–C: native PipeWire/PulseAudio/JACK, the eframe window, the *Setup* page. Listening and the phone's *Setup* by the maintainer still pending (T-112, *Left to check*).
 
 ## Next task
 
@@ -18,6 +18,7 @@ Outcome of the Codex review of [[t-111-output-headroom-and-safety-limiter|T-111]
 
 ## Hints for the next session
 
+- On this PC, install the app for the desktop menu with `nix profile install .#instruments` (replaces the `~/.local/bin/instruments-standalone` stop-gap that runs the binary under the system's loader).
 - Push over SSH: the HTTPS token has no `workflow` scope (rejects commits touching `.github/workflows`), and GitHub redirects the repository to `MathStruct/Instruments`.
 - The Pi 3 builds `instruments-standalone` with `--no-default-features` (ALSA only, no window, T-112 D3); the Linux archive with `--no-default-features --features window,pulseaudio,jack` (`xtask package`).
 - `crates/plugin/tests/note_edits.rs` waits for the coefficient worker with fixed sleeps (now 300 ms); if it flakes again, poll instead.

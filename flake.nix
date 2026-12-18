@@ -56,6 +56,20 @@
 
       # Oldest Julia accepted from the system before the flake's own is used instead.
       minJulia = "1.13";
+
+      # A program built against Nix's libglvnd looks for OpenGL drivers only where NixOS puts
+      # them (/run/opengl-driver). On another distribution the standalone's window then finds
+      # no driver ("Found no glutin configs"). This shell snippet points it at Nix's Mesa there,
+      # unless the user chose an EGL/GLX vendor already (T-112 B). Mesa covers Intel and AMD.
+      useNixMesa = pkgs: ''
+        if [ ! -e /run/opengl-driver ] && [ -z "''${__EGL_VENDOR_LIBRARY_FILENAMES-}''${__EGL_VENDOR_LIBRARY_DIRS-}" ]; then
+          export __EGL_VENDOR_LIBRARY_FILENAMES=${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json
+          export __GLX_VENDOR_LIBRARY_NAME="''${__GLX_VENDOR_LIBRARY_NAME:-mesa}"
+          export LIBGL_DRIVERS_PATH="''${LIBGL_DRIVERS_PATH:-${pkgs.mesa}/lib/dri}"
+          # libGLX_mesa for X11, found by name; last, so nothing of the system's is shadowed.
+          export LD_LIBRARY_PATH="''${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${pkgs.mesa}/lib"
+        fi
+      '';
     in
     {
       packages = forAllSystems (
@@ -201,6 +215,7 @@
                 nativeBuildInputs = [
                   pkgs.pkg-config
                   pkgs.rustPlatform.bindgenHook
+                  pkgs.makeWrapper
                 ];
                 buildInputs = runtimeLibs ++ [
                   pkgs.alsa-lib
@@ -227,6 +242,8 @@
                   patchelf --add-rpath ${
                     lib.makeLibraryPath (runtimeLibs ++ [ pkgs.wayland ])
                   } $out/bin/instruments-standalone
+                  # Outside NixOS, Nix's libglvnd finds no OpenGL driver: give the window Nix's Mesa.
+                  wrapProgram $out/bin/instruments-standalone --run ${lib.escapeShellArg (useNixMesa pkgs)}
                 '';
                 meta = {
                   description = "The Instruments CLAP and VST3 plugins and standalone app";
@@ -317,7 +334,8 @@
               JULIA_PROJECT = "@.";
 
               shellHook =
-                lib.optionalString (!withJulia) ''
+                lib.optionalString stdenv.hostPlatform.isLinux (useNixMesa pkgs)
+                + lib.optionalString (!withJulia) ''
                   # Use the system's julia when it is recent enough, otherwise fetch the flake's.
                   # Set INSTRUMENTS_NIX_JULIA=1 to always use the flake's (pinned) Julia.
                   _sys_julia="$(command -v julia || true)"
