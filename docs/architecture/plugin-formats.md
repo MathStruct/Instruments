@@ -47,6 +47,10 @@ Validation tools: `clap-validator` (CLAP) and Steinberg's MIT-licensed `vst3-val
 - Parameter changes are smoothed; GUI ↔ audio communication only through lock-free structures.
 - **Recompute-class parameters** (piano *Sustain*, *A4*, *Tuning*, *Stretch*, *Temperament* and *Root*) are block-accurate: a worker rebuilds the coefficients and the audio thread swaps them in at the start of the next block, ~10 ms after the change; automation ramps become steps of that size ([[t-016-parameter-changes-and-coefficient-swap|T-016]]).
 
+## Output stage
+
+Both front ends, the plugin and the standalone (which the web remote controls), render through `AudioEngineSlot` (`crates/instrument/src/swap.rs`). Its last stage, after the instrument's smoothed *Gain* and the model-switch fades, is the safety limiter `instruments_dsp::limiter::OutputLimiter`. It works with zero latency, links both channels, has an instant attack, 40 ms hold, 100 ms release and a **−1 dBFS ceiling**, and passes samples untouched below it. The piano's *Gain* defaults to **−6 dB** to leave headroom, so in normal playing the limiter does nothing and only catches dense fortissimo peaks. Without it, the summed keys reached +7 dBFS and clipped wherever the output became fixed-point ([[t-111-output-headroom-and-safety-limiter|T-111]]). The demo renderer drives `PianoEngine` directly and keeps its own gain and −1 dBFS cap ([[t-040-demo-renders|T-040]]).
+
 ## Piano parameter state
 
 The plugin writes the state in an envelope that names the instrument: `INST`, version byte 1, id length, id (`piano`), then the instrument's own state; another instrument's state is refused, and the piano also accepts its older bare state ([[t-071-one-plugin-for-all-instruments|T-071]] D3). The piano's own state is the sectioned state v4 with `PARM` records for stable `u32` parameter ids and plain `f32` values, plus `MODL` for the model identity. Unknown ids are skipped and missing ids reset to table defaults. Earlier v1–v3 state still loads. Presets and state use the same snapshot application path. [[t-019-state-and-presets|T-019]]

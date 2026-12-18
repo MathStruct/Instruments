@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-111**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-112**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -51,6 +51,7 @@ No open tasks.
 
 ## Left over from done tasks
 
+- Maintainer: record the same live MIDI performance through the plugin again and confirm the scratching with many keys is gone ([[t-111-output-headroom-and-safety-limiter|T-111]]). New instances start at *Gain* −6 dB; a project saved earlier keeps its 0 dB, and the limiter protects it too.
 - Maintainer: in a DAW, switch *Room engine* (Edit tab, *Quality*) while the reverb is ringing, and compare both engines by ear; on the Pi 3, try `--room ssm` live ([[t-079-ssm-reverb|T-079]] §10).
 - Maintainer: test the interactive **Models** overlay, header **A | B** toggle, capability-disabled hover tooltips, and live **Details** telemetry across plugin, `instruments-standalone --models-dir models/piano`, and the web remote ([[t-107-model-selector-and-comparison-toolbox|T-107]]).
 - Maintainer: load `Instruments.vst3` in a VST3 DAW (Ableton Live, Reaper, Cubase or Bitwig) and verify audio, MIDI/pedals, parameter automation, state save/reload, presets overlay, and editor resize/DPI ([[t-110-vst3-wrapper|T-110]]).

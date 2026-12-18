@@ -84,7 +84,8 @@ pub const LEGACY_STATE: &[&[u32]] = &[&[GAIN_ID], &[GAIN_ID, SUSTAIN_ID, A4_ID]]
 
 pub const GAIN_MIN_DB: f32 = -60.0;
 pub const GAIN_MAX_DB: f32 = 6.0;
-pub const GAIN_DEFAULT_DB: f32 = 0.0;
+/// Headroom for dense playing, the demos' level (T-111 D1).
+pub const GAIN_DEFAULT_DB: f32 = -6.0;
 
 pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {

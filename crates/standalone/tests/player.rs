@@ -77,6 +77,10 @@ fn output_matches_engine() {
     params.sync_recompute();
     let mut engine = PianoEngine::new(model().unwrap()).unwrap();
     engine.activate(48000., params.recompute.clone()).unwrap();
+    // The player starts at the default Gain (T-111: -6 dB), without a fade-in.
+    engine.event(Event::Gain(instruments_dsp::db_to_gain(
+        instruments_piano::params::GAIN_DEFAULT_DB,
+    )));
     engine.reset();
     params.apply_pedal_settings(&mut engine);
     params.apply_sympathetic(&mut engine);

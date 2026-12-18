@@ -38,6 +38,8 @@ struct Tone {
     attacks: usize,
     releases: usize,
     threads: usize,
+    /// The constant level it renders: below the slot's limiter ceiling, except model `loud`.
+    level: f32,
 }
 impl Drop for Tone {
     fn drop(&mut self) {
@@ -120,6 +122,7 @@ impl Instrument for Test {
             attacks: 0,
             releases: 0,
             threads: 1,
+            level: if e.key == "loud" { 8. } else { 0.5 },
         })
     }
 }
@@ -135,8 +138,8 @@ impl Processor for Tone {
         }
     }
     fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
-        l.fill(1.);
-        r.fill(-1.)
+        l.fill(self.level);
+        r.fill(-self.level)
     }
     fn is_active(&self) -> bool {
         true
@@ -190,7 +193,7 @@ fn manager() -> ModelManager<Test> {
     ModelManager::new(
         Arc::new(Test::new().unwrap()),
         ModelCatalog {
-            entries: ["a", "b", "c", "d", "bad"].map(entry).into(),
+            entries: ["a", "b", "c", "d", "bad", "loud"].map(entry).into(),
             warnings: vec![],
         },
     )
@@ -246,7 +249,7 @@ fn newest_request_wins_and_fade_splits_large_blocks() {
     slot.render_segment(&mut l, &mut r);
     assert_eq!(
         [l[0], l[719], l[720], l[959], l[2047]],
-        [1., 0., 0., 1., 1.]
+        [0.5, 0., 0., 0.5, 0.5]
     );
     assert!(l.windows(2).all(|p| (p[1] - p[0]).abs() < 0.0043));
     assert!(l.iter().zip(r).all(|(a, b)| *a == -b));
@@ -454,7 +457,7 @@ fn a_failed_newer_request_cancels_the_prepared_engine() {
         wait(|| slot.incoming.slots() == 1);
         let mut l = [0.; 256];
         let mut r = l;
-        let mut level = 1.;
+        let mut level = 0.5;
         if fading {
             slot.begin_block();
             slot.render_segment(&mut l, &mut r);
@@ -467,7 +470,7 @@ fn a_failed_newer_request_cancels_the_prepared_engine() {
         let mut other = after;
         slot.render_segment(&mut after, &mut other);
         assert!((after[0] - level).abs() < 0.01, "{} {level}", after[0]);
-        assert_eq!(after[2047], 1.);
+        assert_eq!(after[2047], 0.5);
         assert_eq!(slot.engine().name, "a");
         assert_eq!(m.active_entry().key, "a");
         wait(|| m.instrument().live.load(Acquire) == 1);
@@ -579,4 +582,26 @@ fn rescans_run_in_the_background_one_at_a_time() {
     send.send(()).unwrap();
     wait(|| m.generation() > generation);
     assert_eq!(m.ab_slots(), (Some("a".into()), Some("c".into())));
+}
+
+/// T-111 D3: whatever the engine renders, the slot's output stays at or below the limiter's
+/// ceiling, and a model below the ceiling passes bit-exact (the tests above).
+#[test]
+fn the_slot_limits_an_engine_far_above_full_scale() {
+    let m = manager();
+    let mut slot = m.activate(48000., 2048).unwrap();
+    slot.event(Event::Gain(1.));
+    slot.set_offline(true);
+    m.request_switch("loud").unwrap();
+    wait(|| !slot.incoming.is_empty());
+    slot.begin_block();
+    assert_eq!(slot.engine().name, "loud");
+    let ceiling = instruments_dsp::limiter::CEILING;
+    for _ in 0..4 {
+        let mut l = [0.; 2048];
+        let mut r = l;
+        slot.render_segment(&mut l, &mut r);
+        assert!(l.iter().chain(&r).all(|x| x.abs() <= ceiling), "{}", l[0]);
+        assert!((l[2047] - ceiling).abs() < 1e-6 && r[2047] == -l[2047]);
+    }
 }

@@ -4,7 +4,9 @@ use crate::{
     Engine, EngineTelemetry, Instrument, ModelCatalog, ModelEntry, ModelSource, ModelSwitchStatus,
     presets::ApplyReport,
 };
-use instruments_dsp::{Event, Processor, db_to_gain, parallel::ExternalPoolHandle};
+use instruments_dsp::{
+    Event, Processor, db_to_gain, limiter::OutputLimiter, parallel::ExternalPoolHandle,
+};
 use instruments_params::{ModelId, Snapshot, StringRecord};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 use std::{
@@ -693,6 +695,7 @@ impl<I: Instrument> ModelManager<I> {
             offline: false,
             pedals: [0.; 3],
             gain: None,
+            limiter: OutputLimiter::new(rate),
             strikes: [None; 128],
         }
     }
@@ -840,6 +843,8 @@ pub struct AudioEngineSlot<I: Instrument> {
     offline: bool,
     pedals: [f32; 3],
     gain: Option<f32>,
+    /// The last stage of the output, after the gain and the fades (T-111 D3).
+    limiter: OutputLimiter,
     /// Attacks during a fade-out: velocity, and whether released under the sustain pedal.
     strikes: [Option<(f32, bool)>; 128],
 }
@@ -885,6 +890,7 @@ impl<I: Instrument> AudioEngineSlot<I> {
         self.pedals = [0.; 3];
         self.strikes.fill(None);
         self.fade = Fade::Steady;
+        self.limiter.reset();
     }
     pub fn choke(&mut self, key: u8) {
         if let Some(strike) = self.strikes.get_mut(key as usize) {
@@ -1049,6 +1055,15 @@ impl<I: Instrument> AudioEngineSlot<I> {
         })
     }
     fn render_with(
+        &mut self,
+        l: &mut [f32],
+        r: &mut [f32],
+        render: impl FnMut(&mut I::Engine, &mut [f32], &mut [f32]),
+    ) {
+        self.render_faded(l, r, render);
+        self.limiter.process(l, r);
+    }
+    fn render_faded(
         &mut self,
         l: &mut [f32],
         r: &mut [f32],

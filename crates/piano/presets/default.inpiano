@@ -11,6 +11,6 @@ name = "salamander-c5"
 version = "2026-12-18"
 
 [params]
-"1" = 0.0 # Gain
+"1" = -6.0 # Gain
 "2" = 1.0 # String sustain
 "3" = 440.0 # A4

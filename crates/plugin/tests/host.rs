@@ -599,7 +599,10 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
         assert_eq!(params.get_value(&handle, ClapId::new(1)), Some(-7.0));
     }
     state.load(&handle, &mut &initial[11..]).unwrap();
-    assert_eq!(params.get_value(&handle, ClapId::new(1)), Some(0.0));
+    assert_eq!(
+        params.get_value(&handle, ClapId::new(1)),
+        Some(f64::from(instruments_piano::params::GAIN_DEFAULT_DB))
+    );
 
     let mut legacy_v4 =
         instruments_params::Snapshot::from_state(EDIT_LIMITS, common::piano_payload(&saved), &[])
@@ -638,7 +641,8 @@ fn state_v4_round_trips_and_v1_v2_v3_still_load() {
     v3.extend(3u32.to_le_bytes());
     v3.extend(415.0f32.to_le_bytes());
     state.load(&handle, &mut v3.as_slice()).unwrap();
-    for (id, value) in [(1, 0.0), (2, 1.0), (3, 415.0), (PARAM_SYMPATHETIC, 100.0)] {
+    let gain = f64::from(instruments_piano::params::GAIN_DEFAULT_DB);
+    for (id, value) in [(1, gain), (2, 1.0), (3, 415.0), (PARAM_SYMPATHETIC, 100.0)] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
     assert!(state.load(&handle, &mut &saved[..saved.len() - 1]).is_err());
@@ -763,7 +767,8 @@ fn factory_preset_loads_through_clap_and_matches_state_load() {
     presets
         .load_from_location(&handle, Location::Plugin, Some(c"baroque-pitch"))
         .unwrap();
-    for (id, value) in [(1, 0.0), (2, 1.0), (3, 415.0)] {
+    let gain = f64::from(instruments_piano::params::GAIN_DEFAULT_DB);
+    for (id, value) in [(1, gain), (2, 1.0), (3, 415.0)] {
         assert_eq!(params.get_value(&handle, ClapId::new(id)), Some(value));
     }
     let mut from_preset = Vec::new();
