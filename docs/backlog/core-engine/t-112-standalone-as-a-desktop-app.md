@@ -3,7 +3,7 @@ title: "T-112 — The standalone app as a normal Linux desktop application: soun
 ---
 # T-112 — The standalone app as a normal Linux desktop application: sound on any distribution, its own window where there is a screen, audio and MIDI set in the app
 
-**Status:** open (D1–D6 proposed) · **Area:** rust, standalone, gui, nix · **Depends on:** T-026, T-027, T-028
+**Status:** in progress (D1–D6 accepted 2026-12-18; A done) · **Area:** rust, standalone, gui, nix · **Depends on:** T-026, T-027, T-028
 
 **Read for that:** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (point 4: the egui editor in an eframe window where there is a screen), [[t-026-standalone-app|T-026]] (D5 settings, D6 failures, *Using it*), [[t-027-egui-web-remote|T-027]], [[t-028-raspberry-pi-3|T-028]] (D1: what the Pi 3 can compile), [[releases|Releases]].
 
@@ -41,7 +41,7 @@ Today audio and MIDI are chosen only in `standalone.toml` or with options (`--de
 - The choices are saved to `standalone.toml` (D4).
 - **Not in the plugin:** in a DAW the host owns audio and MIDI. The page exists only in the standalone's window and its web remote.
 
-## Decisions (proposed, for the maintainer)
+## Decisions (accepted by the maintainer, 2026-12-18)
 
 | | Question | Proposed choice |
 | --- | --- | --- |
@@ -51,6 +51,17 @@ Today audio and MIDI are chosen only in `standalone.toml` or with options (`--de
 | **D4** | `standalone.toml` written by the app (it is read-only today, T-026 D5) | The app writes only the keys of the *Setup* page (`[audio]`, `[midi]`, and the new `gui`/`web`), keeping the file's other keys and comments (`toml_edit`). A command-line option still wins for that run, and the page shows that the option overrides the saved value |
 | **D5** | Who may change audio and MIDI from the web remote | Paired clients only, like every mutating message. New protocol messages `GetSetup`/`SetSetup`/`SetupChanged` (`PROTOCOL_VERSION` 2; a v1 client sees no *Setup* page) |
 | **D6** | Where *Setup* sits in the UI | A *Setup* tab beside *Play*/*Edit* in the standalone's editor only (the plugin's editor does not show it), with the phone layout from the same widgets |
+
+## Progress
+
+### A — done (2026-12-18)
+
+- `instruments-standalone` has cargo features `pipewire`, `pulseaudio`, `jack` (cpal's native hosts) and `window`, all on by default. The Pi 3 builds with `--no-default-features` (ALSA only, no window).
+- New setting `audio.system` / `--audio-system auto|pipewire|pulseaudio|jack|alsa` (`settings::AudioSystem`). `auto` tries, in order, PipeWire and PulseAudio if their socket answers, then ALSA (`settings::audio_systems`, tested in `tests/settings.rs`). JACK only when chosen. A device that does not open on one system falls through to the next. `--list` lists every system's outputs.
+- With a sound server, the callback no longer raises its own thread to SCHED_FIFO (the server schedules it); the worker threads keep `rt_priority`.
+- Dev shell: `pipewire` in the libraries, `LIBCLANG_PATH` for bindgen, and `ALSA_PLUGIN_DIR` pointing at Nix's PipeWire + `alsa-plugins` ALSA plugins, so `--audio-system alsa` reaches the sound server too. The Nix package gets `bindgenHook`, `pipewire` and `libjack2`.
+- **Release archives (deviation from D1):** the Linux archive is built with `window,pulseaudio,jack`, without the native PipeWire host (`xtask package`, `LINUX_APP_FEATURES`). Linking `libpipewire` would make the archive refuse to start where the library is missing, and the `ubuntu-22.04` builder has 0.3.48 where cpal needs ≥ 0.3.53. PulseAudio is pure Rust and reaches PipeWire through `pipewire-pulse`; JACK is loaded at run time. CI installs `libpipewire-0.3-dev`, `libjack-jackd2-dev`, `libclang-dev`.
+- Checked on the maintainer's Arch PC (PipeWire): the binary built in `nix develop`, started from a plain environment without wrapper or variables, plays through PipeWire (750 callbacks / 2 s at 128 frames, 0 xruns); `--audio-system pulseaudio` plays; `--audio-system alsa` plays with the dev shell's `ALSA_PLUGIN_DIR` (and, as expected, not without it).
 
 ## Done when
 

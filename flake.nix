@@ -196,8 +196,15 @@
                   "--package=instruments-vst3"
                   "--package=instruments-standalone"
                 ];
-                nativeBuildInputs = [ pkgs.pkg-config ];
-                buildInputs = runtimeLibs ++ [ pkgs.alsa-lib ];
+                nativeBuildInputs = [
+                  pkgs.pkg-config
+                  pkgs.rustPlatform.bindgenHook
+                ];
+                buildInputs = runtimeLibs ++ [
+                  pkgs.alsa-lib
+                  pkgs.pipewire
+                  pkgs.libjack2
+                ];
                 # The gates run in the dev shell.
                 doCheck = false;
                 postInstall = ''
@@ -235,6 +242,7 @@
           linuxLibs = with pkgs; [
             alsa-lib
             libjack2
+            pipewire # cpal's native PipeWire host (T-112 D1)
             libGL
             libx11
             libxcursor
@@ -284,6 +292,18 @@
 
               LD_LIBRARY_PATH = lib.optionalString stdenv.hostPlatform.isLinux (lib.makeLibraryPath linuxLibs);
               RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
+              # bindgen (pipewire-sys, libspa-sys) needs libclang (T-112 D1).
+              LIBCLANG_PATH = lib.optionalString stdenv.hostPlatform.isLinux "${pkgs.llvmPackages.libclang.lib}/lib";
+              # A binary built here links Nix's alsa-lib, which looks for ALSA plugins only in
+              # its own directory: give it Nix's PipeWire and PulseAudio plugins, so the ALSA
+              # path reaches a non-NixOS system's sound server too (T-112 A).
+              ALSA_PLUGIN_DIR = lib.optionalString stdenv.hostPlatform.isLinux "${pkgs.symlinkJoin {
+                name = "instruments-alsa-plugins";
+                paths = [
+                  "${pkgs.pipewire}/lib/alsa-lib"
+                  "${pkgs.alsa-plugins}/lib/alsa-lib"
+                ];
+              }}";
               # Julia's environment for training lives in training/ (Project.toml + Manifest.toml).
               JULIA_PROJECT = "@.";
 
@@ -336,6 +356,7 @@
           gui-test = pkgs.mkShell {
             packages = common ++ [ pkgs.xvfb-run ];
             buildInputs = linuxLibs;
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             LD_LIBRARY_PATH = lib.makeLibraryPath (linuxLibs ++ [ pkgs.mesa ]);
             __GLX_VENDOR_LIBRARY_NAME = "mesa";
             # Where the X server and the client find Mesa's drivers outside NixOS.

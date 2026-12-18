@@ -4,7 +4,12 @@ use cpal::{
     traits::{DeviceTrait, HostTrait},
 };
 use instruments_standalone::RemoteInstrument;
-use instruments_standalone::{Player, priority::Policy, settings::Audio, stats::Stats};
+use instruments_standalone::{
+    Player,
+    priority::Policy,
+    settings::{Audio, AudioSystem, audio_systems},
+    stats::Stats,
+};
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::{
     sync::{
@@ -21,22 +26,55 @@ fn name(device: &Device) -> String {
         .map(|d| d.name().to_owned())
         .unwrap_or_default()
 }
+/// cpal's host for a system this build has.
+fn host_id(system: AudioSystem) -> Option<cpal::HostId> {
+    #[allow(unreachable_patterns)]
+    match system {
+        #[cfg(all(target_os = "linux", feature = "pipewire"))]
+        AudioSystem::PipeWire => Some(cpal::HostId::PipeWire),
+        #[cfg(all(target_os = "linux", feature = "pulseaudio"))]
+        AudioSystem::PulseAudio => Some(cpal::HostId::PulseAudio),
+        #[cfg(all(any(target_os = "linux", target_os = "macos"), feature = "jack"))]
+        AudioSystem::Jack => Some(cpal::HostId::Jack),
+        #[cfg(target_os = "linux")]
+        AudioSystem::Alsa => Some(cpal::HostId::Alsa),
+        #[cfg(not(target_os = "linux"))]
+        AudioSystem::Native => Some(cpal::default_host().id()),
+        _ => None,
+    }
+}
+
+/// Does the system's server answer (a socket is there); ALSA and the native systems always do.
+pub fn running(system: AudioSystem) -> bool {
+    host_id(system).is_some_and(|id| cpal::available_hosts().contains(&id))
+}
+
+fn host(system: AudioSystem) -> Result<cpal::Host> {
+    let id = host_id(system).ok_or_else(|| format!("{} is not in this build", system.label()))?;
+    cpal::host_from_id(id).map_err(|e| format!("{}: {e}", system.label()).into())
+}
+
 pub fn list() {
-    match cpal::default_host().output_devices() {
-        Ok(mut devices) => {
-            if let Some(first) = devices.next() {
-                for d in std::iter::once(first).chain(devices) {
+    for system in AudioSystem::ALL.into_iter().filter(|s| s.compiled()) {
+        if !running(system) {
+            println!("{}: not running", system.label());
+            continue;
+        }
+        let devices = host(system).and_then(|h| Ok(h.output_devices()?.collect::<Vec<_>>()));
+        match devices {
+            Ok(devices) if devices.is_empty() => println!("{}: no audio outputs", system.label()),
+            Ok(devices) => {
+                for d in devices {
                     println!(
-                        "Audio output: {} ({})",
+                        "Audio output ({}): {} ({})",
+                        system.key(),
                         name(&d),
                         d.id().map(|v| v.to_string()).unwrap_or_default()
                     );
                 }
-            } else {
-                println!("Audio outputs: none");
             }
+            Err(e) => println!("{}: audio outputs unavailable: {e}", system.label()),
         }
-        Err(e) => println!("Audio outputs unavailable: {e}"),
     }
 }
 const SOUND_SERVERS: [&str; 2] = ["alsa:pipewire", "alsa:pulse"];
@@ -73,13 +111,34 @@ fn open_first_matching<D, O, E>(
 }
 
 pub struct Output {
+    pub system: AudioSystem,
     device: Device,
     pub config: StreamConfig,
     format: SampleFormat,
 }
 impl Output {
+    /// Opens the output on the first system of [`audio_systems`] that has the device.
     pub fn select(audio: &Audio) -> Result<Self> {
-        let host = cpal::default_host();
+        let systems = audio_systems(audio.system, running)?;
+        let mut first_error = None;
+        for &system in &systems {
+            match host(system).and_then(|host| Self::select_on(&host, audio)) {
+                Ok(mut output) => {
+                    output.system = system;
+                    eprintln!("Audio system: {}", system.label());
+                    return Ok(output);
+                }
+                Err(error) => {
+                    if systems.len() > 1 {
+                        eprintln!("{}: {error}", system.label());
+                    }
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        Err(first_error.unwrap_or_else(|| "no audio system".into()))
+    }
+    fn select_on(host: &cpal::Host, audio: &Audio) -> Result<Self> {
         if let Some(text) = &audio.device {
             let text = text.to_lowercase();
             let matching = host.output_devices()?.filter(|d| {
@@ -168,6 +227,7 @@ impl Output {
             config.buffer_size
         );
         Ok(Self {
+            system: AudioSystem::Alsa,
             device,
             config,
             format,
@@ -179,6 +239,11 @@ impl Output {
             .device
             .id()
             .is_ok_and(|id| id.to_string() == "alsa:null")
+    }
+    /// Does the callback raise its own thread to SCHED_FIFO: with ALSA (and the native systems'
+    /// own threads) yes; a sound server (PipeWire, PulseAudio, JACK) schedules its threads itself.
+    fn raises_callback(&self) -> bool {
+        matches!(self.system, AudioSystem::Alsa | AudioSystem::Native)
     }
     pub fn start<I: RemoteInstrument>(
         &self,
@@ -221,7 +286,7 @@ impl Output {
         let errors = notices.clone();
         let xruns = stats.clone();
         let (mut fatal, failure) = RingBuffer::new(1);
-        let mut first = true;
+        let mut first = self.raises_callback();
         let mut denied = false;
         let stream = self.device.build_output_stream(
             self.config,

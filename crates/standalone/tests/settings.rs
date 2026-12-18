@@ -1,4 +1,6 @@
-use instruments_standalone::settings::{Action, Cli, Quality, default_quality, headless};
+use instruments_standalone::settings::{
+    Action, AudioSystem, Cli, Quality, audio_systems, default_quality, headless,
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -490,4 +492,70 @@ fn headless_sessions() {
         ("SSH_TTY", "/dev/pts/0"),
         ("WAYLAND_DISPLAY", "wayland-1")
     ]));
+}
+
+#[test]
+fn audio_system_setting_and_option() {
+    let config = Config::new("audio-system");
+    assert_eq!(config.load(&cli(&[])).unwrap().audio.system, None);
+    config.write("[audio]\nsystem = \"alsa\"\n");
+    assert_eq!(
+        config.load(&cli(&[])).unwrap().audio.system,
+        Some(AudioSystem::Alsa)
+    );
+    for (arg, expected) in [
+        ("auto", None),
+        ("pipewire", Some(AudioSystem::PipeWire)),
+        ("pulse", Some(AudioSystem::PulseAudio)),
+        ("PulseAudio", Some(AudioSystem::PulseAudio)),
+        ("jack", Some(AudioSystem::Jack)),
+    ] {
+        let s = config.load(&cli(&["--audio-system", arg])).unwrap();
+        assert_eq!(s.audio.system, expected, "{arg}");
+    }
+    assert!(Cli::parse(["--audio-system=oss".to_string()]).is_err());
+    config.write("[audio]\nsystem = \"oss\"\n");
+    assert!(config.load(&cli(&[])).is_err());
+}
+
+#[test]
+fn audio_systems_fallback_order() {
+    use AudioSystem::*;
+    let linux = cfg!(target_os = "linux");
+    let all = |_| true;
+    let none = |_| false;
+    let auto = audio_systems(None, all).unwrap();
+    if linux {
+        let mut expected = Vec::new();
+        if cfg!(feature = "pipewire") {
+            expected.push(PipeWire);
+        }
+        if cfg!(feature = "pulseaudio") {
+            expected.push(PulseAudio);
+        }
+        expected.push(Alsa);
+        assert_eq!(auto, expected);
+        // No sound server answering: ALSA alone, never JACK by itself.
+        assert_eq!(audio_systems(None, none).unwrap(), [Alsa]);
+        assert_eq!(
+            audio_systems(None, |s| s == PulseAudio).unwrap(),
+            if cfg!(feature = "pulseaudio") {
+                vec![PulseAudio, Alsa]
+            } else {
+                vec![Alsa]
+            }
+        );
+        assert_eq!(audio_systems(Some(Alsa), none).unwrap(), [Alsa]);
+    } else {
+        assert_eq!(auto, [Native]);
+    }
+    // A chosen system is tried alone, even when its server seems down: it says why it fails.
+    for system in AudioSystem::ALL {
+        let chosen = audio_systems(Some(system), none);
+        if system.compiled() {
+            assert_eq!(chosen.unwrap(), [system]);
+        } else {
+            assert!(chosen.unwrap_err().contains("not in this build"));
+        }
+    }
 }

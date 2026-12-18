@@ -211,25 +211,43 @@ fn run(cmd: &mut Command) -> io::Result<()> {
     }
 }
 
+/// The standalone's features in a Linux archive (T-112 D1): PulseAudio is pure Rust and
+/// reaches PipeWire through its PulseAudio server, JACK is loaded at run time. cpal's native
+/// PipeWire host would make the archive need libpipewire ≥ 0.3.53 to start at all (the
+/// ubuntu-22.04 builder has 0.3.48); the Nix package and the dev shell have it.
+const LINUX_APP_FEATURES: &str = "window,pulseaudio,jack";
+
 fn build(root: &Path, target: Option<&str>) -> io::Result<PathBuf> {
-    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    cmd.current_dir(root).args([
-        "build",
-        "--release",
-        "--locked",
-        "-p",
-        PLUGIN_PACKAGE,
-        "-p",
-        VST3_PACKAGE,
-        "-p",
-        APP,
-    ]);
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let linux = cfg!(target_os = "linux");
+    let mut packages = vec!["-p", PLUGIN_PACKAGE, "-p", VST3_PACKAGE];
+    if !linux {
+        packages.extend(["-p", APP]);
+    }
+    let mut builds = vec![packages];
+    if linux {
+        builds.push(vec![
+            "-p",
+            APP,
+            "--no-default-features",
+            "--features",
+            LINUX_APP_FEATURES,
+        ]);
+    }
     let mut dir = target_dir(root);
     if let Some(target) = target {
-        cmd.args(["--target", target]);
         dir.push(target);
     }
-    run(&mut cmd)?;
+    for args in builds {
+        let mut cmd = Command::new(&cargo);
+        cmd.current_dir(root)
+            .args(["build", "--release", "--locked"])
+            .args(args);
+        if let Some(target) = target {
+            cmd.args(["--target", target]);
+        }
+        run(&mut cmd)?;
+    }
     Ok(dir.join("release"))
 }
 

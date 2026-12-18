@@ -37,7 +37,7 @@ jobs:
       - name: rustfmt
         run: cargo fmt --check
       - name: Install audio build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libjack-jackd2-dev libpipewire-0.3-dev libclang-dev pkg-config
       - name: clippy
         run: cargo clippy --all-targets -- -D warnings
       - uses: taiki-e/install-action@v2

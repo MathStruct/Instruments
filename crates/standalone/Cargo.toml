@@ -16,7 +16,7 @@ serde_json = "1"
 getrandom = "0.4"
 instruments-instrument.workspace = true
 instruments-piano.workspace = true
-cpal = "0.18"
+cpal = { version = "0.18" }
 midir = "0.11"
 rtrb = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -47,3 +47,12 @@ assert_no_alloc = { workspace = true }
 [[bin]]
 name = "instruments-standalone"
 path = "src/main.rs"
+
+# Linux desktop builds reach the sound server natively (T-112 D1); the Pi 3 builds with
+# --no-default-features: ALSA only, and no window (T-112 D3).
+[features]
+default = ["window", "pipewire", "pulseaudio", "jack"]
+window = []
+pipewire = ["cpal/pipewire"]
+pulseaudio = ["cpal/pulseaudio"]
+jack = ["cpal/jack"]

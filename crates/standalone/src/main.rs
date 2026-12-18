@@ -22,7 +22,8 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str =
-    "Usage: instruments-standalone [--instrument piano] [--config FILE] [--device TEXT] [--rate HZ] [--buffer FRAMES]
+    "Usage: instruments-standalone [--instrument piano] [--config FILE]
+       [--audio-system auto|pipewire|pulseaudio|jack|alsa] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
        [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
        [--preset KEY|FILE] [--model DIR] [--models-dir DIR]
@@ -32,7 +33,9 @@ const HELP: &str =
 \
 The web remote (--web auto) starts when there is no screen or over SSH, or when --port,
 \
---web-bind, --web-dir or --pairing-code is given. Its port is 8080 unless --port says otherwise.";
+--web-bind, --web-dir or --pairing-code is given. Its port is 8080 unless --port says otherwise.
+\
+--audio-system auto tries PipeWire, then PulseAudio, then ALSA (what this build has and what runs).";
 fn main() -> ExitCode {
     let cli = match Cli::parse(env::args().skip(1)) {
         Ok(c) => c,

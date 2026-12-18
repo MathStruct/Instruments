@@ -137,9 +137,109 @@ fn deserialize_room_tail<'de, D: serde::Deserializer<'de>>(
         .map_err(|error| serde::de::Error::custom(format!("invalid room tail {value}: {error}")))
 }
 
+/// The sound system the app plays through (T-112 D1). Which ones exist depends on the
+/// platform and the cargo features; the Pi 3 build has only ALSA.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AudioSystem {
+    #[serde(rename = "pipewire")]
+    PipeWire,
+    #[serde(rename = "pulseaudio", alias = "pulse")]
+    PulseAudio,
+    Jack,
+    Alsa,
+    /// The platform's own system where it has one: CoreAudio, WASAPI.
+    #[serde(rename = "native")]
+    Native,
+}
+impl AudioSystem {
+    pub const ALL: [Self; 5] = [
+        Self::PipeWire,
+        Self::PulseAudio,
+        Self::Jack,
+        Self::Alsa,
+        Self::Native,
+    ];
+    /// The name in `standalone.toml` and on the command line.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::PipeWire => "pipewire",
+            Self::PulseAudio => "pulseaudio",
+            Self::Jack => "jack",
+            Self::Alsa => "alsa",
+            Self::Native => "native",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PipeWire => "PipeWire",
+            Self::PulseAudio => "PulseAudio",
+            Self::Jack => "JACK",
+            Self::Alsa => "ALSA",
+            Self::Native if cfg!(target_os = "macos") => "CoreAudio",
+            Self::Native if cfg!(windows) => "WASAPI",
+            Self::Native => "System",
+        }
+    }
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.to_ascii_lowercase();
+        if text == "pulse" {
+            return Some(Self::PulseAudio);
+        }
+        Self::ALL.into_iter().find(|s| s.key() == text)
+    }
+    /// Is it in this build: Linux has ALSA and, with their features, the sound servers; other
+    /// platforms have their own system (and JACK with its feature).
+    pub fn compiled(self) -> bool {
+        let linux = cfg!(any(
+            target_os = "linux",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd"
+        ));
+        match self {
+            Self::PipeWire => linux && cfg!(feature = "pipewire"),
+            Self::PulseAudio => linux && cfg!(feature = "pulseaudio"),
+            Self::Jack => cfg!(feature = "jack") && (linux || cfg!(target_os = "macos")),
+            Self::Alsa => linux,
+            Self::Native => !linux,
+        }
+    }
+}
+
+/// The systems to try, in order: the chosen one only, or with `None` (auto) every system this
+/// build has whose server answers (`running`), PipeWire first, then PulseAudio, then ALSA. JACK
+/// only when chosen: a JACK server is started on purpose. ALSA (or the native system) is always
+/// last, since it needs no server.
+pub fn audio_systems(
+    wanted: Option<AudioSystem>,
+    running: impl Fn(AudioSystem) -> bool,
+) -> Result<Vec<AudioSystem>, String> {
+    use AudioSystem::*;
+    match wanted {
+        Some(system) if system.compiled() => Ok(vec![system]),
+        Some(system) => Err(format!(
+            "audio system {} is not in this build (available: {})",
+            system.key(),
+            AudioSystem::ALL
+                .into_iter()
+                .filter(|s| s.compiled())
+                .map(AudioSystem::key)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+        None => Ok([PipeWire, PulseAudio, Alsa, Native]
+            .into_iter()
+            .filter(|&s| s.compiled() && (matches!(s, Alsa | Native) || running(s)))
+            .collect()),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Audio {
+    /// `None` (auto): see [`audio_systems`].
+    pub system: Option<AudioSystem>,
     pub device: Option<String>,
     pub rate: Option<u32>,
     pub buffer: u32,
@@ -163,6 +263,7 @@ fn default_threads() -> usize {
 impl Default for Audio {
     fn default() -> Self {
         Self {
+            system: None,
             device: None,
             rate: None,
             buffer: default_buffer(),
@@ -307,7 +408,8 @@ impl Cli {
                 "--instrument" | "--config" | "--stats" | "--device" | "--rate" | "--buffer"
                 | "--threads" | "--rt-priority" | "--web" | "--web-dir" | "--web-bind"
                 | "--port" | "--pairing-code" | "--models-dir" | "--model" | "--preset"
-                | "--quality" | "--midi" | "--room" | "--ble-midi" | "--ble-name" => {
+                | "--quality" | "--midi" | "--room" | "--ble-midi" | "--ble-name"
+                | "--audio-system" => {
                     let value = inline
                         .map(str::to_owned)
                         .or_else(|| args.next().filter(|v| !v.starts_with("--")))
@@ -355,6 +457,15 @@ impl Cli {
             let number = || format!("invalid {opt}: {v}");
             match opt.as_str() {
                 "--device" => s.audio.device = Some(v.clone()),
+                "--audio-system" => {
+                    s.audio.system = match v.as_str() {
+                        "auto" => None,
+                        _ => Some(
+                            AudioSystem::parse(v)
+                                .ok_or_else(|| format!("invalid --audio-system: {v}"))?,
+                        ),
+                    }
+                }
                 "--midi" => s.midi.input = Some(v.clone()),
                 "--ble-midi" => {
                     s.midi.ble = Some(match v.as_str() {
