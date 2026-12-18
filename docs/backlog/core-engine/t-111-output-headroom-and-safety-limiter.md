@@ -14,7 +14,8 @@ title: "T-111 — Output headroom and a safety limiter, so dense playing does no
 | ID | Decision | Choice |
 | --- | --- | --- |
 | **D1** | Headroom | The *Gain* parameter's default goes from 0 dB to **−6 dB**, the demos' fixed level (`GAIN_DB`). Saved projects and presets store every value, so they keep their gain; only new instances start at −6 dB. |
-| **D2** | Safety limiter | `instruments_dsp::limiter::OutputLimiter`: a peak limiter, stereo-linked, **zero latency** (no look-ahead, so no reported latency and no delay while playing live), instant attack, exponential release (100 ms), ceiling **−1 dBFS** (the demos' `CEILING_DBFS`). Below the ceiling it passes the signal bit-exact. Non-finite samples become silence. No allocation, no locks: safe on the audio thread. |
+| **D2** | Safety limiter | `instruments_dsp::limiter::OutputLimiter`: a peak limiter, stereo-linked, **zero latency** (no look-ahead, so no reported latency and no delay while playing live), instant attack, a **40 ms hold** after the last sample that lowered the gain, then exponential release (100 ms), ceiling **−1 dBFS** (the demos' `CEILING_DBFS`). Below the ceiling it passes the signal bit-exact. Non-finite samples become silence. No allocation, no locks: safe on the audio thread. |
+| **D2a** | Why the hold | Added during the build and recorded after the Codex review (2026-12-19): without it the gain would recover within one cycle of the lowest notes (A0 is 27.5 Hz, a period of 36 ms) and follow the waveform, which is audible as distortion of the bass. 40 ms covers one period of A0. |
 | **D3** | Where it sits | Once, at the end of `AudioEngineSlot::render_with`, after the engine's smoothed output gain and the model-switch fades. Both the plugin and the standalone render through the slot, so both are protected, offline bounces included. It is always on. A switch to turn it off can follow as a parameter if someone wants the raw float output. |
 
 **Done when:**
@@ -33,3 +34,7 @@ title: "T-111 — Output headroom and a safety limiter, so dense playing does no
 - `crates/plugin/tests/output_headroom.rs`: all 88 keys at velocity 1.0 with the pedal down, through the in-process CLAP host at the default gain, peak at or below −1 dBFS and within 3 dB of it.
 - Found on the way: `note_edits::neutral_voicing_parameters_and_no_edits_keep_the_default_sound` failed on this machine already on `main` (CI passed). It waited a fixed 30 ms for the coefficient worker, too short here for the 2026-12-18 tables. It now waits 300 ms.
 - Gates: fmt, clippy, nextest green; `clap-validator` 38/38 run passed, `vst3-validator` 47/47.
+
+### Review (2026-12-19)
+
+Codex reviewed the T-111 commit together with T-112 (triage on [[t-112-standalone-as-a-desktop-app|T-112]]'s page). Its one T-111 finding: the limiter holds its gain for 40 ms, which D2 did not say → right; the hold stays and is now D2/D2a, with the test `the_gain_holds_forty_ms_after_an_overload_then_releases` in `crates/dsp/tests/limiter.rs`.

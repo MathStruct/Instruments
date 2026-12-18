@@ -3,7 +3,7 @@
 #![allow(clippy::float_cmp)]
 
 use instruments_dsp::db_to_gain;
-use instruments_dsp::limiter::{CEILING, CEILING_DB, OutputLimiter, RELEASE_S};
+use instruments_dsp::limiter::{CEILING, CEILING_DB, HOLD_S, OutputLimiter, RELEASE_S};
 
 const RATE: f64 = 48_000.;
 
@@ -120,4 +120,33 @@ fn the_release_time_follows_the_sample_rate() {
     let (a, b) = (after(48_000.), after(96_000.));
     assert!(a > 0.5 && a < 1.0, "{a}");
     assert!((a - b).abs() < 1e-3, "{a} {b}");
+}
+
+/// D2/D2a: after the last sample that lowered the gain, it stays down for 40 ms (one period
+/// of A0), then rises.
+#[test]
+fn the_gain_holds_forty_ms_after_an_overload_then_releases() {
+    assert_eq!(HOLD_S, 0.040);
+    let hold = (HOLD_S * RATE).round() as usize;
+    let mut limiter = OutputLimiter::new(RATE);
+    let n = 1 + hold + 480;
+    let mut l = vec![0.5_f32; n];
+    l[0] = 2.0;
+    let mut r = l.clone();
+    limiter.process(&mut l, &mut r);
+    let held = 0.5 * CEILING / 2.0;
+    assert!(
+        (l[0] - CEILING).abs() < 1e-6,
+        "peak at the ceiling: {}",
+        l[0]
+    );
+    for (i, &x) in l[1..=hold].iter().enumerate() {
+        assert!((x - held).abs() < 1e-6, "sample {} not held: {x}", i + 1);
+    }
+    assert!(
+        l[hold + 2] > held,
+        "no release after the hold: {}",
+        l[hold + 2]
+    );
+    assert!(l[n - 1] > l[hold + 2], "release does not rise");
 }

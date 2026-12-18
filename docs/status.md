@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-112-standalone-as-a-desktop-app|T-112]] follow-up (2026-12-18): on the maintainer's Arch PC the window did not open (the app played on without it). Nix's `libglvnd` finds OpenGL drivers only in `/run/opengl-driver` (NixOS). `flake.nix` `useNixMesa` points it at Nix's Mesa outside NixOS, in the dev shell's hook and in a wrapper around `nix build .#instruments`'s `instruments-standalone`. Checked here: the window opens on Wayland and X11, from `nix develop` and from the package started in an empty environment (models found, `.desktop` runs it). Before that, T-112 A–C: native PipeWire/PulseAudio/JACK, the eframe window, the *Setup* page. Listening and the phone's *Setup* by the maintainer still pending (T-112, *Left to check*).
+Codex review of [[t-111-output-headroom-and-safety-limiter|T-111]] and [[t-112-standalone-as-a-desktop-app|T-112]] (2026-12-19), triaged on T-112's page. The fixes are in `043d65c`: exact device match first, saving into inline and dotted tables, *Setup* merges per field against the page's base, a stream counts as started only once its callback runs, the automatic order tries the next system when a start fails, the player is waited for, re-selecting a busy ALSA device stops the stream first. T-111: the limiter's 40 ms hold is now in D2 (D2a) with a test. Two findings are cpal's own (PulseAudio's callback mutex, JACK's realloc on buffer-size change), recorded, not fixed.
 
 ## Next task
 
-Outcome of the Codex review of [[t-111-output-headroom-and-safety-limiter|T-111]] (fix what it finds), then what is left of [[t-109-missing-string-energy|T-109]] (C8's whole note −3 dB, the soft pedal's depth with the fast component), or another proposed piano task, e.g. [[t-096-piano-from-published-physical-measurements|T-096]].
+**First: Gemini review of `043d65c`** (T-112 review fixes) once agy's weekly quota resets (2026-12-20 18:00 UTC): no model other than Codex, which wrote them, had quota on 2026-12-19. Brief: the six requirements F1–F6 in T-112's *Review and triage*; defects only. Then [[t-113-distribution-packages|T-113]] (D1–D7 accepted, ready to build), or what is left of [[t-109-missing-string-energy|T-109]].
 
-**Read for that** — T-111's page (for the review), T-109's page, [[piano-notes|Piano notes]].
+**Read for that** — T-112's *Review and triage* (for the review); T-113's page.
 
 ## Hints for the next session
 

@@ -83,6 +83,22 @@ Today audio and MIDI are chosen only in `standalone.toml` or with options (`--de
 - Tests: `tests/setup.rs` (save keeps comments, reload, validation, command-line values), `tests/player.rs` `reconfigured_player_keeps_inputs_and_parameters` (also: renders without allocating after the switch), `tests/web_remote.rs` `setup_requests_reach_the_audio_thread`, `crates/remote-ui` `setup_page_asks_draws_and_applies`.
 - Checked on the maintainer's PC through the web remote (a script as the phone): PipeWire → PulseAudio at 256 frames; ALSA with a missing device and PipeWire at 44.1 kHz were refused with the reason while PulseAudio played on; *Automatic* went back to PipeWire; the MIDI input switched to one port. The saved file kept its comment and `threads`, and did not take the run's `--gui off`/`--port`.
 
+### Review and triage (2026-12-19)
+
+- **Review:** Codex (`gpt-6.2-sol`, read-only) of the T-111 and T-112 commits, 10 findings; #10 belongs to T-111 (see its page).
+- **Fixes:** implemented by Codex from a written brief (tests first; its sandbox could not run the gates, which the main session ran), read and corrected by Claude (a failed `reconfigure` while restoring the old output ended the app; it now plays the returned player as before). Commit `043d65c`.
+  1. PipeWire's `play()` returns before the stream runs; a later failure ended the app and the failed choice was saved → right. A start counts only once the callback ran (2 s) without a fatal error (`wait_for_start`).
+  2. cpal's JACK open can time out while its worker still holds the player → right. `Running::stop` and a failed build wait up to 3 s for it (`wait_for_player`).
+  3. cpal's PulseAudio callback locks a mutex after each render → right, inside cpal; not fixed. PipeWire comes first in the automatic order, so PulseAudio is used only where PipeWire is missing or chosen.
+  4. cpal's JACK backend reallocates its scratch buffers when the server changes its buffer size → right, inside cpal, only on that event; not fixed.
+  5. Changing rate or buffer on an exclusive ALSA `hw:` device failed with EBUSY (selected while the old stream held it) → plausible, not reproducible without the device. When selecting fails while the stream plays, it stops, selects again, else restores (`switch_with_retry`). Cost: a missing device now gives a short dropout before the old output plays again.
+  6. The automatic fallback stopped after the first system that offered a format, even if its stream then failed → right. Startup and switching try each system in order until one starts (`try_audio_candidates`).
+  7. A stale *Setup* page undid another client's change → right. `SetSetup { base, choice }`; the server takes only the fields changed against `base` (`setup::merge`). A phone with the previous page loaded gets an error until it reloads.
+  8. `alsa:hw:USB,1` could open `alsa:hw:USB,10` (substring match) → right. An exact id or name match comes first (`matching_devices`).
+  9. Inline (`audio = { … }`) or dotted tables could not be saved → right. `save` writes through `TableLike`.
+- Tests: `output.rs` `setup_regressions`, `main.rs` `audio_setup_regressions`, `tests/setup.rs` (three table forms, merge), `remote-protocol/tests/setup_message.rs`, the remote UI's apply test sends `base`.
+- **Open:** an independent review of `043d65c` by Gemini (`agy`): no model other than Codex had quota on 2026-12-19 (agy weekly limit, vibe monthly limit). Run it once agy's weekly quota resets (2026-12-20 18:00 UTC).
+
 ### Left to check (maintainer)
 
 - Start `nix develop -c cargo run --release -p instruments-standalone` on the desktop: the window opens, plays, the *Setup* page switches system and device by ear; closing the window ends the app.
