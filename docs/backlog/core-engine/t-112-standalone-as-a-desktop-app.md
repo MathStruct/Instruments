@@ -1,0 +1,61 @@
+---
+title: "T-112 — The standalone app as a normal Linux desktop application: sound on any distribution, its own window where there is a screen, audio and MIDI set in the app"
+---
+# T-112 — The standalone app as a normal Linux desktop application: sound on any distribution, its own window where there is a screen, audio and MIDI set in the app
+
+**Status:** open (D1–D6 proposed) · **Area:** rust, standalone, gui, nix · **Depends on:** T-026, T-027, T-028
+
+**Read for that:** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (point 4: the egui editor in an eframe window where there is a screen), [[t-026-standalone-app|T-026]] (D5 settings, D6 failures, *Using it*), [[t-027-egui-web-remote|T-027]], [[t-028-raspberry-pi-3|T-028]] (D1: what the Pi 3 can compile), [[releases|Releases]].
+
+**What:** the maintainer's goal is that on an ordinary Linux distribution, `instruments-standalone` behaves like any other desktop program. Three things stand in the way.
+
+### A. No sound when built in the Nix shell on a non-NixOS distribution
+
+Found on 2026-12-18 on the maintainer's Arch PC (PipeWire). The app quits at once with `ALSA function 'snd_pcm_open' failed with error 'No such device or address (6)'`. It can look as if it does not launch at all.
+
+- **Cause:** a binary built in `nix develop` links Nix's `alsa-lib`, whose RUNPATH points into `/nix/store`. The system's ALSA configuration sends `default` to PipeWire through `libasound_module_pcm_pipewire.so`. Nix's `alsa-lib` looks for that plugin only in its own plugin directory, so the PCM cannot be opened. T-026's fallback to `alsa:pipewire` and `alsa:pulse` fails for the same reason.
+- `ALSA_PLUGIN_DIR=/usr/lib/alsa-lib` is **not** enough. The system plugin then needs the system's `libpipewire-0.3.so.0`, which the Nix binary cannot see.
+- **Checked:** `ALSA_PLUGIN_DIR=$(nix eval --raw nixpkgs#pipewire.outPath)/lib/alsa-lib` makes the Nix-built binary play. That uses Nix's own PipeWire ALSA plugin and Nix's `libpipewire`, which speaks to the system's PipeWire daemon over its socket. Nothing from Nix and the system is mixed.
+- Running the binary under the system's loader (`/usr/lib/ld-linux-x86-64.so.2 --library-path /usr/lib …`) also works. That is the maintainer's current stop-gap in `~/.local/bin/instruments-standalone`. It mixes a binary built against Nix glibc with system libraries, so it is not a fix.
+- The release archives are built on `ubuntu-latest` against the runner's `libasound`, so they should not have this problem. That is not yet checked on a PipeWire distribution other than Ubuntu.
+
+### B. Its own window where there is a screen
+
+`settings::headless` already decides whether a screen is there (`WAYLAND_DISPLAY`/`DISPLAY` set, no `SSH_CONNECTION`/`SSH_TTY`). Today that decision only switches the web remote on. In a desktop session nothing visible happens: the app runs in a terminal with no window.
+
+- **Wanted:** with a screen, the app opens the egui editor in an eframe window, like a normal program, and closing the window quits it. Without a screen (a service, a bare console, SSH, the Pi), it serves the web remote as now. This is ADR-0008 point 4, accepted but not built.
+- The editor already reaches parameters through `ParamAccess` (`crates/gui`) and `PianoBackend` (`crates/piano/src/editor.rs`). The window gets a local backend over the engine's `SharedParams`, the way the plugin does. The web remote's mirrors over `/ws` stay as they are.
+- A `.desktop` file and the 𝄞 icon (`release/icon/`), so the app can be started from the desktop's menu. They ship in the Linux archive, with the install step in `release/INSTALL.txt`.
+
+### C. Audio and MIDI settings in the app
+
+Today audio and MIDI are chosen only in `standalone.toml` or with options (`--device`, `--rate`, `--buffer`, `--midi`, `--ble-midi`), read once at start (T-026 D5).
+
+- **Wanted:** a *Setup* (audio and MIDI) page in the window and in the web remote. It covers:
+  - the audio system: what the build offers, e.g. ALSA, PipeWire, PulseAudio, JACK (D1)
+  - the output device, sample rate and buffer size
+  - the MIDI inputs: every input, or chosen ports, from the live port list
+  - BLE MIDI on/off and its name
+  - the real-time priority
+- A change rebuilds the audio stream or the MIDI connections off the audio thread. The engine and its parameters stay as they are, and held notes are released. If the new device fails, the app keeps the previous one and says why. It does not exit (T-026 D6 still applies at start).
+- The choices are saved to `standalone.toml` (D4).
+- **Not in the plugin:** in a DAW the host owns audio and MIDI. The page exists only in the standalone's window and its web remote.
+
+## Decisions (proposed, for the maintainer)
+
+| | Question | Proposed choice |
+| --- | --- | --- |
+| **D1** | How the app reaches PipeWire / PulseAudio / JACK | cpal 0.18 has native hosts behind features: `pipewire` (`pipewire` 0.10, links `libpipewire`), `pulseaudio` (`pulseaudio` 0.3; check whether it is pure Rust) and `jack` (`jack` 0.13). Turn them on for Linux desktop builds and list them as audio systems, with **PipeWire first where its daemon answers**, then PulseAudio, then ALSA. ALSA stays for the Pi and for direct `hw:` devices. That removes the dependence on the system's ALSA plugins in every build. In the dev shell, also set `ALSA_PLUGIN_DIR` to Nix's PipeWire (+ `alsa-plugins` for pulse) plugin directory, so the ALSA path works too |
+| **D2** | Window or remote: the switch | New `--gui auto\|on\|off` (key `gui`), default `auto` = window when `!headless`. `--web` keeps its meaning: `auto` = remote when headless. Both may run at once (`--gui on --web on`: window on the PC, phone as a remote) |
+| **D3** | The Pi 3 build (rustc runs out of memory on egui, T-026 D1) | eframe behind a cargo feature `window`, on by default. The Pi cross-build and on-Pi builds use `--no-default-features`. Without it, `--gui on` is an error that says how to build with the feature |
+| **D4** | `standalone.toml` written by the app (it is read-only today, T-026 D5) | The app writes only the keys of the *Setup* page (`[audio]`, `[midi]`, and the new `gui`/`web`), keeping the file's other keys and comments (`toml_edit`). A command-line option still wins for that run, and the page shows that the option overrides the saved value |
+| **D5** | Who may change audio and MIDI from the web remote | Paired clients only, like every mutating message. New protocol messages `GetSetup`/`SetSetup`/`SetupChanged` (`PROTOCOL_VERSION` 2; a v1 client sees no *Setup* page) |
+| **D6** | Where *Setup* sits in the UI | A *Setup* tab beside *Play*/*Edit* in the standalone's editor only (the plugin's editor does not show it), with the phone layout from the same widgets |
+
+## Done when
+
+- **A:** on the maintainer's Arch PC (PipeWire), `nix develop -c cargo run --release -p instruments-standalone` plays with no wrapper and no environment variables. So do the Linux release archive and `nix build .#instruments`. A test or `xtask` check covers the choice of audio system and the fallback order.
+- **B:** in a desktop session, the app opens its window with the editor; closing it ends the app and releases the audio device. Over SSH or without `DISPLAY`/`WAYLAND_DISPLAY`, it starts the web remote as today, with no window. `--gui`/`--web` follow D2, with tests for the decision. The `.desktop` entry starts it from the desktop's menu. `scripts/gui-smoke-test.sh` covers the window.
+- **C:** from the window and from a paired phone, the audio system, device, rate, buffer and MIDI inputs can be switched while the app runs, and audio resumes. A device that fails to open leaves the previous one running, with a message. The choice is saved and comes back after a restart. The audio callback is still tested to not allocate.
+- The Pi 3 build without the `window` feature still builds and runs headless (T-028's defaults unchanged).
+- The README's *Standalone app* section, [[standalone-and-remote-control|Standalone and remote control]] and T-026's *Using it* describe the new behaviour.

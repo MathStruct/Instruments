@@ -18,6 +18,7 @@ Outcome of the Codex review of T-111 (fix what it finds), then what is left of [
 
 ## Hints for the next session
 
+- The standalone built in `nix develop` gets no sound on a non-NixOS PipeWire system (T-112 A); until T-112, run it with `ALSA_PLUGIN_DIR=$(nix eval --raw nixpkgs#pipewire.outPath)/lib/alsa-lib`.
 - `crates/plugin/tests/note_edits.rs` waits for the coefficient worker with fixed sleeps (now 300 ms); if it flakes again, poll instead.
 - Try the interactive toolbox with `nix develop -c cargo run --release -p instruments-standalone -- --models-dir models/piano` (or set `INSTRUMENTS_MODELS_DIR=models/piano` for the plugin); refresh the living desktop scorecard with `nix develop -c cargo xtask toolbox-bench --update-doc docs/evaluation/modelling-toolbox.md`.
 - Build the embedded web remote before building/cross-compiling `instruments-standalone`: `nix develop -c scripts/build-web-remote.sh`, then build with `INSTRUMENTS_WEB_DIR=target/web-remote` (or pass `--web-dir target/web-remote` at runtime).
