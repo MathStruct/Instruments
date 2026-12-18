@@ -42,6 +42,7 @@ cargo run --release -p instruments-standalone -- --help
 Settings file `~/.config/instruments/standalone.toml` (every key is optional; the values shown are the defaults or examples):
 
 ```toml
+gui = true                        # the editor in a window; default: where there is a screen (T-112)
 preset = "werckmeister-iii"       # a factory preset's key, or a path to an .inpiano file
 model = "/path/to/a/model"        # default: the built-in model
 quality = "high"                  # ultra, high, medium, low; overrides the preset's Quality.
@@ -53,6 +54,8 @@ tail = "full"                     # full, 60db, 40db (late tail cut at −60/−
                                   # ssm (feedback delay network, opt-in, T-079); default:
                                   # full elsewhere, 40db when enabled on aarch64
 [audio]
+system = "pipewire"               # pipewire, pulseaudio, jack, alsa; default: PipeWire, then
+                                  # PulseAudio if running, then ALSA (T-112)
 device = "pipewire"               # part of a name or id in --list; default: the system's output
 rate = 48000
 buffer = 128                      # default: 192 on aarch64 (4 ms, USB-URB & block aligned), 128 elsewhere
@@ -65,6 +68,8 @@ ble_name = "Instruments"          # advertised BLE name (1..=29 bytes, no contro
 ```
 
 `--room off|on|full|60db|40db|ssm` overrides `[room]`: `on` and `off` set only the switch, a tail also switches the room on. The plugin's *Room* stays off by default; its convolution always uses the full tail, and *Room engine* switches to the SSM room ([[t-079-ssm-reverb|T-079]]).
+
+Since [[t-112-standalone-as-a-desktop-app|T-112]], the app opens its editor in a window on a desktop (`--gui auto|on|off`), and the *Setup* page in the window and on a paired phone changes `[audio]`, `[midi]`, `gui` and `[web] enabled` while it runs and writes them back into this file, keeping its other keys and comments; a value given on the command line wins for that run and is saved only when changed on the page.
 
 Real-time priority needs the right to it, as on the Pi ([[t-028-raspberry-pi-3|T-028]], *Pi setup*: `@audio - rtprio 95`); without it the app says so once and runs at normal priority.
 

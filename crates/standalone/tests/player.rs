@@ -190,3 +190,44 @@ fn concurrent_remote_updates_are_realtime_safe() {
         });
     });
 }
+
+/// *Setup* switches rate and buffer (T-112 C): the same player in a new engine. Parameters,
+/// MIDI inputs, transpose and telemetry stay; it renders without allocating.
+#[test]
+fn reconfigured_player_keeps_inputs_and_parameters() {
+    use instruments_instrument::Instrument;
+    let (mut player, mut ports) = setup(1);
+    let mut keys = ports.add().unwrap();
+    player.set_transpose(5);
+    let gain = <Piano as Instrument>::GAIN;
+    player.instrument().store().cells()[gain].set_from_host(-9.);
+    let mut out = [0.; 2 * 32];
+    player.render(&mut out, 2);
+    let telemetry = player.telemetry().clone();
+    let transpose = player.transpose().clone();
+
+    let mut player = match player.reconfigure(44_100, 256, 2, 0) {
+        Ok(player) => player,
+        Err((error, _)) => panic!("{error}"),
+    };
+    assert!(std::sync::Arc::ptr_eq(player.telemetry(), &telemetry));
+    assert!(std::sync::Arc::ptr_eq(player.transpose(), &transpose));
+    assert_eq!(transpose.load(std::sync::atomic::Ordering::Relaxed), 5);
+    assert_eq!(player.instrument().store().cells()[gain].value(), -9.);
+    // The rate reaches the engine; a block of the new buffer size renders in one piece.
+    let mut out = vec![0.; 2 * 256];
+    player.render(&mut out, 2);
+    assert_eq!(telemetry.engine.read().sample_rate_hz, 44_100);
+    // The input from before the switch still plays.
+    keys.send(&[0x90, 60, 110]);
+    assert_no_alloc(|| player.render(&mut out, 2));
+    assert!(out.iter().any(|&v| v != 0.));
+    // And back, as when a new device fails and the old one plays again.
+    let mut player = match player.reconfigure(48_000, 32, 1, 0) {
+        Ok(player) => player,
+        Err((error, _)) => panic!("{error}"),
+    };
+    let mut out = [0.; 2 * 32];
+    assert_no_alloc(|| player.render(&mut out, 2));
+    assert_eq!(telemetry.engine.read().sample_rate_hz, 48_000);
+}

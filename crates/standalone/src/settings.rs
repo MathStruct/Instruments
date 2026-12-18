@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub instrument: String,
@@ -44,7 +44,7 @@ impl Default for Settings {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Web {
     /// `None` (auto): on when the program runs [`headless`].
@@ -119,7 +119,7 @@ pub enum Quality {
     Low,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Room {
     pub enabled: Option<bool>,
@@ -257,7 +257,7 @@ pub fn audio_systems(
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Audio {
     /// `None` (auto): see [`audio_systems`].
@@ -294,7 +294,7 @@ impl Default for Audio {
         }
     }
 }
-#[derive(Default, Debug, Deserialize)]
+#[derive(Clone, Default, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Midi {
     pub input: Option<String>,
@@ -316,7 +316,7 @@ impl Midi {
 }
 
 impl Settings {
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         web_bind(&self.web.bind)?;
         if self
             .web
@@ -458,6 +458,31 @@ impl Cli {
         // Check arguments even for an action that doesn't read settings.
         cli.apply(&mut Settings::default(), Path::new("."))?;
         Ok(cli)
+    }
+
+    /// The *Setup* page's choices given on the command line (T-112 D4): they win over the
+    /// saved value at every start.
+    pub fn overridden(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for (opt, _) in &self.overrides {
+            let name = match opt.as_str() {
+                "--audio-system" => "audio system",
+                "--device" => "output device",
+                "--rate" => "sample rate",
+                "--buffer" => "buffer",
+                "--rt-priority" => "real-time priority",
+                "--midi" => "MIDI input",
+                "--ble-midi" => "Bluetooth MIDI",
+                "--ble-name" => "Bluetooth name",
+                "--gui" => "window",
+                "--web" | "--port" | "--web-bind" | "--web-dir" | "--pairing-code" => "web remote",
+                _ => continue,
+            };
+            if !names.iter().any(|n| n == name) {
+                names.push(name.into());
+            }
+        }
+        names
     }
 
     fn instrument(&self, s: &mut Settings) -> Result<InstrumentInfo, String> {

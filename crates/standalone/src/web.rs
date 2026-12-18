@@ -43,6 +43,7 @@ pub struct Remote {
     pub http: Option<SocketAddr>,
     handle: tokio::runtime::Handle,
     connect: Arc<dyn Fn(LocalLink) + Send + Sync>,
+    setup: Arc<std::sync::OnceLock<crate::setup::SetupHandle>>,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -79,6 +80,8 @@ struct Shared<I: RemoteInstrument> {
     wake: Notify,
     /// Model keys behind the wire keys `m0`, `m1`, …: keys name filesystem paths.
     model_keys: Mutex<Vec<String>>,
+    /// The audio thread's end of the *Setup* page, once it is running (T-112 C).
+    setup: Arc<std::sync::OnceLock<crate::setup::SetupHandle>>,
 }
 fn shared<I: RemoteInstrument>(
     settings: &Web,
@@ -99,6 +102,7 @@ fn shared<I: RemoteInstrument>(
         events: broadcast::channel(128).0,
         wake: Notify::new(),
         model_keys: Mutex::default(),
+        setup: Arc::default(),
     })
 }
 fn pairing_code(settings: &Web) -> io::Result<String> {
@@ -214,6 +218,7 @@ impl Remote {
         if let (Some(addr), Some(code)) = (local_addr, &code) {
             eprintln!("Web remote listening on http://{addr} (pairing code: {code})");
         }
+        let setup = shared.setup.clone();
         let connect: Arc<dyn Fn(LocalLink) + Send + Sync> = {
             let handle = handle.clone();
             Arc::new(move |link| {
@@ -224,9 +229,15 @@ impl Remote {
             http: local_addr,
             handle,
             connect,
+            setup,
             stop: Some(stop),
             thread: Some(thread),
         })
+    }
+    /// Lets clients see and change the audio and MIDI setup through `setup` (the audio thread).
+    /// Without it, the *Setup* messages answer that there is no setup to change.
+    pub fn set_setup(&self, setup: crate::setup::SetupHandle) {
+        let _ = self.setup.set(setup);
     }
     /// Connects the window: an in-process client, paired from the start. `wake` is called
     /// (on the runtime thread) after each message for it, to repaint the window.
@@ -778,6 +789,29 @@ async fn connection<I: RemoteInstrument, L: Link>(
                 code: "unauthorized".into(),
                 message: "Pairing required before changing settings".into(),
             },
+            Ok(msg @ (C::GetSetup | C::SetSetup { .. })) => {
+                let Some(setup) = s.setup.get().cloned() else {
+                    let reply = S::Error {
+                        code: "invalid".into(),
+                        message: "This app has no audio setup to change".into(),
+                    };
+                    if !socket.send(serde_json::to_string(&reply).unwrap()).await {
+                        break;
+                    }
+                    continue;
+                };
+                let answer = match msg {
+                    C::SetSetup { choice } => setup.set(choice).await,
+                    _ => setup.get().await,
+                };
+                match answer {
+                    Some(setup) => S::SetupChanged { setup },
+                    None => S::Error {
+                        code: "invalid".into(),
+                        message: "The audio has stopped".into(),
+                    },
+                }
+            }
             Ok(C::RescanModels) => {
                 // Discovery reads directories: keep it off the runtime thread.
                 let shared = s.clone();

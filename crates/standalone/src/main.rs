@@ -11,6 +11,7 @@ use instruments_standalone::ble_bluez;
 use instruments_standalone::{
     InstrumentChoice, Player, Ports, priority,
     settings::{Action, Cli, Settings, default_path, default_quality, headless},
+    setup::{self, SetupHandle},
     stats::Stats,
 };
 use std::{
@@ -67,15 +68,31 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<()> {
-    let settings = cli.load(default_path().as_deref(), &env::current_dir()?)?;
+    let cwd = env::current_dir()?;
+    let settings = cli.load(default_path().as_deref(), &cwd)?;
+    let saved = Saved {
+        path: cli
+            .config
+            .as_ref()
+            .map(|p| cwd.join(p))
+            .or_else(default_path),
+        overridden: cli.overridden(),
+    };
     match InstrumentChoice::from_id(&settings.instrument)? {
-        InstrumentChoice::Piano => play::<Piano>(&settings, cli.stats),
+        InstrumentChoice::Piano => play::<Piano>(&settings, cli.stats, saved),
     }
+}
+
+/// Where the *Setup* page saves (T-112 D4), and what the command line chose for this run.
+struct Saved {
+    path: Option<std::path::PathBuf>,
+    overridden: Vec<String>,
 }
 
 fn play<I: instruments_standalone::RemoteInstrument>(
     settings: &Settings,
     stats_interval: Option<Duration>,
+    saved: Saved,
 ) -> Result<()> {
     priority::install_signals()?;
     let headless = headless(|name| env::var_os(name));
@@ -112,6 +129,7 @@ fn play<I: instruments_standalone::RemoteInstrument>(
                 window,
                 stats_interval,
                 remote_tx,
+                saved,
             );
             // Closes the window when the audio ends first (a failure, or a signal).
             priority::STOP.store(true, Relaxed);
@@ -143,6 +161,7 @@ fn show_window<I: instruments_standalone::RemoteInstrument>(
 #[cfg(not(feature = "window"))]
 fn show_window<I>(_: std::sync::mpsc::Receiver<Arc<instruments_standalone::web::Remote>>) {}
 
+#[allow(clippy::too_many_arguments)]
 fn run_audio<I: instruments_standalone::RemoteInstrument>(
     settings: &Settings,
     manager: Arc<instruments_instrument::ModelManager<I>>,
@@ -151,10 +170,13 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
     window: bool,
     stats_interval: Option<Duration>,
     remote_tx: std::sync::mpsc::Sender<Arc<instruments_standalone::web::Remote>>,
+    saved: Saved,
 ) -> Result<()> {
-    let audio = output::Output::select(&settings.audio)?;
+    // What *Setup* changes while the app runs (T-112 C); `settings` is how it started.
+    let mut current = settings.clone();
+    let mut audio = output::Output::select(&current.audio)?;
     let rt_priority = if audio.allows_realtime() {
-        settings.audio.rt_priority
+        current.audio.rt_priority
     } else {
         0
     };
@@ -162,37 +184,41 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
         manager,
         paths,
         audio.config.sample_rate,
-        settings.audio.buffer as usize,
-        settings.audio.threads,
+        audio.frames(&current.audio),
+        current.audio.threads,
         rt_priority,
     )?;
     // BLE MIDI allocates its input ports lazily from the D-Bus threads, so
     // the ports travel behind the same Arc<Mutex> the main loop scans with.
     // The audio thread never touches the mutex.
     let ports = Arc::new(Mutex::new(ports));
-    player.set_transpose(settings.midi.transpose);
+    player.set_transpose(current.midi.transpose);
     use instruments_standalone::web::Remote;
     let mut remote = web
         .then(|| {
-            Remote::start(&settings.web, true, &player, ports.clone())
+            Remote::start(&current.web, true, &player, ports.clone())
                 .map_err(|e| eprintln!("Web remote unavailable: {e}"))
                 .ok()
         })
         .flatten();
     // The window talks to the remote's runtime even without the web server.
     if window && remote.is_none() {
-        remote = Some(Remote::start(&settings.web, false, &player, ports.clone())?);
+        remote = Some(Remote::start(&current.web, false, &player, ports.clone())?);
     }
     let remote = remote.map(Arc::new);
-    if window && let Some(remote) = &remote {
-        let _ = remote_tx.send(remote.clone());
+    let (setup_handle, setup_requests) = SetupHandle::new();
+    if let Some(remote) = &remote {
+        remote.set_setup(setup_handle);
+        if window {
+            let _ = remote_tx.send(remote.clone());
+        }
     }
     if cfg!(target_os = "linux") && player.rt_priority != rt_priority {
         eprintln!("SCHED_FIFO refused; using normal scheduling");
     }
     eprintln!(
         "Threads: {} RT priority {}",
-        settings.audio.threads, player.rt_priority
+        current.audio.threads, player.rt_priority
     );
     let stats = Arc::new(Stats::default());
     let mut connections = inputs::Connections::default();
@@ -200,17 +226,19 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
     // through the ring buffer. Started before the audio stream so its D-Bus
     // round trips cannot delay a running callback.
     #[cfg(target_os = "linux")]
-    let _ble = settings
+    let mut ble = current
         .midi
         .ble_enabled()
-        .then(|| start_ble(ports.clone(), settings.midi.effective_ble_name()));
+        .then(|| start_ble(ports.clone(), current.midi.effective_ble_name()))
+        .flatten();
     #[cfg(not(target_os = "linux"))]
-    if settings.midi.ble_enabled() {
+    if current.midi.ble_enabled() {
         eprintln!("BLE MIDI peripheral is only supported on Linux/BlueZ");
     }
     let mut running = audio.start(player, stats.clone(), stats_interval.is_some())?;
     let mut scanned = None;
     let mut printed = Instant::now();
+    let mut setup_error: Option<String> = None;
     let result = loop {
         if let Ok(kind) = running.failure.pop() {
             break Err(format!("audio stream ended: {kind}").into());
@@ -230,12 +258,97 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
         } else if notices & output::REALTIME_DENIED != 0 {
             eprintln!("Audio backend reported realtime scheduling denied");
         }
+        // *Setup* (T-112 C): changes happen here, off the audio thread.
+        while let Ok(request) = setup_requests.try_recv() {
+            let reply = match request {
+                setup::Request::Get(reply) => reply,
+                setup::Request::Set(choice, reply) => {
+                    setup_error = None;
+                    let mut next = current.clone();
+                    match setup::apply(&mut next, &choice) {
+                        Err(error) => setup_error = Some(error),
+                        Ok(()) => {
+                            if audio_changed(&current.audio, &next.audio) {
+                                match switch_audio(
+                                    &audio,
+                                    &next.audio,
+                                    &current.audio,
+                                    running,
+                                    &stats,
+                                    stats_interval.is_some(),
+                                ) {
+                                    Ok((new_audio, new_running)) => {
+                                        audio = new_audio;
+                                        running = new_running;
+                                    }
+                                    Err((error, old_running)) => {
+                                        running = old_running?;
+                                        eprintln!("Audio setup unchanged: {error}");
+                                        setup_error = Some(error);
+                                        // The old audio choices stay; the rest may change.
+                                        next.audio = current.audio.clone();
+                                    }
+                                }
+                            }
+                            if next.midi.input != current.midi.input {
+                                connections.clear();
+                                scanned = None;
+                            }
+                            #[cfg(target_os = "linux")]
+                            if next.midi.ble_enabled() != current.midi.ble_enabled()
+                                || next.midi.effective_ble_name()
+                                    != current.midi.effective_ble_name()
+                            {
+                                drop(ble.take());
+                                ble = next
+                                    .midi
+                                    .ble_enabled()
+                                    .then(|| {
+                                        start_ble(ports.clone(), next.midi.effective_ble_name())
+                                    })
+                                    .flatten();
+                            }
+                            let before = setup::choice(&current);
+                            current = next;
+                            if let Some(path) = &saved.path
+                                && let Err(error) = setup::saved(path).and_then(|file| {
+                                    let save =
+                                        setup::to_save(&file, &before, &setup::choice(&current));
+                                    setup::save(path, &save).map_err(|e| e.to_string())
+                                })
+                            {
+                                let error = format!("{}: {error}", path.display());
+                                eprintln!("Setup not saved: {error}");
+                                setup_error.get_or_insert(error);
+                            }
+                        }
+                    }
+                    reply
+                }
+            };
+            if scanned.is_none() {
+                connections.scan(
+                    &mut ports
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                    current.midi.input.as_deref(),
+                );
+                scanned = Some(Instant::now());
+            }
+            let _ = reply.send(setup_state(
+                &current,
+                &audio,
+                &connections,
+                &saved,
+                setup_error.clone(),
+            ));
+        }
         if scanned.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(2)) {
             connections.scan(
                 &mut ports
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()),
-                settings.midi.input.as_deref(),
+                current.midi.input.as_deref(),
             );
             scanned = Some(Instant::now());
         }
@@ -256,6 +369,121 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
     }
     result
 }
+
+/// Do the audio choices differ, so that the stream must be rebuilt.
+fn audio_changed(
+    a: &instruments_standalone::settings::Audio,
+    b: &instruments_standalone::settings::Audio,
+) -> bool {
+    (a.system, &a.device, a.rate, a.buffer, a.rt_priority)
+        != (b.system, &b.device, b.rate, b.buffer, b.rt_priority)
+}
+
+type Switched<I> =
+    std::result::Result<(output::Output, output::Running<I>), (String, Result<output::Running<I>>)>;
+
+/// Moves the player to the output `next` chooses. Held notes end: the new engine starts
+/// silent. If the new output does not start, the old one plays again (or the error says why
+/// it could not).
+#[allow(clippy::result_large_err, reason = "rare, off the audio thread")]
+fn switch_audio<I: instruments_standalone::RemoteInstrument>(
+    old: &output::Output,
+    next: &instruments_standalone::settings::Audio,
+    previous: &instruments_standalone::settings::Audio,
+    running: output::Running<I>,
+    stats: &Arc<Stats>,
+    measure: bool,
+) -> Switched<I> {
+    // Opening nothing yet: a device that is missing leaves the stream playing.
+    let new = match output::Output::select(next) {
+        Ok(new) => new,
+        Err(error) => return Err((error.to_string(), Ok(running))),
+    };
+    let player = match running.stop() {
+        Ok(player) => player,
+        Err(error) => return Err((error.to_string(), Err(error))),
+    };
+    let priority = if new.allows_realtime() {
+        next.rt_priority
+    } else {
+        0
+    };
+    let restore = |player: Player<I>, error: String| -> (String, Result<output::Running<I>>) {
+        let priority = if old.allows_realtime() {
+            previous.rt_priority
+        } else {
+            0
+        };
+        let player = match player.reconfigure(
+            old.config.sample_rate,
+            old.frames(previous),
+            previous.threads,
+            priority,
+        ) {
+            Ok(player) | Err((_, player)) => player,
+        };
+        let running = old
+            .start(player, stats.clone(), measure)
+            .map_err(Into::into);
+        (error, running)
+    };
+    let player = match player.reconfigure(
+        new.config.sample_rate,
+        new.frames(next),
+        next.threads,
+        priority,
+    ) {
+        Ok(player) => player,
+        Err((error, player)) => return Err(restore(player, error.to_string())),
+    };
+    match new.start(player, stats.clone(), measure) {
+        Ok(running) => Ok((new, running)),
+        Err(output::StartError {
+            error,
+            player: Some(player),
+        }) => Err(restore(player, error.to_string())),
+        Err(output::StartError {
+            error,
+            player: None,
+        }) => Err((
+            error.to_string(),
+            Err(format!("the audio backend kept the player: {error}").into()),
+        )),
+    }
+}
+
+/// The *Setup* page's state.
+fn setup_state(
+    current: &Settings,
+    audio: &output::Output,
+    connections: &inputs::Connections,
+    saved: &Saved,
+    error: Option<String>,
+) -> instruments_remote_protocol::setup::SetupWire {
+    use instruments_remote_protocol::setup::{AudioSystemWire, SetupWire};
+    use instruments_standalone::settings::AudioSystem;
+    SetupWire {
+        systems: AudioSystem::ALL
+            .into_iter()
+            .filter(|s| s.compiled())
+            .map(|system| AudioSystemWire {
+                key: system.key().into(),
+                label: system.label().into(),
+                running: output::running(system),
+                devices: output::devices(system),
+            })
+            .collect(),
+        midi_ports: inputs::port_names(),
+        choice: setup::choice(current),
+        playing: Some(audio.describe()),
+        midi_connected: connections.names(),
+        ble_available: cfg!(target_os = "linux"),
+        overridden: saved.overridden.clone(),
+        saved: saved.path.is_some(),
+        error,
+    }
+}
+
 /// Advertises BLE MIDI on BlueZ. BLE is a convenience, not a requirement: any
 /// failure (no adapter, powered off, BlueZ missing) logs one warning and
 /// leaves the instrument running. MIDI ports are allocated lazily per

@@ -57,7 +57,9 @@ Demo renders of the current piano (a few MIDI pieces, refreshed by every task th
 cargo run --release -p instruments-standalone -- --instrument piano   # audio via cpal, MIDI via midir
 ```
 
-It has no window: its controls are a web remote, the same egui editor in a browser on the local network ([ADR-0008](docs/decisions/adr-0008-standalone-instrument-with-web-remote.md)). The remote starts by itself where there is no screen (a service, a bare console, SSH); in a desktop session start it with `--web on` or `--port 8099` (default port 8080). The address and pairing code are printed at the start.
+On a desktop it opens the editor in its own window; closing the window ends it. Where there is no screen (a service, a bare console, SSH) its controls are a web remote instead, the same egui editor in a browser on the local network ([ADR-0008](docs/decisions/adr-0008-standalone-instrument-with-web-remote.md)); on a desktop start that too with `--web on` or `--port 8099` (default port 8080). The address and pairing code are printed at the start. `--gui on|off` forces the window on or off.
+
+It plays through PipeWire, PulseAudio (natively, also through PipeWire's PulseAudio server), JACK when chosen, or ALSA (`--audio-system`, default: whichever runs, in that order). The *Setup* page, in the window and on a paired phone, switches the audio system, output device, sample rate, buffer and MIDI inputs while it plays, and saves them in `~/.config/instruments/standalone.toml`. The Raspberry Pi build has no window and only ALSA (`--no-default-features`, [T-028](docs/backlog/core-engine/t-028-raspberry-pi-3.md)).
 
 ## Layout
 

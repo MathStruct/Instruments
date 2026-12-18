@@ -13,7 +13,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- [[t-112-standalone-as-a-desktop-app|T-112]] The standalone app as a normal Linux desktop application: sound on any distribution (the Nix build finds no PipeWire), its own egui window where there is a screen, audio and MIDI settings in the app (D1–D6 proposed)
 
 ## [[backlog-piano|Piano]]
 
@@ -50,6 +49,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-034** Synthesizer variant of each instrument (Spec 002) — after T-031, T-032, T-033
 
 ## Left over from done tasks
+
+- Maintainer: start the standalone on the desktop (`nix develop -c cargo run --release -p instruments-standalone`): the window opens, *Setup* switches audio system and device by ear, closing the window ends the app; try *Setup* from a paired phone; install the Linux archive's `.desktop` entry ([[t-112-standalone-as-a-desktop-app|T-112]], *Left to check*).
 
 - Maintainer: record the same live MIDI performance through the plugin again and confirm the scratching with many keys is gone ([[t-111-output-headroom-and-safety-limiter|T-111]]). New instances start at *Gain* −6 dB; a project saved earlier keeps its 0 dB, and the limiter protects it too.
 - Maintainer: in a DAW, switch *Room engine* (Edit tab, *Quality*) while the reverb is ringing, and compare both engines by ear; on the Pi 3, try `--room ssm` live ([[t-079-ssm-reverb|T-079]] §10).

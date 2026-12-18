@@ -283,6 +283,11 @@ async fn unpaired_client_cannot_mutate_anything() {
                 value: 1.,
             }],
         },
+        // The audio and MIDI setup is for paired clients only (T-112 D5).
+        C::GetSetup,
+        C::SetSetup {
+            choice: Default::default(),
+        },
     ] {
         send(&mut ws, msg).await;
         assert!(matches!(reply(&mut ws).await,S::Error{code,..}if code=="unauthorized"));
@@ -895,4 +900,86 @@ fn local_client_is_paired_and_changes_the_engine_without_http() {
     while client.try_recv().is_ok() {
         assert!(std::time::Instant::now() < deadline);
     }
+}
+
+/// *Setup* through the remote (T-112 C): requests reach the audio thread's handler and its
+/// answer comes back as `SetupChanged`; without a handler the client is told so.
+#[test]
+fn setup_requests_reach_the_audio_thread() {
+    use instruments_remote_protocol::setup::{SetupChoice, SetupWire};
+    use instruments_standalone::setup::{Request, SetupHandle};
+    let piano = Piano::new().unwrap();
+    let (player, ports) = Player::with_midi_map(piano, 48000, 64, 1, 0, &MidiMap::new()).unwrap();
+    let remote =
+        web::Remote::start(&Web::default(), false, &player, Arc::new(Mutex::new(ports))).unwrap();
+    let client = remote.connect_local(|| {});
+    let wait = || loop {
+        match client.recv_timeout(Duration::from_secs(5)) {
+            Some(S::Telemetry { .. } | S::Hello { .. }) => {}
+            other => return other,
+        }
+    };
+    client.send(&C::GetSetup);
+    assert!(matches!(wait(), Some(S::Error { message, .. }) if message.contains("no audio setup")));
+
+    // A stand-in for the audio thread: answers with what it was asked for, and refuses
+    // a buffer of 4 frames the way the real one does.
+    let (handle, requests) = SetupHandle::new();
+    remote.set_setup(handle);
+    let audio = std::thread::spawn(move || {
+        let mut current = SetupWire {
+            choice: SetupChoice {
+                buffer: 128,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        for request in requests {
+            match request {
+                Request::Get(reply) => {
+                    let _ = reply.send(current.clone());
+                }
+                Request::Set(choice, reply) => {
+                    if choice.buffer < 16 {
+                        current.error = Some("audio.buffer must be in 16..=8192".into());
+                    } else {
+                        current.choice = choice;
+                        current.error = None;
+                    }
+                    let _ = reply.send(current.clone());
+                }
+            }
+        }
+    });
+    client.send(&C::GetSetup);
+    let Some(S::SetupChanged { setup }) = wait() else {
+        panic!("no SetupChanged")
+    };
+    assert_eq!(setup.choice.buffer, 128);
+    let choice = SetupChoice {
+        system: Some("alsa".into()),
+        buffer: 256,
+        ..Default::default()
+    };
+    client.send(&C::SetSetup {
+        choice: choice.clone(),
+    });
+    let Some(S::SetupChanged { setup }) = wait() else {
+        panic!("no SetupChanged")
+    };
+    assert_eq!((setup.choice, setup.error), (choice.clone(), None));
+    client.send(&C::SetSetup {
+        choice: SetupChoice {
+            buffer: 4,
+            ..Default::default()
+        },
+    });
+    let Some(S::SetupChanged { setup }) = wait() else {
+        panic!("no SetupChanged")
+    };
+    assert_eq!(setup.choice, choice);
+    assert!(setup.error.unwrap().contains("buffer"));
+    drop(client);
+    drop(remote);
+    audio.join().unwrap();
 }

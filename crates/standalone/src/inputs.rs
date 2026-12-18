@@ -22,6 +22,21 @@ pub fn list() {
     }
 }
 
+/// The MIDI inputs one could connect to now (not ALSA's *Midi Through*, not this app), for
+/// *Setup*.
+pub fn port_names() -> Vec<String> {
+    MidiInput::new(CLIENT)
+        .map(|input| {
+            input
+                .ports()
+                .iter()
+                .filter_map(|p| input.port_name(p).ok())
+                .filter(|name| matches_port(name, None))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn matches_port(name: &str, filter: Option<&str>) -> bool {
     if let Some(text) = filter.filter(|v| !v.is_empty()) {
         return name.to_lowercase().contains(&text.to_lowercase());
@@ -55,6 +70,19 @@ pub struct Connections {
     unavailable: bool,
 }
 impl Connections {
+    /// The names of the connected inputs.
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<_> = self.active.values().map(|(name, _)| name.clone()).collect();
+        names.sort();
+        names
+    }
+    /// Disconnects every input; the next [`Self::scan`] connects what its filter allows.
+    pub fn clear(&mut self) {
+        for (_, (name, _)) in self.active.drain() {
+            eprintln!("MIDI disconnected: {name}");
+        }
+        self.excess.clear();
+    }
     pub fn scan(&mut self, ports: &mut Ports, filter: Option<&str>) {
         ports.collect_retired();
         let input = match MidiInput::new(CLIENT) {

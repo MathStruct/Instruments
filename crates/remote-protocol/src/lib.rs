@@ -3,7 +3,7 @@
 use instruments_params::{Class, ParamDesc, Scale};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const MAX_MESSAGE_BYTES: usize = 262_144;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,20 +108,50 @@ pub struct PianoInit {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMessage {
-    SelectModel { key: String },
-    AssignAbSlot { is_b: bool, key: String },
+    SelectModel {
+        key: String,
+    },
+    AssignAbSlot {
+        is_b: bool,
+        key: String,
+    },
     ToggleAb,
     RescanModels,
-    Pair { code: String },
-    SetParam { id: u32, value: f32 },
-    GestureBegin { id: u32 },
-    GestureEnd { id: u32 },
-    SetTranspose { transpose: i8 },
-    SetNoteEdits { edits: Vec<NoteEditWire> },
-    SetStringEdits { edits: Vec<StringEditWire> },
-    NoteOn { key: u8, velocity: u8 },
-    NoteOff { key: u8 },
+    Pair {
+        code: String,
+    },
+    SetParam {
+        id: u32,
+        value: f32,
+    },
+    GestureBegin {
+        id: u32,
+    },
+    GestureEnd {
+        id: u32,
+    },
+    SetTranspose {
+        transpose: i8,
+    },
+    SetNoteEdits {
+        edits: Vec<NoteEditWire>,
+    },
+    SetStringEdits {
+        edits: Vec<StringEditWire>,
+    },
+    NoteOn {
+        key: u8,
+        velocity: u8,
+    },
+    NoteOff {
+        key: u8,
+    },
     ReleaseAllNotes,
+    /// The standalone's *Setup* page (T-112 C, protocol 3): paired clients only.
+    GetSetup,
+    SetSetup {
+        choice: setup::SetupChoice,
+    },
 }
 
 // Missing means unchanged. An explicit JSON null clears a previously selected scale.
@@ -213,6 +243,10 @@ pub enum ServerMessage {
     Error {
         code: String,
         message: String,
+    },
+    /// The *Setup* page's state, the answer to `GetSetup` and `SetSetup` (paired clients).
+    SetupChanged {
+        setup: setup::SetupWire,
     },
 }
 
@@ -409,4 +443,5 @@ mod tests {
 }
 
 mod models;
+pub mod setup;
 pub use models::*;

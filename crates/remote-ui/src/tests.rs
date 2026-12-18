@@ -271,3 +271,81 @@ fn model_change_replaces_piano_metadata_reasons_and_telemetry() {
     assert_eq!(a.telemetry.active_partials, 270);
     assert_eq!(a.telemetry.cpu_load_percent, 12.5);
 }
+
+/// *Setup* (T-112 C): opening it asks for the state when paired, the page draws at every
+/// width, *Apply* sends the edited choice, and a new state replaces the draft.
+#[test]
+fn setup_page_asks_draws_and_applies() {
+    use instruments_remote_protocol::setup::{AudioSystemWire, SetupChoice, SetupWire};
+    let mut a = app();
+    a.open_setup();
+    assert!(a.take_outgoing().is_empty(), "unpaired: nothing asked");
+    a.pair(true);
+    a.open_setup();
+    assert_eq!(a.take_outgoing(), [C::GetSetup]);
+    let wire = SetupWire {
+        systems: vec![AudioSystemWire {
+            key: "pipewire".into(),
+            label: "PipeWire".into(),
+            running: true,
+            devices: vec![("pipewire:sink_default".into(), "Default sink".into())],
+        }],
+        midi_ports: vec!["Keystation 88".into()],
+        choice: SetupChoice {
+            buffer: 128,
+            rt_priority: 70,
+            ble_name: "Instruments".into(),
+            ..Default::default()
+        },
+        playing: Some((
+            "PipeWire".into(),
+            "default_output".into(),
+            48_000,
+            Some(128),
+        )),
+        ble_available: true,
+        overridden: vec!["buffer".into()],
+        saved: true,
+        error: Some("device busy".into()),
+        ..Default::default()
+    };
+    a.handle_server_message(S::SetupChanged {
+        setup: wire.clone(),
+    });
+    for (w, h) in [(360., 740.), (1100., 700.)] {
+        let ctx = egui::Context::default();
+        instruments_gui::configure(&ctx);
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(w, h),
+                    )),
+                    ..Default::default()
+                },
+                |ui| a.draw(ui),
+            );
+            output.textures_delta.clear();
+            assert!(!output.shapes.is_empty());
+        }
+    }
+    assert!(a.setup_open);
+    // A draft change becomes a SetSetup.
+    a.setup.draft_mut().buffer = 256;
+    let sent = a.setup.apply();
+    assert_eq!(
+        sent,
+        Some(C::SetSetup {
+            choice: SetupChoice {
+                buffer: 256,
+                ..wire.choice.clone()
+            }
+        })
+    );
+    // The answer replaces the draft; switching tabs closes the page.
+    a.handle_server_message(S::SetupChanged { setup: wire });
+    assert_eq!(a.setup.draft_mut().buffer, 128);
+    a.select_tab(Tab::Play);
+    assert!(!a.setup_open);
+}

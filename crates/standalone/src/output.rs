@@ -1,3 +1,5 @@
+// A stream that fails to start hands its player back (T-112 C): rare, off the audio thread.
+#![allow(clippy::result_large_err)]
 use cpal::{
     BufferSize, Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
     SupportedBufferSize, SupportedStreamConfig,
@@ -52,6 +54,26 @@ pub fn running(system: AudioSystem) -> bool {
 fn host(system: AudioSystem) -> Result<cpal::Host> {
     let id = host_id(system).ok_or_else(|| format!("{} is not in this build", system.label()))?;
     cpal::host_from_id(id).map_err(|e| format!("{}: {e}", system.label()).into())
+}
+
+/// The output devices of a running system: (text to choose it by, name), for *Setup*.
+pub fn devices(system: AudioSystem) -> Vec<(String, String)> {
+    if !running(system) {
+        return Vec::new();
+    }
+    host(system)
+        .and_then(|h| Ok(h.output_devices()?.collect::<Vec<_>>()))
+        .map(|devices| {
+            devices
+                .iter()
+                .filter_map(|d| {
+                    let id = d.id().ok()?.to_string();
+                    let name = name(d);
+                    Some((id.clone(), if name.is_empty() { id } else { name }))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn list() {
@@ -233,6 +255,26 @@ impl Output {
             format,
         })
     }
+    /// What plays: system, device name, rate, fixed buffer (`None`: the device's).
+    pub fn describe(&self) -> (String, String, u32, Option<u32>) {
+        (
+            self.system.label().into(),
+            name(&self.device),
+            self.config.sample_rate,
+            match self.config.buffer_size {
+                BufferSize::Fixed(frames) => Some(frames),
+                _ => None,
+            },
+        )
+    }
+    /// The buffer size the player renders in at most.
+    pub fn frames(&self, audio: &Audio) -> usize {
+        match self.config.buffer_size {
+            BufferSize::Fixed(frames) => frames as usize,
+            // The device's own buffer: render it in pieces of the asked-for size.
+            _ => audio.buffer as usize,
+        }
+    }
     /// ALSA's `null` is always ready: its thread never sleeps, so it must not be real-time.
     pub fn allows_realtime(&self) -> bool {
         !self
@@ -245,12 +287,14 @@ impl Output {
     fn raises_callback(&self) -> bool {
         matches!(self.system, AudioSystem::Alsa | AudioSystem::Native)
     }
+    /// Starts the stream. When it cannot start, the error comes back with the player (if the
+    /// backend returned it), so the previous setup can play on (T-112 C).
     pub fn start<I: RemoteInstrument>(
         &self,
         player: Player<I>,
         stats: Arc<Stats>,
         measure: bool,
-    ) -> Result<Running<I>> {
+    ) -> std::result::Result<Running<I>, StartError<I>> {
         match self.format {
             SampleFormat::F32 => self.build::<I, f32>(player, stats, measure),
             SampleFormat::F64 => self.build::<I, f64>(player, stats, measure),
@@ -264,7 +308,10 @@ impl Output {
             SampleFormat::U24 => self.build::<I, cpal::U24>(player, stats, measure),
             SampleFormat::U32 => self.build::<I, u32>(player, stats, measure),
             SampleFormat::U64 => self.build::<I, u64>(player, stats, measure),
-            format => Err(format!("unsupported sample format {format}").into()),
+            format => Err(StartError {
+                error: format!("unsupported sample format {format}").into(),
+                player: Some(player),
+            }),
         }
     }
     fn build<I: RemoteInstrument, T: SizedSample + FromSample<f32> + FromSample<i64>>(
@@ -272,7 +319,7 @@ impl Output {
         player: Player<I>,
         stats: Arc<Stats>,
         measure: bool,
-    ) -> Result<Running<I>> {
+    ) -> std::result::Result<Running<I>, StartError<I>> {
         use cpal::traits::StreamTrait;
         let (returned, players) = RingBuffer::new(1);
         let mut owner = CallbackPlayer {
@@ -325,17 +372,44 @@ impl Output {
             },
             // ALSA's poll may miss an unplugged device; cpal checks for one when it times out.
             Some(Duration::from_secs(1)),
-        )?;
+        );
+        let mut players = players;
+        let stream = match stream {
+            Ok(stream) => stream,
+            Err(error) => {
+                // The backend dropped the callback, which returned the player.
+                return Err(StartError {
+                    error: error.into(),
+                    player: players.pop().ok(),
+                });
+            }
+        };
         let running = Running {
             stream,
             players,
             notices,
             failure,
         };
-        running.stream.play()?;
+        if let Err(error) = running.stream.play() {
+            return Err(StartError {
+                error: error.into(),
+                player: running.stop().ok(),
+            });
+        }
         Ok(running)
     }
 }
+/// A stream that did not start, with the player it was to play.
+pub struct StartError<I: RemoteInstrument> {
+    pub error: Box<dyn std::error::Error>,
+    pub player: Option<Player<I>>,
+}
+impl<I: RemoteInstrument> From<StartError<I>> for Box<dyn std::error::Error> {
+    fn from(e: StartError<I>) -> Self {
+        e.error
+    }
+}
+
 pub const DEVICE_CHANGED: u8 = 1;
 pub const REALTIME_DENIED: u8 = 2;
 pub const RETRY_NORMAL: u8 = 4;

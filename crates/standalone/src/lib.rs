@@ -6,6 +6,7 @@ mod midi;
 #[allow(unsafe_code)]
 pub mod priority;
 pub mod settings;
+pub mod setup;
 pub mod stats;
 use instruments_dsp::{Event, db_to_gain};
 use instruments_instrument::{
@@ -163,6 +164,63 @@ impl<I: RemoteInstrument> Player<I> {
             Arc::default(),
         )
     }
+    /// An engine activated for `rate` and `scratch` with its worker threads, and the
+    /// priority they got (0 when SCHED_FIFO was refused).
+    fn prepare_engine(
+        model_manager: &ModelManager<I>,
+        rate: u32,
+        scratch: usize,
+        threads: usize,
+        priority: i32,
+    ) -> Result<(I::Engine, i32), Box<dyn std::error::Error>> {
+        let instrument = model_manager.instrument();
+        let mut engine = instrument.engine()?;
+        instrument.sync_params();
+        engine.activate(instrument, f64::from(rate), scratch)?;
+        let policy = (cfg!(target_os = "linux") && priority > 0)
+            .then(|| priority::Policy::raise(priority))
+            .flatten();
+        let rt_priority = if policy.is_some() { priority } else { 0 };
+        let workers = engine.set_threads(threads);
+        if let Some(policy) = policy {
+            policy.restore()?;
+        }
+        workers?;
+        // The workers of a switched-in model need the same priority as the first ones.
+        model_manager.set_thread_hook((rt_priority > 0).then(|| -> ThreadHook {
+            Arc::new(move |create: &mut dyn FnMut()| {
+                let policy = priority::Policy::raise(rt_priority);
+                create();
+                if let Some(policy) = policy
+                    && let Err(error) = policy.restore()
+                {
+                    eprintln!("Cannot restore the loader's scheduling: {error}");
+                }
+            })
+        }));
+        Ok((engine, rt_priority))
+    }
+    /// Attaches a prepared engine to the manager's audio session.
+    fn attach(
+        model_manager: &ModelManager<I>,
+        engine: I::Engine,
+        rate: u32,
+        scratch: usize,
+        telemetry: &RemoteTelemetry,
+    ) -> AudioEngineSlot<I> {
+        let instrument = model_manager.instrument().clone();
+        let mut slot = model_manager.attach_audio(engine, f64::from(rate), scratch);
+        telemetry.engine.publish(&slot.telemetry(0.));
+        slot.event(Event::Gain(db_to_gain(
+            instrument.store().cells()[I::GAIN].applied_value(),
+        )));
+        slot.reset();
+        slot.engine_mut().apply_params(&instrument);
+        for cell in instrument.store().cells() {
+            cell.take_host_change();
+        }
+        slot
+    }
     #[allow(clippy::too_many_arguments)]
     fn managed(
         model_manager: Arc<ModelManager<I>>,
@@ -176,40 +234,9 @@ impl<I: RemoteInstrument> Player<I> {
         telemetry: Arc<RemoteTelemetry>,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
         let instrument = model_manager.instrument().clone();
-        let mut engine = instrument.engine()?;
-        instrument.sync_params();
-        engine.activate(&instrument, f64::from(rate), scratch)?;
-        let policy = (cfg!(target_os = "linux") && priority > 0)
-            .then(|| priority::Policy::raise(priority))
-            .flatten();
-        let rt_priority = if policy.is_some() { priority } else { 0 };
-        let workers = engine.set_threads(threads);
-        if let Some(policy) = policy {
-            policy.restore()?;
-        }
-        workers?;
-        // The workers of a switched-in model need the same priority as the first ones.
-        model_manager.set_thread_hook((rt_priority > 0).then(|| -> ThreadHook {
-            Arc::new(move |create: &mut dyn FnMut()| {
-                let policy = priority::Policy::raise(priority);
-                create();
-                if let Some(policy) = policy
-                    && let Err(error) = policy.restore()
-                {
-                    eprintln!("Cannot restore the loader's scheduling: {error}");
-                }
-            })
-        }));
-        let mut slot = model_manager.attach_audio(engine, f64::from(rate), scratch);
-        telemetry.engine.publish(&slot.telemetry(0.));
-        slot.event(Event::Gain(db_to_gain(
-            instrument.store().cells()[I::GAIN].applied_value(),
-        )));
-        slot.reset();
-        slot.engine_mut().apply_params(&instrument);
-        for cell in instrument.store().cells() {
-            cell.take_host_change();
-        }
+        let (engine, rt_priority) =
+            Self::prepare_engine(&model_manager, rate, scratch, threads, priority)?;
+        let slot = Self::attach(&model_manager, engine, rate, scratch, &telemetry);
         let (midi, ports) = midi::Midi::new(map, I::PARAMETERS);
         Ok((
             Self {
@@ -227,6 +254,54 @@ impl<I: RemoteInstrument> Player<I> {
             },
             ports,
         ))
+    }
+    /// The same player for another sample rate, buffer or priority (T-112 C): a new engine,
+    /// silent, while the instrument, its parameters, the MIDI inputs, the transpose and the
+    /// telemetry stay. Call it off the audio thread, with the stream stopped. If the new
+    /// engine cannot start, the player comes back unchanged with the error.
+    #[allow(
+        clippy::type_complexity,
+        clippy::result_large_err,
+        reason = "rare, off the audio thread: the player comes back so the old setup can play on"
+    )]
+    pub fn reconfigure(
+        self,
+        rate: u32,
+        scratch: usize,
+        threads: usize,
+        priority: i32,
+    ) -> Result<Self, (Box<dyn std::error::Error>, Self)> {
+        let (engine, rt_priority) =
+            match Self::prepare_engine(&self.model_manager, rate, scratch, threads, priority) {
+                Ok(prepared) => prepared,
+                Err(error) => return Err((error, self)),
+            };
+        let Self {
+            slot,
+            model_manager,
+            paths,
+            instrument,
+            transpose,
+            telemetry,
+            midi,
+            ..
+        } = self;
+        // The manager has one audio session: the old one ends before the new one starts.
+        drop(slot);
+        let slot = Self::attach(&model_manager, engine, rate, scratch, &telemetry);
+        Ok(Self {
+            slot,
+            model_manager,
+            paths,
+            cpu: 0.,
+            instrument,
+            midi,
+            transpose,
+            telemetry,
+            left: vec![0.; scratch.max(1)],
+            right: vec![0.; scratch.max(1)],
+            rt_priority,
+        })
     }
     /// Change the shift for subsequent MIDI strikes. Held notes keep their sounding keys.
     pub fn set_transpose(&mut self, transpose: i8) {

@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+mod setup;
 mod texts;
 
 #[cfg(target_arch = "wasm32")]
@@ -85,6 +86,9 @@ pub struct RemoteApp {
     focused: bool,
     /// In the standalone's own window (T-112 B): trusted, so no pairing status or controls.
     local: bool,
+    /// The *Setup* page (T-112 C): audio and MIDI.
+    setup: setup::SetupPage,
+    setup_open: bool,
 }
 impl Default for RemoteApp {
     fn default() -> Self {
@@ -139,6 +143,8 @@ impl RemoteApp {
             dock_visible: false,
             focused: true,
             local: false,
+            setup: Default::default(),
+            setup_open: false,
         }
     }
     /// Shows the editor as the standalone's own window: no pairing status, code or *Forget*.
@@ -252,6 +258,7 @@ impl RemoteApp {
                 self.pairing_error = error;
                 self.pairing_input.clear();
             }
+            S::SetupChanged { setup } => self.setup.update(setup),
             S::ParamChanged { id, value } => self.params.apply_server_value(id, value),
             S::ParamsChanged { values } => {
                 for v in values {
@@ -437,7 +444,14 @@ impl RemoteApp {
                 });
         }
         egui::CentralPanel::default().frame(frame()).show(ui, |ui| {
-            if self.models_open {
+            if self.setup_open {
+                let send = ui
+                    .add_enabled_ui(self.paired, |ui| self.setup.ui(ui, palette))
+                    .inner;
+                if let Some(msg) = send {
+                    self.push(msg);
+                }
+            } else if self.models_open {
                 ui.add_enabled_ui(self.paired, |ui| {
                     if let Some(action) = models::models_overlay(ui, &self.models, &self.telemetry)
                     {
@@ -514,7 +528,10 @@ impl RemoteApp {
                     pill(
                         ui,
                         label.short(),
-                        self.tab == tab && !self.models_open && !self.details_open,
+                        self.tab == tab
+                            && !self.models_open
+                            && !self.details_open
+                            && !self.setup_open,
                         palette,
                     ),
                     label,
@@ -523,6 +540,14 @@ impl RemoteApp {
                 {
                     self.select_tab(tab);
                 }
+            }
+            if describe(
+                pill(ui, texts::SETUP.short(), self.setup_open, palette),
+                &texts::SETUP,
+            )
+            .clicked()
+            {
+                self.open_setup();
             }
             if phone && pill(ui, "Keys", self.keys_open_on_phone, palette).clicked() {
                 self.keys_open_on_phone = !self.keys_open_on_phone;
@@ -581,6 +606,7 @@ impl RemoteApp {
         if models::models_button(ui, self.models_open, palette).clicked() {
             self.models_open = !self.models_open;
             self.details_open = false;
+            self.setup_open = false;
         }
         ui.add_enabled_ui(self.paired, |ui| {
             if let Some(action) = models::ab_header_toggle(ui, &self.models) {
@@ -693,19 +719,37 @@ impl RemoteApp {
             }
         });
     }
-    fn view(&self) -> (Tab, bool, bool) {
-        (self.tab, self.details_open, self.models_open)
+    fn view(&self) -> (Tab, bool, bool, bool) {
+        (
+            self.tab,
+            self.details_open,
+            self.models_open,
+            self.setup_open,
+        )
     }
 
     fn select_tab(&mut self, tab: Tab) {
         self.models_open = false;
         self.tab = tab;
         self.details_open = false;
+        self.setup_open = false;
     }
 
     fn toggle_details(&mut self) {
         self.models_open = false;
+        self.setup_open = false;
         self.details_open = !self.details_open;
+    }
+
+    /// Opens *Setup* and asks the app for its current audio and MIDI setup.
+    fn open_setup(&mut self) {
+        self.models_open = false;
+        self.details_open = false;
+        self.setup_open = true;
+        if self.paired {
+            let msg = self.setup.refresh();
+            self.push(msg);
+        }
     }
 
     fn toggle_theme(&mut self) {
@@ -717,7 +761,7 @@ impl RemoteApp {
     }
 
     /// A view change lets go of the editor's notes and closes its popups.
-    fn finish_view_change(&mut self, previous: (Tab, bool, bool)) {
+    fn finish_view_change(&mut self, previous: (Tab, bool, bool, bool)) {
         if previous != self.view() {
             finish_gestures(&self.params, self.host.as_ref());
             self.release_notes();

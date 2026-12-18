@@ -3,7 +3,7 @@ title: "T-112 — The standalone app as a normal Linux desktop application: soun
 ---
 # T-112 — The standalone app as a normal Linux desktop application: sound on any distribution, its own window where there is a screen, audio and MIDI set in the app
 
-**Status:** in progress (D1–D6 accepted 2026-12-18; A and B done) · **Area:** rust, standalone, gui, nix · **Depends on:** T-026, T-027, T-028
+**Status:** done (2026-12-18; D1–D6 accepted; checks on the maintainer's desktop and phone pending, see *Left to check*) · **Area:** rust, standalone, gui, nix · **Depends on:** T-026, T-027, T-028
 
 **Read for that:** [[standalone-and-remote-control|Standalone and remote control]], [[adr-0008-standalone-instrument-with-web-remote|ADR-0008]] (point 4: the egui editor in an eframe window where there is a screen), [[t-026-standalone-app|T-026]] (D5 settings, D6 failures, *Using it*), [[t-027-egui-web-remote|T-027]], [[t-028-raspberry-pi-3|T-028]] (D1: what the Pi 3 can compile), [[releases|Releases]].
 
@@ -71,6 +71,22 @@ Today audio and MIDI are chosen only in `standalone.toml` or with options (`--de
 - Language: `INSTRUMENTS_LANGUAGE`, else `LC_ALL`/`LC_MESSAGES`/`LANG`. The CJK font comes from the binary's embedded copy (`web::cjk_font`).
 - `release/linux/instruments-standalone.desktop` and `instruments.png` (𝄞, 256 px) ship in the Linux archive, with the install step in `release/INSTALL.txt`; the Nix package installs them under `share/` and adds the window's libraries to the binary's RPATH.
 - Tests: `tests/web_remote.rs` `local_client_is_paired_and_changes_the_engine_without_http`; `tests/window_x11.rs` (ignored, run by `scripts/gui-smoke-test.sh` on Xvfb) starts the binary on ALSA `null`, waits for the window and closes it with SIGINT. Checked by screenshot on Xvfb: the full editor with the engine's values.
+
+### C — done (2026-12-18)
+
+- Protocol 3 (`crates/remote-protocol`, `setup.rs`): `GetSetup`, `SetSetup { choice: SetupChoice }` → `SetupChanged { setup: SetupWire }` (systems with their devices and whether they run, live MIDI ports, the choice, what plays, connected inputs, the command line's overrides, the last error). Paired clients only (tested: an unpaired phone gets `unauthorized`). A v2 phone sees the version mismatch, as before.
+- The remote passes the requests to the thread that owns the stream (`setup::SetupHandle`, a channel; `Remote::set_setup`). That thread, between its MIDI scans: an audio change selects the new output first (a missing device leaves the stream playing), stops the stream, gives the player a new engine at the new rate and buffer (`Player::reconfigure`: instrument, parameters, MIDI inputs, transpose and telemetry stay; held notes end) and starts the new stream. If the new stream fails, the old output and engine play again and the page shows why (`output::StartError` returns the player). A MIDI input change reconnects (`Connections::clear`), a BLE change restarts the peripheral.
+- Saving (D4): `setup::save` with `toml_edit` changes only the page's keys (`gui`, `[web] enabled`, `[audio] system/device/rate/buffer/rt_priority`, `[midi] input/ble/ble_name`) and keeps the file's other keys and comments; `None` removes a key. A value from the command line is saved only when changed on the page (`setup::to_save`), and the page lists which choices the command line overrides.
+- *Setup* (D6) is a pill beside *Play*/*Edit* in `RemoteApp`, which only the standalone's window and its web remote use (`crates/remote-ui/src/setup.rs`); the plugin's editor has none. Choices are a draft until *Apply*; *Undo* and *Refresh* (re-reads devices and ports).
+- **MIDI input** stays one filter, as `midi.input` is: every input, or the ports whose name contains the chosen port's name. Several chosen ports at once would need a list in `standalone.toml`; not done.
+- Tests: `tests/setup.rs` (save keeps comments, reload, validation, command-line values), `tests/player.rs` `reconfigured_player_keeps_inputs_and_parameters` (also: renders without allocating after the switch), `tests/web_remote.rs` `setup_requests_reach_the_audio_thread`, `crates/remote-ui` `setup_page_asks_draws_and_applies`.
+- Checked on the maintainer's PC through the web remote (a script as the phone): PipeWire → PulseAudio at 256 frames; ALSA with a missing device and PipeWire at 44.1 kHz were refused with the reason while PulseAudio played on; *Automatic* went back to PipeWire; the MIDI input switched to one port. The saved file kept its comment and `threads`, and did not take the run's `--gui off`/`--port`.
+
+### Left to check (maintainer)
+
+- Start `nix develop -c cargo run --release -p instruments-standalone` on the desktop: the window opens, plays, the *Setup* page switches system and device by ear; closing the window ends the app.
+- The *Setup* page from a paired phone (`--web on`).
+- The Linux release archive's `.desktop` install on a PipeWire distribution (the archive plays through PulseAudio there).
 
 ## Done when
 
