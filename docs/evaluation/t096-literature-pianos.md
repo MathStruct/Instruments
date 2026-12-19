@@ -221,4 +221,30 @@ Pending: the maintainer's verdict per design.
 
 ## The hybrid's objective scores (T-022, T-066)
 
-Pending: needs the Salamander and MAESTRO recordings (`download.jl salamander`, `download.jl maestro`), which are downloading on the desktop.
+`salamander-c5-literature/2026-12-19` against the recordings with the [[t-022-evaluation-protocol|T-022]] protocol (116 Salamander notes, 29 keys, held-out keys and layers as frozen) and the [[t-066-performance-error-measure|T-066]] measure on 10 MAESTRO pieces, next to `salamander-c5-physical/2026-12-10` (the T-061 refinement it takes its board, bridge, attack and noises from). Run 2026-12-19 on the desktop:
+
+```bash
+nix develop -c cargo build --release -p instruments-demos
+nix develop -c julia -t auto --project=training training/scripts/t022_eval.jl objective \
+    --model models/piano/salamander-c5-literature/2026-12-19 --name literature_t115   # ~24 min
+nix develop -c julia --project=training training/scripts/t022_eval.jl compare \
+    training/results/{salamander,maestro}/t022_{physical_t061,literature_t115}.toml
+```
+
+The driver writes `<dataset>_<name>.*`; the files are renamed to the committed `t022_literature_t115*` (Salamander CC BY 4.0 in `training/results/salamander/`, MAESTRO CC BY-NC-SA 4.0 in `training/results/maestro/`). The physical column is the committed T-061 run: re-running it on today's engine gave identical Salamander numbers and MAESTRO within 0.07 dB.
+
+| Metric (lower is better unless noted) | `salamander-c5-physical` | `salamander-c5-literature` |
+| --- | ---: | ---: |
+| Salamander multi-res STFT, gain-aligned (dB), all / held-out keys | 6.20 / 6.41 | 8.99 / 8.37 |
+| Partial frequency MAE (cents), all / held-out keys | 6.3 / 2.6 | 43.8 / 17.8 |
+| … in A0–B1 / C2–F♯3 / A3–F♯5 / G5–C8 | 15.0 / 2.4 / 1.4 / 9.0 | 194.9 / 27.2 / 6.4 / 10.1 |
+| Early decay rate (0.05–0.5 s), relative error | 1.94 | 3.25 |
+| Mid decay rate (0.5–2 s), relative error | 1.20 | 4.70 |
+| Envelope MAE 0.3–2 s (dB) | 6.50 | 13.64 |
+| Centroid vs velocity: Spearman r (higher better), all / A0–B1 | 0.93 / 0.98 | 0.53 / −0.41 |
+| Centroid vs velocity: monotonicity (recordings 0.88; higher better) | 0.87 | 0.66 |
+| MAESTRO multi-res STFT, gain-aligned (dB) | 6.60 | 7.93 |
+| MAESTRO third-octave band MAE / bias (dB) | 5.13 / −2.56 | 5.53 / −3.21 |
+| T-066 signed cost (dB), onset / after release / pedal down | +4.05 / +3.63 / −2.37 | +7.19 / +5.82 / −2.91 |
+
+**Reading:** the hybrid scores worse than the fitted physical model on every summary metric except the centroid's absolute level on the held-out keys (141 vs 165 cents). That was expected of a model whose strings, hammers and decays come from published scale data, not from Salamander; the size of the gap lies in the bass. Below C2 its partials sit 195 cents from the recordings on average, and its brightness *falls* with velocity (Spearman −0.41): the literature scale's bass does not match the Salamander C5's strings, and its partial tracking finds about a quarter as many partials there (8.9 vs 36.4 per note). Its mid decay rates have a relative error of 4.7 against 1.2 (the metric is unsigned, so this does not say whether it sustains too long or too short), and in performance it is louder at onsets (+7.2 dB against +4.1 dB) and after releases. The objective numbers give no reason to prefer the hybrid as a Salamander substitute; whether it is a plausible piano on its own is the listening question above.

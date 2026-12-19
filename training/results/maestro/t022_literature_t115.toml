@@ -1,0 +1,63 @@
+attribution = "MAESTRO v3.0.0, Hawthorne et al."
+dataset = "MAESTRO"
+license = "CC BY-NC-SA 4.0"
+model_sha256 = "6a96e47bff82832ce1dd8e61bdd7b5af55e31f39fdf4a737bce66a99300d9faa"
+name = "literature_t115"
+pieces = 10
+
+[contexts.after_release]
+cost_db = -4.536815183598692
+frames = 9933
+signed_cost_db = 5.8174299364980335
+
+[contexts.half_pedal]
+cost_db = 1.2609897351580968
+frames = 4352
+signed_cost_db = -2.634891490059081
+
+[contexts.notes_2to3]
+cost_db = -0.32880471080328366
+frames = 6629
+signed_cost_db = -0.677798805323139
+
+[contexts.notes_4to7]
+cost_db = -0.5087228488300863
+frames = 6223
+signed_cost_db = -1.1603528606260802
+
+[contexts.notes_8plus]
+cost_db = -0.9779639225727907
+frames = 13349
+signed_cost_db = -1.1395639763640282
+
+[contexts.onset]
+cost_db = -5.693954943781023
+frames = 16659
+signed_cost_db = 7.185674696453732
+
+[contexts.pedal_down]
+cost_db = 1.4263628306910199
+frames = 11430
+signed_cost_db = -2.9122130709682175
+
+[contexts.restrike]
+cost_db = -0.5379382133082293
+frames = 10501
+signed_cost_db = 0.4802311065597582
+
+[contexts.silent]
+cost_db = -1.006790191299677
+frames = 546
+signed_cost_db = 3.1349386358751916
+
+[contexts.soft_pedal]
+cost_db = 0.49190056139879224
+frames = 8970
+signed_cost_db = -0.7411522677643407
+
+[overall]
+aligned_db = 7.929456834963874
+band_bias_db = -3.204565261406232
+band_mae_db = 5.533844801286463
+gain_db = -0.32741659879511337
+raw_db = 8.581387039012977
