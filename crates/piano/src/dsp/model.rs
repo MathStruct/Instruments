@@ -238,7 +238,7 @@ impl PianoModel {
 
 // Curves may also be supplied as sparse MIDI knots; hold the endpoints and
 // interpolate linearly in the stored units between knots.
-fn curve_at(curve: &Curve, midi: f32) -> f64 {
+pub(super) fn curve_at(curve: &Curve, midi: f32) -> f64 {
     let upper = curve.knots.partition_point(|&knot| knot <= midi);
     if upper == 0 {
         return f64::from(curve.values[0]);

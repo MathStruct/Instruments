@@ -655,22 +655,17 @@ impl PhysicalCoeffSet {
             let release_k = f64::from(
                 NoteField::Release.compose(settings.release, edit(k, NoteField::Release)),
             );
-            let brightness_k = f64::from(
-                NoteField::Brightness.compose(settings.brightness, edit(k, NoteField::Brightness)),
-            );
-            let contact_k = f64::from(
-                NoteField::Contact.compose(settings.contact, edit(k, NoteField::Contact)),
-            );
+            let hammer = key
+                .hammer
+                .voiced(model.velocity, settings, |field| edit(k, field));
             let level = f64::from(edit(k, NoteField::Level));
             set.n_strings[k] = key.n_strings;
             set.has_damper[k] = key.has_damper;
-            set.hammer_mass[k] = key.hammer.mass_kg;
-            set.felt_p[k] = key.hammer.felt_p;
-            set.felt_alpha[k] = key.hammer.felt_alpha;
-            set.uc_felt_scale[k] = key.hammer.uc_felt_scale;
-            set.felt_k[k] = key.hammer.felt_k
-                * 10f64.powf(0.25 * brightness_k)
-                * contact_k.powf(-(key.hammer.felt_p + 1.0));
+            set.hammer_mass[k] = hammer.mass_kg;
+            set.felt_p[k] = hammer.felt_p;
+            set.felt_alpha[k] = hammer.felt_alpha;
+            set.uc_felt_scale[k] = hammer.uc_felt_scale;
+            set.felt_k[k] = hammer.felt_k;
             set.level_db[k] = level;
             set.level_scale[k] = 10f64.powf(level / 20.0);
 
@@ -787,10 +782,10 @@ impl PhysicalCoeffSet {
                     &if !quality.both_polarisations(mode.partial) {
                         super::model::HammerParams {
                             pol_angle: 0.,
-                            ..key.hammer
+                            ..hammer
                         }
                     } else {
-                        key.hammer
+                        hammer
                     },
                     key.modal_mass_kg,
                 ) * count.sqrt();
@@ -1116,14 +1111,14 @@ pub(super) fn board_coeffs(
 
 /// The recorded first-partial cents of every key, from the physical model's own fundamentals
 /// (the same law as the measured model's `tuning::recorded_cents`).
-fn recorded_cents(keys: &[super::model::PhysicalKeyModel]) -> Vec<f64> {
+pub(in crate::dsp) fn recorded_cents(keys: &[super::model::PhysicalKeyModel]) -> Vec<f64> {
     (0..keys.len())
         .map(|k| 1200.0 * (first_hz(keys, k) / equal_hz(k)).log2())
         .collect()
 }
 
 /// The key's recorded fundamental as the model holds it (12-TET without modes).
-fn recorded_hz_from(keys: &[super::model::PhysicalKeyModel], k: usize) -> f64 {
+pub(in crate::dsp) fn recorded_hz_from(keys: &[super::model::PhysicalKeyModel], k: usize) -> f64 {
     first_hz(keys, k)
 }
 
@@ -1149,6 +1144,142 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../models/piano/salamander-c5-physical/2026-12-10");
         PhysicalModelData::new(&crate::model_file::PianoModelV8::load(&dir).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn physical_note_fields_are_isolated_and_neutral_overrides_are_exact() {
+        let model = model();
+        let settings = Settings {
+            brightness: 1.5,
+            contact: 0.8,
+            ..Settings::default()
+        };
+        let build = |edits: Option<&NoteEdits>| {
+            PhysicalCoeffSet::build(&model, 48_000.0, &settings, None, edits, None)
+        };
+        let plain = build(None);
+        let fields = [
+            (NoteField::HammerMass, 1.5),
+            (NoteField::FeltStiffness, 2.0),
+            (NoteField::FeltExponent, 0.5),
+            (NoteField::StrikePosition, 1.3),
+            (NoteField::HammerWidth, 2.0),
+        ];
+        let mut neutral = NoteEdits::default();
+        for midi in 21..=108 {
+            for (field, _) in fields {
+                assert!(neutral.set(midi, field, field.neutral()));
+            }
+        }
+        let unchanged = format!("{plain:?}");
+        let neutral = build(Some(&neutral));
+        // Compare the changed parameter lanes and the bank's numeric lanes bitwise.
+        macro_rules! same_bits {
+            ($($lane:ident),+ $(,)?) => {$(
+                assert!(plain.$lane.iter().map(|x| x.to_bits())
+                    .eq(neutral.$lane.iter().map(|x| x.to_bits())), stringify!($lane));
+            )+};
+        }
+        same_bits!(
+            raw_gamma,
+            a_free,
+            b_free,
+            c_free,
+            c_gamma_free,
+            a_damped,
+            b_damped,
+            c_damped,
+            c_gamma_damped,
+            two_theta,
+            gamma,
+            slope_weight,
+            cull_weight,
+            theta,
+            sigma_int,
+            sigma_damped,
+            base_g,
+            gs_free,
+            gs_damped,
+            hammer_mass,
+            felt_p,
+            felt_alpha,
+            uc_felt_scale,
+            felt_k,
+            level_db,
+            level_scale,
+        );
+        assert!(format!("{neutral:?}") == unchanged);
+        let k = 39;
+        for (field, value) in fields {
+            let mut edits = NoteEdits::default();
+            assert!(edits.set(60, field, value));
+            assert!(!edits.set(60, field, f32::INFINITY));
+            let mut changed = build(Some(&edits));
+            match field {
+                NoteField::HammerMass => {
+                    assert_eq!(changed.hammer_mass[k], plain.hammer_mass[k] * 1.5);
+                    changed.hammer_mass[k] = plain.hammer_mass[k];
+                }
+                NoteField::FeltStiffness => {
+                    assert_eq!(changed.felt_k[k], plain.felt_k[k] * 2.0);
+                    changed.felt_k[k] = plain.felt_k[k];
+                }
+                NoteField::FeltExponent => {
+                    let p = plain.felt_p[k];
+                    let v = super::super::hammer::hammer_speed(
+                        model.velocity.v_min,
+                        model.velocity.v_max,
+                        model.velocity.gamma,
+                        64.0,
+                    );
+                    let x = ((p + 1.0) * plain.hammer_mass[k] * v * v / (2.0 * plain.felt_k[k]))
+                        .powf(1.0 / (p + 1.0));
+                    let force = plain.felt_k[k] * x.powf(p);
+                    assert_eq!(changed.felt_p[k], p + 0.5);
+                    assert!(
+                        (changed.felt_k[k] * x.powf(changed.felt_p[k]) / force - 1.0).abs() < 1e-9
+                    );
+                    changed.felt_p[k] = p;
+                    changed.felt_k[k] = plain.felt_k[k];
+                }
+                NoteField::StrikePosition | NoteField::HammerWidth => {
+                    let span = plain.spans[k].clone();
+                    assert_ne!(changed.base_g[span.clone()], plain.base_g[span.clone()]);
+                    changed.base_g[span.clone()].copy_from_slice(&plain.base_g[span]);
+                }
+                _ => unreachable!(),
+            }
+            assert!(
+                format!("{changed:?}") == unchanged,
+                "{field:?} changed other coefficients"
+            );
+        }
+    }
+
+    #[test]
+    fn physical_note_fields_clamp_the_resulting_shape_and_exponent() {
+        let model = model();
+        let base = model.keys[39].hammer;
+        let mut edits = NoteEdits::default();
+        for (strike, p, factor, offset, expected_strike, expected_p) in [
+            (0.03, 1.8, 0.5, -1.0, 0.02, 1.5),
+            (0.3, 4.8, 2.0, 1.0, 0.45, 5.0),
+        ] {
+            let raw = super::super::model::HammerParams {
+                strike_pos: strike,
+                felt_p: p,
+                ..base
+            };
+            assert!(edits.set(60, NoteField::StrikePosition, factor));
+            assert!(edits.set(60, NoteField::FeltExponent, offset));
+            assert!(edits.set(60, NoteField::HammerWidth, -1.0));
+            let hammer = raw.voiced(model.velocity, &Settings::default(), |field| {
+                edits.value(60, field)
+            });
+            assert_eq!(hammer.strike_pos, expected_strike);
+            assert_eq!(hammer.felt_p, expected_p);
+            assert_eq!(hammer.width_ratio, 0.0);
+        }
     }
 
     #[test]

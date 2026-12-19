@@ -1,5 +1,4 @@
-//! Per-note edits on top of the fitted model (T-047 D1, D2): six fields per key, each an offset
-//! that composes with the instrument-wide value of the same quantity. Built and changed off the
+//! Per-note edits on top of the fitted model (T-047 D1, D2): factors and offsets per key. Built and changed off the
 //! audio thread; the coefficient worker applies them in [`CoeffSet`](super::coeffs::CoeffSet).
 
 use crate::model_file::{FIRST_MIDI, KEYS};
@@ -20,10 +19,20 @@ pub enum NoteField {
     Release = 4,
     /// Factor on the hammer contact time of every layer.
     Contact = 5,
+    /// Factor on the physical hammer mass.
+    HammerMass = 6,
+    /// Factor on the physical felt stiffness.
+    FeltStiffness = 7,
+    /// Offset on the physical felt exponent.
+    FeltExponent = 8,
+    /// Factor on the physical strike position.
+    StrikePosition = 9,
+    /// Factor on the physical hammer width.
+    HammerWidth = 10,
 }
 
 impl NoteField {
-    pub const COUNT: usize = 6;
+    pub const COUNT: usize = 11;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Tune,
         Self::Level,
@@ -31,19 +40,24 @@ impl NoteField {
         Self::Sustain,
         Self::Release,
         Self::Contact,
+        Self::HammerMass,
+        Self::FeltStiffness,
+        Self::FeltExponent,
+        Self::StrikePosition,
+        Self::HammerWidth,
     ];
 
     /// The value that changes nothing.
     pub const fn neutral(self) -> f32 {
-        match self {
-            Self::Tune | Self::Level | Self::Brightness => 0.0,
-            Self::Sustain | Self::Release | Self::Contact => 1.0,
-        }
+        if self.is_factor() { 1.0 } else { 0.0 }
     }
 
     /// Whether the field composes by multiplication (else by addition).
     pub const fn is_factor(self) -> bool {
-        matches!(self, Self::Sustain | Self::Release | Self::Contact)
+        !matches!(
+            self,
+            Self::Tune | Self::Level | Self::Brightness | Self::FeltExponent
+        )
     }
 
     /// The effective value of `note` on top of `instrument` (D2).
@@ -61,7 +75,7 @@ impl NoteField {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoteEdits {
     values: [[f32; NoteField::COUNT]; KEYS],
-    present: [u8; KEYS],
+    present: [u16; KEYS],
 }
 
 impl Default for NoteEdits {
@@ -101,7 +115,11 @@ impl NoteEdits {
         let Some(k) = Self::index(midi).filter(|_| value.is_finite()) else {
             return false;
         };
-        self.values[k][field as usize] = value;
+        self.values[k][field as usize] = if field as usize >= NoteField::HammerMass as usize {
+            crate::params::note_desc(field).clamp(value)
+        } else {
+            value
+        };
         self.present[k] |= 1 << field as usize;
         true
     }
@@ -314,6 +332,72 @@ mod tests {
         assert_eq!(NoteField::Sustain.compose(2.0, 0.5), 1.0);
         for field in NoteField::ALL {
             assert_eq!(field.compose(0.75, field.neutral()), 0.75);
+        }
+    }
+}
+
+#[cfg(test)]
+mod physical_note_persistence {
+    use super::*;
+    use crate::params::{
+        DESCRIPTIONS, EDIT_LIMITS, NOTE_FIELDS, STRING_FIELDS, note_edits_from, note_records,
+    };
+    use instruments_params::{NoteRecord, ParamTable, PresetMetadata, Snapshot};
+
+    #[test]
+    fn new_and_legacy_note_records_round_trip() {
+        let metadata = PresetMetadata {
+            name: "WP1".into(),
+            creator: String::new(),
+            description: String::new(),
+        };
+        let mut edits = NoteEdits::default();
+        for fields in [
+            &[(NoteField::Tune, 3.0)][..],
+            &[
+                (NoteField::HammerMass, 1.25),
+                (NoteField::FeltStiffness, 2.0),
+                (NoteField::FeltExponent, -0.5),
+                (NoteField::StrikePosition, 0.75),
+                (NoteField::HammerWidth, 0.0),
+            ],
+        ] {
+            for &(field, value) in fields {
+                assert!(edits.set(60, field, value));
+            }
+            let snapshot = Snapshot {
+                notes: note_records(&edits),
+                ..Snapshot::default()
+            };
+            let state = snapshot.to_state(EDIT_LIMITS).unwrap();
+            let loaded = Snapshot::from_state(EDIT_LIMITS, &state, &[]).unwrap();
+            assert_eq!(note_edits_from(&loaded.notes), (edits.clone(), 0));
+            let text = snapshot
+                .to_preset(
+                    crate::PRESET_FORMAT,
+                    EDIT_LIMITS,
+                    &metadata,
+                    ParamTable::new(&DESCRIPTIONS),
+                    NOTE_FIELDS,
+                    STRING_FIELDS,
+                )
+                .unwrap();
+            let (loaded, _) = Snapshot::from_preset(
+                crate::PRESET_FORMAT,
+                EDIT_LIMITS,
+                &text,
+                NOTE_FIELDS,
+                STRING_FIELDS,
+            )
+            .unwrap();
+            assert_eq!(note_edits_from(&loaded.notes), (edits.clone(), 0));
+            let mut records = loaded.notes;
+            records.push(NoteRecord {
+                midi: 60,
+                field: 999,
+                value: 1.0,
+            });
+            assert_eq!(note_edits_from(&records), (edits.clone(), 1));
         }
     }
 }

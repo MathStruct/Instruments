@@ -390,3 +390,23 @@ fn breath_rest_len_packs_and_bounds_all_breath_modes() {
         );
     }
 }
+
+#[test]
+fn measured_coefficients_ignore_physical_note_edits() {
+    let model = salamander();
+    let settings = Settings::default();
+    let plain = CoeffSet::build(&model, RATE, &settings, None, None);
+    let mut edits = NoteEdits::default();
+    for field in [
+        NoteField::HammerMass,
+        NoteField::FeltStiffness,
+        NoteField::FeltExponent,
+        NoteField::StrikePosition,
+        NoteField::HammerWidth,
+    ] {
+        assert!(edits.set(C4, field, 0.5));
+    }
+    let edited = CoeffSet::build(&model, RATE, &settings, None, Some(&edits));
+    assert_eq!(all(&edited), all(&plain));
+    assert_eq!(edited.contact, plain.contact);
+}

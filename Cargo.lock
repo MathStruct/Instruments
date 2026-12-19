@@ -2019,6 +2019,7 @@ dependencies = [
  "instruments-model-format",
  "instruments-params",
  "instruments-tuning",
+ "libm",
  "pulp",
  "rtrb",
  "safetensors",

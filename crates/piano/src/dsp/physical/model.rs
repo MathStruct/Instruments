@@ -5,7 +5,7 @@
 use crate::model_file::{FIRST_MIDI, KEYS, ModelData, PhysicalStrings, PianoModelV8};
 
 use super::super::attack::{AttackModel, NoisesModel};
-use super::super::model::ModelError;
+use super::super::model::{ModelError, curve_at};
 
 /// One hammer of a key, all parameters in SI units (as `PhysicalPiano.HammerParams`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,6 +26,68 @@ pub struct HammerParams {
     pub pol_angle: f64,
     /// Una corda soft-felt stiffness scale in (0, 1].
     pub uc_felt_scale: f64,
+}
+
+impl HammerParams {
+    pub(in crate::dsp) fn voiced(
+        mut self,
+        velocity: VelocitySpec,
+        settings: &super::super::Settings,
+        edit: impl Fn(super::super::NoteField) -> f32,
+    ) -> Self {
+        use super::super::NoteField;
+
+        let brightness = f64::from(
+            NoteField::Brightness.compose(settings.brightness, edit(NoteField::Brightness)),
+        );
+        let contact =
+            f64::from(NoteField::Contact.compose(settings.contact, edit(NoteField::Contact)));
+        self.felt_k =
+            self.felt_k * 10f64.powf(0.25 * brightness) * contact.powf(-(self.felt_p + 1.0));
+
+        let mass = f64::from(edit(NoteField::HammerMass));
+        if mass != 1.0 {
+            self.mass_kg *= mass;
+        }
+        let stiffness = f64::from(edit(NoteField::FeltStiffness));
+        if stiffness != 1.0 {
+            self.felt_k *= stiffness;
+        }
+        let exponent = f64::from(edit(NoteField::FeltExponent));
+        if exponent != 0.0 {
+            let p = (self.felt_p + exponent).clamp(1.5, 5.0);
+            if p != self.felt_p {
+                let v_mf = super::hammer::hammer_speed(
+                    velocity.v_min,
+                    velocity.v_max,
+                    velocity.gamma,
+                    64.0,
+                );
+                self.felt_k *= rigid_compression(self.mass_kg, self.felt_k, self.felt_p, v_mf)
+                    .powf(self.felt_p - p);
+                self.felt_p = p;
+            }
+        }
+        let position = f64::from(edit(NoteField::StrikePosition));
+        if position != 1.0 {
+            self.strike_pos = (self.strike_pos * position).clamp(0.02, 0.45);
+        }
+        let width = f64::from(edit(NoteField::HammerWidth));
+        if width != 1.0 {
+            self.width_ratio = (self.width_ratio * width).max(0.0);
+        }
+        self
+    }
+}
+
+pub(in crate::dsp) fn rigid_compression(
+    mass: f64,
+    stiffness: f64,
+    exponent: f64,
+    speed: f64,
+) -> f64 {
+    let q = exponent + 1.0;
+    (q * mass * speed * speed / (2.0 * stiffness)).powf(1.0 / q)
 }
 
 /// One mode: a partial on one polarisation of one string, in the order of the Julia reference's
@@ -331,22 +393,6 @@ impl PhysicalModelData {
             (j, (vel - layers[j]) / (layers[j + 1] - layers[j]), 0.0)
         }
     }
-}
-
-/// A curve's value at `midi`, linear between the knots and held outside (the measured model's).
-fn curve_at(curve: &crate::model_file::Curve, midi: f32) -> f64 {
-    let upper = curve.knots.partition_point(|&knot| knot <= midi);
-    if upper == 0 {
-        return f64::from(curve.values[0]);
-    }
-    let lower = upper - 1;
-    let low = f64::from(curve.values[lower]);
-    if upper == curve.knots.len() || midi == curve.knots[lower] {
-        return low;
-    }
-    let start = f64::from(curve.knots[lower]);
-    let amount = (f64::from(midi) - start) / (f64::from(curve.knots[upper]) - start);
-    low + amount * (f64::from(curve.values[upper]) - low)
 }
 
 #[cfg(test)]
