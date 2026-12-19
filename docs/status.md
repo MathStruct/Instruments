@@ -8,15 +8,15 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-096-piano-from-published-physical-measurements|T-096]] (2026-12-19), merged: generator `training/src/piano/LiteraturePiano.jl` + `training/scripts/t096_literature_piano.jl export <name>|all`, five models in `models/piano/` (German Classical, Japanese Jazz, Parlour Grand, Studio Upright under MIT; `salamander-c5-literature` under CC BY 4.0). Reviewed by Claude Opus headless (10 findings, all fixed; triage on the page). Listening clips in `data/t096/<name>/`. Still open in T-096: listening (dead-spot keys listed in `docs/evaluation/t096-literature-pianos.md`), the hybrid's T-022/T-066 scores; the culling/parity question became [[t-114-golden-parity-without-culling|T-114]] (engine unchanged, test changes).
-
-Claude Opus also reviewed `043d65c` (T-112 fixes), not yet triaged; review at `data/t112/REVIEW-from-claude.md`.
+[[t-095-physical-units-in-editor-and-model|T-095]] (2026-12-19), merged **unreviewed**: five physical Note fields (hammer mass, felt stiffness, felt exponent, strike position, hammer width) stored relative to the model and shown in units; read-only *Physical values* in Note, String and Instrument scopes; remote protocol 4. Gates green. [[t-096-piano-from-published-physical-measurements|T-096]] closed; its listening and the hybrid's scores are [[t-115-literature-pianos-listening-and-scores|T-115]].
 
 ## Next task
 
-**Triage and fix the T-112 review** (`data/t112/REVIEW-from-claude.md`): fix with a failing test first #1 (wrong system's error shown; per-system messages lost), #3 (*Setup* merge pairs a device with another system: merge system+device as one unit), #4 (exact device match case-sensitive), #5 (bump `PROTOCOL_VERSION`), #9 (tests for `wait_for_start` success, restore path, build-failure wait); record #2, #6, #7, #8 on T-112's page as known limits. Then [[t-114-golden-parity-without-culling|T-114]] (small) and [[t-113-distribution-packages|T-113]].
+**Triage the T-095 review** (Mistral, on the maintainer's other machine; brief = the review section of the request: defects only, diff `git diff 718b637 3c57166`): a failing test per finding, fix, record the triage on T-095's page, scorecard rows. Then the interactive check of the new rows with the maintainer.
 
-**Read for that** — T-112's *Review and triage*; the review file.
+Still waiting: triage of the T-112 review (`data/t112/REVIEW-from-claude.md`; its #5, bump `PROTOCOL_VERSION`, is done by T-095's 3 → 4), then [[t-114-golden-parity-without-culling|T-114]] and [[t-113-distribution-packages|T-113]].
+
+**Read for that** — T-095's *Design* and *Implementation*; the review file.
 
 ## Hints for the next session
 

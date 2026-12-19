@@ -3,7 +3,7 @@ title: "T-095 — Relate editor and piano parameters as closely as possible to p
 ---
 # T-095 — Relate editor and piano parameters as closely as possible to physical quantities
 
-**Status:** in progress (D1–D5 accepted 2026-12-19) · **Area:** rust, piano, plugin, gui, docs · **Depends on:** [[t-068-editor-string-scope|T-068]] (done), [[t-080-short-labels-and-hover-descriptions|T-080]] (done), [[t-089-translate-the-remaining-editor-text|T-089]] (done); complements [[t-096-piano-from-published-physical-measurements|T-096]]
+**Status:** implemented, review pending (D1–D5 accepted 2026-12-19; WP1 `5b2b40e`, WP2 `3c57166`) · **Area:** rust, piano, plugin, gui, docs · **Depends on:** [[t-068-editor-string-scope|T-068]] (done), [[t-080-short-labels-and-hover-descriptions|T-080]] (done), [[t-089-translate-the-remaining-editor-text|T-089]] (done); complements [[t-096-piano-from-published-physical-measurements|T-096]]
 
 **Read for that:** [[spec-003-piano-editor|Spec 003]], [[piano-model-file|Piano model file]], [[adr-0010-interchangeable-model-kinds|ADR-0010]], [[t-025-crates-params|T-025]], [[t-047-editor-inspector|T-047]], [[t-068-editor-string-scope|T-068]], [[t-019-state-and-presets|T-019]], [[piano-notes|Piano notes]].
 
@@ -105,6 +105,16 @@ $x_{mf}$ is the rigid-string compression $\big((p+1)\,m_H v_{mf}^2 / (2K)\big)^{
 
 - **WP1 (engine, model, state):** the five `NoteField`s (`present` widened to `u16`), their composition in `PhysicalCoeffSet::build` (strike shape, hammer, felt), measured-modal ignoring them, `NOTE` state and `.inpiano` round trip, and a pure `readouts` module (`dsp/readouts.rs`) computing the values above from the loaded model, settings and edits. Tests from this page: neutral = bit-identical coefficients; each field moves exactly its quantity; $p$ edit keeps the force at $x_{mf}$; clamping; $T_c$ formula against a numerical integration of $m\ddot x = -Kx^p$; readouts for one physical, one measured and one T-096 model; old state and presets load; unknown field ignored.
 - **WP2 (editor):** absolute display/entry of the new rows, disabled rows on `measured-modal`, the *Physical values* groups, Instrument source lines, translations, GUI smoke test.
+
+## Implementation (2026-12-19)
+
+Codex (gpt-6.2-sol) implemented both work packages from this page; Claude read both diffs and ran the gates.
+
+- **WP1** (`5b2b40e`): `NoteField` 7–11 (`HammerMass`, `FeltStiffness`, `FeltExponent`, `StrikePosition`, `HammerWidth`), `present` widened to `u16`, `HammerParams::voiced` (`dsp/physical/model.rs`) applies them after brightness and contact; neutral values take the old code path (bit-identical coefficients, test). `dsp/readouts.rs`: per-key, per-string and instrument readouts; $T_c$ checked against RK4. The hammer speed in the readouts includes the key's *Level*, as `note_on` does.
+- **WP2** (`3c57166`): absolute display and entry (`editor/inspector/physical.rs`), rows disabled on `measured-modal`, *Physical values* groups from a cache in `Piano` (control threads only, rebuilt on change), Instrument source lines and per-kind hovers, en/de/zh-Hans, remote protocol 4 (`GetPhysicalValues`). The key popup keeps the six original fields.
+- **Known, for the review:** the *Felt stiffness* row's absolute $K$ ignores a simultaneous *Felt exponent* edit (the *Physical values* group is exact); a readout rebuild after a model switch runs on the web server's runtime thread.
+- **Gates** on `3c57166`: fmt, clippy, nextest, bundle, clap-validator (38 passed, 0 failed), GUI smoke test green.
+- **Open:** independent review (by Mistral on the maintainer's other machine), triage here; interactive check in the editor.
 
 ## Done when
 
