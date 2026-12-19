@@ -3,7 +3,7 @@ title: "T-096 — First-principles physical piano built from published literatur
 ---
 # T-096 — First-principles physical piano built from published literature measurements (MIT-licensed model)
 
-**Status:** in progress (five models on `main`, reviewed; listening and the hybrid's T-022/T-066 scores open; culling → T-114) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
+**Status:** done (2026-12-19; listening acceptance and the hybrid's T-022/T-066 scores → [[t-115-literature-pianos-listening-and-scores|T-115]], culling → [[t-114-golden-parity-without-culling|T-114]]) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
 
 **Read for that:** [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[piano-01-the-ideal-string|Piano 01]]–[[piano-11-radiation-and-room|Piano 11]], [[piano-model-file|Piano model file]], [[t-058-physical-strings|T-058]], [[t-060-phantom-partials|T-060]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[piano-notes|Piano notes]].
 
@@ -68,7 +68,7 @@ title: "T-096 — First-principles physical piano built from published literatur
 
 - The generator and its tests as above; every constant cited; no recording read for the MIT designs.
 - The five models exported, validated, with golden vectors that the Rust engine reproduces (a parity test per model).
-- `docs/evaluation/t096-literature-pianos.md`: the plausibility table per design, listening clips for the maintainer (single notes across the range, a chord, a pedalled phrase per design), and for the hybrid its T-022/T-066 scores against Salamander.
+- `docs/evaluation/t096-literature-pianos.md`: the plausibility table per design. Listening clips, acceptance and the hybrid's T-022/T-066 scores moved to [[t-115-literature-pianos-listening-and-scores|T-115]] (2026-12-19).
 
 ## Implementation (2026-12-19)
 

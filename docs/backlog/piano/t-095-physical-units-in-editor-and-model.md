@@ -3,7 +3,7 @@ title: "T-095 — Relate editor and piano parameters as closely as possible to p
 ---
 # T-095 — Relate editor and piano parameters as closely as possible to physical quantities
 
-**Status:** open (D1–D5 proposed, waiting for the maintainer) · **Area:** rust, piano, plugin, gui, docs · **Depends on:** [[t-068-editor-string-scope|T-068]] (done), [[t-080-short-labels-and-hover-descriptions|T-080]] (done), [[t-089-translate-the-remaining-editor-text|T-089]] (done); complements [[t-096-piano-from-published-physical-measurements|T-096]]
+**Status:** in progress (D1–D5 accepted 2026-12-19) · **Area:** rust, piano, plugin, gui, docs · **Depends on:** [[t-068-editor-string-scope|T-068]] (done), [[t-080-short-labels-and-hover-descriptions|T-080]] (done), [[t-089-translate-the-remaining-editor-text|T-089]] (done); complements [[t-096-piano-from-published-physical-measurements|T-096]]
 
 **Read for that:** [[spec-003-piano-editor|Spec 003]], [[piano-model-file|Piano model file]], [[adr-0010-interchangeable-model-kinds|ADR-0010]], [[t-025-crates-params|T-025]], [[t-047-editor-inspector|T-047]], [[t-068-editor-string-scope|T-068]], [[t-019-state-and-presets|T-019]], [[piano-notes|Piano notes]].
 
@@ -17,9 +17,9 @@ title: "T-095 — Relate editor and piano parameters as closely as possible to p
 4. **Optional stored geometry metadata (D3):** when a model knows exact string scaling (speaking length $L$, tension $T$, core/winding diameter $d$, linear density $\mu$ — as in [[t-096-piano-from-published-physical-measurements|T-096]]), read and display it cleanly without fabricating geometry for recording-fitted models that do not store it.
 5. **Preserve stability:** keep existing CLAP parameter IDs (`1..=32`), state sections, and `.inpiano` presets compatible (D1, D5), and update hover texts and translations ([[t-080-short-labels-and-hover-descriptions|T-080]], [[t-081-localisation|T-081]], [[t-089-translate-the-remaining-editor-text|T-089]]).
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (accepted by the maintainer, 2026-12-19, as proposed)
 
-| | Question | Options | Proposal |
+| | Question | Options | Accepted |
 | --- | --- | --- | --- |
 | **D1** | Existing host/CLAP parameters | (a) **Keep existing CLAP IDs and relative ranges (`×`, `%`, `dB/oct`) for host compatibility, and display the resulting physical values live in the editor (and clarify physical meaning in hover texts); put direct physical controls in Note/String scopes or new additive parameters**; (b) Change existing CLAP parameter ranges/units to absolute physical units directly | **(a)**: preserves DAW automation and `.inpiano` presets (T-025, T-019) while giving players and builders real physical numbers everywhere in the UI |
 | **D2** | New physical fields in Note & String scopes | (a) **Expose the physical model's existing key/string quantities (hammer mass $m_H$, felt $K_H$ & $p$, strike position $x_0/L$, hammer width $w/L$, plus physical readouts for $f_0$, $T_{60}$, $B$, $T_c$, beat rate, $Z_b$) on `physical`, disabled with hover text on `measured-modal`**; (b) Only annotate existing controls with physical readouts without adding new editable fields | **(a)**: the tensors already exist in `model.safetensors` and `PhysicalCoeffSet` rebuilds off the audio thread in milliseconds |
