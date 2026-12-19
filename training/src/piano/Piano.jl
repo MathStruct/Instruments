@@ -17,6 +17,8 @@ include("ReleaseFit.jl")
 include("VelocityFit.jl")
 include("PhysicalPiano.jl")
 include("BoardResponse.jl")
+include("PhysicalExport.jl")
+include("LiteraturePiano.jl")
 include("PhysicalFit.jl")
 
 end # module

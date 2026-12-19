@@ -16,16 +16,20 @@ use instruments_piano::PianoEngine;
 use instruments_piano::dsp::{
     NoteEdits, NoteField, PedalSettings, Pedals, PhysicalModelData, Settings, SettingsRequests,
 };
-use instruments_piano::model_file::{EventKind, FIRST_MIDI, KEYS, PianoGolden, PianoModelV8};
+use instruments_piano::model_file::{FIRST_MIDI, KEYS, PianoGolden, PianoModelV8};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
+mod common;
+
+use common::{
+    Stereo, events_from_golden, note_off, note_on, peak, render_with, stereo_from_golden,
+};
+
 const RATE: f64 = 48_000.0;
 const RATES: [f64; 3] = [44_100.0, 48_000.0, 96_000.0];
-
-type Stereo = [Vec<f32>; 2];
 
 // ---------------------------------------------------------------------------------------------
 // Model and engines
@@ -84,60 +88,8 @@ fn configured(rate: f64, setup: impl FnOnce(&SettingsRequests)) -> PianoEngine {
 // Rendering
 // ---------------------------------------------------------------------------------------------
 
-fn note_on(key: u8, midi_velocity: f32) -> Event {
-    Event::NoteOn {
-        key,
-        velocity: midi_velocity / 127.0,
-    }
-}
-
-fn note_off(key: u8) -> Event {
-    Event::NoteOff { key }
-}
-
 fn samples(rate: f64, seconds: f64) -> usize {
     (rate * seconds).round() as usize
-}
-
-/// Renders `len` samples in blocks of `block`, applying events (sorted by sample) exactly at
-/// their samples; everything on the "audio thread" runs with allocation forbidden.
-fn render_with(
-    e: &mut PianoEngine,
-    block: usize,
-    len: usize,
-    events: &[(usize, Event)],
-    segmented: bool,
-) -> Stereo {
-    let (mut left, mut right) = (vec![0.0; len], vec![0.0; len]);
-    let mut next = 0;
-    let mut pos = 0;
-    while pos < len {
-        let end = (pos + block).min(len);
-        let mut start = pos;
-        assert_no_alloc(|| {
-            if segmented {
-                e.begin_block();
-            }
-            while next < events.len() && events[next].0 < end {
-                let at = events[next].0.max(start);
-                if segmented {
-                    e.render_segment(&mut left[start..at], &mut right[start..at]);
-                } else {
-                    e.render(&mut left[start..at], &mut right[start..at]);
-                }
-                e.event(events[next].1);
-                start = at;
-                next += 1;
-            }
-            if segmented {
-                e.render_segment(&mut left[start..end], &mut right[start..end]);
-            } else {
-                e.render(&mut left[start..end], &mut right[start..end]);
-            }
-        });
-        pos = end;
-    }
-    [left, right]
 }
 
 fn render(e: &mut PianoEngine, len: usize, events: &[(usize, Event)]) -> Stereo {
@@ -147,10 +99,6 @@ fn render(e: &mut PianoEngine, len: usize, events: &[(usize, Event)]) -> Stereo 
 // ---------------------------------------------------------------------------------------------
 // Measurements
 // ---------------------------------------------------------------------------------------------
-
-fn peak(x: &Stereo) -> f32 {
-    x.iter().flatten().fold(0.0, |m, v| m.max(v.abs()))
-}
 
 fn assert_finite(x: &Stereo, what: &str) {
     assert!(
@@ -320,34 +268,8 @@ fn golden_events() -> Vec<(usize, Event)> {
     events_from_golden(&model().1)
 }
 
-fn events_from_golden(golden: &PianoGolden) -> Vec<(usize, Event)> {
-    golden
-        .events()
-        .iter()
-        .map(|g| {
-            let ev = match g.kind {
-                EventKind::NoteOn => note_on(g.key, g.velocity),
-                EventKind::NoteOff => note_off(g.key),
-                EventKind::PedalDown => Event::Sustain(1.0),
-                EventKind::PedalUp => Event::Sustain(0.0),
-                EventKind::SustainTravel => Event::Sustain(g.velocity),
-                EventKind::SoftTravel => Event::Soft(g.velocity),
-                EventKind::Sostenuto => Event::Sostenuto(g.velocity >= 0.5),
-            };
-            (g.sample as usize, ev)
-        })
-        .collect()
-}
-
 fn golden_output() -> Stereo {
     stereo_from_golden(&model().1)
-}
-
-fn stereo_from_golden(golden: &PianoGolden) -> Stereo {
-    let out = golden.output();
-    assert_eq!(out.shape()[1], 2);
-    let n = out.shape()[0];
-    [0, 1].map(|ch| (0..n).map(|t| out.at(&[t, ch])).collect())
 }
 
 fn check_golden(block: usize, segmented: bool) {

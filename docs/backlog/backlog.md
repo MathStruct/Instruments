@@ -20,7 +20,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-085-models-from-maps-and-maestro|T-085]] Piano models from MAPS and MAESTRO, unrecorded keys filled in by the physical fit (proposed)
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
 - [[t-095-physical-units-in-editor-and-model|T-095]] Relate editor and piano values as closely as possible to physical quantities (proposed)
-- [[t-096-piano-from-published-physical-measurements|T-096]] First-principles physical piano from published literature measurements — MIT-licensed models, several named designs (in progress)
+- [[t-096-piano-from-published-physical-measurements|T-096]] First-principles physical piano from published literature measurements — MIT-licensed models, several named designs (on branch `t096-impl`; review, listening and hybrid scoring pending)
 - [[t-097-spectral-modelling-piano|T-097]] Plan: a spectral-modelling piano kind (SMS), trained on physical-model renders (proposed)
 - [[t-098-digital-waveguide-piano|T-098]] Plan: digital waveguide (DWG) and commuted-synthesis piano kind (proposed)
 - [[t-099-fdtd-fem-offline-teacher-piano|T-099]] Plan: offline FDTD/FEM PDE piano as the gold-standard physical teacher (proposed)

@@ -43,19 +43,19 @@ fn variants() {
     missing.version.push('x');
     assert!(catalog.find_by_id(&missing).is_none());
     let p = Piano::new().unwrap();
-    for label in [
-        "physical",
-        "physical (uncoupled)",
-        "physical (conv)",
-        "physical (pulse)",
-        "measured-modal (student)",
-        "measured-modal",
+    for (name, label) in [
+        ("salamander-c5-physical", "physical"),
+        ("salamander-c5-physical-uncoupled", "physical (uncoupled)"),
+        ("salamander-c5-physical-conv", "physical (conv)"),
+        ("salamander-c5-physical", "physical (pulse)"),
+        ("salamander-c5-student", "measured-modal (student)"),
+        ("salamander-c5", "measured-modal"),
     ] {
         let e = catalog
             .entries
             .iter()
-            .find(|e| e.kind_label == label)
-            .unwrap();
+            .find(|e| e.id.name == name && e.kind_label == label)
+            .unwrap_or_else(|| panic!("missing catalog fixture {name} ({label})"));
         let physical = e.kind == "physical";
         let multi = physical && !label.contains("uncoupled");
         assert_eq!(e.capabilities.per_string_edits, multi);

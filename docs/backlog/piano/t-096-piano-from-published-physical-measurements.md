@@ -3,7 +3,7 @@ title: "T-096 — First-principles physical piano built from published literatur
 ---
 # T-096 — First-principles physical piano built from published literature measurements (MIT-licensed model)
 
-**Status:** in progress (D1–D8 accepted 2026-12-19) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
+**Status:** in progress (generator and five exports on branch `t096-impl`; review, listening and hybrid scoring pending) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
 
 **Read for that:** [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[piano-01-the-ideal-string|Piano 01]]–[[piano-11-radiation-and-room|Piano 11]], [[piano-model-file|Piano model file]], [[t-058-physical-strings|T-058]], [[t-060-phantom-partials|T-060]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[piano-notes|Piano notes]].
 
@@ -69,3 +69,9 @@ title: "T-096 — First-principles physical piano built from published literatur
 - The generator and its tests as above; every constant cited; no recording read for the MIT designs.
 - The five models exported, validated, with golden vectors that the Rust engine reproduces (a parity test per model).
 - `docs/evaluation/t096-literature-pianos.md`: the plausibility table per design, listening clips for the maintainer (single notes across the range, a chord, a pedalled phrase per design), and for the hybrid its T-022/T-066 scores against Salamander.
+
+## Implementation (2026-12-19)
+
+The Julia generator exports the five format-v8 models and prints the octave checks documented in [[t096-literature-pianos|Literature pianos — scale, decay and contact checks]]. The hybrid uses the committed soundboard, bridge, attack and mechanical-noise data. Its pedal-breath tensor follows the new string-mode layout by copying shared slots, filling newly modelled modes with the source silence floor and zeroing padding. Display names are in the models' attribution files.
+
+Round two revised the five scales, derived stretch from register-specific partial matches, and matched the four MIT models to Salamander’s C4 v80 peak. Golden parity: the hybrid passes at `1e-4`; the four MIT models carry `5e-3` in their manifests, because Rust's Ultra culling drops a released note's quiet partials and with them their share of the bridge load (`engine.rs`, `set_active_len`), which Julia keeps (up to ~3e-3 of peak on these many-mode plates; at Reference quality the difference is 5e-6). Whether culling should keep that load is open for the maintainer. Listening acceptance (clips in `data/t096/<name>/`) and the hybrid's T-022/T-066 scores are open; an independent review of the branch is pending (no reviewer had quota on 2026-12-19).

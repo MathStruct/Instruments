@@ -118,6 +118,7 @@ end
     include("board_response.jl")
     include("evalprotocol_spec.jl")
     include("physicalfit_spec.jl")
+    include("literaturepiano_spec.jl")
     include("micmodel.jl")
     include("roommodel.jl")
     include("t076_calibration.jl")
