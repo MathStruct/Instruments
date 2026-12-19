@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0">
+    <channel>
+      <title>Instruments</title>
+      <link>https://danielboigk.github.io/Instruments</link>
+      <description>Last 10 notes on Instruments</description>
+      <generator>Quartz -- quartz.jzhao.xyz</generator>
+      <item>
+    <title>Backlog — the open tasks, and the flow per task</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/backlog</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/backlog</guid>
+    <description><![CDATA[ Backlog — the open tasks, and the flow per task The tasks still to do, by category. ]]></description>
+    <pubDate>Sat, 19 Dec 2026 10:53:50 GMT</pubDate>
+  </item><item>
+    <title>Piano — open tasks</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/backlog-piano</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/backlog-piano</guid>
+    <description><![CDATA[ Piano — open tasks The physical-model piano. ]]></description>
+    <pubDate>Sat, 19 Dec 2026 10:53:50 GMT</pubDate>
+  </item><item>
+    <title>T-095 — Relate editor and piano parameters as closely as possible to physical quantities</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/t-095-physical-units-in-editor-and-model</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/t-095-physical-units-in-editor-and-model</guid>
+    <description><![CDATA[ T-095 — Relate editor and piano parameters as closely as possible to physical quantities Status: implemented, review pending (D1–D5 accepted 2026-12-19; WP1 5b2b40e, WP2 3c57166) · Area: rust, piano, plugin, gui, docs · Depends on: T-068 (done), T-080 (done), T-089 (done); complements T-096 Read for... ]]></description>
+    <pubDate>Sat, 19 Dec 2026 10:53:50 GMT</pubDate>
+  </item><item>
+    <title>Status — handover: what was last done and what comes next</title>
+    <link>https://danielboigk.github.io/Instruments/status</link>
+    <guid>https://danielboigk.github.io/Instruments/status</guid>
+    <description><![CDATA[ Status — handover: what was last done and what comes next What this page is for The handover from one session to the next. ]]></description>
+    <pubDate>Sat, 19 Dec 2026 10:53:50 GMT</pubDate>
+  </item><item>
+    <title>Done — finished tasks</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/done</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/done</guid>
+    <description><![CDATA[ Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog. ]]></description>
+    <pubDate>Sat, 19 Dec 2026 09:30:40 GMT</pubDate>
+  </item><item>
+    <title>T-096 — First-principles physical piano built from published literature measurements (MIT-licensed model)</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/t-096-piano-from-published-physical-measurements</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/t-096-piano-from-published-physical-measurements</guid>
+    <description><![CDATA[ T-096 — First-principles physical piano built from published literature measurements (MIT-licensed model) Status: done (2026-12-19; listening acceptance and the hybrid’s T-022/T-066 scores → T-115, culling → T-114) · Area: julia, data, piano, docs · Depends on: T-058 (done), T-060 (done), T-067 (don... ]]></description>
+    <pubDate>Sat, 19 Dec 2026 09:30:40 GMT</pubDate>
+  </item><item>
+    <title>T-115 — Literature pianos: listening acceptance and the hybrid&#039;s T-022/T-066 scores</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/t-115-literature-pianos-listening-and-scores</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/t-115-literature-pianos-listening-and-scores</guid>
+    <description><![CDATA[ T-115 — Literature pianos: listening acceptance and the hybrid’s T-022/T-066 scores Status: open · Area: julia, piano, docs · Depends on: T-096 (done), T-022, T-066 Read for that: Literature pianos — evaluation, T-096 (Design, Done when), T-022, T-066. ]]></description>
+    <pubDate>Sat, 19 Dec 2026 09:30:40 GMT</pubDate>
+  </item><item>
+    <title>T-114 — Golden parity measured with culling off; culling&#039;s cost pinned by its own test</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/t-114-golden-parity-without-culling</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/t-114-golden-parity-without-culling</guid>
+    <description><![CDATA[ T-114 — Golden parity measured with culling off; culling’s cost pinned by its own test Status: open · Scope: rust, piano · Depends on: T-096 (done its exports), T-029 Read for that: T-029 (quality profiles, culling), T-096’s Review and triage and docs/evaluation/t096-literature-pianos.md (the parity... ]]></description>
+    <pubDate>Sat, 19 Dec 2026 09:24:50 GMT</pubDate>
+  </item><item>
+    <title>Piano notes — working hints for piano tasks</title>
+    <link>https://danielboigk.github.io/Instruments/backlog/piano/piano-notes</link>
+    <guid>https://danielboigk.github.io/Instruments/backlog/piano/piano-notes</guid>
+    <description><![CDATA[ Piano notes — working hints for piano tasks Keep current; read only for piano tasks. ]]></description>
+    <pubDate>Sat, 19 Dec 2026 08:30:45 GMT</pubDate>
+  </item><item>
+    <title>Literature pianos — scale, decay and contact checks</title>
+    <link>https://danielboigk.github.io/Instruments/evaluation/t096-literature-pianos</link>
+    <guid>https://danielboigk.github.io/Instruments/evaluation/t096-literature-pianos</guid>
+    <description><![CDATA[ Literature pianos — scale, decay and contact checks T-096 exports four MIT pianos and one CC BY 4.0 Salamander hybrid as physical format v8. ]]></description>
+    <pubDate>Sat, 19 Dec 2026 08:30:45 GMT</pubDate>
+  </item>
+    </channel>
+  </rss>
