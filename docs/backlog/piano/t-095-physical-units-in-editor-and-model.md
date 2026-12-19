@@ -27,6 +27,85 @@ title: "T-095 — Relate editor and piano parameters as closely as possible to p
 | **D4** | Display units | (a) **Acoustic/lutherie SI multiples (`Hz`, `s`/`ms`, `cents`, `dB`, `g`, `mm`, `N`, `m/s`, dimensionless $B$ and $x_0/L$)**; (b) Strict unscaled SI (`kg`, `m`, `s`) | **(a)**: `8.5 g` and `1.8 ms` read immediately; `0.0085 kg` and `0.0018 s` obscure the scale |
 | **D5** | Model-kind clarity on shared controls | (a) **Where a shared control acts differently by model kind (e.g. *Brightness* & *Hammer contact* both modifying felt stiffness on `physical`), document and display the exact physical effect per loaded kind — and untangle any overlap on `physical`**; (b) Leave shared descriptions generic | **(a)**: removes the main remaining mismatch between the editor and the physical core |
 
+## Parameter audit (2026-12-19, from the code)
+
+Sources: `crates/piano/src/params.rs` (`DESCRIPTIONS`, `NOTE_FIELD_DESCRIPTIONS`, `STRING_FIELD_DESCRIPTIONS`), `dsp/coeffs.rs` (measured-modal), `dsp/physical/coeffs.rs` (physical), `lib.rs::shape_velocity`, `dsp/physical/hammer.rs::hammer_speed`.
+
+**Instrument scope (CLAP ids, unchanged by D1)**
+
+| Control | Unit | `measured-modal` | `physical` | Physical readout (D2, D4) |
+| --- | --- | --- | --- | --- |
+| Gain | dB | output gain | same | — (already a level) |
+| String sustain | × | free decay rates ÷ s | `sigma_int` ÷ s | free $T_{60}$ of partial 1 at the selected key (s), before → after |
+| A4, Tuning, Stretch, Temperament, Root, MTS-ESP | Hz / – / % | tuning | same | $f_0$ of the selected key (Hz) |
+| Velocity curve, Hardest touch | % / MIDI | MIDI velocity → layer position | MIDI velocity → $v_H = v_{min}(v_{max}/v_{min})^{(v/127)^\gamma}$ | hammer speed $v_H$ at *pp* (32), *mf* (64), *ff* (112) after the curve (m/s) |
+| Brightness | dB/oct | excitation tilt $b \log_2 p$ | felt stiffness $K_H \times 10^{b/4}$ | measured: unchanged; physical: $K_H$ factor and resulting $T_c$ at *mf* (ms) |
+| Release | × | damped decay rates ÷ r | `sigma_damped` ÷ r | damped $T_{60}$ of partial 1 at the selected key (s) |
+| Hammer contact | × | `contact_s` × c | $K_H \times c^{-(p+1)}$, which scales the contact time by c | $T_c$ at *mf* (ms) |
+| Half-pedal start/end | % | pedal travel | same | — (a travel) |
+| Soft pedal depth | dB | level | una corda weights + `uc_felt_scale` | — |
+| Sympathetic, key-release noise, pedal noise | % | mix amounts | same | — (mix amounts, no physical quantity) |
+| Quality group (ids 20–30) | various | engine cost | same | — (engine settings) |
+| Room, Room level, Room engine | – / dB / – | room | same | — |
+
+**Note scope (`NoteField`, factors or offsets on the instrument value)**
+
+| Field | Unit | `measured-modal` | `physical` | Readout |
+| --- | --- | --- | --- | --- |
+| Tune | cents | all modes | all modes | $f_0$ (Hz) |
+| Level | dB | excitation | `level_scale` | — |
+| Brightness | dB/oct | excitation tilt | $K_H$ factor | as Instrument |
+| Sustain | × | free rates | `sigma_int` | free $T_{60}$ (s) |
+| Release | × | damped rates | `sigma_damped` | damped $T_{60}$ (s) |
+| Hammer contact | × | `contact_s` | $K_H$ | $T_c$ at *mf* (ms) |
+
+**String scope (`StringField`)**
+
+| Field | Unit | `physical` (all string fields are physical-only or composed) | Readout |
+| --- | --- | --- | --- |
+| Detune | cents | string's modes | string $f_0$ (Hz), beat against string 1 (Hz) |
+| Sustain, Release | × | per-string rates | string free/damped $T_{60}$ (s) |
+| Inharmonicity | × | $B$ (fundamental fixed) | $B$ (dimensionless, e.g. `3.8e-4`) |
+| Bridge coupling, Polarisation coupling | × | `bridge_gamma` | — (dimensionless model coefficient) |
+
+Model data not yet in the editor: per key `hammer_mass_kg`, `felt_k`, `felt_p`, `felt_alpha`, `strike_pos`, `width_ratio`, `pol_angle`, `modal_mass_kg`; `[velocity]` `v_min`, `v_max`, `gamma`; `[bridge]` `y0`; curves `log10_B` (Salamander physical) and `length_m`, `tension_n`, `core_diameter_mm`, `linear_density_kg_m` (the T-096 models).
+
+## Design (2026-12-19)
+
+**D1 — host parameters keep their ids, ranges and sound.** No existing control changes what it does to the audio; projects and presets sound as before.
+
+**D5 — overlap of *Brightness* and *Hammer contact* on `physical`:** both scale $K_H$ ($K_H \cdot 10^{b/4} \cdot c^{-(p+1)}$), one degree of freedom. Because D1 forbids changing their sound, they are untangled in meaning, not in DSP: *Hammer contact* is shown as what it is physically, the contact time ($T_c$ ms at *mf*); *Brightness* on `physical` is shown as the felt stiffness factor and its $T_c$ effect, and its hover text says so per loaded kind. The non-overlapping physical controls are the new Note fields below. (A change of the DSP meaning would be a new task with its own decision.)
+
+**D2 — new Note fields, `physical` only** (ids 7–11, appended; old states and presets load unchanged, an older plugin ignores the unknown field as it does today). Stored as **factors or offsets relative to the model** like the existing fields, so a preset stays portable across models; **shown and typed as absolute physical values** of the loaded model (the row's value field reads `8.4 g`, typing `9 g` stores the factor `9 / 8.4`).
+
+| id | Field | Stored | Neutral | Range | Shown as | Acts on |
+| --- | --- | --- | --- | --- | --- | --- |
+| 7 | Hammer mass | factor | 1 | 0.5–2 (log) | g | `hammer_mass` |
+| 8 | Felt stiffness | factor | 1 | 0.25–4 (log) | $K_H$ in N/mm$^p$ | `felt_k` (after brightness and contact) |
+| 9 | Felt exponent | offset | 0 | −1 to +1 (resulting $p$ clamped to 1.5–5) | $p$ | `felt_p`; $K_H$ is rescaled so that the force at the key's *mf* maximum compression $x_{mf}$ stays the same: $K' = K\,x_{mf}^{\,p-p'}$ |
+| 10 | Strike position | factor | 1 | 0.5–2 (log; result clamped to 0.02–0.45) | $x_0/L$ (e.g. `0.122`) and `1/8.2` | `strike_pos` in the strike shape $g$ |
+| 11 | Hammer width | factor | 1 | 0–3 (result ≥ 0) | $w_H/L$ | `width_ratio` in $g$ |
+
+$x_{mf}$ is the rigid-string compression $\big((p+1)\,m_H v_{mf}^2 / (2K)\big)^{1/(p+1)}$ with $v_{mf}$ the hammer speed of velocity 64. Neutral values must keep every coefficient bit-identical (golden parity unchanged). On `measured-modal` the five rows are disabled with the hover reason *"Needs a physical model"* (same mechanism as `param_disabled_reason`), their stored values kept.
+
+**Readouts (D2, D4): a read-only *Physical values* group** below the rows, for the selected key (Note scope) or string (String scope), computed off the audio thread from the loaded model with all settings and edits applied, recomputed when model, parameters or edits change.
+
+- Note scope: $f_0$ (Hz), free and damped $T_{60}$ of partial 1 (s), $B$ (from `log10_B` or the stretched partials when present, else omitted), $v_H$ at *pp/mf/ff* (m/s), $T_c$ at *mf* (ms), and on `physical` $m_H$ (g), $K_H$ (N/mm$^p$), $p$, $x_0/L$, $w_H/L$, unison beat rate (Hz, largest pair). On `measured-modal`: $f_0$, $T_{60}$, $T_c$ from `contact_s` at the *mf* layer.
+- String scope: string $f_0$, beat against string 1, free/damped $T_{60}$, $B$.
+- Instrument scope: $v_H$ range $v_{min}$–$v_{max}$ and at *mf*; bridge admittance $Y_0$ (s/kg) and impedance $Z_b = 1/Y_0$ (kg/s) on `physical`; and the source line of *String sustain*, *Release*, *Hammer contact*, *Brightness* gets the selected key's physical result.
+- $T_c$ (physical) is the rigid-string estimate $T_c = \frac{2x_{max}}{v}\,\frac{\sqrt\pi\,\Gamma(1+\frac{1}{p+1})}{\Gamma(\frac12+\frac{1}{p+1})}$, labelled "estimate"; $T_{60} = \ln(1000)/\sigma$.
+
+**D3 — geometry:** when the model has the curves `length_m`, `tension_n`, `core_diameter_mm`, `linear_density_kg_m`, the Note readouts add $L$ (mm), $T$ (N), $d$ (mm), $\mu$ (g/m); otherwise nothing, no back-solving.
+
+**D4 — formatting:** Hz with 2 decimals below 100 Hz else 1; s with 2 significant digits above 1 s; ms with 2 decimals; g with 1–2 decimals; $B$ in scientific notation with 2 significant digits; mm with 1 decimal; N whole; m/s with 2 significant digits.
+
+**Texts:** every new row, readout label and hover in en, de, zh-Hans (T-080/T-081/T-089 checks); the hover texts of *Brightness* and *Hammer contact* state the effect per loaded kind (D5).
+
+## Work packages
+
+- **WP1 (engine, model, state):** the five `NoteField`s (`present` widened to `u16`), their composition in `PhysicalCoeffSet::build` (strike shape, hammer, felt), measured-modal ignoring them, `NOTE` state and `.inpiano` round trip, and a pure `readouts` module (`dsp/readouts.rs`) computing the values above from the loaded model, settings and edits. Tests from this page: neutral = bit-identical coefficients; each field moves exactly its quantity; $p$ edit keeps the force at $x_{mf}$; clamping; $T_c$ formula against a numerical integration of $m\ddot x = -Kx^p$; readouts for one physical, one measured and one T-096 model; old state and presets load; unknown field ignored.
+- **WP2 (editor):** absolute display/entry of the new rows, disabled rows on `measured-modal`, the *Physical values* groups, Instrument source lines, translations, GUI smoke test.
+
 ## Done when
 
 - Parameter audit table recorded on this page covering all Instrument, Note, and String controls across `physical` and `measured-modal`.
