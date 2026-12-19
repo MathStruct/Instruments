@@ -3,7 +3,7 @@ title: "T-096 — First-principles physical piano built from published literatur
 ---
 # T-096 — First-principles physical piano built from published literature measurements (MIT-licensed model)
 
-**Status:** open (D1–D5 proposed, waiting for the maintainer) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
+**Status:** in progress (D1–D8 accepted 2026-12-19) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
 
 **Read for that:** [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[piano-01-the-ideal-string|Piano 01]]–[[piano-11-radiation-and-room|Piano 11]], [[piano-model-file|Piano model file]], [[t-058-physical-strings|T-058]], [[t-060-phantom-partials|T-060]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[piano-notes|Piano notes]].
 
@@ -22,18 +22,50 @@ title: "T-096 — First-principles physical piano built from published literatur
 2. **Export & MIT provenance:** export `models/piano/literature-grand-physical/<date>/` in our existing `model = "physical"` format with `license = "MIT"`, full `[[sources]]` paper citations, `LICENSE` (MIT), `ATTRIBUTION.md`, and golden vectors verified by the Rust engine. Optionally include string-geometry metadata (`L, T, d, mu`) for [[t-095-physical-units-in-editor-and-model|T-095]] and natural 128-key extrapolation for [[t-086-keys-outside-the-instruments-range|T-086]].
 3. **Honest evaluation:** score against real recordings using [[t-022-evaluation-protocol|T-022]] and [[t-066-performance-error-measure|T-066]] (read-only validation per ADR-0007 §5; zero recording data enters the model) and render listening clips comparing the literature-only MIT piano against `salamander-c5-physical`.
 
-## Decisions (proposed, waiting for the maintainer)
+## Decisions (accepted by the maintainer, 2026-12-19)
 
-| | Question | Options | Proposal |
-| --- | --- | --- | --- |
-| **D1** | Licence & ADR-0007 update | (a) **Add a row to [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]] for zero-recording literature-physics models (`license = "MIT"`, paper citations in `[[sources]]` and `ATTRIBUTION.md`), ensuring no verbatim copying of third-party datasets/code**; (b) Keep CC BY 4.0 on all models | **(a)**: directly answers the MIT-licensed piano goal while preserving ADR-0007's provenance discipline |
-| **D2** | Reference instrument geometry | (a) **Smooth parametric concert-grand scaling curves (~2.74 m grand) anchored to cited literature measurements across the 88 keys**; (b) Attempt to replicate one specific copyrighted CAD blueprint | **(a)**: legally clean, physically smooth across all 88 (or 128) keys, and easy to inspect/vary |
-| **D3** | Soundboard & mechanical noises | (a) **Modal orthotropic ribbed-plate soundboard (computed in Julia from published spruce/rib constants) + simple physically synthesised hammer-knock/release/pedal envelopes (or noises optional/off in v1)**; (b) Borrow Salamander's fitted soundboard or T-057 noises | **(a)**: borrowing Salamander tables would re-introduce CC BY 3.0 and defeat the MIT goal |
-| **D4** | Role relative to Salamander models | (a) **Ship as an additional / selectable model alongside `salamander-c5` (and potentially as an MIT-clean teacher for [[t-097-spectral-modelling-piano|T-097]] / default candidate only if listening approves)**; (b) Replace the shipped default immediately | **(a)**: first-principles soundboards need listening evaluation before replacing a recording-fitted default |
-| **D5** | Geometry metadata in model file | (a) **Store optional `curve.*` curves for `length_m`, `tension_n`, `diameter_mm`, `linear_density_kg_m` (allowed by v8–v11 validation with zero format bump!)**; (b) Omit geometry from the exported file | **(a)**: format v8+ already permits arbitrary `curve.<name>.*` pairs, giving T-095 exact physical geometry for free |
+| | Question | Decision |
+| --- | --- | --- |
+| **D1** | Licence and ADR-0007 | Models built from published physics with no recording in them are **MIT**: a row in [[adr-0007-licences-of-data-and-fitted-parameters\|ADR-0007]], the papers in `[[sources]]` and `ATTRIBUTION.md`, no third-party code or table copied verbatim. |
+| **D2** | Geometry | Smooth parametric scale curves over the 88 keys, anchored to cited measurements; never one maker's blueprint. |
+| **D3** | Soundboard and noises | Modal orthotropic ribbed plate computed in Julia from published spruce and rib constants. The MIT models ship **without** `attack` and `noises` in v1 (both are optional in the format); synthetic knock is a later step. |
+| **D4** | Role | Extra selectable models next to `salamander-c5`; the default changes only after listening. |
+| **D5** | Geometry in the file | Optional curves `curve.length_m`, `curve.tension_n`, `curve.core_diameter_mm`, `curve.linear_density_kg_m` (no format bump). |
+| **D6** | Several pianos, generic names | One generator, several **designs**, each a named piano with a generic name that points at a style, never at a maker: e.g. *German Classical Piano I*, *Japanese Jazz Piano I*. Directory and manifest `name` in kebab case (`german-classical-piano-1`). |
+| **D7** | A Salamander hybrid | Also one model with literature strings and hammers but Salamander's fitted soundboard, radiation, knock and noises (`salamander-c5-literature`), licensed as ADR-0007 says for Salamander-derived models (CC BY 4.0, attributing Salamander under CC BY 3.0). |
+| **D8** | Evaluation | The MIT pianos are **not** fitted or scored against Salamander: pianos of different makers sound different. They are checked against physical ranges from the literature (tension, stress, $B$, decay times, contact times, stretch) and by listening. T-022/T-066 scores against Salamander are reported only for the hybrid (D7), as information. |
+
+## Design
+
+**One design = a small set of numbers** (`PianoDesign` in Julia): case size, scale curve, tension target, plain/wound break and string-count breaks, wire and winding materials, hammer mass and felt law, strike ratio, damper range, soundboard plate (size, thickness, spruce constants, rib stiffening, loss factor), unison detuning, microphone positions. Every constant carries its citation in the code. Everything the model file needs is **derived** from these:
+
+| Model file | Derived from |
+| --- | --- |
+| $f_0$, `curve.cents_et` | equal temperament at A4 = 440 Hz, stretched by octave matching on the computed $B$ (Railsback curve emerges, it is not copied) |
+| length $L$, tension $T$, core diameter $d$, $\mu$ | scale curve $L_k$; target $T_k$; $\mu = T/(2Lf_0)^2$; plain wire $d = \sqrt{4\mu/\pi\rho}$ while within the plain gauge range, else wound (core $d_c$ from its own curve, copper winding supplying the rest of $\mu$) |
+| `curve.log10_B` and partial frequencies | $B = \pi^3 E d_c^4 / (64\,T L^2)$, $f_n = n f_0\sqrt{1+Bn^2}$, unison and polarisation detuning |
+| `key.modal_mass_kg` | $\mu L/2$ (the engine's modes are mass-normalised: hammer gain $\sin(n\pi x_0/L)/\sqrt{m}$) |
+| `partial.sigma_int` | Valette's loss model: air viscosity (Stokes drag on the wire's outer diameter), viscoelastic loss of the bending part, extra winding friction for wound strings |
+| `partial.bridge_gamma` | the termination loss of a string on a bridge of conductance $G$: $\sigma = 2f_0 Z_0 G = (T/L)\,G$ (Weinreich 1977; Gough 1981); $\gamma$ chosen so that on a resistive bridge $y_0$ the engine gives exactly that rate |
+| `partial.sigma_damped`, `key.has_damper` | a damper-felt rate on top of $\sigma_\text{int}$; no dampers above the design's last damped key |
+| `bridge.y0`, `soundboard.*` | modes of a simply supported orthotropic plate (spruce $E_L$, $E_R$, $G_{LR}$, $\rho$, thickness; ribs as added cross-grain bending stiffness), loss factor $\eta$ ($\sigma = \pi f \eta$); bridge drive $\mu_m = \phi_m(x_b)/\sqrt{M_m}$ for the low modes; $y_0$ = the characteristic (infinite-plate) mobility $1/(8\sqrt{D\rho h})$ with the bridge's mass; `out_gain` from the Rayleigh integral of the baffled plate's mode shapes at two microphone points, at each mode's frequency |
+| `key.hammer_*`, `key.felt_*`, `key.strike_pos`, velocity law | hammer mass curve, felt $K$ and $p$ per key from published hammer measurements, hysteresis $\alpha$, strike ratio curve, hammer speed range pp–ff |
+| `phantom.*` | longitudinal modes $f_m = \frac{m}{2L}\sqrt{EA_c/\mu}$ below 5 kHz, at most 4, driven by tension modulation as in [[t-060-phantom-partials\|T-060]] |
+
+**Designs in v1** (names are generic; the character comes from the numbers):
+
+| name | piano | character |
+| --- | --- | --- |
+| `german-classical-piano-1` — German Classical Piano I | concert grand, ~2.74 m | softer felt, long scale, warm and round |
+| `japanese-jazz-piano-1` — Japanese Jazz Piano I | concert grand, ~2.75 m | harder felt, slightly shorter strike ratio, lower board loss: bright, clear, long treble |
+| `parlour-grand-piano-1` — Parlour Grand Piano I | ~1.85 m grand | short bass strings, higher $B$, shorter sustain |
+| `studio-upright-piano-1` — Studio Upright Piano I | ~1.3 m upright | short scale, small board, high bass inharmonicity, dampers higher up |
+| `salamander-c5-literature` (D7) | ~2.0 m grand | literature strings and hammers on Salamander's fitted board, radiation and noises; CC BY 4.0 |
+
+**Generator:** `training/src/piano/LiteraturePiano.jl` (designs, derivations, model build) and `training/scripts/t096_literature_piano.jl export <name>|all`, which writes `models/piano/<name>/<date>/` with `LICENSE`, `ATTRIBUTION.md` (the bibliography), golden vectors (same 27 events as T-058) and validation. Tests in `training/test/` from the requirements: every derived quantity in its literature range, monotone where physics says so, passivity, the bridge-loss identity in a short simulation, the licence fields (MIT models carry no Salamander source).
 
 ## Done when
 
-- Documented Julia generator (`training/scripts/t096_literature_piano.jl` + module + tests) with explicit literature citations for every constant and scaling law, zero recording inputs.
-- Exported `models/piano/literature-grand-physical/<date>/` passes format validation, passivity checks, and Rust golden-vector parity, with `license = "MIT"` and full bibliography.
-- Evaluation note in `docs/evaluation/t096-literature-grand.md` with T-022/T-066 scores vs `salamander-c5-physical` and listening clips for the maintainer.
+- The generator and its tests as above; every constant cited; no recording read for the MIT designs.
+- The five models exported, validated, with golden vectors that the Rust engine reproduces (a parity test per model).
+- `docs/evaluation/t096-literature-pianos.md`: the plausibility table per design, listening clips for the maintainer (single notes across the range, a chord, a pedalled phrase per design), and for the hybrid its T-022/T-066 scores against Salamander.

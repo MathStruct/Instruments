@@ -17,6 +17,7 @@ title: "ADR-0007 — Recordings are never redistributed; fitted parameters carry
    | --- | --- |
    | Salamander only (and our own recordings) | CC BY 4.0, attributing "Salamander Grand Piano by Alexander Holm (CC BY 3.0)" |
    | anything from MAESTRO or MAPS | CC BY-NC-SA 4.0, with attribution (MAESTRO: Hawthorne et al. 2019; MAPS: Emiya et al. 2010). CC BY-NC-SA 2.0 permits adaptations under a later version with the same elements, so MAPS-derived data can go under 4.0. |
+   | no recording: published physical laws and measurements only ([[t-096-piano-from-published-physical-measurements\|T-096]], added 2026-12-19) | MIT, citing every paper in `[[sources]]` and `ATTRIBUTION.md`; no third-party code or table copied verbatim |
    | University of Iowa MIS | **not shipped**; private cross-checks only, until its terms are clear |
 
 4. **The default piano shipped with the plugin is fitted from Salamander (and own recordings) only**, so plugin + default model is MIT + CC BY: free for anyone. Models fitted with MAESTRO or MAPS are published as separate downloads under CC BY-NC-SA 4.0, never compiled into the plugin binary.
