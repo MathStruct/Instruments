@@ -22,7 +22,7 @@ y0 = 0.0006056383423299586
 placeholder = false
 
 [fit]
-commit = "a976fd7f8fd2288b736acf6ed44be50e57e62d3b"
+commit = "0665e7683c216915c9af54186f39e1d2e7ae011e"
 julia_manifest_sha256 = "d6aa4cb42b3828c3a721578879a9c8c89ef4400c841bf13d5244b4213c5feb6e"
 tasks = ["T-058", "T-060", "T-067", "T-096"]
 
