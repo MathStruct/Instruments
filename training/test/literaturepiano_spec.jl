@@ -5,6 +5,42 @@ import InstrumentsTraining.Piano.LiteraturePiano as LP
 import InstrumentsTraining.Piano.PhysicalPiano as Phys
 using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
 
+@testset "T-115 listening clips" begin
+    # The dead spots are the evaluation page's table (docs/evaluation/t096-literature-pianos.md).
+    expected = Dict(
+        "german-classical-piano-1" => [27 => 1.7782, 41 => 1.7427, 48 => 1.8095],
+        "japanese-jazz-piano-1" => [27 => 1.7212, 42 => 1.1087, 48 => 1.6925],
+        "parlour-grand-piano-1" => [30 => 0.9836, 31 => 0.6762, 44 => 1.2292, 45 => 0.6850, 52 => 1.4564],
+        "studio-upright-piano-1" => [33 => 0.8811, 34 => 0.6070, 45 => 1.7906, 48 => 0.9226,
+            49 => 0.6398, 54 => 1.2231, 55 => 0.9407, 68 => 1.9102, 69 => 1.8147, 70 => 1.7236,
+            71 => 1.6369, 72 => 1.5544])
+    for d in LP.DESIGNS
+        spots = LP.dead_spots(d)
+        @test all(s -> s.midi <= 72 && s.t60 < 2.0, spots)
+        if haskey(expected, d.name)
+            @test [s.midi for s in spots] == first.(expected[d.name])
+            @test [s.t60 for s in spots] ≈ last.(expected[d.name]) atol = 1e-4
+        else
+            @test length(spots) == 40   # the hybrid's estimate; its sustain is fitted, not designed
+        end
+        notes = LP.listening_notes(d)
+        keys = [n.key for n in notes]
+        @test keys[1:9] == [21, 24, 36, 48, 60, 72, 84, 96, 108]
+        @test keys[10:end] == (d.hybrid ? Int[] : [s.midi for s in spots])
+        @test allunique(n.id for n in notes)
+        @test issorted(n.id for n in notes)
+        @test all(n -> n.velocity == 80 && n.release_s < n.duration_s, notes)
+    end
+    chord = LP.listening_chord()
+    @test chord.pedal == []
+    @test length(chord.notes) == 5 && all(n -> n.on == 0.0, chord.notes)
+    phrase = LP.listening_phrase()
+    @test issorted(first.(phrase.pedal)) && last.(phrase.pedal) == repeat([true, false], 4)
+    @test all(n -> n.off > n.on && 21 <= n.key <= 108 && 1 <= n.vel <= 127, phrase.notes)
+    # pedal changes: each lift lands after the next harmony's bass, the new press just after it
+    @test all(p -> any(n -> n.on < first(p) && first(p) - n.on < 0.2, phrase.notes), phrase.pedal[2:2:end-2])
+end
+
 @testset "T-096 literature pianos" begin
     @testset "Bibliography" begin
         verified = ("https://arxiv.org/abs/1210.5109", "https://arxiv.org/abs/1212.2323",
@@ -174,7 +210,11 @@ using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
                 for m in (rebuilt.manifest, raw.manifest), field in ("commit", "julia_manifest_sha256")
                     delete!(m["fit"], field)
                 end
-                @test rebuilt.manifest == raw.manifest
+                # The board's Float64 direct gain differs in the last bits between CPUs (sums
+                # reassociated); the tensors above stay bit-identical.
+                @test rebuilt.manifest["bridge"]["direct_gain"] ≈ raw.manifest["bridge"]["direct_gain"] rtol = 1e-12
+                without_gain(m) = (m = deepcopy(m); delete!(m["bridge"], "direct_gain"); m)
+                @test without_gain(rebuilt.manifest) == without_gain(raw.manifest)
             end
             @test raw.manifest["license"] == (d.hybrid ? "CC-BY-4.0" : "MIT")
             @test any(s -> occursin("Salamander",s["name"]),raw.manifest["sources"]) == d.hybrid

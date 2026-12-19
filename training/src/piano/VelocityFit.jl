@@ -22,7 +22,7 @@ module VelocityFit
 using FFTW: rfft
 using LinearAlgebra: qr, ColumnNorm
 
-export Note, read_smf, isolated, sounding_until, band_power, fit_gamma, curve_c, curve_gamma,
+export Note, read_smf, write_smf, isolated, sounding_until, band_power, fit_gamma, curve_c, curve_gamma,
        shape_velocity, fit_curve, fit_below_first, tilt_pivot, fit_tilt_curve, curve_value
 
 # ------------------------------------------------------------------------------- MIDI
@@ -146,6 +146,48 @@ function read_smf(b::AbstractVector{UInt8})
     end
     sort!(notes; by = n -> (n.on, n.key))
     return notes, pedal
+end
+
+"""
+    write_smf([path,] notes, pedal; division = 960) -> Vector{UInt8}
+
+A format-0 MIDI file at 60 bpm (one quarter note per second, `division` ticks each), channel 1:
+the notes and the sustain pedal changes `(time, down)` as CC 64 127/0. Times are rounded to
+ticks; at one tick, note-offs come before pedal changes and those before note-ons, so
+[`read_smf`](@ref) reads back what was written. With `path` the bytes are also written there.
+"""
+function write_smf(notes::AbstractVector{Note}, pedal; division::Integer = 960)
+    tick(t) = (t >= 0 && isfinite(t)) ? round(Int, t * division) :
+              throw(ArgumentError("time $t is not a finite time ≥ 0"))
+    events = Tuple{Int,Int,UInt8,UInt8,UInt8}[]           # (tick, order, status, data1, data2)
+    for n in notes
+        0 <= n.key <= 127 || throw(ArgumentError("key $(n.key) is outside 0…127"))
+        1 <= n.vel <= 127 || throw(ArgumentError("velocity $(n.vel) is outside 1…127"))
+        on, off = tick(n.on), tick(n.off)
+        off > on || throw(ArgumentError("note $(n.key) at $(n.on) s does not end after it starts"))
+        push!(events, (on, 3, 0x90, UInt8(n.key), UInt8(n.vel)), (off, 1, 0x80, UInt8(n.key), 0x00))
+    end
+    for (t, down) in pedal
+        push!(events, (tick(t), 2, 0xb0, 0x40, down ? 0x7f : 0x00))
+    end
+    sort!(events; by = e -> (e[1], e[2]))
+    vlq(n) = (b = UInt8[n & 0x7f]; n >>= 7; while n > 0; pushfirst!(b, 0x80 | (n & 0x7f)); n >>= 7; end; b)
+    trk = UInt8[0x00, 0xff, 0x51, 0x03, 0x0f, 0x42, 0x40]   # tempo 1 000 000 µs per quarter note
+    last = 0
+    for (t, _, status, a, b) in events
+        append!(trk, vlq(t - last), (status, a, b))
+        last = t
+    end
+    append!(trk, (0x00, 0xff, 0x2f, 0x00))
+    be(n, k) = UInt8[(n >> (8 * (k - i))) & 0xff for i in 1:k]
+    vcat(Vector{UInt8}("MThd"), be(6, 4), be(0, 2), be(1, 2), be(division, 2),
+         Vector{UInt8}("MTrk"), be(length(trk), 4), trk)
+end
+
+function write_smf(path::AbstractString, notes::AbstractVector{Note}, pedal; kwargs...)
+    b = write_smf(notes, pedal; kwargs...)
+    write(path, b)
+    b
 end
 
 # ---------------------------------------------------------------------------- onsets

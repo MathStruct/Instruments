@@ -53,6 +53,23 @@ header(fmt, ntrk, div) = vcat(Vector{UInt8}("MThd"), UInt8[0, 0, 0, 6, 0, fmt, 0
         @test length(read_smf(UInt8.(vcat(header(0, 1, 96), track(ok))))[1]) == 1
     end
 
+    @testset "write_smf: round trip through read_smf" begin
+        notes = [Note(0.0, 1.5, 48, 70), Note(0.0, 1.5, 52, 71), Note(0.25, 0.75, 60, 1),
+                 Note(0.75, 2.0, 60, 127), Note(1.0, 1.0625, 108, 64)]
+        pedal = [(0.5, true), (1.25, false), (1.3125, true), (2.5, false)]
+        b = write_smf(notes, pedal)
+        back, bp = read_smf(b)
+        @test [(n.on, n.off, n.key, n.vel) for n in back] ==
+              [(n.on, n.off, n.key, n.vel) for n in sort(notes; by = n -> (n.on, n.key))]
+        @test bp == pedal
+        path = tempname() * ".mid"
+        write_smf(path, notes, pedal)
+        @test read(path) == b
+        @test_throws ArgumentError write_smf([Note(0.0, 1.0, 60, 0)], [])
+        @test_throws ArgumentError write_smf([Note(1.0, 0.5, 60, 64)], [])
+        @test_throws ArgumentError write_smf([Note(0.0, 1.0, 128, 64)], [])
+    end
+
     @testset "isolated" begin
         N(t) = Note(t, t + 0.1, 60, 64)
         notes = N.([0.0, 1.0, 1.05, 2.0, 2.0, 3.0, 3.2, 3.29])

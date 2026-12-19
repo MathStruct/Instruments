@@ -176,6 +176,49 @@ C8   108    0.052    680.0     0.756    0.00352       65.9%  1.72e-02   +30.72  
 
 All five exports pass the Rust 27-event golden at block sizes 1, 64 and 513. The hybrid uses a relative peak error budget of `1e-4`. The MIT designs use `5e-3` because Rust Ultra culls quiet partials of released notes, removing their share of the bridge load. Julia keeps the full bank, so the two engines can differ at a later strike.
 
-## Listening and measured comparison
+## Listening clips (T-115)
 
-The listening pack contains single notes from A0 through C8, a chord, and a pedalled phrase per design. The MIT designs use a chosen peak level of 0.28 over the first 250 ms of a C4 velocity-80 strike. The hybrid retains the fitted radiation gains. The scratch report records the local WAV paths. Listening acceptance is pending. The hybrid needs the T-022/T-066 reference recordings for its objective scores. The T-096 worktree has the committed physical model files and lacks those recordings.
+Render them from the committed models through the Rust engine (Ultra, 48 kHz, about 2 min):
+
+```bash
+nix develop -c cargo build --release -p instruments-demos
+nix develop -c julia --project=training training/scripts/t096_literature_piano.jl listen   # → data/t115/
+```
+
+Per design, `data/t115/<design>/` holds:
+
+| File | What | Level |
+| --- | --- | --- |
+| `notes.wav` | A0, C1 … C8, then the design's dead spots, velocity 80, each held 4 s and ringing 1.5 s, 0.3 s apart | raw engine level (float); the hybrid's file lowered by 2.9 dB to a −1 dBFS peak |
+| `chord.wav` | C major spread C3–E4, velocity 80, held 3 s, no pedal | peak −1 dBFS |
+| `phrase.wav` | C – Am – F – G, bass and arpeggio per 2 s bar, legato pedal, last chord ringing until 9 s | peak −1 dBFS |
+| `notes/` | the single notes as separate WAVs, with `manifest.csv` (peak and RMS per note) | raw |
+
+The MIDI files of the chord and the phrase are `data/t115/chord.mid` and `data/t115/phrase.mid` (`LiteraturePiano.listening_chord` and `listening_phrase`). The MIT designs share the 0.28 peak level of a C4 velocity-80 strike over its first 250 ms, so their `notes.wav` files compare in level; the hybrid keeps its fitted radiation gains. The clips are not committed (`data/` stays local).
+
+**Listen first** to the dead spots, the last notes of each `notes.wav` (the table above, `LiteraturePiano.dead_spots`):
+
+| Design | Dead-spot keys in `notes.wav` |
+| --- | --- |
+| German Classical | E♭1, F2, C3 |
+| Japanese Jazz | E♭1, F♯2, C3 |
+| Parlour Grand | F♯1, G1, A♭2, A2, E3 |
+| Studio Upright | A1, B♭1, A2, C3, C♯3, F♯3, G3, A♭4, A4, B♭4, B4, C5 |
+
+The hybrid's 40 entries apply the same estimate to its fitted Salamander board, which T-096 lists for comparison only; they cover almost all of A0–E3, so its clip has no separate dead-spot section (A0, C1, C2 and C3 in its `notes.wav` lie among them).
+
+## Listening acceptance
+
+Pending: the maintainer's verdict per design.
+
+| Design | Verdict | Findings |
+| --- | --- | --- |
+| German Classical Piano I | pending | |
+| Japanese Jazz Piano I | pending | |
+| Parlour Grand Piano I | pending | |
+| Studio Upright Piano I | pending | |
+| Salamander C5 Literature | pending | |
+
+## The hybrid's objective scores (T-022, T-066)
+
+Pending: needs the Salamander and MAESTRO recordings (`download.jl salamander`, `download.jl maestro`), which are downloading on the desktop.

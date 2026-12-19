@@ -1,10 +1,16 @@
 # julia --project=training training/scripts/t096_literature_piano.jl export <name>|all
+#                                                                 report <name>
+#                                                                 listen [OUT_DIR]
+# `listen` (T-115) renders the listening clips of all five committed models through the Rust
+# engine (`cargo build --release -p instruments-demos` first) into OUT_DIR (default data/t115/).
 module T096
 
 using Printf, SHA
 import InstrumentsTraining.Piano.LiteraturePiano as LP
 using InstrumentsTraining.Piano.PianoModelFile: write_piano_model, validate_piano_model
 using InstrumentsTraining.Piano.PhysicalExport: physical_golden
+using InstrumentsTraining.Piano.VelocityFit: write_smf
+using InstrumentsTraining.Wav: read_wav, write_wav
 
 const VERSION = "2026-12-19"
 
@@ -136,8 +142,60 @@ function export_model(d; out=joinpath(LP.ROOT,"models/piano",d.name,VERSION))
         out, maximum(abs,golden["output"]), length(golden["events.sample"]))
 end
 
+"""
+    listen(out; bin)
+
+Per design in `out/<name>/`: `notes.wav` (the [`LP.listening_notes`](@ref) one after another,
+0.3 s apart, at the engine's raw level, lowered as a whole to a −1 dBFS peak if it would clip), `chord.wav` and `phrase.wav` (peak −1 dBFS, as
+`instruments-demos measure` writes them), plus the single notes in `notes/`. The MIDI files of
+the chord and the phrase are `out/chord.mid` and `out/phrase.mid`.
+"""
+function listen(out=joinpath(LP.ROOT, "data", "t115");
+                bin=joinpath(LP.ROOT, "target", "release", "instruments-demos"))
+    isfile(bin) || error("$bin is missing: cargo build --release -p instruments-demos")
+    mkpath(out)
+    mids = Dict(name => joinpath(out, name * ".mid") for name in ("chord", "phrase"))
+    write_smf(mids["chord"], LP.listening_chord()...)
+    write_smf(mids["phrase"], LP.listening_phrase()...)
+    for d in LP.DESIGNS
+        model = joinpath(LP.ROOT, "models", "piano", d.name, VERSION)
+        dir = joinpath(out, d.name)
+        rows = LP.listening_notes(d)
+        mkpath(dir)
+        spec = joinpath(dir, "notes.csv")
+        open(spec, "w") do io
+            println(io, "id,key,velocity,duration_s,release_s")
+            foreach(r -> println(io, join((r.id, r.key, r.velocity, r.duration_s, r.release_s), ',')), rows)
+        end
+        run(`$bin eval-notes $spec $(joinpath(dir, "notes")) --model $model`)
+        gap = zeros(round(Int, 0.3 * LP.RATE), 2)
+        parts = Matrix{Float64}[]
+        for r in rows
+            x, fs = read_wav(joinpath(dir, "notes", r.id * ".wav"))
+            fs == LP.RATE || error("$(r.id): rate $fs")
+            push!(parts, x, gap)
+        end
+        x = reduce(vcat, parts)
+        gain = min(1.0, 10^(-1 / 20) / maximum(abs, x))   # lowered only where it would clip
+        write_wav(joinpath(dir, "notes.wav"), gain .* x, LP.RATE; bits=32, float=true)
+        @printf("%s: notes.wav gain %.1f dB\n", d.name, 20log10(gain))
+        for (name, mid) in mids
+            tmp = joinpath(dir, name)
+            run(`$bin measure $mid $tmp --model $model`)
+            mv(joinpath(tmp, "render.wav"), joinpath(dir, name * ".wav"); force=true)
+            rm(tmp; recursive=true)
+        end
+        spots = [LP.note_name(r.key) for r in rows[10:end]]
+        println(d.display_name, ": ", dir, isempty(spots) ? "" : "  (dead spots: " * join(spots, ", ") * ")")
+    end
+end
+
 function main(args)
-    length(args) == 2 || error("usage: t096_literature_piano.jl export <name>|all | report <name>")
+    usage = "usage: t096_literature_piano.jl export <name>|all | report <name> | listen [OUT_DIR]"
+    if !isempty(args) && args[1] == "listen" && length(args) <= 2
+        return listen(args[2:end]...)
+    end
+    length(args) == 2 || error(usage)
     cmd, name = args
     if cmd == "export"
         foreach(export_model, name == "all" ? LP.DESIGNS : (LP.design(name),))

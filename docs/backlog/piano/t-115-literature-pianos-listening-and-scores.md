@@ -3,7 +3,7 @@ title: "T-115 — Literature pianos: listening acceptance and the hybrid's T-022
 ---
 # T-115 — Literature pianos: listening acceptance and the hybrid's T-022/T-066 scores
 
-**Status:** open · **Area:** julia, piano, docs · **Depends on:** [[t-096-piano-from-published-physical-measurements|T-096]] (done), [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]]
+**Status:** in progress (clips rendered 2026-12-19; listening and scores pending) · **Area:** julia, piano, docs · **Depends on:** [[t-096-piano-from-published-physical-measurements|T-096]] (done), [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]]
 
 **Read for that:** [[t096-literature-pianos|Literature pianos — evaluation]], [[t-096-piano-from-published-physical-measurements|T-096]] (Design, Done when), [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]].
 
@@ -14,3 +14,8 @@ title: "T-115 — Literature pianos: listening acceptance and the hybrid's T-022
 3. **The hybrid's objective scores:** `salamander-c5-literature` against Salamander with the [[t-022-evaluation-protocol|T-022]] protocol and the [[t-066-performance-error-measure|T-066]] measure, next to `salamander-c5-physical`, in a machine that has the reference recordings.
 
 **Done when:** `docs/evaluation/t096-literature-pianos.md` names the clips and their render command, records the maintainer's verdict per design, and has the hybrid's T-022/T-066 table.
+
+## Progress
+
+- **Clips (item 1):** `t096_literature_piano.jl listen` renders them from the committed models into `data/t115/` (command, files and dead-spot list on [[t096-literature-pianos|the evaluation page]]). Helpers with tests: `LiteraturePiano.dead_spots`, `listening_notes`, `listening_chord`, `listening_phrase`; `VelocityFit.write_smf` (round trip through `read_smf`).
+- The T-096 test *Export matches generator* compared the manifest's Float64 `bridge.direct_gain` exactly; it differs in the last bits between CPUs (failed on the desktop), now compared with `rtol = 1e-12`, the tensors still bit-identical.

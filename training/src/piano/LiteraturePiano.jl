@@ -4,6 +4,7 @@ module LiteraturePiano
 using Printf, TOML
 using Random: Xoshiro, rand
 using ..PhysicalPiano
+using ..VelocityFit: Note
 using ..PhysicalExport: physical_from_f32_tensors, physical_tensors
 using ...InstrumentsTraining: read_safetensors
 
@@ -432,6 +433,65 @@ function decay_times(k, g, sb; partial=1)
     f = partial*g.f0*sqrt(1 + g.B*partial^2)
     bridge = unison_bridge_rate(sb, k, g, f)
     (T60/(k.sigma_int[1,1,partial] + bridge), T60/(k.sigma_damped[1,1,partial] + bridge))
+end
+
+const NOTE_NAMES = ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
+note_name(k) = NOTE_NAMES[mod(k, 12)+1] * string(k ÷ 12 - 1)
+
+"""
+    dead_spots(d; below=2.0, through=72)
+
+Keys up to `through` whose fundamental's prompt T60 (the free column of [`decay_times`](@ref))
+is below `below` seconds, as `(; midi, t60)`: the evaluation page's dead-spot table.
+"""
+function dead_spots(d::PianoDesign; below=2.0, through=72)
+    (; model, geometry) = build_model(d)
+    spots = NamedTuple{(:midi,:t60),Tuple{Int,Float64}}[]
+    for (g, key) in zip(geometry, model.keys)
+        g.midi <= through || continue
+        t60 = first(decay_times(key, g, model.soundboard))
+        t60 < below && push!(spots, (; midi=g.midi, t60))
+    end
+    spots
+end
+
+"""
+    listening_notes(d)
+
+The single notes of T-115's listening clips, as rows of an `instruments-demos eval-notes`
+spec: A0 and every C at velocity 80, then the dead-spot keys of a designed (non-hybrid) piano.
+Each sounds 4 s and rings out for 1.5 s; the ids sort in playing order.
+"""
+function listening_notes(d::PianoDesign)
+    keys = [21; 24:12:108]
+    d.hybrid || append!(keys, (s.midi for s in dead_spots(d)))
+    [(; id=string(lpad(i, 2, '0'), '-', i > 9 ? "dead-" : "", note_name(k)), key=k,
+        velocity=80, duration_s=5.5, release_s=4.0) for (i, k) in enumerate(keys)]
+end
+
+"""The chord clip: C major spread over C3–E4 at velocity 80, held 3 s, no pedal."""
+listening_chord() =
+    (; notes=[Note(0.0, 3.0, k, 80) for k in (48, 52, 55, 60, 64)], pedal=Tuple{Float64,Bool}[])
+
+"""
+The pedalled phrase: C – Am – F – G, a bass note and a three-note arpeggio per bar of 2 s, the
+notes released early under a legato pedal (lifted 50 ms after each new bass, pressed again
+100 ms later), and the last chord let ring under the pedal until 9 s.
+"""
+function listening_phrase()
+    bars = ((48, (55, 60, 64)), (45, (52, 57, 60)), (41, (53, 57, 60)), (43, (50, 55, 59)))
+    notes = Note[]
+    pedal = Tuple{Float64,Bool}[(0.1, true)]
+    for (i, (bass, upper)) in enumerate(bars)
+        t = 2.0 * (i - 1)
+        push!(notes, Note(t, t + 1.5, bass, 72))
+        for (j, k) in enumerate(upper)
+            push!(notes, Note(t + 0.25j, t + 0.25j + 0.9, k, 64))
+        end
+        i > 1 && push!(pedal, (t + 0.05, false), (t + 0.15, true))
+    end
+    push!(pedal, (9.0, false))
+    (; notes, pedal)
 end
 
 function report(io::IO, d::PianoDesign)
