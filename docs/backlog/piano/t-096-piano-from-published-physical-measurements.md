@@ -3,7 +3,7 @@ title: "T-096 — First-principles physical piano built from published literatur
 ---
 # T-096 — First-principles physical piano built from published literature measurements (MIT-licensed model)
 
-**Status:** in progress (generator and five exports on branch `t096-impl`; round-five exports complete, listening and hybrid scoring pending) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
+**Status:** in progress (five models on `main`, reviewed; listening, the hybrid's T-022/T-066 scores and the culling question open) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
 
 **Read for that:** [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[piano-01-the-ideal-string|Piano 01]]–[[piano-11-radiation-and-room|Piano 11]], [[piano-model-file|Piano model file]], [[t-058-physical-strings|T-058]], [[t-060-phantom-partials|T-060]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[piano-notes|Piano notes]].
 
@@ -79,3 +79,20 @@ Round two revised the five scales, derived stretch from register-specific partia
 Round four restores the bridge-mass-corrected plate mobility and applies a literature-based 2% loss factor to coupled poles. The reduced plate samples modal shapes at the design’s equivalent bridge-line input. The Julia check requires a full-admittance fundamental T60 of at least 2 s through C5 on each MIT board. See [[t096-literature-pianos|the evaluation]] for the estimated decay times and shortfalls.
 
 Round five limits bridge feedback on the generated plates to modes below 200 Hz. Higher modes radiate feed-forward, with their average bridge conductance represented by the characteristic mobility. Julia also checks the German Classical C4 prompt fundamental against the 2.5–8 s range. See [[t096-literature-pianos|the evaluation]] for the round-five shortfalls.
+
+## Review and triage (2026-12-19, Claude Opus headless)
+
+| # | Finding | Right? | Done |
+| --- | --- | --- | --- |
+| 1 | Plate too soft (0.11 modes/Hz), a mode on A0's fundamental (0.12 s drain) | yes (red test) | homogenised ribbed plate; root cause also double counting: y0 already averages all modes, so only modes < 200 Hz are bridge-coupled; modes moved off fundamentals; test ≥ 0.5 s per key + C4 prompt range (dead spots near low modes allowed, listed in the evaluation) |
+| 2 | Thinned high modes without gain compensation (−5 dB) | yes (red test) | per-octave power compensation, test within 1 dB |
+| 3 | Parity budget docs false; block 64 untested | yes | docs fixed; blocks 1/64/513 from the manifest |
+| 4 | Salamander's level (0.283) in MIT models | yes | plain constant `MIT_OUTPUT_PEAK = 0.28` |
+| 5 | `fit.commit` without the generator | yes | re-exported after committing the generator |
+| 6 | No test tying files to generator | yes | exact rebuild comparison; MIT boards ≠ Salamander's |
+| 7 | `curve.cents_et` meant f1, T-058 means f0 | yes | f0, as T-058 |
+| 8 | Strike ratio below cited ranges | yes | ≈ 1/8 middle, 1/12–1/16 top |
+| 9 | LICENSE holder rewritten | yes | root LICENSE verbatim, byte test |
+| 10 | Unconfirmed URLs in the bibliography | yes | removed |
+
+Open: whether Rust's Ultra culling should keep the bridge load of culled partials (MIT golden budget 5e-3 meanwhile; maintainer).

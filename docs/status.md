@@ -8,13 +8,15 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-096-piano-from-published-physical-measurements|T-096]] (2026-12-19): D1–D8 accepted (several MIT pianos with generic names, a Salamander hybrid, plausibility instead of fitting; MIT row in ADR-0007). Codex built the generator (`training/src/piano/LiteraturePiano.jl`, `training/scripts/t096_literature_piano.jl`) and five models (German Classical, Japanese Jazz, Parlour Grand, Studio Upright, `salamander-c5-literature`), on branch **`t096-impl`** (worktree `../Instruments-t096`, commit `a976fd7`), **not merged**: no independent reviewer had quota. Gates green there (nextest 1097 passed, Julia 33 376 passed). Listening clips in `data/t096/<name>/`. Open for the maintainer: Rust's Ultra culling drops the bridge load of culled partials (`engine.rs`, `set_active_len`), up to ~3e-3 of peak on the MIT plates, hence their 5e-3 golden budget.
+[[t-096-piano-from-published-physical-measurements|T-096]] (2026-12-19), merged: generator `training/src/piano/LiteraturePiano.jl` + `training/scripts/t096_literature_piano.jl export <name>|all`, five models in `models/piano/` (German Classical, Japanese Jazz, Parlour Grand, Studio Upright under MIT; `salamander-c5-literature` under CC BY 4.0). Reviewed by Claude Opus headless (10 findings, all fixed; triage on the page). Listening clips in `data/t096/<name>/`. Still open in T-096: listening (dead-spot keys listed in `docs/evaluation/t096-literature-pianos.md`), the hybrid's T-022/T-066 scores, and whether Rust's Ultra culling should keep the bridge load of culled partials (MIT golden budget 5e-3 meanwhile).
+
+Claude Opus also reviewed `043d65c` (T-112 fixes), not yet triaged; review at `data/t112/REVIEW-from-claude.md`.
 
 ## Next task
 
-**First, once agy resets (Gemini, 2026-12-20 18:00 UTC; Claude CLI 2026-12-20 04:00 Berlin):** (1) review of `043d65c` (T-112 fixes; brief: F1–F6 in T-112's *Review and triage*); (2) review of branch `t096-impl` against T-096's *Decisions* and *Design* (brief ready: `data/t096/review-brief.md`, adjust paths), triage, then merge to `main` and push. Then [[t-113-distribution-packages|T-113]].
+**Triage and fix the T-112 review** (`data/t112/REVIEW-from-claude.md`): fix with a failing test first #1 (wrong system's error shown; per-system messages lost), #3 (*Setup* merge pairs a device with another system: merge system+device as one unit), #4 (exact device match case-sensitive), #5 (bump `PROTOCOL_VERSION`), #9 (tests for `wait_for_start` success, restore path, build-failure wait); record #2, #6, #7, #8 on T-112's page as known limits. Then [[t-113-distribution-packages|T-113]].
 
-**Read for that** — T-112's *Review and triage*; T-096's page and `docs/evaluation/t096-literature-pianos.md` on the branch.
+**Read for that** — T-112's *Review and triage*; the review file.
 
 ## Hints for the next session
 
