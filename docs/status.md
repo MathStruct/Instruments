@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-Codex review of [[t-111-output-headroom-and-safety-limiter|T-111]] and [[t-112-standalone-as-a-desktop-app|T-112]] (2026-12-19), triaged on T-112's page. The fixes are in `043d65c`: exact device match first, saving into inline and dotted tables, *Setup* merges per field against the page's base, a stream counts as started only once its callback runs, the automatic order tries the next system when a start fails, the player is waited for, re-selecting a busy ALSA device stops the stream first. T-111: the limiter's 40 ms hold is now in D2 (D2a) with a test. Two findings are cpal's own (PulseAudio's callback mutex, JACK's realloc on buffer-size change), recorded, not fixed.
+[[t-096-piano-from-published-physical-measurements|T-096]] (2026-12-19): D1–D8 accepted (several MIT pianos with generic names, a Salamander hybrid, plausibility instead of fitting; MIT row in ADR-0007). Codex built the generator (`training/src/piano/LiteraturePiano.jl`, `training/scripts/t096_literature_piano.jl`) and five models (German Classical, Japanese Jazz, Parlour Grand, Studio Upright, `salamander-c5-literature`), on branch **`t096-impl`** (worktree `../Instruments-t096`, commit `a976fd7`), **not merged**: no independent reviewer had quota. Gates green there (nextest 1097 passed, Julia 33 376 passed). Listening clips in `data/t096/<name>/`. Open for the maintainer: Rust's Ultra culling drops the bridge load of culled partials (`engine.rs`, `set_active_len`), up to ~3e-3 of peak on the MIT plates, hence their 5e-3 golden budget.
 
 ## Next task
 
-**First: Gemini review of `043d65c`** (T-112 review fixes) once agy's weekly quota resets (2026-12-20 18:00 UTC): no model other than Codex, which wrote them, had quota on 2026-12-19. Brief: the six requirements F1–F6 in T-112's *Review and triage*; defects only. Then [[t-113-distribution-packages|T-113]] (D1–D7 accepted, ready to build), or what is left of [[t-109-missing-string-energy|T-109]].
+**First, once agy resets (Gemini, 2026-12-20 18:00 UTC; Claude CLI 2026-12-20 04:00 Berlin):** (1) review of `043d65c` (T-112 fixes; brief: F1–F6 in T-112's *Review and triage*); (2) review of branch `t096-impl` against T-096's *Decisions* and *Design* (brief ready: `data/t096/review-brief.md`, adjust paths), triage, then merge to `main` and push. Then [[t-113-distribution-packages|T-113]].
 
-**Read for that** — T-112's *Review and triage* (for the review); T-113's page.
+**Read for that** — T-112's *Review and triage*; T-096's page and `docs/evaluation/t096-literature-pianos.md` on the branch.
 
 ## Hints for the next session
 
