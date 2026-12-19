@@ -18,9 +18,9 @@
 //! [`PianoEngine::begin_block`](super::engine::PianoEngine::begin_block).
 
 mod board;
-mod coeffs;
+pub(super) mod coeffs;
 mod engine;
-mod hammer;
+pub(super) mod hammer;
 mod kernel;
 mod model;
 mod tasks;
@@ -29,6 +29,7 @@ pub(in crate::dsp) use board::BoardResponse;
 pub use board::feed_forward_board_ir;
 pub use coeffs::PhysicalCoeffSet;
 pub use engine::PhysicalEngine;
+pub(super) use model::rigid_compression;
 pub use model::{
     HammerParams, HammerPulses, PhantomMode, PhantomModelData, PhantomParity, PhysicalKeyModel,
     PhysicalMode, PhysicalModelData, SoundboardData, VelocitySpec,

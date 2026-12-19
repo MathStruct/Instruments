@@ -437,7 +437,7 @@ impl SettingsRequests {
     /// The targets `settings` select: the external source's while it is active and `mts` is
     /// on, else the Scala tuning under [`Settings::TUNING_SCALA`] (T-049 D4). Off the audio
     /// thread.
-    pub(super) fn targets(&self, settings: &Settings) -> Option<KeyTargets> {
+    pub(crate) fn targets(&self, settings: &Settings) -> Option<KeyTargets> {
         if settings.mts
             && let Some(source) = self.external.get()
         {

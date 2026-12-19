@@ -1188,7 +1188,8 @@ fn check_control_descriptions() {
         .join("../../models/piano/salamander-c5-physical/2026-12-10");
     let instrument = Piano::with_model_directory(&model).unwrap();
     let mut h = ShellHarness::with_editor(test_editor_with(instrument, Tab::Play));
-    h.size = egui::vec2(1100.0, 1300.0);
+    // Keep the quality combobox and its popup visible below the Note readouts.
+    h.size = egui::vec2(1100.0, 1800.0);
     h.ctx.enable_accesskit();
     h.frame(vec![]);
     click_label(&mut h, label("ui.piano.zoom_four.short", "4 oct"));

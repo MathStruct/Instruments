@@ -103,6 +103,8 @@ impl ParamAccess for RemoteParamStore {
 pub(super) struct RemotePianoState {
     pub init: PianoInit,
     pub paired: bool,
+    pub physical: Option<instruments_piano::dsp::readouts::PhysicalValues>,
+    pub physical_request: Option<(u8, web_time::Instant)>,
 }
 pub struct RemotePianoBackend {
     pub(super) state: Mutex<RemotePianoState>,
@@ -117,6 +119,28 @@ impl RemotePianoBackend {
     }
 }
 impl PianoBackend for RemotePianoBackend {
+    fn physical_values(
+        &self,
+        note: u8,
+    ) -> Option<instruments_piano::dsp::readouts::PhysicalValues> {
+        let mut state = self.state.lock().unwrap();
+        let now = web_time::Instant::now();
+        if state.physical_request.is_none_or(|(requested, sent)| {
+            requested != note || now.duration_since(sent).as_millis() >= 500
+        }) {
+            state.physical_request = Some((note, now));
+            self.outgoing
+                .lock()
+                .unwrap()
+                .push(C::GetPhysicalValues { note });
+        }
+        state
+            .physical
+            .as_ref()
+            .filter(|values| values.key.midi == note)
+            .cloned()
+    }
+
     fn supports_local_scala_files(&self) -> bool {
         false
     }

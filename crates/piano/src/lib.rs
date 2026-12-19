@@ -8,6 +8,7 @@ pub mod presets;
 pub mod tuning;
 
 pub use dsp::PianoEngine;
+pub use dsp::readouts;
 
 mod instrument;
 pub use instrument::{LoadedPianoModel, Piano};

@@ -181,6 +181,15 @@ impl RemoteApp {
     }
     pub fn handle_server_message(&mut self, msg: S) {
         match msg {
+            S::PhysicalValues { note, values } => {
+                let mut state = self.backend.state.lock().unwrap();
+                if state
+                    .physical_request
+                    .is_some_and(|(requested, _)| requested == note)
+                {
+                    state.physical = serde_json::from_value(values).ok();
+                }
+            }
             S::DisabledReasonsChanged { disabled_reasons } => {
                 self.params.disabled_reasons = disabled_reasons
             }
@@ -203,7 +212,12 @@ impl RemoteApp {
                         .as_deref()
                         .and_then(|v| v.try_into().ok()),
                 );
-                self.backend.state.lock().unwrap().init = init;
+                {
+                    let mut state = self.backend.state.lock().unwrap();
+                    state.init = init;
+                    state.physical = None;
+                    state.physical_request = None;
+                }
                 self.models = models;
                 self.params.disabled_reasons = disabled_reasons;
             }
@@ -240,7 +254,12 @@ impl RemoteApp {
                     .string_counts
                     .as_deref()
                     .and_then(|v| v.try_into().ok());
-                self.backend.state.lock().unwrap().init = init;
+                {
+                    let mut state = self.backend.state.lock().unwrap();
+                    state.init = init;
+                    state.physical = None;
+                    state.physical_request = None;
+                }
                 self.editor = PianoEditor::with_backend(
                     self.backend.clone(),
                     self.state.clone(),

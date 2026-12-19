@@ -56,8 +56,8 @@ impl ParamAccess for ParamStore {
 }
 
 pub use controls::{
-    configure, control, control_section, control_sections, eyebrow, finish_gestures, pill,
-    theme_toggle,
+    configure, control, control_section, control_sections, control_with_detail, eyebrow,
+    finish_gestures, pill, theme_toggle,
 };
 use meter::Meter;
 use palette::Palette;

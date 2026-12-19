@@ -77,6 +77,18 @@ pub fn control(
     host: &dyn EditorHost,
     palette: Palette,
 ) {
+    control_with_detail(ui, params, index, enabled, host, palette, None);
+}
+
+pub fn control_with_detail(
+    ui: &mut Ui,
+    params: &dyn ParamAccess,
+    index: usize,
+    enabled: &dyn Fn(usize) -> bool,
+    host: &dyn EditorHost,
+    palette: Palette,
+    model_detail: Option<&str>,
+) {
     let reason = params
         .param_disabled_reason(index)
         .filter(|s| !s.trim().is_empty());
@@ -88,7 +100,14 @@ pub fn control(
         let mapping = midi.and_then(|midi| midi.mapping(desc.id));
         let detail = midi.and_then(|midi| crate::midi::detail(midi, desc.id, mapping));
         let learning = midi.is_some_and(|midi| midi.learning() == Some(desc.id));
-        let detail = reason.as_deref().map(crate::models::reason).or(detail);
+        let detail =
+            reason
+                .as_deref()
+                .map(crate::models::reason)
+                .or_else(|| match (detail, model_detail) {
+                    (Some(midi), Some(model)) => Some(format!("{model}\n{midi}")),
+                    (midi, model) => midi.or_else(|| model.map(str::to_owned)),
+                });
         let describe_control =
             |response| texts::describe_param_detail(response, "param", desc, detail.as_deref());
         let highlight = |ui: &Ui, response: &egui::Response| {

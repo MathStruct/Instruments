@@ -40,11 +40,24 @@ use std::sync::atomic::Ordering::Relaxed;
 pub trait RemoteInstrument: Instrument {
     fn title(&self) -> String;
     fn piano_init(&self) -> Option<PianoInit>;
+    fn physical_values(
+        &self,
+        _note: u8,
+    ) -> Option<instruments_piano::dsp::readouts::PhysicalValues> {
+        None
+    }
     fn apply_note_edits(&self, edits: &[NoteEditWire]) -> Result<(), String>;
     fn apply_string_edits(&self, edits: &[StringEditWire]) -> Result<(), String>;
     fn publish_telemetry(&self, engine: &Self::Engine, telemetry: &RemoteTelemetry);
 }
 impl RemoteInstrument for Piano {
+    fn physical_values(
+        &self,
+        note: u8,
+    ) -> Option<instruments_piano::dsp::readouts::PhysicalValues> {
+        Piano::physical_values(self, note)
+    }
+
     fn title(&self) -> String {
         format!("Piano · {}", self.active_model().display_name)
     }

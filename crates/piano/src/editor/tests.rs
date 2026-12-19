@@ -691,6 +691,7 @@ fn check_edit_rows_at_minimum_width() {
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(16, 8)))
             .show(ui, |ui| {
                 let frame = inspector::Frame {
+                    physical: None,
                     params: &editor.params.store,
                     backend: editor.params.as_ref(),
                     selected_string: &editor.state.selected_string,
@@ -2059,4 +2060,66 @@ fn phone_uses_remote_parameters_and_piano_state() {
     assert!(labels.contains(&texts::MTS_NO_MASTER.text()));
     assert!(!labels.contains(&texts::RESCAN.short()));
     assert!(!labels.contains(&texts::SCALA_NO_DIRECTORY.text()));
+}
+
+#[test]
+fn physical_note_editor_uses_loaded_units_and_omits_unavailable_readouts() {
+    use crate::dsp::NoteField;
+    let mut h = inspector_harness(egui::vec2(920.0, 1500.0));
+    let piano = Arc::new(Piano::from_model(
+        crate::model::model().unwrap(),
+        SharedParams::default(),
+    ));
+    h.editor.params = piano.params().clone();
+    h.editor.backend = h.editor.params.clone();
+    h.editor.local_model = Some((piano.clone(), piano.model()));
+
+    let measured = piano.active_model();
+    let shown = drawn(&mut h);
+    assert!(shown.iter().any(|text| text == "PHYSICAL VALUES"));
+    for prefix in ["f₀ ·", "Free T60 ·", "Damped T60 ·", "T_c (mf) ·"] {
+        assert!(
+            shown.iter().any(|text| text.starts_with(prefix)),
+            "{prefix}"
+        );
+    }
+    assert!(shown.iter().all(|text| !text.starts_with("m_H ·")));
+    let disabled = button_rect(&mut h, "Hammer mass").center();
+    h.move_to(disabled);
+    h.time += 1.0;
+    drawn(&mut h);
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|text| text.contains("Needs a physical model"))
+    );
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let switch = |path| {
+        let entry = Piano::inspect_model_directory(&root.join(path)).unwrap();
+        piano.set_loaded_model(piano.load_model(&entry).unwrap());
+    };
+    switch("salamander-c5-physical/2026-12-10");
+    let base = piano.physical_values(60).unwrap().baseline.unwrap().mass_g;
+    let shown = drawn(&mut h);
+    assert!(shown.iter().any(|text| text.starts_with("m_H ·")));
+    assert!(shown.iter().all(|text| !text.starts_with("L ·")));
+    let requested = base * 1.15;
+    type_into(
+        &mut h,
+        &format!("{base:.1} g"),
+        &format!("{requested:.6} g"),
+        egui::Key::Enter,
+    );
+    let factor = edits(&h).get(60, NoteField::HammerMass).unwrap();
+    assert!((factor - 1.15).abs() < 1e-5);
+    assert!(drawn(&mut h).contains(&format!("{requested:.1} g")));
+
+    piano.set_loaded_model(piano.load_model(&measured).unwrap());
+    assert!(drawn(&mut h).iter().all(|text| !text.ends_with(" g")));
+    assert_eq!(edits(&h).get(60, NoteField::HammerMass), Some(factor));
+
+    switch("salamander-c5-physical/2026-12-10");
+    assert!(drawn(&mut h).contains(&format!("{requested:.1} g")));
+    switch("parlour-grand-piano-1/2026-12-19");
+    assert!(drawn(&mut h).iter().any(|text| text.starts_with("L ·")));
 }
