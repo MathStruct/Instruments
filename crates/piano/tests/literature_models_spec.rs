@@ -49,7 +49,9 @@ fn check_model(name: &str, hybrid: bool) {
         (0.5..=5.0).contains(&reference_peak),
         "{name}: peak {reference_peak}"
     );
-    for block in [1, 513] {
+    let blocks = [1, 64, 513];
+    assert_eq!(spec.block_sizes, blocks);
+    for block in blocks {
         let mut engine = PianoEngine::new(&model).expect("physical engine");
         engine.prepare(f64::from(spec.rate_hz), block);
         let got = render_with(&mut engine, block, want[0].len(), &events, false);

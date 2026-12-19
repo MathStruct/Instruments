@@ -13,23 +13,25 @@ const VERSION = "2026-12-19"
 const BIBLIOGRAPHY = [
     ("H. A. Conklin Jr.", "Design and tone in the mechanoacoustic piano. Part I. Piano hammers and tonal effects", "JASA 99, 3286–3296 (1996)", ""),
     ("H. A. Conklin Jr.", "Design and tone in the mechanoacoustic piano. Part II. Piano structure", "JASA 100, 695–708 (1996)", ""),
-    ("H. A. Conklin Jr.", "Design and tone in the mechanoacoustic piano. Part III. Piano strings and scale design", "JASA 100, 1286–1298 (1996)", "https://doi.org/10.1121/1.416017"),
+    ("H. A. Conklin Jr.", "Design and tone in the mechanoacoustic piano. Part III. Piano strings and scale design", "JASA 100, 1286–1298 (1996)", ""),
     ("A. Chaigne and A. Askenfelt", "Numerical simulations of piano strings. I. A physical model for a struck string using finite difference methods", "JASA 95, 1112–1118 (1994)", ""),
+    ("A. Chaigne and A. Askenfelt", "Numerical simulations of piano strings. II. Comparisons with measurements and systematic exploration of some hammer-string parameters", "JASA 95, 1631–1640 (1994)", ""),
     ("A. Askenfelt and E. V. Jansson", "From touch to string vibrations. II. The motion of the key and hammer", "JASA 90, 2383–2393 (1991)", ""),
-    ("A. Stulov", "Hysteretic model of the grand piano hammer felt", "JASA 97, 2577–2585 (1995)", "https://doi.org/10.1121/1.411912"),
+    ("A. Stulov", "Hysteretic model of the grand piano hammer felt", "JASA 97, 2577–2585 (1995)", ""),
     ("D. A. Russell and T. D. Rossing", "Testing the nonlinearity of piano hammers using residual shock spectra", "Acta Acustica united with Acustica 84, 967–975 (1998)", ""),
-    ("H. Fletcher", "Normal vibration frequencies of a stiff piano string", "JASA 36, 203–209 (1964)", "https://cir.nii.ac.jp/crid/1361418521245137536"),
+    ("H. Fletcher", "Normal vibration frequencies of a stiff piano string", "JASA 36, 203–209 (1964)", ""),
     ("N. H. Fletcher and T. D. Rossing", "The Physics of Musical Instruments", "2nd ed., Springer (1998)", ""),
-    ("M. Igrec", "Pianos Inside Out: Tuning", "In Tune Press (2013)", "https://www.pianosinsideout.com/tuning.pdf"),
+    ("M. Igrec", "Pianos Inside Out: Tuning", "In Tune Press (2013)", ""),
     ("C. Valette and C. Cuesta", "Mécanique de la corde vibrante", "Hermès, Paris (1993)", ""),
     ("J. Bensa, S. Bilbao, R. Kronland-Martinet and J. O. Smith", "The simulation of piano string vibration: From physical models to finite difference schemes and digital waveguides", "JASA 114, 1095–1107 (2003)", ""),
     ("G. Weinreich", "Coupled piano strings", "JASA 62, 1474–1484 (1977)", ""),
     ("C. E. Gough", "The theory of string resonances on musical instruments", "Acustica 49, 124–141 (1981)", ""),
     ("N. Giordano", "Mechanical impedance of a piano soundboard", "JASA 103, 2128–2133 (1998)", ""),
     ("K. Ege, X. Boutillon and M. Rébillat", "Vibroacoustics of the piano soundboard: (Non)linearity and modal properties in the low- and mid-frequency ranges", "JSV 332, 1288–1305 (2013)", "https://arxiv.org/abs/1212.2323"),
-    ("K. Ege and X. Boutillon", "Global and local synthetic descriptions of the piano soundboard", "arXiv:1210.5109 (2012, revised 2013)", "https://arxiv.org/abs/1210.5109"),
-    ("J. Chabassier, A. Chaigne and P. Joly", "Modeling and simulation of a grand piano", "JASA 134, 648–665 (2013)", "https://perso.ensta.fr/~touze/PDF/Batwoman/chabassier-jasa.pdf"),
-    ("B. Bank and L. Sujbert", "Generation of longitudinal vibrations in piano strings: From physics to sound synthesis", "JASA 117, 2268–2278 (2005)", "https://home.mit.bme.hu/~bank/publist/jasa05.pdf"),
+    ("K. Ege and X. Boutillon", "Global and local synthetic descriptions of the piano soundboard", "Forum Acusticum, Aalborg (2011)", "https://arxiv.org/abs/1210.5109"),
+    ("K. Ege and X. Boutillon", "Synthetic description of the piano soundboard mechanical mobility", "Proceedings of the International Symposium on Music Acoustics, Sydney and Katoomba (2010)", "https://arxiv.org/abs/1210.5688"),
+    ("J. Chabassier, A. Chaigne and P. Joly", "Modeling and simulation of a grand piano", "JASA 134, 648–665 (2013)", ""),
+    ("B. Bank and L. Sujbert", "Generation of longitudinal vibrations in piano strings: From physics to sound synthesis", "JASA 117, 2268–2278 (2005)", ""),
 ]
 
 function paper_sources()
@@ -53,7 +55,7 @@ function model_tables(d)
             "core_diameter_mm" => [1000g.core for g in geometry],
             "linear_density_kg_m" => [g.density for g in geometry],
             "log10_B" => [log10(g.B) for g in geometry],
-            "cents_et" => [g.cents for g in geometry])
+            "cents_et" => [1200log2(g.f0/LP.et(g.midi)) for g in geometry])
         t["curve.$name.knots"] = Float32.(collect(LP.MIDI))
         t["curve.$name.values"] = Float32.(values)
     end
@@ -114,9 +116,7 @@ function export_model(d; out=joinpath(LP.ROOT,"models/piano",d.name,VERSION))
     mkpath(out)
     write_piano_model(out; tensors, manifest, golden)
     validate_piano_model(out)
-    license = d.hybrid ? read(joinpath(LP.SALAMANDER,"LICENSE"),String) :
-        replace(read(joinpath(LP.ROOT,"LICENSE"),String), "Copyright (c) 2026 Daniel Boigk" =>
-            "Copyright (c) 2026 Instruments contributors")
+    license = read(joinpath(d.hybrid ? LP.SALAMANDER : LP.ROOT, "LICENSE"))
     write(joinpath(out,"LICENSE"), license)
     open(joinpath(out,"ATTRIBUTION.md"), "w") do io
         println(io, "# ", d.display_name, "\n")

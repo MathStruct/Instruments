@@ -1,9 +1,16 @@
 using Test
+using InstrumentsTraining: tensor_list
+include(joinpath(@__DIR__, "../scripts/t096_literature_piano.jl"))
 import InstrumentsTraining.Piano.LiteraturePiano as LP
 import InstrumentsTraining.Piano.PhysicalPiano as Phys
 using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
 
 @testset "T-096 literature pianos" begin
+    @testset "Bibliography" begin
+        verified = ("https://arxiv.org/abs/1210.5109", "https://arxiv.org/abs/1212.2323",
+            "https://arxiv.org/abs/1210.5688")
+        @test all(entry -> isempty(entry[4]) || entry[4] in verified, T096.BIBLIOGRAPHY)
+    end
     @testset "Resistive bridge termination" begin
         g = LP.string_scale(first(LP.DESIGNS))[40]
         gamma = LP.bridge_gamma(g.tension, g.length_m)
@@ -35,6 +42,7 @@ using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
         @test all(bass_B(concert) .< bass_B(parlour))
     end
     @test all(bass_B(parlour) .< bass_B(upright))
+    @test all(k -> LP.hammer(japanese, k).strike_pos < LP.hammer(german, k).strike_pos, LP.MIDI)
     for d in LP.DESIGNS
         @testset "$(d.name)" begin
             (; model, geometry) = LP.build_model(d)
@@ -52,10 +60,15 @@ using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
                 @test 1e-4 <= a0.B <= 5e-4
             end
             @test 5e-5 <= minimum(g.B for g in geometry) <= (d == upright ? 2e-4 : 1.2e-4)
-            @test -35 <= a0.cents <= -10
-            @test 20 <= c8.cents <= 50
-            @test abs(c4.cents) <= 4
-            @test issorted(getproperty.(geometry, :cents))
+            heard_cents(g) = 1200log2(g.f1 / LP.et(g.midi))
+            @test -35 <= heard_cents(a0) <= -10
+            @test 20 <= heard_cents(c8) <= 50
+            @test abs(heard_cents(c4)) <= 4
+            @test issorted(heard_cents.(geometry))
+            for (keys, lo, hi) in ((21:35, 0.12, 0.13), (36:84, 0.12, 0.125),
+                    (97:108, 1/16, 1/12))
+                @test all(k -> lo <= LP.hammer(d, k).strike_pos <= hi, keys)
+            end
             @test geometry[69-20].f1 == 440.0
             partial(g,n) = n*g.f0*sqrt(1+n^2*g.B)
             for (k,n) in zip(21:12:93, (3,3,2,2,2,1,1))
@@ -76,13 +89,71 @@ using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
             @test all(f -> real(Phys.board_admittance(model.soundboard, f)) >= 0,
                 range(25, 10000; length=100))
 
-            for (midi,limits) in ((21,(8,60)),(60,(8,30)),(96,(0.8,6)))
-                free, damped = LP.decay_times(model.keys[midi-20], geometry[midi-20], model.soundboard.y0)
-                @test limits[1] <= free <= limits[2]
-                @test damped <= free
+            sb = model.soundboard
+            for (g,k) in zip(geometry, model.keys)
+                for p in (1, k.n_partials)
+                    f = partial(g, p)
+                    bridge = g.tension/g.length_m*k.n_strings*real(Phys.board_admittance(sb, f))
+                    free, damped = LP.decay_times(k, g, sb; partial=p)
+                    @test free ≈ LP.T60/(k.sigma_int[1,1,p] + bridge)
+                    @test damped ≈ LP.T60/(k.sigma_damped[1,1,p] + bridge)
+                end
+                if !d.hybrid && g.midi <= 72
+                    @testset "MIDI $(g.midi) fundamental sustain" begin
+                        # Near a low board mode a fundamental drains fast (a dead spot, as on real
+                        # pianos); what must never happen is the 0.1 s drain of T-096 review #1.
+                        @test first(LP.decay_times(k, g, sb)) >= 0.5
+                    end
+                end
+            end
+            if !d.hybrid
+                # Prompt T60 of C4's fundamental: a measured ~2 m grand gives 4.6 s (T-096 F5 note);
+                # grands 2.5–8 s, the upright shorter.
+                @testset "C4 prompt sustain" begin
+                    i = 60 - first(LP.MIDI) + 1
+                    lo, hi = occursin("upright", d.name) ? (1.5, 6.0) : (2.5, 8.0)
+                    @test lo <= first(LP.decay_times(model.keys[i], geometry[i], sb)) <= hi
+                end
+            end
+            if !d.hybrid
+                @test all((sb.bridge_mu .!= 0) .== (sb.freq_hz .< 200.0))
+                a, b = d.board_size
+                h = d.board_thickness
+                rigidity = (1.65 * 11.5e9) * h^3 / (12 * (1 - 0.30^2))
+                surface_mass = (1.18 * 430.0) * h
+                plate_y = 1 / (8 * sqrt(rigidity * surface_mass))
+                bridge_mass = 0.45 * a * b / 2.2
+                expected_y0 = real(inv(inv(plate_y) + im * 2π * 400 * bridge_mass))
+                @test isapprox(sb.y0, expected_y0; rtol=1e-9, atol=0)
+                @test 2e-4 <= sb.y0 <= 2e-3
+                @test allunique(Float32.(sb.freq_hz[1:sb.n_coupled]))
+                for i in 1:sb.n_coupled, k in model.keys, f in k.freq_hz[:,:,1]
+                    @test abs(f - sb.freq_hz[i])*2π >= 2.5sb.sigma[i]
+                end
+                @testset "Octave radiation power" begin
+                    full = LP.plate(d; max_modes=typemax(Int))
+                    kept = LP.plate(d)
+                    if d in (german, japanese)
+                        density(board) = count(f -> 1000 <= f < 5000, board.freq_hz)/4000
+                        @test 0.035 <= density(full) <= 0.07
+                        @test 0.035 <= density(kept) <= 0.07
+                    end
+                    @test length(kept.freq_hz) <= 400
+                    for lo in (400, 800, 1600, 3200, 6400), channel in 1:2
+                        power(board) = sum(abs2(board.out_re[channel,i]) + abs2(board.out_im[channel,i])
+                            for i in eachindex(board.freq_hz) if lo <= board.freq_hz[i] < 2lo)
+                        @test abs(10log10(power(kept)/power(full))) <= 1
+                    end
+                end
+                y = Phys.render_physical(model, [Phys.PhysicalEvent(1, Phys.PHYS_ON, 60, 80.0)],
+                    LP.RATE ÷ 4, LP.RATE)
+                @test maximum(abs, y) ≈ 0.28
             end
             contact = [LP.contact_time(model.keys[k-20], model.velocity_law) for k in (21,36,48,60,72,84,96,108)]
-            @test 0.003 <= first(contact) <= 0.005
+            # With the strike farther along the string, the lowest note can
+            # stay in contact longer than C2. Both should still be a few ms.
+            @test 0.003 <= first(contact) <= 0.00625
+            @test 0.002 <= contact[2] <= 0.004
             @test 0 < last(contact) < 0.001
             @test all(<=(0.0005), diff(contact))
 
@@ -90,10 +161,31 @@ using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
             validate_piano_model(dir)
             raw = read_model(dir)
             @test all(t -> all(isfinite,t), values(raw.tensors))
+            @test raw.tensors["curve.cents_et.values"] ==
+                Float32[1200log2(g.f0 / LP.et(g.midi)) for g in geometry]
+            @testset "Export matches generator" begin
+                rebuilt = T096.model_tables(d)
+                @test keys(raw.tensors) == keys(rebuilt.tensors)
+                for (name, tensor) in rebuilt.tensors
+                    @test eltype(raw.tensors[name]) == eltype(tensor)
+                    @test isequal(raw.tensors[name], tensor)
+                end
+                rebuilt.manifest["tensors"] = tensor_list(rebuilt.tensors)
+                for m in (rebuilt.manifest, raw.manifest), field in ("commit", "julia_manifest_sha256")
+                    delete!(m["fit"], field)
+                end
+                @test rebuilt.manifest == raw.manifest
+            end
             @test raw.manifest["license"] == (d.hybrid ? "CC-BY-4.0" : "MIT")
             @test any(s -> occursin("Salamander",s["name"]),raw.manifest["sources"]) == d.hybrid
             @test haskey(raw.manifest,"attack") == haskey(raw.manifest,"noises") == d.hybrid
-            if d.hybrid
+            if !d.hybrid
+                @test read(joinpath(dir, "LICENSE")) == read(joinpath(LP.ROOT, "LICENSE"))
+                for (name, tensor) in source.tensors
+                    startswith(name, "soundboard.") || continue
+                    @test raw.tensors[name] != tensor
+                end
+            else
                 for field in ("channel_names","bridge","attack","noises")
                     @test raw.manifest[field] == source.manifest[field]
                 end

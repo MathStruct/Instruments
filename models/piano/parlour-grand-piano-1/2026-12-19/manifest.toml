@@ -1,6 +1,6 @@
 channel_names = ["Virtual mic left", "Virtual mic right"]
 channels = 2
-coupled_soundboard_modes = 32
+coupled_soundboard_modes = 5
 format = "piano-modal"
 format_version = 8
 license = "MIT"
@@ -15,14 +15,14 @@ soundboard_modes = 400
 units = "SI"
 
 [bridge]
-direct_gain = [0.0001064271503084603, 7.53271221687929e-5]
-y0 = 0.0004439964120703394
+direct_gain = [5.708014370236245e-5, 4.040024510304221e-5]
+y0 = 0.0006056383423299586
 
 [damper]
 placeholder = false
 
 [fit]
-commit = "65d89ab43a27b114ec02871a57f175866134824a"
+commit = "a976fd7f8fd2288b736acf6ed44be50e57e62d3b"
 julia_manifest_sha256 = "d6aa4cb42b3828c3a721578879a9c8c89ef4400c841bf13d5244b4213c5feb6e"
 tasks = ["T-058", "T-060", "T-067", "T-096"]
 
@@ -57,12 +57,16 @@ attribution = "JASA 100, 1286–1298 (1996)"
 author = "H. A. Conklin Jr."
 license = "Published facts and physical laws"
 name = "Design and tone in the mechanoacoustic piano. Part III. Piano strings and scale design"
-url = "https://doi.org/10.1121/1.416017"
 [[sources]]
 attribution = "JASA 95, 1112–1118 (1994)"
 author = "A. Chaigne and A. Askenfelt"
 license = "Published facts and physical laws"
 name = "Numerical simulations of piano strings. I. A physical model for a struck string using finite difference methods"
+[[sources]]
+attribution = "JASA 95, 1631–1640 (1994)"
+author = "A. Chaigne and A. Askenfelt"
+license = "Published facts and physical laws"
+name = "Numerical simulations of piano strings. II. Comparisons with measurements and systematic exploration of some hammer-string parameters"
 [[sources]]
 attribution = "JASA 90, 2383–2393 (1991)"
 author = "A. Askenfelt and E. V. Jansson"
@@ -73,7 +77,6 @@ attribution = "JASA 97, 2577–2585 (1995)"
 author = "A. Stulov"
 license = "Published facts and physical laws"
 name = "Hysteretic model of the grand piano hammer felt"
-url = "https://doi.org/10.1121/1.411912"
 [[sources]]
 attribution = "Acta Acustica united with Acustica 84, 967–975 (1998)"
 author = "D. A. Russell and T. D. Rossing"
@@ -84,7 +87,6 @@ attribution = "JASA 36, 203–209 (1964)"
 author = "H. Fletcher"
 license = "Published facts and physical laws"
 name = "Normal vibration frequencies of a stiff piano string"
-url = "https://cir.nii.ac.jp/crid/1361418521245137536"
 [[sources]]
 attribution = "2nd ed., Springer (1998)"
 author = "N. H. Fletcher and T. D. Rossing"
@@ -95,7 +97,6 @@ attribution = "In Tune Press (2013)"
 author = "M. Igrec"
 license = "Published facts and physical laws"
 name = "Pianos Inside Out: Tuning"
-url = "https://www.pianosinsideout.com/tuning.pdf"
 [[sources]]
 attribution = "Hermès, Paris (1993)"
 author = "C. Valette and C. Cuesta"
@@ -128,23 +129,27 @@ license = "Published facts and physical laws"
 name = "Vibroacoustics of the piano soundboard: (Non)linearity and modal properties in the low- and mid-frequency ranges"
 url = "https://arxiv.org/abs/1212.2323"
 [[sources]]
-attribution = "arXiv:1210.5109 (2012, revised 2013)"
+attribution = "Forum Acusticum, Aalborg (2011)"
 author = "K. Ege and X. Boutillon"
 license = "Published facts and physical laws"
 name = "Global and local synthetic descriptions of the piano soundboard"
 url = "https://arxiv.org/abs/1210.5109"
 [[sources]]
+attribution = "Proceedings of the International Symposium on Music Acoustics, Sydney and Katoomba (2010)"
+author = "K. Ege and X. Boutillon"
+license = "Published facts and physical laws"
+name = "Synthetic description of the piano soundboard mechanical mobility"
+url = "https://arxiv.org/abs/1210.5688"
+[[sources]]
 attribution = "JASA 134, 648–665 (2013)"
 author = "J. Chabassier, A. Chaigne and P. Joly"
 license = "Published facts and physical laws"
 name = "Modeling and simulation of a grand piano"
-url = "https://perso.ensta.fr/~touze/PDF/Batwoman/chabassier-jasa.pdf"
 [[sources]]
 attribution = "JASA 117, 2268–2278 (2005)"
 author = "B. Bank and L. Sujbert"
 license = "Published facts and physical laws"
 name = "Generation of longitudinal vibrations in piano strings: From physics to sound synthesis"
-url = "https://home.mit.bme.hu/~bank/publist/jasa05.pdf"
 
 [tensors."curve.cents_et.knots"]
 dtype = "F32"
