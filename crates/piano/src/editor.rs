@@ -15,7 +15,8 @@ use crate::{
 use egui::{RichText, Ui};
 use instruments_gui::texts::describe_scrollbars;
 use instruments_gui::{
-    EditorHost, Frame, InstrumentEditor, Tab, control_section, control_sections, eyebrow,
+    EditorHost, Frame, InstrumentEditor, Tab, control_section, control_sections,
+    control_with_detail, eyebrow,
     meter::{Channel, Meter},
     palette::Palette,
     size::WidthClass,
@@ -149,6 +150,9 @@ pub struct MtsStatus {
 
 /// Piano-specific state supplied by the local engine or a remote mirror.
 pub trait PianoBackend: Send + Sync {
+    fn physical_values(&self, _note: u8) -> Option<crate::dsp::readouts::PhysicalValues> {
+        None
+    }
     fn note_edits(&self) -> NoteEdits;
     fn set_note_edits(&self, edits: &NoteEdits);
     fn string_edits(&self) -> StringEdits;
@@ -412,6 +416,7 @@ impl InstrumentEditor for PianoEditor {
         );
         if let Some((note, key)) = self.dock.popup {
             let frame = inspector::Frame {
+                physical: None,
                 string_counts: self.string_counts.as_ref(),
                 selected_string: &self.state.selected_string,
                 params: frame.params,
@@ -469,6 +474,26 @@ impl InstrumentEditor for PianoEditor {
                 params.param_disabled_reason(index).is_none()
                     && !is_inactive_with(index, |i| params.value(i), mts_following, has_mapping)
             };
+            let play_group = |ui: &mut Ui, group, controls| {
+                ui.push_id(group, |ui| {
+                    ui.add_space(2.0);
+                    ui.label(eyebrow(group_heading(group), palette));
+                    for (index, desc) in controls {
+                        let desc: &ParamDesc = desc;
+                        ui.push_id(desc.id, |ui| {
+                            control_with_detail(
+                                ui,
+                                params,
+                                index,
+                                &enabled,
+                                host,
+                                palette,
+                                inspector::physical::hover(self.string_counts.is_some(), index),
+                            );
+                        });
+                    }
+                });
+            };
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 let meters_beside = class == WidthClass::Wide;
@@ -483,16 +508,7 @@ impl InstrumentEditor for PianoEditor {
                         ui.set_width(controls_width);
                         ui.spacing_mut().item_spacing.x = 8.0;
                         for (group, controls) in play_sections(params.table()) {
-                            control_section(
-                                params,
-                                ui,
-                                group,
-                                group_heading(group),
-                                controls,
-                                host,
-                                palette,
-                                &enabled,
-                            );
+                            play_group(ui, group, controls);
                         }
                     });
                 } else {
@@ -505,16 +521,7 @@ impl InstrumentEditor for PianoEditor {
                         for (group, controls) in
                             play_sections(params.table()).filter(|(group, _)| on_left(*group))
                         {
-                            control_section(
-                                params,
-                                ui,
-                                group,
-                                group_heading(group),
-                                controls,
-                                host,
-                                palette,
-                                &enabled,
-                            );
+                            play_group(ui, group, controls);
                         }
                         if class == WidthClass::Wide {
                             for (group, controls) in control_sections(params.table(), &EDIT_GROUPS)
@@ -542,16 +549,7 @@ impl InstrumentEditor for PianoEditor {
                         for (group, controls) in
                             play_sections(params.table()).filter(|(group, _)| !on_left(*group))
                         {
-                            control_section(
-                                params,
-                                ui,
-                                group,
-                                group_heading(group),
-                                controls,
-                                host,
-                                palette,
-                                &enabled,
-                            );
+                            play_group(ui, group, controls);
                         }
                     });
                 }
@@ -602,8 +600,14 @@ impl InstrumentEditor for PianoEditor {
         // The note list scrolls on its own: about as tall as the rows beside it, less in a low
         // window.
         let list_height = (ui.available_height() - 64.0).clamp(120.0, 300.0);
+        let note = self.dock.selected();
+        let physical = match &self.local_model {
+            Some((piano, _)) => piano.physical_values(note),
+            None => self.backend.physical_values(note),
+        };
         let area = egui::ScrollArea::vertical().id_salt("edit").show(ui, |ui| {
             let frame = inspector::Frame {
+                physical: physical.as_ref(),
                 string_counts: self.string_counts.as_ref(),
                 selected_string: &self.state.selected_string,
                 params,

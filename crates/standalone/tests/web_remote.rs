@@ -988,3 +988,28 @@ fn setup_requests_reach_the_audio_thread() {
     drop(remote);
     audio.join().unwrap();
 }
+
+#[tokio::test]
+async fn read_only_remote_can_inspect_the_selected_keys_physical_values() {
+    use instruments_piano::dsp::readouts::PhysicalValues;
+
+    let rig = Rig::new(None);
+    let (mut ws, _) = rig.connect().await;
+    send(&mut ws, C::GetPhysicalValues { note: 60 }).await;
+    let S::PhysicalValues { note: 60, values } = reply(&mut ws).await else {
+        panic!("expected key 60 readout");
+    };
+    let values: PhysicalValues = serde_json::from_value(values).unwrap();
+    assert_eq!(values.key.midi, 60);
+    assert!(values.key.f0_hz.is_some());
+    assert!(values.key.free_t60_s.is_some());
+    assert!(values.key.contact_mf_ms > 0.0);
+    assert!(values.baseline.is_none());
+    assert!(values.key.geometry.is_none());
+
+    send(&mut ws, C::GetPhysicalValues { note: 0 }).await;
+    assert!(matches!(
+        reply(&mut ws).await,
+        S::PhysicalValues { note: 0, values } if values.is_null()
+    ));
+}

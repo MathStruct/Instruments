@@ -89,3 +89,75 @@ fn real_models_report_first_partial_decay_and_only_stored_geometry() {
         }
     }
 }
+
+#[test]
+fn editor_readouts_cache_model_settings_and_edits() {
+    use std::sync::Arc;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let load = |name| Arc::new(PianoModelV8::load(&root.join(name)).unwrap());
+    let physical = load("salamander-c5-physical/2026-12-10");
+    let measured = load("salamander-c5/2026-12-18");
+    let parlour = load("parlour-grand-piano-1/2026-12-19");
+    let params = crate::params::SharedParams::default();
+    let mut cache = ReadoutCache::default();
+    let original = cache.get(physical.clone(), &params, 60).unwrap();
+    assert_eq!(
+        cache.get(physical.clone(), &params, 60),
+        Some(original.clone())
+    );
+    assert_eq!(
+        cache.get(physical.clone(), &params, 61).unwrap().key.midi,
+        61
+    );
+    assert_eq!(cache.builds, 1, "key selection reuses the all-key cache");
+
+    params.store.cells()[crate::params::SUSTAIN].set_from_gui(1.5);
+    assert!(
+        cache
+            .get(physical.clone(), &params, 60)
+            .unwrap()
+            .key
+            .free_t60_s
+            > original.key.free_t60_s
+    );
+    assert_eq!(cache.builds, 2);
+    let mut notes = NoteEdits::default();
+    notes.set(60, NoteField::HammerMass, 1.1);
+    params.recompute.set_note_edits(&notes);
+    let edited = cache.get(physical.clone(), &params, 60).unwrap();
+    assert!(edited.key.hammer.unwrap().mass_g > original.key.hammer.unwrap().mass_g);
+    assert_eq!(cache.builds, 3);
+
+    let mut strings = StringEdits::default();
+    strings.set(60, 0, StringField::Detune, 5.0);
+    params.recompute.set_string_edits(&strings);
+    assert_ne!(
+        cache
+            .get(physical.clone(), &params, 60)
+            .unwrap()
+            .key
+            .strings,
+        edited.key.strings
+    );
+    assert_eq!(cache.builds, 4);
+
+    let fitted = cache.get(measured, &params, 60).unwrap();
+    assert!(fitted.baseline.is_none());
+    assert!(fitted.key.f0_hz.is_some() && fitted.key.free_t60_s.is_some());
+    assert!(fitted.key.contact_mf_ms > 0.0);
+    assert!(fitted.key.geometry.is_none());
+    assert_eq!(params.recompute.note_edits(), notes);
+    assert_eq!(
+        cache.get(physical, &params, 60).unwrap().key.hammer,
+        edited.key.hammer
+    );
+    assert!(
+        cache
+            .get(parlour, &params, 60)
+            .unwrap()
+            .key
+            .geometry
+            .is_some()
+    );
+    assert_eq!(cache.builds, 7);
+}

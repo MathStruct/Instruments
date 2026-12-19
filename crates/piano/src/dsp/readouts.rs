@@ -12,7 +12,7 @@ use super::{
     StringEdits, StringField,
 };
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InstrumentReadout {
     pub hammer_speed_range_m_s: Option<[f64; 2]>,
     pub hammer_speed_mf_m_s: Option<f64>,
@@ -20,7 +20,7 @@ pub struct InstrumentReadout {
     pub bridge_impedance_kg_s: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StringReadout {
     /// Zero-based index of the physical string.
     pub index: u8,
@@ -31,7 +31,7 @@ pub struct StringReadout {
     pub inharmonicity_b: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HammerReadout {
     /// Speeds at input velocities 32, 64 and 112, respectively.
     pub speed_m_s: [f64; 3],
@@ -42,7 +42,7 @@ pub struct HammerReadout {
     pub width_ratio: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StringGeometry {
     pub length_mm: f64,
     pub tension_n: f64,
@@ -50,7 +50,7 @@ pub struct StringGeometry {
     pub linear_density_g_m: f64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KeyReadout {
     pub midi: u8,
     /// Partial 1 on string 1 in the first polarisation (first component for measured-modal).
@@ -269,3 +269,120 @@ pub fn readouts(
 
 #[cfg(test)]
 mod tests;
+
+/// Snapshot used by the local and remote inspectors.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PhysicalValues {
+    pub instrument: InstrumentReadout,
+    pub key: KeyReadout,
+    pub baseline: Option<HammerReadout>,
+    pub brightness_factor: f64,
+}
+
+#[derive(PartialEq)]
+struct ReadoutInputs {
+    settings: Settings,
+    notes: NoteEdits,
+    strings: StringEdits,
+    velocity_curve: f32,
+    hardest_touch: f32,
+    targets: Option<KeyTargets>,
+}
+
+#[derive(Default)]
+pub(crate) struct ReadoutCache {
+    model: Option<std::sync::Arc<PianoModelV8>>,
+    baseline: Option<PianoReadouts>,
+    current: Option<(ReadoutInputs, Option<PianoReadouts>)>,
+    #[cfg(test)]
+    builds: usize,
+}
+
+impl ReadoutCache {
+    pub(crate) fn get(
+        &mut self,
+        model: std::sync::Arc<PianoModelV8>,
+        params: &crate::params::SharedParams,
+        note: u8,
+    ) -> Option<PhysicalValues> {
+        use crate::params::*;
+        let cells = params.store.cells();
+        let value = |index: usize| cells[index].value();
+        let settings = Settings {
+            sustain: value(SUSTAIN),
+            a4_hz: value(A4),
+            tuning: value(TUNING) as usize,
+            stretch: value(STRETCH),
+            temperament: value(TEMPERAMENT) as usize,
+            root: value(ROOT) as usize,
+            mts: value(MTS) >= 0.5,
+            brightness: value(BRIGHTNESS),
+            release: value(RELEASE),
+            contact: value(CONTACT),
+            ..Settings::default()
+        };
+        let inputs = ReadoutInputs {
+            targets: params.recompute.targets(&settings),
+            settings,
+            notes: params.recompute.note_edits(),
+            strings: params.recompute.string_edits(),
+            velocity_curve: value(VELOCITY_CURVE),
+            hardest_touch: value(HARDEST_TOUCH),
+        };
+        if self
+            .model
+            .as_ref()
+            .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &model))
+        {
+            self.baseline = match model.data() {
+                ModelData::Physical(_) => readouts(
+                    &model,
+                    &Settings::default(),
+                    &NoteEdits::default(),
+                    &StringEdits::default(),
+                    DESCRIPTIONS[VELOCITY_CURVE].default,
+                    DESCRIPTIONS[HARDEST_TOUCH].default,
+                    None,
+                )
+                .ok(),
+                _ => None,
+            };
+            self.model = Some(model.clone());
+            self.current = None;
+        }
+        if self.current.as_ref().is_none_or(|(old, _)| old != &inputs) {
+            let result = readouts(
+                &model,
+                &inputs.settings,
+                &inputs.notes,
+                &inputs.strings,
+                inputs.velocity_curve,
+                inputs.hardest_touch,
+                inputs.targets.as_ref(),
+            )
+            .ok();
+            self.current = Some((inputs, result));
+            #[cfg(test)]
+            {
+                self.builds += 1;
+            }
+        }
+        let (inputs, current) = self.current.as_ref()?;
+        let current = current.as_ref()?;
+        let index = usize::from(note.checked_sub(FIRST_MIDI)?);
+        Some(PhysicalValues {
+            instrument: current.instrument.clone(),
+            key: current.keys.get(index)?.clone(),
+            baseline: self
+                .baseline
+                .as_ref()
+                .and_then(|base| base.keys[index].hammer),
+            brightness_factor: 10f64.powf(
+                f64::from(NoteField::Brightness.compose(
+                    inputs.settings.brightness,
+                    inputs.notes.value(note, NoteField::Brightness),
+                )) / 4.0,
+            ),
+        })
+    }
+}

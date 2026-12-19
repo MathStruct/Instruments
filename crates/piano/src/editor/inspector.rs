@@ -3,6 +3,9 @@
 //! narrow), a *Modified* filter, a label search box, resets, and drafts that commit on Enter and
 //! restore on Escape.
 
+pub(super) mod physical;
+use physical::Absolute;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -14,10 +17,12 @@ use super::{group_heading, texts};
 use crate::params::{instrument_index, note_desc, string_desc};
 use instruments_gui::palette::Palette;
 use instruments_gui::size::WidthClass;
-use instruments_gui::texts::{describe_scrollbars, format_value, param_short, parse_value};
+use instruments_gui::texts::{
+    describe_param_detail, describe_scrollbars, format_value, param_short, parse_value,
+};
 use instruments_gui::{
-    EditorHost, control_section, control_sections, describe, describe_param, describe_template,
-    eyebrow, pill, slider,
+    EditorHost, control_sections, control_with_detail, describe, describe_template, eyebrow, pill,
+    slider,
 };
 
 /// The parameter groups of the Instrument scope (D3).
@@ -62,6 +67,7 @@ pub(super) struct Inspector {
 
 /// What the inspector uses of the editor in one frame.
 pub(super) struct Frame<'a> {
+    pub physical: Option<&'a crate::dsp::readouts::PhysicalValues>,
     pub params: &'a dyn instruments_gui::ParamAccess,
     pub backend: &'a dyn super::PianoBackend,
     pub selected_string: &'a AtomicU8,
@@ -168,7 +174,7 @@ impl Inspector {
         ui.add_space(4.0);
         match self.scope {
             Scope::Instrument => {
-                self.instrument(ui, frame);
+                self.instrument(ui, frame, selected);
                 None
             }
             Scope::String => self.string(ui, frame, selected),
@@ -188,7 +194,7 @@ impl Inspector {
         .any(|text| text.to_lowercase().contains(&term))
     }
 
-    fn instrument(&mut self, ui: &mut Ui, frame: &Frame) {
+    fn instrument(&mut self, ui: &mut Ui, frame: &Frame, note: u8) {
         let modified_only = self.modified_only;
         let mut shown = false;
         for (group, controls) in control_sections(frame.params.table(), &INSTRUMENT_GROUPS) {
@@ -202,16 +208,34 @@ impl Inspector {
                 continue;
             }
             shown = true;
-            control_section(
-                frame.params,
-                ui,
-                group,
-                group_heading(group),
-                controls,
-                frame.host,
-                frame.palette,
-                &|index| frame.params.param_disabled_reason(index).is_none(),
-            );
+            ui.push_id(group, |ui| {
+                ui.add_space(2.0);
+                ui.label(eyebrow(group_heading(group), frame.palette));
+                for (index, desc) in controls {
+                    ui.push_id(desc.id, |ui| {
+                        control_with_detail(
+                            ui,
+                            frame.params,
+                            index,
+                            &|_| true,
+                            frame.host,
+                            frame.palette,
+                            frame.physical.and_then(|values| {
+                                physical::hover(values.key.hammer.is_some(), index)
+                            }),
+                        );
+                        if let Some(result) = frame
+                            .physical
+                            .and_then(|values| physical::effect(values, index))
+                        {
+                            source_line(ui, frame.palette, &note_name(note), result);
+                        }
+                    });
+                }
+            });
+        }
+        if let Some(values) = frame.physical {
+            physical::show_instrument(ui, frame.palette, &values.instrument);
         }
         if !shown {
             ui.label(
@@ -232,6 +256,9 @@ impl Inspector {
         let picked = self.with_note_list(ui, frame, selected, &counts, |inspector, ui| {
             inspector.target(ui, frame, &mut edits, selected, !frame.class.is_narrow());
             inspector.rows(ui, frame, &mut edits, selected);
+            if let Some(values) = frame.physical {
+                physical::show_note(ui, frame.palette, &values.key);
+            }
         });
         Self::commit_note_edits(frame, &before, &edits);
         picked
@@ -273,7 +300,10 @@ impl Inspector {
                             .max_height((height - reserved).max(0.0))
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
-                                for field in NoteField::ALL {
+                                for field in NoteField::ALL
+                                    .into_iter()
+                                    .take_while(|field| !Absolute::is_physical(*field))
+                                {
                                     self.row(ui, frame, &mut edits, note, field);
                                 }
                             });
@@ -474,6 +504,7 @@ impl Inspector {
                             &mut inspector.string_drafts,
                             (note, string, field),
                             &mut value,
+                            ValueDisplay::Relative(None),
                         );
                         match value {
                             Some(v) => {
@@ -485,6 +516,15 @@ impl Inspector {
                         source_line(ui, frame.palette, scope, source);
                         ui.add_space(2.0);
                     });
+                }
+                if let Some(values) = frame.physical
+                    && let Some(values) = values
+                        .key
+                        .strings
+                        .iter()
+                        .find(|value| value.index == string)
+                {
+                    physical::show_string(ui, frame.palette, values);
                 }
                 if last_group.is_none() {
                     ui.label(
@@ -710,24 +750,61 @@ impl Inspector {
         let desc = note_desc(field);
         let key = (note, field);
         let mut current = edits.get(note, field);
+        let absolute = frame
+            .physical
+            .and_then(|values| values.baseline)
+            .and_then(|hammer| Absolute::new(field, hammer));
+        let display = match absolute {
+            Some(absolute) => ValueDisplay::Absolute(absolute),
+            None if Absolute::is_physical(field) => {
+                self.drafts.remove(&key);
+                let reason = if frame
+                    .physical
+                    .is_some_and(|values| values.baseline.is_some())
+                {
+                    texts::ZERO_MODEL_WIDTH.text()
+                } else {
+                    texts::NEEDS_PHYSICAL.text()
+                };
+                ValueDisplay::Unavailable(reason)
+            }
+            None => ValueDisplay::Relative(instrument_index(field).and_then(|index| {
+                frame
+                    .physical
+                    .and_then(|values| physical::hover(values.key.hammer.is_some(), index))
+            })),
+        };
         ui.push_id(("note_field", key), |ui| {
-            field_controls(
-                ui,
-                palette,
-                "note",
-                desc,
-                &mut self.drafts,
-                key,
-                &mut current,
-            );
+            ui.add_enabled_ui(!matches!(display, ValueDisplay::Unavailable(_)), |ui| {
+                field_controls(
+                    ui,
+                    palette,
+                    "note",
+                    desc,
+                    &mut self.drafts,
+                    key,
+                    &mut current,
+                    display,
+                );
+            });
         });
+        if matches!(display, ValueDisplay::Unavailable(_)) {
+            return;
+        }
         match current {
             Some(v) => {
                 edits.set(note, field, v);
             }
             None => edits.clear(note, field),
         }
-        let (scope, source) = self.source(frame, edits, note, field);
+        let (scope, source) = if let Some(absolute) = absolute {
+            (
+                texts::MODEL_SCOPE.text(),
+                absolute.source(current.unwrap_or(desc.default)),
+            )
+        } else {
+            self.source(frame, edits, note, field)
+        };
         source_line(ui, palette, scope, source);
         ui.add_space(2.0);
     }
@@ -791,6 +868,14 @@ impl Inspector {
     }
 }
 
+#[derive(Clone, Copy)]
+enum ValueDisplay {
+    Relative(Option<&'static str>),
+    Absolute(Absolute),
+    Unavailable(&'static str),
+}
+
+#[allow(clippy::too_many_arguments)]
 fn field_controls<K: std::hash::Hash + Eq + Copy>(
     ui: &mut Ui,
     palette: Palette,
@@ -799,7 +884,25 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
     drafts: &mut HashMap<K, Draft>,
     key: K,
     current: &mut Option<f32>,
+    display: ValueDisplay,
 ) {
+    let format = |value| match display {
+        ValueDisplay::Absolute(absolute) => absolute.format(f64::from(value)),
+        ValueDisplay::Relative(_) => format_value(namespace, desc, f64::from(value)),
+        ValueDisplay::Unavailable(_) => "—".into(),
+    };
+    let describe_field = |response| {
+        describe_param_detail(
+            response,
+            namespace,
+            desc,
+            match display {
+                ValueDisplay::Unavailable(reason) => Some(reason),
+                ValueDisplay::Relative(detail) => detail,
+                _ => None,
+            },
+        )
+    };
     let overridden = current.is_some();
     let stacked = ui.available_width() < 380.;
     let draw_slider =
@@ -813,7 +916,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
                 palette,
             )
             .labelled_by(id);
-            let rail = describe_param(rail, namespace, desc);
+            let rail = describe_field(rail);
             if rail.changed() {
                 *current = Some(desc.clamp(value));
                 drafts.remove(&key);
@@ -836,12 +939,12 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
                     },
                 )
                 .inner;
-            let label = describe_param(label, namespace, desc);
+            let label = describe_field(label);
             if !stacked {
                 draw_slider(ui, label.id, current, drafts);
             }
             let mut text = drafts.get(&key).map_or_else(
-                || format_value(namespace, desc, f64::from(current.unwrap_or(desc.default))),
+                || format(current.unwrap_or(desc.default)),
                 |d| d.text.clone(),
             );
             let response = ui
@@ -850,7 +953,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
                     egui::TextEdit::singleline(&mut text).id_salt("value"),
                 )
                 .labelled_by(label.id);
-            let response = describe_param(response, namespace, desc);
+            let response = describe_field(response);
             if response.changed() {
                 drafts.insert(
                     key,
@@ -864,9 +967,13 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
                 if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
                     drafts.remove(&key);
                 } else if let Some(draft) = drafts.get_mut(&key) {
-                    match parse_value(namespace, desc, &draft.text) {
+                    match match display {
+                        ValueDisplay::Absolute(absolute) => absolute.parse(&draft.text),
+                        ValueDisplay::Relative(_) => parse_value(namespace, desc, &draft.text),
+                        ValueDisplay::Unavailable(_) => None,
+                    } {
                         Some(parsed) => {
-                            *current = Some(parsed as f32);
+                            *current = Some(desc.clamp(parsed as f32));
                             drafts.remove(&key);
                         }
                         None => draft.invalid = true,
@@ -901,10 +1008,10 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
         ui.horizontal(|ui| {
             ui.add_space(8.0 + ui.spacing().item_spacing.x);
             ui.label(
-                RichText::new(texts::INVALID_NUMBER.fill(&[
-                    ("min", &format_value(namespace, desc, f64::from(desc.min))),
-                    ("max", &format_value(namespace, desc, f64::from(desc.max))),
-                ]))
+                RichText::new(
+                    texts::INVALID_NUMBER
+                        .fill(&[("min", &format(desc.min)), ("max", &format(desc.max))]),
+                )
                 .size(12.0)
                 .color(palette.ink),
             );
@@ -1009,4 +1116,31 @@ fn string_source(
         }
     };
     (scope, text)
+}
+
+#[cfg(test)]
+mod physical_tests {
+    use super::*;
+
+    #[test]
+    fn absolute_fields_convert_to_portable_edits() {
+        for (field, base, input, stored, shown) in [
+            (NoteField::HammerMass, 8.4, "9 g", 9.0 / 8.4, "9.0 g"),
+            (NoteField::FeltExponent, 2.5, "3", 0.5, "3.00"),
+            (
+                NoteField::StrikePosition,
+                0.122,
+                "0.15",
+                0.15 / 0.122,
+                "0.150",
+            ),
+            (NoteField::HammerWidth, 0.01, "0.02", 2.0, "0.020"),
+            (NoteField::FeltStiffness, 2.0, "4 N/mm^p", 2.0, "4.00 N/mmᵖ"),
+        ] {
+            let value = Absolute { field, base };
+            let parsed = value.parse(input).unwrap();
+            assert!((parsed - stored).abs() < 1e-6);
+            assert_eq!(value.format(parsed), shown);
+        }
+    }
 }

@@ -21,6 +21,7 @@ use crate::{
 };
 
 pub struct Piano {
+    readouts: std::sync::Mutex<crate::dsp::readouts::ReadoutCache>,
     model: RwLock<LoadedPianoModel>,
     params: Arc<SharedParams>,
     room_tail: AtomicU8,
@@ -170,6 +171,7 @@ impl Piano {
         }
         Self {
             model: RwLock::new(model),
+            readouts: Default::default(),
             params: Arc::new(params),
             room_tail: AtomicU8::new(RoomTail::Full as u8),
         }
@@ -178,6 +180,14 @@ impl Piano {
     /// Control-thread snapshot. The callback uses its own prepared engine.
     pub fn model(&self) -> Arc<PianoModelV8> {
         self.model.read().unwrap().model.clone()
+    }
+
+    /// Control-thread inspection snapshot for a selected piano key.
+    pub fn physical_values(&self, note: u8) -> Option<crate::dsp::readouts::PhysicalValues> {
+        self.readouts
+            .lock()
+            .unwrap()
+            .get(self.model(), &self.params, note)
     }
 
     pub fn params(&self) -> &Arc<SharedParams> {

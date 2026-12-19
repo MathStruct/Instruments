@@ -3,7 +3,7 @@
 use instruments_params::{Class, ParamDesc, Scale};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 pub const MAX_MESSAGE_BYTES: usize = 262_144;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -112,6 +112,9 @@ pub struct PianoInit {
     reason = "SetSetup is rare and parsed once per message; boxing would only obscure the wire type"
 )]
 pub enum ClientMessage {
+    GetPhysicalValues {
+        note: u8,
+    },
     SelectModel {
         key: String,
     },
@@ -173,6 +176,11 @@ fn present_name<'de, D: serde::Deserializer<'de>>(
     reason = "Keep the one-time Hello payload directly constructible by both peers"
 )]
 pub enum ServerMessage {
+    PhysicalValues {
+        note: u8,
+        /// Serialized piano readout snapshot. The protocol is shared by non-piano clients.
+        values: serde_json::Value,
+    },
     ModelsChanged {
         models: ModelsStateWire,
         attribution: String,

@@ -180,7 +180,7 @@ pub fn describe_param(response: Response, namespace: &str, desc: &ParamDesc) -> 
     describe_param_detail(response, namespace, desc, None)
 }
 
-pub(crate) fn describe_param_detail(
+pub fn describe_param_detail(
     response: Response,
     namespace: &str,
     desc: &ParamDesc,
