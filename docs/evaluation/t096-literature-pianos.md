@@ -3,7 +3,7 @@ title: "Literature pianos — scale, decay, listening and hybrid scores"
 ---
 # Literature pianos — scale, decay, listening and hybrid scores
 
-[[t-096-piano-from-published-physical-measurements|T-096]] and [[t-116-literature-pianos-acoustics-and-coupling-fixes|T-116]] export four MIT pianos and one CC BY 4.0 Salamander hybrid as physical format v8. The `2026-12-21` directories each carry the model, 27-event golden, licence and bibliography. Generate them with `nix develop -c julia --project=training training/scripts/t096_literature_piano.jl export all`. Use `report all` (or `report <name>`) for the plausibility tables and `listen [OUT_DIR]` for the Rust-engine listening clips.
+[[t-096-piano-from-published-physical-measurements|T-096]], [[t-116-literature-pianos-acoustics-and-coupling-fixes|T-116]], and [[t-117-literature-pianos-synthetic-knock-and-noises|T-117]] export four MIT pianos (`2026-12-21-r2`, with first-principles synthetic knock and mechanical noises) and one CC BY 4.0 Salamander hybrid (`2026-12-21`, with Salamander's fitted board, attack and noises) as physical format v8. Each directory carries the model, 27-event golden, licence and bibliography. Generate the four MIT models with `nix develop -c julia --project=training training/scripts/t096_literature_piano.jl export mit` (or `export all` to also regenerate the hybrid). Use `report all` (or `report <name>`) for the plausibility tables and `listen [OUT_DIR]` for the Rust-engine listening clips.
 
 T60 estimates fundamental amplitude decay as $\log(1000)/(\sigma+n_s(T/L)\operatorname{Re}Y(f_1))$. It uses the full driving-point admittance at the nominal first partial, including the coupled soundboard modes, and assumes all strings of the unison move in phase. The free column includes intrinsic loss (baseline loss $b_1$ per Bensa et al. 2003 plus continuous copper-fraction winding friction). The damped column also includes the damper loss. Actual decay can have multiple stages as the unison beats and exchanges energy with the board. Contact is the positive-force interval from the discrete hammer simulation at MIDI velocity 80 with a flat bridge using Chaigne & Askenfelt (1994 II) / Stulov (1995) measured felt stiffness. On heavy low bass strings (C1), the agraffe reflection catches the hammer for a second pulse before separation, giving a longer total contact than A0 or C2.
 
@@ -114,13 +114,27 @@ C7    96    0.096    660.0     0.809    0.00403       55.8%  6.79e-03   +12.77  
 C8   108    0.052    680.0     0.756    0.00352       65.9%  1.72e-02   +30.72        0.22 /  0.22           0.48         3
 ```
 
+## Synthetic knock and mechanical noises (T-117)
+
+Following [[t-117-literature-pianos-synthetic-knock-and-noises|T-117]] (completing T-096 D3), all four MIT `2026-12-21-r2` designs carry format-v8 `[attack]` (28 third-octave bands 31.25 Hz–16 kHz, 5 ms step, 0–0.20 s, 6 MIDI velocity knots `16..127`) and `[noises]` (matching 28 bands, 10 ms step, 0–0.25 s release / 0–0.35 s pedal down & up, silent `pedal_breath_excite_db`), computed purely from each design's physics with zero recording data:
+
+- **Physical derivations:** Hunt–Crossley hammer force spectrum $|F_H(f)|^2$ integrated over 9 sub-bands per third-octave band through each design's stereo `board_transfer` $H_c(f)$ decaying at $\max(\pi f \eta_b, 24\text{ s}^{-1})$, key-bottom thump energy scaling as $(m_H v_H)^2$ peaking at 7.5–7.9 ms after impact, damper-compass scaling across `last_damped`, low-frequency board response $|H(f)|^2$ shaping pedal-down/up spectra, and `below_first_db_per_velocity` derived from MIDI 1 vs 16.
+- **Engineering estimates (not fitted to recordings; anchored to `MIT_OUTPUT_PEAK = 0.28`):** frame coupling share $\epsilon_{\text{frame}} = 0.045$ above 120 Hz, direct hammer–capo acoustic click transfer $c_{\text{click}} = 4.2 \times 10^{-4}\cdot 0.28$ with $(L_{C4}/L_k)^{0.35}$ proximity weighting, keybed/release/pedal centre frequencies, decay rates, relative energy scales, undamped release weight (`0.62`), escapement click share (`0.04`), and `release_vel_track = 0.75`.
+
+| Design (`2026-12-21-r2`) | `below_first` (dB/vel) | Knock / string peak A0 (v80) | C4 (v80) | C8 (v80) | Release peak (v127, 0 s) | Pedal down peak | Pedal up peak |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| German Classical | 0.266 | −34.8 dB | −28.6 dB | −12.6 dB | −36.0 dBFS | −35.4 dBFS | −29.4 dBFS |
+| Japanese Jazz | 0.265 | −33.3 dB | −28.9 dB | −12.8 dB | −36.0 dBFS | −35.4 dBFS | −29.4 dBFS |
+| Parlour Grand | 0.266 | −24.8 dB | −28.4 dB | −6.1 dB | −35.8 dBFS | −32.7 dBFS | −31.6 dBFS |
+| Studio Upright | 0.265 | −26.7 dB | −29.2 dB | −8.4 dB | −35.9 dBFS | −34.2 dBFS | −32.0 dBFS |
+
 ## Golden parity
 
-All five `2026-12-21` exports pass the Rust 27-event golden at block sizes 1, 64 and 513 with a `1e-4` relative peak error budget (`cargo test -p instruments-piano --test literature_models_spec`). Following [[t-114-golden-parity-without-culling|T-114]], parity is measured with trailing-chunk culling disabled at 1× rate (`2.3e-6`–`3.4e-6` across all five models, identical across block sizes 1, 64, and 513), while Ultra culling's cost is pinned by its own per-model test (`4.1e-5`–`1.01e-4` on the MIT designs, `7.8e-6` on the hybrid, `1.9e-6` on `salamander-c5-physical`; bound `<= 5e-3` MIT, `<= 1e-4` Salamander).
+All five committed exports (`2026-12-21-r2` for the four MIT designs and `2026-12-21` for `salamander-c5-literature`) pass the Rust 27-event golden at block sizes 1, 64 and 513 with a `1e-4` relative peak error budget (`cargo test -p instruments-piano --test literature_models_spec`). Following [[t-114-golden-parity-without-culling|T-114]], parity is measured with trailing-chunk culling disabled at 1× rate (`2.3e-6`–`3.4e-6` across all five models, identical across block sizes 1, 64, and 513), while Ultra culling's cost is pinned by its own per-model test (`4.1e-5`–`1.00e-4` on the MIT designs, `7.8e-6` on the hybrid, `1.9e-6` on `salamander-c5-physical`; bound `<= 5e-3` MIT, `<= 1e-4` Salamander).
 
 ## Listening clips (T-115)
 
-Rendered from the committed `2026-12-21` models through the Rust engine (`instruments-demos`, including Salamander's attack and mechanical noises on the hybrid):
+Rendered from the committed models (`2026-12-21-r2` MIT, `2026-12-21` hybrid) through the Rust engine (`instruments-demos`, including synthetic knock and mechanical noises on the four MIT designs and Salamander's fitted attack and noises on the hybrid):
 
 ```bash
 nix develop -c cargo build --release -p instruments-demos
@@ -131,6 +145,7 @@ Each design writes into `data/t115/<name>/` (untracked `data/`):
 - `notes.wav` (plus individual WAVs under `notes/`) — A0, C1–C8 at velocity 80 (4 s held, 1.5 s tail, 0.3 s gap), followed by any `< 2 s` keys through C5 on the designed MIT pianos.
 - `chord.wav` — C major spread over C3–E4 at velocity 80, held 3 s, no pedal.
 - `phrase.wav` — C – Am – F – G arpeggiated phrase under legato sustain pedal, ringing until 9 s.
+- `noises.wav` — dry sustain pedal down/up followed by isolated A1, C4 and C7 strikes and releases (velocity 96) to audition hammer knock, key-release action return and pedal thumps.
 
 To play all five designs live in the standalone app: `nix develop -c cargo run --release -p instruments-standalone -- --models-dir models/piano`.
 
@@ -138,11 +153,11 @@ To play all five designs live in the standalone app: `nix develop -c cargo run -
 
 | Design | Clips (`data/t115/<name>/`) | Verdict |
 | --- | --- | --- |
-| `german-classical-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
-| `japanese-jazz-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
-| `parlour-grand-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
-| `studio-upright-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
-| `salamander-c5-literature` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
+| `german-classical-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav`, `noises.wav` | pending maintainer listening (`2026-12-21-r2`) |
+| `japanese-jazz-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav`, `noises.wav` | pending maintainer listening (`2026-12-21-r2`) |
+| `parlour-grand-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav`, `noises.wav` | pending maintainer listening (`2026-12-21-r2`) |
+| `studio-upright-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav`, `noises.wav` | pending maintainer listening (`2026-12-21-r2`) |
+| `salamander-c5-literature` | `notes.wav`, `chord.wav`, `phrase.wav`, `noises.wav` | pending maintainer listening (`2026-12-21`) |
 
 ## The hybrid's objective scores (T-022, T-066)
 

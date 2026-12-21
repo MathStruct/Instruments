@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use instruments_dsp::Processor;
+use instruments_dsp::{Event, Processor};
 use instruments_piano::PianoEngine;
 use instruments_piano::dsp::{QualityLevel, QualityProfile, QualitySettings, SettingsRequests};
 use instruments_piano::model_file::{PianoGolden, PianoModelV8};
@@ -25,19 +25,22 @@ fn max_rel_error(got: &[Vec<f32>; 2], want: &[Vec<f32>; 2], reference_peak: f32)
     (where_max % want[0].len(), max_error / reference_peak)
 }
 
+const MIT_VERSION: &str = "2026-12-21-r2";
+const HYBRID_VERSION: &str = "2026-12-21";
+
 fn check_model(name: &str, hybrid: bool) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../models/piano")
         .join(name)
-        .join("2026-12-21");
+        .join(if hybrid { HYBRID_VERSION } else { MIT_VERSION });
     let model = PianoModelV8::load(&dir).expect("literature model loads");
     let manifest = model.manifest();
     assert_eq!(manifest.name, name);
     assert_eq!(manifest.format_version, 8);
     assert_eq!(manifest.model, "physical");
     assert_eq!(manifest.license, if hybrid { "CC-BY-4.0" } else { "MIT" });
-    assert_eq!(manifest.attack.is_some(), hybrid);
-    assert_eq!(manifest.noises.is_some(), hybrid);
+    assert!(manifest.attack.is_some(), "{name}: missing [attack]");
+    assert!(manifest.noises.is_some(), "{name}: missing [noises]");
     assert_eq!(
         manifest
             .sources
@@ -159,27 +162,27 @@ fn check_culling_cost(name: &str, version: &str, bound: f32) {
 
 #[test]
 fn culling_cost_german_classical() {
-    check_culling_cost("german-classical-piano-1", "2026-12-21", 5e-3);
+    check_culling_cost("german-classical-piano-1", MIT_VERSION, 5e-3);
 }
 
 #[test]
 fn culling_cost_japanese_jazz() {
-    check_culling_cost("japanese-jazz-piano-1", "2026-12-21", 5e-3);
+    check_culling_cost("japanese-jazz-piano-1", MIT_VERSION, 5e-3);
 }
 
 #[test]
 fn culling_cost_parlour_grand() {
-    check_culling_cost("parlour-grand-piano-1", "2026-12-21", 5e-3);
+    check_culling_cost("parlour-grand-piano-1", MIT_VERSION, 5e-3);
 }
 
 #[test]
 fn culling_cost_studio_upright() {
-    check_culling_cost("studio-upright-piano-1", "2026-12-21", 5e-3);
+    check_culling_cost("studio-upright-piano-1", MIT_VERSION, 5e-3);
 }
 
 #[test]
 fn culling_cost_salamander_literature() {
-    check_culling_cost("salamander-c5-literature", "2026-12-21", 1e-4);
+    check_culling_cost("salamander-c5-literature", HYBRID_VERSION, 1e-4);
 }
 
 #[test]
@@ -210,4 +213,130 @@ fn studio_upright() {
 #[test]
 fn salamander_hybrid() {
     check_model("salamander-c5-literature", true);
+}
+
+#[test]
+fn mit_release_and_pedal_noise_controls_work_without_allocating() {
+    let rate = 48_000.0;
+    let block = 64;
+    for name in [
+        "german-classical-piano-1",
+        "japanese-jazz-piano-1",
+        "parlour-grand-piano-1",
+        "studio-upright-piano-1",
+    ] {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../models/piano")
+            .join(name)
+            .join(MIT_VERSION);
+        let model = PianoModelV8::load(&dir).expect("MIT model loads");
+
+        // 1. Key release noise control: identical before NoteOff, distinct during the 0.25 s release
+        // noise window, and identical string sustain once the release noise voice finishes.
+        let rel_events = [
+            (
+                0usize,
+                Event::NoteOn {
+                    key: 60,
+                    velocity: 1.0,
+                },
+            ),
+            (9_600, Event::NoteOff { key: 60 }),
+        ];
+        let mut eng_off = PianoEngine::new(&model).expect("engine");
+        eng_off.prepare(rate, block);
+        eng_off.set_release_noise_amount(0.0);
+        let mut eng_on = PianoEngine::new(&model).expect("engine");
+        eng_on.prepare(rate, block);
+        eng_on.set_release_noise_amount(1.0);
+        let out_off = render_with(&mut eng_off, block, 36_000, &rel_events, true);
+        let out_on = render_with(&mut eng_on, block, 36_000, &rel_events, true);
+        let max_diff = |range: std::ops::Range<usize>| {
+            out_off[0][range.clone()]
+                .iter()
+                .zip(&out_on[0][range.clone()])
+                .chain(out_off[1][range.clone()].iter().zip(&out_on[1][range]))
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max)
+        };
+        assert_eq!(
+            max_diff(0..9_600),
+            0.0,
+            "{name}: release noise altered audio before NoteOff"
+        );
+        let post_diff = max_diff(9_600..21_600);
+        assert!(
+            post_diff > 1e-3 && post_diff < 0.05,
+            "{name}: release noise peak out of range: {post_diff}"
+        );
+        // After 0.25 s (12_000 samples) the release envelope is silent; string sustain is identical.
+        assert!(
+            max_diff(24_000..36_000) < 1e-6,
+            "{name}: release noise perturbed string sustain after voice ended"
+        );
+
+        // 2. Pedal noise control on dry sustain press & release: silent at 0, audible at 1.
+        let ped_events = [(0usize, Event::Sustain(1.0)), (24_000, Event::Sustain(0.0))];
+        let mut ped_off = PianoEngine::new(&model).expect("engine");
+        ped_off.prepare(rate, block);
+        ped_off.set_pedal_noise_amount(0.0);
+        let mut ped_on = PianoEngine::new(&model).expect("engine");
+        ped_on.prepare(rate, block);
+        ped_on.set_pedal_noise_amount(1.0);
+        let p_off = render_with(&mut ped_off, block, 48_000, &ped_events, true);
+        let p_on = render_with(&mut ped_on, block, 48_000, &ped_events, true);
+        assert_eq!(
+            peak(&p_off),
+            0.0,
+            "{name}: dry pedal with pedal_noise_amount=0 must be silent"
+        );
+        let pd_pk = p_on[0][..24_000]
+            .iter()
+            .chain(&p_on[1][..24_000])
+            .map(|s| s.abs())
+            .fold(0.0f32, f32::max);
+        let pu_pk = p_on[0][24_000..]
+            .iter()
+            .chain(&p_on[1][24_000..])
+            .map(|s| s.abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            pd_pk > 1e-3 && pd_pk < 0.1,
+            "{name}: pedal-down peak out of range: {pd_pk}"
+        );
+        assert!(
+            pu_pk > 1e-3 && pu_pk < 0.1,
+            "{name}: pedal-up peak out of range: {pu_pk}"
+        );
+
+        // 3. Toggling pedal noise during a sounding chord does not perturb string sustain once
+        // the 0.35 s pedal-down noise finishes.
+        let sus_events = [
+            (
+                0usize,
+                Event::NoteOn {
+                    key: 48,
+                    velocity: 0.7,
+                },
+            ),
+            (4_800, Event::Sustain(1.0)),
+        ];
+        let mut sus_off = PianoEngine::new(&model).expect("engine");
+        sus_off.prepare(rate, block);
+        sus_off.set_pedal_noise_amount(0.0);
+        let mut sus_on = PianoEngine::new(&model).expect("engine");
+        sus_on.prepare(rate, block);
+        sus_on.set_pedal_noise_amount(1.0);
+        let s_off = render_with(&mut sus_off, block, 36_000, &sus_events, true);
+        let s_on = render_with(&mut sus_on, block, 36_000, &sus_events, true);
+        let tail_diff = s_off[0][24_000..]
+            .iter()
+            .zip(&s_on[0][24_000..])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            tail_diff < 1e-6,
+            "{name}: pedal noise altered string sustain tail: {tail_diff}"
+        );
+    }
 }

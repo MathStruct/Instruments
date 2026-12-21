@@ -35,7 +35,7 @@ fn real_models_report_first_partial_decay_and_only_stored_geometry() {
     for (name, physical, geometry) in [
         ("salamander-c5-physical/2026-12-10", true, false),
         ("salamander-c5/2026-12-18", false, false),
-        ("parlour-grand-piano-1/2026-12-21", true, true),
+        ("parlour-grand-piano-1/2026-12-21-r2", true, true),
     ] {
         let model = PianoModelV8::load(&root.join(name)).unwrap();
         let data = readouts(
@@ -97,7 +97,7 @@ fn editor_readouts_cache_model_settings_and_edits() {
     let load = |name| Arc::new(PianoModelV8::load(&root.join(name)).unwrap());
     let physical = load("salamander-c5-physical/2026-12-10");
     let measured = load("salamander-c5/2026-12-18");
-    let parlour = load("parlour-grand-piano-1/2026-12-21");
+    let parlour = load("parlour-grand-piano-1/2026-12-21-r2");
     let params = crate::params::SharedParams::default();
     let mut cache = ReadoutCache::default();
     let original = cache.get(physical.clone(), &params, 60).unwrap();

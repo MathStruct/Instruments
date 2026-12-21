@@ -1,30 +1,35 @@
 channel_names = ["Virtual mic left", "Virtual mic right"]
 channels = 2
-coupled_soundboard_modes = 3
+coupled_soundboard_modes = 5
 format = "piano-modal"
 format_version = 8
 license = "MIT"
 max_partials = 60
 max_strings = 3
 model = "physical"
-model_version = "2026-12-21"
-name = "parlour-grand-piano-1"
+model_version = "2026-12-21-r2"
+name = "german-classical-piano-1"
 polarisations = 2
 reference_rate_hz = 48000
 soundboard_modes = 400
 units = "SI"
 
+[attack]
+below_first_db_per_velocity = 0.2655639997736003
+kind = "noise_bands"
+step_s = 0.005
+
 [bridge]
-direct_gain = [7.239055505714634e-5, 6.849292024707207e-5]
-y0 = 0.0006056383423299586
+direct_gain = [9.69134016113238e-5, 9.103299670506441e-5]
+y0 = 0.00040848177802131977
 
 [damper]
 placeholder = false
 
 [fit]
-commit = "b1e684c58d360e68a7b3e4c066149ef2351e49c2"
+commit = "ade4b9611d1d73a510316ae6e64cd7ee2886ee8b"
 julia_manifest_sha256 = "d6aa4cb42b3828c3a721578879a9c8c89ef4400c841bf13d5244b4213c5feb6e"
-tasks = ["T-058", "T-060", "T-067", "T-096", "T-116"]
+tasks = ["T-058", "T-060", "T-067", "T-096", "T-116", "T-117"]
 
 [golden]
 block_sizes = [1, 64, 513]
@@ -35,6 +40,14 @@ seconds = 2.0
 [keys]
 count = 88
 first_midi = 21
+
+[noises]
+kind = "noise_bands"
+pedal_breath_rise_s = 0.0
+release_hold_decay_db_per_s = 2.0
+release_max_hold_decay_db = 12.0
+release_vel_track = 0.75
+step_s = 0.01
 
 [phantom]
 dc_block_hz = 15.0
@@ -151,6 +164,22 @@ author = "B. Bank and L. Sujbert"
 license = "Published facts and physical laws"
 name = "Generation of longitudinal vibrations in piano strings: From physics to sound synthesis"
 
+[tensors."attack.band_hz"]
+dtype = "F32"
+shape = [28]
+
+[tensors."attack.keys"]
+dtype = "U8"
+shape = [30]
+
+[tensors."attack.power_db"]
+dtype = "F32"
+shape = [6, 30, 2, 28, 41]
+
+[tensors."attack.velocities"]
+dtype = "F32"
+shape = [6]
+
 [tensors."curve.cents_et.knots"]
 dtype = "F32"
 shape = [88]
@@ -242,6 +271,30 @@ shape = [88]
 [tensors."key.width_ratio"]
 dtype = "F32"
 shape = [88]
+
+[tensors."noise.band_hz"]
+dtype = "F32"
+shape = [28]
+
+[tensors."noise.pedal_breath_excite_db"]
+dtype = "F32"
+shape = [88, 3, 2, 60]
+
+[tensors."noise.pedal_down_power_db"]
+dtype = "F32"
+shape = [2, 28, 36]
+
+[tensors."noise.pedal_up_power_db"]
+dtype = "F32"
+shape = [2, 28, 36]
+
+[tensors."noise.release_keys"]
+dtype = "U8"
+shape = [30]
+
+[tensors."noise.release_power_db"]
+dtype = "F32"
+shape = [30, 2, 28, 26]
 
 [tensors."partial.bridge_gamma"]
 dtype = "F32"

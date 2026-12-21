@@ -5,6 +5,7 @@ using InstrumentsTraining: tensor_list
 include(joinpath(@__DIR__, "../scripts/t096_literature_piano.jl"))
 import InstrumentsTraining.Piano.LiteraturePiano as LP
 import InstrumentsTraining.Piano.PhysicalPiano as Phys
+import InstrumentsTraining.Piano.PhysicalExport as PE
 using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
 
 @testset "T-115 listening clips" begin
@@ -40,6 +41,10 @@ using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
     @test all(n -> n.off > n.on && 21 <= n.key <= 108 && 1 <= n.vel <= 127, phrase.notes)
     # pedal changes: each lift lands after the next harmony's bass, the new press just after it
     @test all(p -> any(n -> n.on < first(p) && first(p) - n.on < 0.2, phrase.notes), phrase.pedal[2:2:end-2])
+    noises = LP.listening_noises()
+    @test !isempty(noises.notes) && !isempty(noises.pedal)
+    @test issorted(first.(noises.pedal))
+    @test all(n -> n.off > n.on && 21 <= n.key <= 108 && 1 <= n.vel <= 127, noises.notes)
 end
 
 @testset "T-096 literature pianos" begin
@@ -370,7 +375,7 @@ end
                 end
             end
 
-            dir = joinpath(LP.ROOT,"models/piano",d.name,"2026-12-21")
+            dir = joinpath(LP.ROOT,"models/piano",d.name,LP.model_version(d))
             validate_piano_model(dir)
             raw = read_model(dir)
             @test all(t -> all(isfinite,t), values(raw.tensors))
@@ -396,12 +401,149 @@ end
             @test raw.manifest["license"] == (d.hybrid ? "CC-BY-4.0" : "MIT")
             @test raw.manifest["golden"]["max_abs_error_rel_peak"] == 1e-4
             @test any(s -> occursin("Salamander",s["name"]),raw.manifest["sources"]) == d.hybrid
-            @test haskey(raw.manifest,"attack") == haskey(raw.manifest,"noises") == d.hybrid
+            @test haskey(raw.manifest,"attack") && haskey(raw.manifest,"noises")
             if !d.hybrid
+                @test LP.build_model(d).source === nothing
                 @test read(joinpath(dir, "LICENSE")) == read(joinpath(LP.ROOT, "LICENSE"))
                 for (name, tensor) in source.tensors
                     startswith(name, "soundboard.") || continue
                     @test raw.tensors[name] != tensor
+                end
+                # Verify MIT release table (same [30, 2, 28, 26] shape as Salamander) is genuinely distinct (> 5 dB RMS diff).
+                sal_rel = Float64.(source.tensors["noise.release_power_db"])
+                mit_rel = Float64.(raw.tensors["noise.release_power_db"])
+                @test size(sal_rel) == size(mit_rel)
+                @test sqrt(sum(abs2, mit_rel .- sal_rel) / length(mit_rel)) > 5.0
+                @testset "T-117 synthetic knock and mechanical noises" begin
+                    att_band = raw.tensors["attack.band_hz"]
+                    noise_band = raw.tensors["noise.band_hz"]
+                    @test att_band == noise_band
+                    @test length(att_band) == 28
+                    @test isapprox(att_band[1], 31.25f0; rtol=1e-4)
+                    @test isapprox(att_band[end], 16000.0f0; rtol=1e-4)
+                    @test raw.tensors["attack.keys"] == UInt8.(collect(21:3:108))
+                    @test raw.tensors["noise.release_keys"] == UInt8.(collect(21:3:108))
+                    @test raw.tensors["attack.velocities"] == Float32[16, 40, 64, 88, 112, 127]
+                    @test 0.20 <= raw.manifest["attack"]["below_first_db_per_velocity"] <= 0.55
+                    @test raw.manifest["noises"]["pedal_breath_rise_s"] == 0.0
+
+                    # Final envelope knot is exact silence floor; all values finite and <= 20 dB.
+                    ap = raw.tensors["attack.power_db"]
+                    rp = raw.tensors["noise.release_power_db"]
+                    pdp = raw.tensors["noise.pedal_down_power_db"]
+                    pup = raw.tensors["noise.pedal_up_power_db"]
+                    for arr in (ap, rp, pdp, pup)
+                        @test all(isfinite, arr)
+                        @test maximum(arr) <= 20.0f0
+                        @test all(<=(-199.0f0), selectdim(arr, ndims(arr), size(arr, ndims(arr))))
+                    end
+
+                    # Envelope peak timing: key-bottom thump peaks 5–10 ms after impact (low bands 62–125 Hz),
+                    # key release and pedal thumps peak 10–20 ms after event.
+                    step_a = Float64(raw.manifest["attack"]["step_s"])
+                    step_n = Float64(raw.manifest["noises"]["step_s"])
+                    low_bands = findall(f -> 60.0 <= f <= 130.0, Float64.(att_band))
+                    bed_profile = [sum(exp10.(Float64.(ap[6, 1, :, low_bands, j]) ./ 10)) for j in axes(ap, 5)]
+                    bed_peak_s = (argmax(bed_profile) - 1) * step_a
+                    @test 0.005 <= bed_peak_s <= 0.010
+                    rel_profile = [sum(exp10.(Float64.(rp[14, :, :, j]) ./ 10)) for j in axes(rp, 4)]
+                    @test 0.010 <= (argmax(rel_profile) - 1) * step_n <= 0.020
+                    pd_profile = [sum(exp10.(Float64.(pdp[:, :, j]) ./ 10)) for j in axes(pdp, 3)]
+                    @test 0.010 <= (argmax(pd_profile) - 1) * step_n <= 0.020
+                    pu_profile = [sum(exp10.(Float64.(pup[:, :, j]) ./ 10)) for j in axes(pup, 3)]
+                    @test 0.010 <= (argmax(pu_profile) - 1) * step_n <= 0.020
+
+                    # Continuity across lowest velocity knot (MIDI 16) and finite below-first extrapolation.
+                    av = Float64.(raw.tensors["attack.velocities"])
+                    ak = Int.(raw.tensors["attack.keys"])
+                    ap_f64 = Float64.(ap)
+                    aslope = Float64(raw.manifest["attack"]["below_first_db_per_velocity"])
+                    db16 = PE.interp_attack_db(av, ak, ap_f64, aslope, 60, 16.0)
+                    db16_lo = PE.interp_attack_db(av, ak, ap_f64, aslope, 60, 15.999)
+                    db16_hi = PE.interp_attack_db(av, ak, ap_f64, aslope, 60, 16.001)
+                    @test maximum(abs, db16_lo .- db16) < 1e-2
+                    @test maximum(abs, db16_hi .- db16) < 1e-2
+                    db1 = PE.interp_attack_db(av, ak, ap_f64, aslope, 60, 1.0)
+                    @test all(isfinite, db1) && isapprox(db16[1, 10, 2] - db1[1, 10, 2], 15.0 * aslope; atol=1e-6)
+
+                    # pedal_breath_excite_db is silent on valid modes and exact 0.0 on padding.
+                    pb = raw.tensors["noise.pedal_breath_excite_db"]
+                    np = raw.tensors["string.n_partials"]
+                    for k in 1:88, s in axes(pb, 2), q in axes(pb, 3), p in axes(pb, 4)
+                        if p <= np[k, s]
+                            @test pb[k, s, q, p] <= -199.0f0
+                        else
+                            @test pb[k, s, q, p] == 0.0f0
+                        end
+                    end
+
+                    # Attack energy strictly increases with velocity on every sampled key.
+                    att_energy(v, k, c) = sum(exp10.(Float64.(ap[v, k, c, :, 1:end-1]) ./ 10)) * step_a
+                    for k in axes(ap, 2), c in 1:2
+                        es = [att_energy(v, k, c) for v in axes(ap, 1)]
+                        @test all(>(0.0), es)
+                        @test all(>(0.0), diff(es))
+                    end
+
+                    # Stereo L/R balance bounded (<= 3 dB) on attack, release, and pedal thumps.
+                    for v in axes(ap, 1), k in axes(ap, 2)
+                        @test abs(10log10(att_energy(v, k, 1) / att_energy(v, k, 2))) <= 3.0
+                    end
+                    rel_energy(k, c) = sum(exp10.(Float64.(rp[k, c, :, 1:end-1]) ./ 10))
+                    for k in axes(rp, 1)
+                        @test abs(10log10(rel_energy(k, 1) / rel_energy(k, 2))) <= 3.0
+                    end
+                    pd_e = [sum(exp10.(Float64.(pdp[c, :, 1:end-1]) ./ 10)) for c in 1:2]
+                    pu_e = [sum(exp10.(Float64.(pup[c, :, 1:end-1]) ./ 10)) for c in 1:2]
+                    @test abs(10log10(pd_e[1] / pd_e[2])) <= 3.0
+                    @test abs(10log10(pu_e[1] / pu_e[2])) <= 3.0
+
+                    # Undamped treble keys have lighter release energy than damped bass/mid keys.
+                    damped_mean = sum(rel_energy(k, 1) + rel_energy(k, 2)
+                        for (k, midi) in enumerate(raw.tensors["noise.release_keys"]) if midi <= d.last_damped) /
+                        count(<=(d.last_damped), raw.tensors["noise.release_keys"])
+                    undamped_mean = sum(rel_energy(k, 1) + rel_energy(k, 2)
+                        for (k, midi) in enumerate(raw.tensors["noise.release_keys"]) if midi > d.last_damped) /
+                        count(>(d.last_damped), raw.tensors["noise.release_keys"])
+                    @test undamped_mean < damped_mean
+
+                    # Pedal-up landing has higher spectral centroid than pedal-down lift.
+                    centroid(arr) = begin
+                        w = [sum(exp10.(Float64.(arr[:, b, 1:end-1]) ./ 10)) for b in eachindex(att_band)]
+                        sum(Float64(att_band[b]) * w[b] for b in eachindex(att_band)) / sum(w)
+                    end
+                    @test centroid(pup) > centroid(pdp)
+
+                    # Rendered knock-to-string ratios at velocity 80 and mechanical noise peaks.
+                    f32_model = LP.physical_from_f32_tensors(raw.tensors, raw.manifest)
+                    # Helper: render only the AttackBank (by comparing full golden render vs pure physical)
+                    function render_noise_only(ev_s, ev_k, ev_key, ev_v, nsamp)
+                        y_full = PE.render_physical_golden(f32_model, raw.tensors, raw.manifest,
+                            UInt32.(ev_s), UInt8.(ev_k), UInt8.(ev_key), Float32.(ev_v), nsamp, LP.RATE)
+                        man_no = deepcopy(raw.manifest)
+                        delete!(man_no, "attack"); delete!(man_no, "noises")
+                        y_str = PE.render_physical_golden(f32_model, raw.tensors, man_no,
+                            UInt32.(ev_s), UInt8.(ev_k), UInt8.(ev_key), Float32.(ev_v), nsamp, LP.RATE)
+                        (y_full .- y_str, y_str)
+                    end
+                    ns = LP.RATE ÷ 4
+                    k_a0, s_a0 = render_noise_only([0], [1], [21], [80.0], ns)
+                    k_c4, s_c4 = render_noise_only([0], [1], [60], [80.0], ns)
+                    k_c8, s_c8 = render_noise_only([0], [1], [108], [80.0], ns)
+                    ratio_db(a, b) = 20log10(maximum(abs, a) / maximum(abs, b))
+                    @test -40.0 <= ratio_db(k_a0, s_a0) <= -20.0
+                    @test -34.0 <= ratio_db(k_c4, s_c4) <= -16.0
+                    @test -18.0 <= ratio_db(k_c8, s_c8) <= 4.0
+                    @test ratio_db(k_c8, s_c8) >= ratio_db(k_c4, s_c4) + 8.0
+
+                    # Dry release (vel 127, immediate release) & pedal down/up sit in realistic range (-50..-24 dBFS).
+                    rel_y, _ = render_noise_only([0, 14400], [1, 2], [60, 60], [127.0, 0.0], LP.RATE)
+                    rel_pk_db = 20log10(maximum(abs, @view rel_y[14401:28800, :]))
+                    @test -50.0 <= rel_pk_db <= -24.0
+                    pd_y, _ = render_noise_only([0], [3], [0], [0.0], LP.RATE ÷ 2)
+                    pu_y, _ = render_noise_only([0, 24000], [3, 4], [0, 0], [0.0, 0.0], LP.RATE)
+                    @test -50.0 <= 20log10(maximum(abs, pd_y)) <= -24.0
+                    @test -50.0 <= 20log10(maximum(abs, @view pu_y[24001:end, :])) <= -24.0
                 end
             else
                 for field in ("channel_names","attack","noises")
@@ -431,5 +573,46 @@ end
                 end
             end
         end
+    end
+
+    @testset "T-117 cross-design noise differentiation" begin
+        ger = read_model(joinpath(LP.ROOT, "models/piano", german.name, LP.model_version(german)))
+        jap = read_model(joinpath(LP.ROOT, "models/piano", japanese.name, LP.model_version(japanese)))
+        upr = read_model(joinpath(LP.ROOT, "models/piano", upright.name, LP.model_version(upright)))
+        bands = Float64.(ger.tensors["attack.band_hz"])
+        hf = findall(>=(2000.0), bands)
+        lf = findall(f -> 60.0 <= f <= 500.0, bands)
+        # Harder felt on Japanese Jazz produces a brighter high-frequency treble knock than German Classical.
+        treble_bright(raw) = begin
+            ap = raw.tensors["attack.power_db"]
+            e_hi = sum(exp10.(Float64.(ap[5, end, :, hf, 1:end-1]) ./ 10))
+            e_lo = sum(exp10.(Float64.(ap[5, end, :, lf, 1:end-1]) ./ 10))
+            e_hi / e_lo
+        end
+        @test treble_bright(jap) > treble_bright(ger)
+        # Smaller upright case produces a higher pedal-down thump centroid than the 2.74 m concert grand.
+        pd_centroid(raw) = begin
+            pdp = raw.tensors["noise.pedal_down_power_db"]
+            w = [sum(exp10.(Float64.(pdp[:, b, 1:end-1]) ./ 10)) for b in eachindex(bands)]
+            sum(bands[b] * w[b] for b in eachindex(bands)) / sum(w)
+        end
+        @test pd_centroid(upr) > pd_centroid(ger)
+
+        # Board response genuinely colours total (L+R) pedal spectrum, not only stereo balance.
+        (; model, geometry) = LP.build_model(german)
+        sb = model.soundboard
+        # Tilt the soundboard's radiation upward with frequency while keeping the same case_m.
+        tilt = [(f / 100.0)^1.5 for f in sb.freq_hz]
+        sb_bright = Phys.SoundboardModal(sb.y0, sb.n_coupled, sb.freq_hz, sb.sigma, sb.bridge_mu,
+            sb.out_re .* tilt', sb.out_im .* tilt', sb.direct_gain)
+        m_bright = Phys.PhysicalPianoModel(model.keys, sb_bright, model.velocity_law; phantom=model.phantom)
+        s_orig = LP.synthetic_attack_and_noises(german, model, geometry)
+        s_bright = LP.synthetic_attack_and_noises(german, m_bright, geometry)
+        c_from(t) = begin
+            pdp = t["noise.pedal_down_power_db"]
+            w = [sum(exp10.(Float64.(pdp[:, b, 1:end-1]) ./ 10)) for b in eachindex(bands)]
+            sum(bands[b] * w[b] for b in eachindex(bands)) / sum(w)
+        end
+        @test c_from(s_bright.tensors) > c_from(s_orig.tensors) + 5.0
     end
 end

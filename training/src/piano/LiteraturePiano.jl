@@ -14,8 +14,22 @@ const RATE = 48000
 const T60 = log(1000)
 # Chosen output level for a C4 velocity-80 strike, measured over 250 ms.
 const MIT_OUTPUT_PEAK = 0.28
+const MIT_VERSION = "2026-12-21-r2"
+const HYBRID_VERSION = "2026-12-21"
 const ROOT = normpath(joinpath(@__DIR__, "../../.."))
 const SALAMANDER = joinpath(ROOT, "models/piano/salamander-c5-physical/2026-12-10")
+
+# IEC 61260 / ISO 266 base-2 third-octave band centres from 31.25 Hz to 16 kHz (28 bands).
+const SYNTH_BANDS = Float64[1000.0 * 2.0^(n / 3.0) for n in -15:12]
+const SYNTH_KEYS = collect(21:3:108) # 30 sampled MIDI keys spanning A0–C8
+const SYNTH_VELOCITIES = Float64[16.0, 40.0, 64.0, 88.0, 112.0, 127.0]
+const ATTACK_STEP_S = 0.005 # 5 ms grid for crisp hammer knock onset
+const ATTACK_POINTS = 41    # 0.000..0.200 s (last point at silence floor)
+const NOISE_STEP_S = 0.01   # 10 ms grid for key-release and pedal thumps
+const RELEASE_POINTS = 26   # 0.00..0.25 s
+const PEDAL_POINTS = 36     # 0.00..0.35 s
+const SILENCE_DB = -200.0
+const SYNTH_MAX_DB = 20.0
 
 # Typical music-wire and winding material properties per Conklin (1996, JASA III)
 # and Fletcher & Rossing (1998, The Physics of Musical Instruments).
@@ -97,6 +111,8 @@ function design(name)
     isnothing(i) && throw(ArgumentError("unknown piano design: $name"))
     DESIGNS[i]
 end
+
+model_version(d::PianoDesign) = d.hybrid ? HYBRID_VERSION : MIT_VERSION
 
 et(k) = 440 * exp2((k - 69) / 12)
 area(d) = π * d^2 / 4
@@ -562,6 +578,335 @@ function build_model(d::PianoDesign)
     (; model, geometry, source)
 end
 
+"Simulate one Hunt–Crossley hammer strike on a resistive bridge `y0`, returning force samples (N)."
+function hammer_force_pulse(key::KeyPhysical, law::VelocityLaw, velocity::Real, y0::Real)
+    bridge = SoundboardModal(Float64(y0), 0, Float64[], Float64[], Float64[],
+        zeros(2, 0), zeros(2, 0), zeros(2))
+    state = PhysicalState(PhysicalPianoModel([key], bridge, law), RATE)
+    apply_event!(state, PhysicalEvent(1, PHYS_ON, key.midi, Float64(velocity)))
+    nmax = ceil(Int, 0.015 * RATE)
+    pulse = Float64[]
+    sizehint!(pulse, 256)
+    ended = false
+    for _ in 1:nmax
+        step_sample!(state)
+        h = hammer_state(state, key.midi)
+        push!(pulse, h.last_force)
+        if !h.in_contact
+            ended = true
+            break
+        end
+    end
+    # Guard against silently truncating an active hammer force pulse on future slower designs.
+    (ended || isempty(pulse) || pulse[end] == 0.0) ||
+        error("hammer force pulse still active at 15 ms cap for MIDI $(key.midi) vel $velocity")
+    pulse
+end
+
+"Mild keyboard stereo power weights (bass slightly left, treble slightly right, within ±1.5 dB)."
+function key_pan_power(midi::Real)
+    u = clamp((midi - 21) / 87, 0.0, 1.0)
+    half_db = 0.75 * (2u - 1)
+    (exp10(-half_db / 10), exp10(half_db / 10))
+end
+
+"Smooth temporal power envelope normalized to unit integral over `[0, (npts-2)*step_s]`, tapered to 0 at `npts`."
+function normalized_envelope(npts::Int, step_s::Float64, shape::Function)
+    npts >= 2 || throw(ArgumentError("normalized_envelope requires npts >= 2, got $npts"))
+    env = zeros(Float64, npts)
+    for j in 1:(npts - 1)
+        t = (j - 1) * step_s
+        env[j] = max(0.0, Float64(shape(t)))
+    end
+    # Gentle cosine taper over up to the last 3 active points before the silent endpoint.
+    if npts >= 5
+        taper = (0.75, 0.35, 0.08)
+        for (k, w) in enumerate(taper)
+            env[npts - 4 + k] *= w
+        end
+    end
+    # Trapezoidal integral of the piecewise-linear envelope (with env[npts] == 0).
+    area = (0.5 * env[1] + sum(@view env[2:(npts - 1)])) * step_s
+    area > 0 && (env ./= area)
+    env
+end
+
+"Asymmetric impact power envelope `(1 - exp(-t/tau_rise))^2 * exp(-2*sigma*t)`, peaking at
+`tau_rise * log(1 + 1/(sigma*tau_rise))`, normalized to unit integral and tapered to 0 at `npts`."
+function impact_envelope(npts::Int, step_s::Float64, tau_rise::Float64, sigma::Float64)
+    normalized_envelope(npts, step_s, t -> (1.0 - exp(-t / tau_rise))^2 * exp(-2.0 * sigma * t))
+end
+
+"Convert linear power to clamped Float32 dB (exact `SILENCE_DB` when zero or below floor)."
+@inline function power_to_db_f32(p::Float64)
+    p <= 0.0 && return Float32(SILENCE_DB)
+    Float32(clamp(10.0 * log10(p), SILENCE_DB, SYNTH_MAX_DB))
+end
+
+"""
+    synthetic_attack_and_noises(d, model, geometry)
+
+First-principles MIT-licensed synthetic `[attack]` (hammer knock + key-bottom thump) and
+`[noises]` (key-release action return + sustain pedal down/up thumps, silent `pedal_breath`)
+for a non-hybrid `PianoDesign` (T-096 D3 / T-117). Reads zero recordings and zero fitted tables.
+
+Physical laws vs engineering estimates:
+- **Published physics & design derivations:** Hunt–Crossley hammer force pulse `F_H(t)`
+  (Chaigne & Askenfelt 1994 I–II; Conklin 1996 I–II), exact Parseval sub-band integration through
+  the design's stereo `board_transfer` `H_c(f)` decaying at `π f board_loss` (Giordano 1998;
+  Ege et al. 2013; Chabassier et al. 2013), key-bottom impact energy scaling as `(m_H v_H)^2`
+  peaking 5–10 ms after impact (Askenfelt & Jansson 1991), and damper compass `last_damped`
+  (Conklin 1996 I).
+- **Engineering estimates** (not fitted to recordings; chosen for plausible unrecorded mechanical
+  levels relative to `MIT_OUTPUT_PEAK = 0.28`): structural frame coupling share `eps_frame = 0.045`
+  above `120 Hz`, direct hammer–capo acoustic click transfer `c_click = 4.2e-4 * MIT_OUTPUT_PEAK`
+  with `(L_C4/L_k)^0.35` proximity weighting, keybed/release/pedal centre frequencies, decay rates,
+  relative energy scales, undamped release weight (`0.62`), escapement click share (`0.04`), and
+  `release_vel_track = 0.75`.
+"""
+function synthetic_attack_and_noises(d::PianoDesign, model::PhysicalPianoModel, geometry)
+    sb = model.soundboard
+    bands = SYNTH_BANDS
+    nb = length(bands)
+    keys_midi = SYNTH_KEYS
+    nk = length(keys_midi)
+    vels = SYNTH_VELOCITIES
+    nv = length(vels)
+    nsub = 9
+
+    # Precompute exact third-octave sub-band quadrature nodes, widths, and stereo board transfer.
+    sub_f = Matrix{Float64}(undef, nb, nsub)
+    sub_df = Matrix{Float64}(undef, nb, nsub)
+    sub_h2 = Array{Float64,3}(undef, 2, nb, nsub)
+    band_df = Vector{Float64}(undef, nb)
+    band_h2_mean = zeros(Float64, nb)
+    board_lr = ones(Float64, 2, nb)
+    for b in 1:nb
+        f_lo = bands[b] * 2.0^(-1 / 6)
+        f_hi = bands[b] * 2.0^(1 / 6)
+        band_df[b] = f_hi - f_lo
+        lr_sum = [0.0, 0.0]
+        for q in 1:nsub
+            e0 = f_lo * (f_hi / f_lo)^((q - 1) / nsub)
+            e1 = f_lo * (f_hi / f_lo)^(q / nsub)
+            fm = sqrt(e0 * e1)
+            df = e1 - e0
+            sub_f[b, q] = fm
+            sub_df[b, q] = df
+            hl, hr = board_transfer(sb, fm)
+            sub_h2[1, b, q] = abs2(hl)
+            sub_h2[2, b, q] = abs2(hr)
+            lr_sum[1] += abs2(hl) * df
+            lr_sum[2] += abs2(hr) * df
+        end
+        mean_lr = 0.5 * (lr_sum[1] + lr_sum[2])
+        band_h2_mean[b] = mean_lr / band_df[b]
+        if mean_lr > 0
+            # Clamp stereo board colour within ±1.5 dB for mechanical thumps so centre stays solid.
+            r1 = clamp(lr_sum[1] / mean_lr, exp10(-0.15), exp10(0.15))
+            r2 = clamp(lr_sum[2] / mean_lr, exp10(-0.15), exp10(0.15))
+            norm_lr = 0.5 * (r1 + r2)
+            board_lr[1, b] = r1 / norm_lr
+            board_lr[2, b] = r2 / norm_lr
+        end
+    end
+
+    # Normalize a low-frequency spectral weight vector by the design's actual board response |H(f)|^2
+    # (clamped within ±6 dB of the weighted mean so board resonances colour pedal thumps without
+    # overwhelming overall mechanical level).
+    function shape_by_board(w::Vector{Float64})
+        ref = sum(w[b] * band_h2_mean[b] for b in 1:nb)
+        ref > 0 || return copy(w)
+        shaped = [w[b] * clamp(band_h2_mean[b] / ref, 0.25, 4.0) for b in 1:nb]
+        s = sum(shaped)
+        s > 0 ? (shaped ./ s) : copy(w)
+    end
+
+    # Precompute per-band hammer-knock and key-bottom time envelopes (unit integral, tapered to 0).
+    env_frame = [normalized_envelope(ATTACK_POINTS, ATTACK_STEP_S,
+        t -> exp(-2 * max(π * bands[b] * d.board_loss, 24.0) * t)) for b in 1:nb]
+    env_click = [normalized_envelope(ATTACK_POINTS, ATTACK_STEP_S,
+        t -> exp(-2 * (48.0 + 0.018 * bands[b]) * t)) for b in 1:nb]
+    sigma_bed = 26.0 * (2.74 / d.case_m)^0.20
+    # tau_rise = 3.0 ms gives an exact peak at 7.5–7.9 ms (within 5–10 ms after impact).
+    env_bed = impact_envelope(ATTACK_POINTS, ATTACK_STEP_S, 0.0030, sigma_bed)
+
+    # Key-bottom thump normalized spectral weights across the 28 third-octave bands.
+    f_bed = 95.0 * (2.74 / d.case_m)^0.35
+    w_bed = [((f / f_bed)^2 / ((1 + (f / f_bed)^2)^2 * (1 + (f / 450.0)^2))) * band_df[b]
+             for (b, f) in enumerate(bands)]
+    w_bed ./= sum(w_bed)
+
+    # Structural frame coupling & direct hammer-capo acoustic click transfer weights (estimates).
+    eps_frame = 0.045
+    f_frame = 120.0
+    frame_hp2 = [(sub_f[b, q]^2 / (sub_f[b, q]^2 + f_frame^2))^2 for b in 1:nb, q in 1:nsub]
+    click_rad = [((f / 1400.0)^2 / (1 + (f / 1400.0)^2) / (1 + (f / 6500.0)^2)) for f in sub_f]
+    c_click = 4.2e-4 * MIT_OUTPUT_PEAK
+
+    l_c4 = geometry[60 - 20].length_m
+    m_c4 = model.keys[60 - 20].hammer.mass_kg
+    v_ref = hammer_speed(model.velocity_law, 80.0)
+    case_bed_scale = (2.74 / d.case_m)^0.25
+
+    "Compute attack power array [C, B, T] (linear power) for one (key, velocity)."
+    function attack_power_for(midi::Int, vel::Float64)
+        idx = midi - 20
+        key = model.keys[idx]
+        g = geometry[idx]
+        pulse = hammer_force_pulse(key, model.velocity_law, vel, sb.y0)
+        npulse = length(pulse)
+        pan = key_pan_power(midi)
+        reg_scale2 = (l_c4 / g.length_m)^0.70 # (L_C4 / L_k)^0.35 in amplitude, squared for power
+        v_h = hammer_speed(model.velocity_law, vel)
+        m_ratio = key.hammer.mass_kg / m_c4
+        # Key-bottom impact energy scales with squared hammer/key momentum (m_H v_H)^2 (D3).
+        e_bed_tot = (0.011 * MIT_OUTPUT_PEAK)^2 * 0.040 * case_bed_scale *
+            (m_ratio * v_h / v_ref)^2
+
+        pw = zeros(Float64, 2, nb, ATTACK_POINTS)
+        for b in 1:nb
+            e_fr = [0.0, 0.0]
+            e_cl = 0.0
+            for q in 1:nsub
+                ω_dt = 2π * sub_f[b, q] / RATE
+                acc = 0.0 + 0.0im
+                @inbounds for n in 1:npulse
+                    acc += pulse[n] * cis(-ω_dt * (n - 1))
+                end
+                f2 = abs2(acc / RATE) * sub_df[b, q]
+                fr_w = 2.0 * (eps_frame^2) * frame_hp2[b, q] * f2
+                e_fr[1] += fr_w * sub_h2[1, b, q]
+                e_fr[2] += fr_w * sub_h2[2, b, q]
+                e_cl += 2.0 * (c_click^2) * reg_scale2 * click_rad[b, q] * f2
+            end
+            ef = env_frame[b]
+            ec = env_click[b]
+            for c in 1:2
+                bed_e = e_bed_tot * w_bed[b] * board_lr[c, b] * (0.5 + 0.5 * pan[c])
+                cl_e = e_cl * pan[c]
+                @inbounds for j in 1:(ATTACK_POINTS - 1)
+                    pw[c, b, j] = e_fr[c] * ef[j] + cl_e * ec[j] + bed_e * env_bed[j]
+                end
+            end
+        end
+        pw
+    end
+
+    attack_db = fill(Float32(SILENCE_DB), nv, nk, 2, nb, ATTACK_POINTS)
+    for (vi, vel) in enumerate(vels), (ki, midi) in enumerate(keys_midi)
+        pw = attack_power_for(midi, vel)
+        @inbounds for c in 1:2, b in 1:nb, j in 1:(ATTACK_POINTS - 1)
+            attack_db[vi, ki, c, b, j] = power_to_db_f32(pw[c, b, j])
+        end
+    end
+
+    # Derive below_first_db_per_velocity directly from the hammer velocity law between MIDI 1 and 16.
+    slopes = Float64[]
+    for midi in (36, 60, 84)
+        e16 = sum(attack_power_for(midi, vels[1]))
+        e1 = sum(attack_power_for(midi, 1.0))
+        if e16 > 0 && e1 > 0
+            push!(slopes, 10.0 * log10(e16 / e1) / (vels[1] - 1.0))
+        end
+    end
+    below_first_db = clamp(sum(slopes) / length(slopes), 0.20, 0.55)
+
+    # Key-release action return & damper-landing noise (stored at MIDI velocity 127, hold 0 s).
+    # Envelopes peak at ~12 ms (action thud) and ~6 ms (escapement reset click).
+    env_rel_thud = impact_envelope(RELEASE_POINTS, NOISE_STEP_S, 0.0045, 18.0)
+    env_rel_esc = impact_envelope(RELEASE_POINTS, NOISE_STEP_S, 0.0025, 42.0)
+    w_esc = [((f / 1600.0)^2 / (1 + (f / 1600.0)^2)^2) * band_df[b] for (b, f) in enumerate(bands)]
+    w_esc ./= sum(w_esc)
+
+    release_db = fill(Float32(SILENCE_DB), nk, 2, nb, RELEASE_POINTS)
+    for (ki, midi) in enumerate(keys_midi)
+        u = (midi - 21) / 87
+        f_rel = (130.0 + 60.0 * u) * (2.74 / d.case_m)^0.25
+        w_thud = [((f / f_rel)^2 / ((1 + (f / f_rel)^2)^2 * (1 + (f / 550.0)^2))) * band_df[b]
+                  for (b, f) in enumerate(bands)]
+        w_thud ./= sum(w_thud)
+        damper_w = midi <= d.last_damped ? 1.0 : 0.62
+        m_w = (model.keys[midi - 20].hammer.mass_kg / m_c4)^0.45
+        e_thud = (0.022 * MIT_OUTPUT_PEAK)^2 * 0.045 * damper_w * m_w
+        e_esc = 0.04 * e_thud / damper_w # Escapement jack reset occurs even without dampers.
+        pan = key_pan_power(midi)
+        @inbounds for c in 1:2, b in 1:nb, j in 1:(RELEASE_POINTS - 1)
+            stereo_w = 0.5 * (board_lr[c, b] + pan[c])
+            p = (e_thud * w_thud[b] * env_rel_thud[j] + e_esc * w_esc[b] * env_rel_esc[j]) * stereo_w
+            release_db[ki, c, b, j] = power_to_db_f32(p)
+        end
+    end
+
+    # Sustain pedal-down (damper-rail lift) and pedal-up (rail drop + ~70 dampers landing),
+    # spectrally shaped by each design's actual low-frequency board response |H(f)|^2 and case size.
+    f_pd = 75.0 * (2.74 / d.case_m)^0.35
+    w_pd_raw = [((f / f_pd)^2 / ((1 + (f / f_pd)^2)^2 * (1 + (f / 260.0)^2))) * band_df[b]
+                for (b, f) in enumerate(bands)]
+    w_pd_raw ./= sum(w_pd_raw)
+    w_pd = shape_by_board(w_pd_raw)
+    # Peak at ~16 ms (knot 10–20 ms; ~14 ms low-band filterbank group delay adds natural thump rise).
+    env_pd = impact_envelope(PEDAL_POINTS, NOISE_STEP_S, 0.0060, 13.0)
+
+    f_pu = 105.0 * (2.74 / d.case_m)^0.35
+    w_pu_lo = [((f / f_pu)^2 / ((1 + (f / f_pu)^2)^2 * (1 + (f / 380.0)^2))) * band_df[b]
+               for (b, f) in enumerate(bands)]
+    w_pu_lo ./= sum(w_pu_lo)
+    w_pu_mid = [((f / 420.0)^2 / ((1 + (f / 420.0)^2)^2 * (1 + (f / 1200.0)^2))) * band_df[b]
+                for (b, f) in enumerate(bands)]
+    w_pu_mid ./= sum(w_pu_mid)
+    w_pu = shape_by_board(0.78 .* w_pu_lo .+ 0.22 .* w_pu_mid)
+    # Peak at ~12 ms (knot 10 ms), crisper damper landing than pedal-down lift.
+    env_pu = impact_envelope(PEDAL_POINTS, NOISE_STEP_S, 0.0045, 17.0)
+
+    case_ped_scale = (d.case_m / 2.74)^0.20
+    e_pd = (0.032 * MIT_OUTPUT_PEAK)^2 * 0.080 * case_ped_scale
+    e_pu = (0.035 * MIT_OUTPUT_PEAK)^2 * 0.070 * case_ped_scale
+    pedal_down_db = fill(Float32(SILENCE_DB), 2, nb, PEDAL_POINTS)
+    pedal_up_db = fill(Float32(SILENCE_DB), 2, nb, PEDAL_POINTS)
+    @inbounds for c in 1:2, b in 1:nb, j in 1:(PEDAL_POINTS - 1)
+        pedal_down_db[c, b, j] = power_to_db_f32(e_pd * w_pd[b] * board_lr[c, b] * env_pd[j])
+        pedal_up_db[c, b, j] = power_to_db_f32(e_pu * w_pu[b] * board_lr[c, b] * env_pu[j])
+    end
+
+    # Format v8 requires silent pedal_breath_excite_db on physical models (exact 0.0 beyond n_partials).
+    S = maximum(k.n_strings for k in model.keys)
+    P = maximum(k.n_partials for k in model.keys)
+    breath = zeros(Float32, 88, S, 2, P)
+    for (k, kp) in enumerate(model.keys), s in 1:kp.n_strings
+        breath[k, s, :, 1:kp.n_partials] .= Float32(SILENCE_DB)
+    end
+
+    bands_f32 = Float32.(bands)
+    keys_u8 = UInt8.(keys_midi)
+    tensors = Dict{String,Array}(
+        "attack.velocities" => Float32.(vels),
+        "attack.keys" => keys_u8,
+        "attack.band_hz" => bands_f32,
+        "attack.power_db" => attack_db,
+        "noise.band_hz" => copy(bands_f32),
+        "noise.release_keys" => copy(keys_u8),
+        "noise.release_power_db" => release_db,
+        "noise.pedal_down_power_db" => pedal_down_db,
+        "noise.pedal_up_power_db" => pedal_up_db,
+        "noise.pedal_breath_excite_db" => breath,
+    )
+    attack_manifest = Dict{String,Any}(
+        "kind" => "noise_bands",
+        "step_s" => ATTACK_STEP_S,
+        "below_first_db_per_velocity" => below_first_db,
+    )
+    noises_manifest = Dict{String,Any}(
+        "kind" => "noise_bands",
+        "step_s" => NOISE_STEP_S,
+        "release_vel_track" => 0.75,
+        "release_hold_decay_db_per_s" => 2.0,
+        "release_max_hold_decay_db" => 12.0,
+        "pedal_breath_rise_s" => 0.0,
+    )
+    (; tensors, attack_manifest, noises_manifest)
+end
+
 function contact_time(key, law; velocity=80)
     flat = SoundboardModal(0.0, 0, Float64[], Float64[], Float64[], zeros(2,0), zeros(2,0), zeros(2))
     state = PhysicalState(PhysicalPianoModel([key], flat, law), RATE)
@@ -646,6 +991,18 @@ function listening_phrase()
         i > 1 && push!(pedal, (t + 0.05, false), (t + 0.15, true))
     end
     push!(pedal, (9.0, false))
+    (; notes, pedal)
+end
+
+"""Dry sustain pedal press and release followed by isolated A1, C4 and C7 strikes and releases
+to audition hammer knock, key-release action return and pedal thumps."""
+function listening_noises()
+    pedal = Tuple{Float64,Bool}[(0.2, true), (2.2, false)]
+    notes = [
+        Note(4.0, 4.6, 33, 96),
+        Note(6.0, 6.6, 60, 96),
+        Note(8.0, 8.6, 96, 96),
+    ]
     (; notes, pedal)
 end
 

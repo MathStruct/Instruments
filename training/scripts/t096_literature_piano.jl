@@ -1,6 +1,7 @@
-# julia --project=training training/scripts/t096_literature_piano.jl export <name>|all
-#                                                                 report <name>|all
+# julia --project=training training/scripts/t096_literature_piano.jl export <name>|mit|all
+#                                                                 report <name>|mit|all
 #                                                                 listen [OUT_DIR]
+# `export mit` re-exports only the four MIT designs without touching the D4-frozen Salamander hybrid.
 # `listen` (T-115) renders the listening clips of all five committed models through the Rust
 # engine (`cargo build --release -p instruments-demos` first) into OUT_DIR (default data/t115/).
 module T096
@@ -12,7 +13,8 @@ using InstrumentsTraining.Piano.PhysicalExport: physical_golden
 using InstrumentsTraining.Piano.VelocityFit: write_smf
 using InstrumentsTraining.Wav: read_wav, write_wav
 
-const VERSION = "2026-12-21"
+const MIT_VERSION = LP.MIT_VERSION
+const HYBRID_VERSION = LP.HYBRID_VERSION
 
 # Citations identify published facts and equations. The articles themselves are
 # not redistributed. The source schema requires a licence for every entry.
@@ -67,7 +69,7 @@ function model_tables(d)
     end
     manifest = Dict{String,Any}(
         "format"=>"piano-modal", "format_version"=>8, "model"=>"physical",
-        "name"=>d.name, "model_version"=>VERSION, "units"=>"SI", "reference_rate_hz"=>LP.RATE,
+        "name"=>d.name, "model_version"=>LP.model_version(d), "units"=>"SI", "reference_rate_hz"=>LP.RATE,
         "keys"=>Dict("first_midi"=>21, "count"=>88),
         "max_strings"=>S, "polarisations"=>Q, "max_partials"=>P, "channels"=>2,
         "channel_names"=>["Virtual mic left", "Virtual mic right"],
@@ -78,7 +80,8 @@ function model_tables(d)
         "license"=>d.hybrid ? "CC-BY-4.0" : "MIT", "sources"=>paper_sources(),
         "fit"=>Dict("commit"=>readchomp(Cmd(`git rev-parse HEAD`; dir=LP.ROOT)),
             "julia_manifest_sha256"=>bytes2hex(sha256(read(joinpath(LP.ROOT, "training/Manifest.toml")))),
-            "tasks"=>["T-058","T-060","T-067","T-096","T-116"]),
+            "tasks"=>d.hybrid ? ["T-058","T-060","T-067","T-096","T-116"] :
+                ["T-058","T-060","T-067","T-096","T-116","T-117"]),
         "golden"=>Dict("rate_hz"=>LP.RATE, "seconds"=>2.0,
             # Golden parity is measured with trailing-chunk culling disabled (T-114), holding
             # every model to 1e-4; Ultra culling's cost is bounded separately.
@@ -87,7 +90,12 @@ function model_tables(d)
         "phantom"=>Dict("kind"=>"longitudinal_modes", "max_modes"=>size(t["phantom.freq_hz"],2),
             "max_partial_hz"=>model.phantom.max_partial_hz, "dc_block_hz"=>model.phantom.dc_block_hz),
     )
-    if source !== nothing
+    if source === nothing
+        synth = LP.synthetic_attack_and_noises(d, model, geometry)
+        manifest["attack"] = synth.attack_manifest
+        manifest["noises"] = synth.noises_manifest
+        merge!(t, synth.tensors)
+    else
         for field in ("channel_names", "attack", "noises")
             manifest[field] = source.manifest[field]
         end
@@ -115,7 +123,7 @@ function model_tables(d)
     (; tensors=t, manifest)
 end
 
-function export_model(d; out=joinpath(LP.ROOT,"models/piano",d.name,VERSION))
+function export_model(d; out=joinpath(LP.ROOT,"models/piano",d.name,LP.model_version(d)))
     (; tensors, manifest) = model_tables(d)
     golden = physical_golden(tensors, manifest)
     mkpath(out)
@@ -145,19 +153,21 @@ end
     listen(out; bin)
 
 Per design in `out/<name>/`: `notes.wav` (the [`LP.listening_notes`](@ref) one after another,
-0.3 s apart, at the engine's raw level, lowered as a whole to a −1 dBFS peak if it would clip), `chord.wav` and `phrase.wav` (peak −1 dBFS, as
-`instruments-demos measure` writes them), plus the single notes in `notes/`. The MIDI files of
-the chord and the phrase are `out/chord.mid` and `out/phrase.mid`.
+0.3 s apart, at the engine's raw level, lowered as a whole to a −1 dBFS peak if it would clip),
+`chord.wav`, `phrase.wav`, and `noises.wav` (peak −1 dBFS, as `instruments-demos measure` writes
+them), plus the single notes in `notes/`. The MIDI files are `out/chord.mid`, `out/phrase.mid`,
+and `out/noises.mid`.
 """
 function listen(out=joinpath(LP.ROOT, "data", "t115");
                 bin=joinpath(LP.ROOT, "target", "release", "instruments-demos"))
     isfile(bin) || error("$bin is missing: cargo build --release -p instruments-demos")
     mkpath(out)
-    mids = Dict(name => joinpath(out, name * ".mid") for name in ("chord", "phrase"))
+    mids = Dict(name => joinpath(out, name * ".mid") for name in ("chord", "phrase", "noises"))
     write_smf(mids["chord"], LP.listening_chord()...)
     write_smf(mids["phrase"], LP.listening_phrase()...)
+    write_smf(mids["noises"], LP.listening_noises()...)
     for d in LP.DESIGNS
-        model = joinpath(LP.ROOT, "models", "piano", d.name, VERSION)
+        model = joinpath(LP.ROOT, "models", "piano", d.name, LP.model_version(d))
         dir = joinpath(out, d.name)
         rows = LP.listening_notes(d)
         mkpath(dir)
@@ -190,13 +200,15 @@ function listen(out=joinpath(LP.ROOT, "data", "t115");
 end
 
 function main(args)
-    usage = "usage: t096_literature_piano.jl export <name>|all | report <name>|all | listen [OUT_DIR]"
+    usage = "usage: t096_literature_piano.jl export <name>|mit|all | report <name>|mit|all | listen [OUT_DIR]"
     if !isempty(args) && args[1] == "listen" && length(args) <= 2
         return listen(args[2:end]...)
     end
     length(args) == 2 || error(usage)
     cmd, name = args
-    targets = name == "all" ? LP.DESIGNS : (LP.design(name),)
+    targets = name == "all" ? LP.DESIGNS :
+        name == "mit" ? Tuple(d for d in LP.DESIGNS if !d.hybrid) :
+        (LP.design(name),)
     if cmd == "export"
         foreach(export_model, targets)
     elseif cmd == "report"
