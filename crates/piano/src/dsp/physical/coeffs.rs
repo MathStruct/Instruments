@@ -907,7 +907,7 @@ fn group_hz(group: &[PhysicalMode]) -> f64 {
     group.iter().map(|m| m.freq_hz).sum::<f64>() / group.len() as f64
 }
 
-fn estimated_b(modes: &[PhysicalMode], string: u8) -> f64 {
+pub(in crate::dsp) fn estimated_b(modes: &[PhysicalMode], string: u8) -> f64 {
     let freq = |partial| {
         modes
             .iter()

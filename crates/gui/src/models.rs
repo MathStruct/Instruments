@@ -93,7 +93,7 @@ pub use instruments_remote_protocol::{
 pub(crate) fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
     TEXTS.iter().map(|&(k, v)| (k.to_owned(), v))
 }
-pub(crate) fn reason(key: &str) -> String {
+pub fn reason(key: &str) -> String {
     TEXTS
         .iter()
         .find(|(k, _)| *k == key)

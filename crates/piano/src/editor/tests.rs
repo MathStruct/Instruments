@@ -692,6 +692,7 @@ fn check_edit_rows_at_minimum_width() {
             .show(ui, |ui| {
                 let frame = inspector::Frame {
                     physical: None,
+                    pulse_disabled_reason: None,
                     params: &editor.params.store,
                     backend: editor.params.as_ref(),
                     selected_string: &editor.state.selected_string,
@@ -2122,4 +2123,202 @@ fn physical_note_editor_uses_loaded_units_and_omits_unavailable_readouts() {
     assert!(drawn(&mut h).contains(&format!("{requested:.1} g")));
     switch("parlour-grand-piano-1/2026-12-21-r2");
     assert!(drawn(&mut h).iter().any(|text| text.starts_with("L ·")));
+}
+
+#[test]
+fn physical_inspector_glyphs_are_present_in_default_fonts() {
+    let ctx = egui::Context::default();
+    configure(&ctx);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let piano = Arc::new(
+        Piano::with_model_directory(&root.join("parlour-grand-piano-1/2026-12-21-r2")).unwrap(),
+    );
+    let mut h = inspector_harness(egui::vec2(920.0, 1800.0));
+    h.editor.params = piano.params().clone();
+    h.editor.backend = h.editor.params.clone();
+    h.editor.local_model = Some((piano.clone(), piano.model()));
+    let texts = drawn(&mut h);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let id = egui::FontId::proportional(14.0);
+        for text in &texts {
+            assert!(
+                ui.fonts_mut(|f| f.has_glyphs(&id, text)),
+                "default proportional font lacks glyph in {text:?}"
+            );
+        }
+    });
+    output.textures_delta.clear();
+}
+
+#[test]
+fn felt_stiffness_row_tracks_voicing_and_exponent_and_rejects_negative_input() {
+    use crate::dsp::NoteField;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let piano = Arc::new(
+        Piano::with_model_directory(&root.join("salamander-c5-physical/2026-12-10")).unwrap(),
+    );
+    let mut h = inspector_harness(egui::vec2(920.0, 1800.0));
+    h.editor.params = piano.params().clone();
+    h.editor.backend = h.editor.params.clone();
+    h.editor.local_model = Some((piano.clone(), piano.model()));
+    piano.params().store.cells()[crate::params::BRIGHTNESS].set_from_gui(4.0);
+    piano.params().store.cells()[crate::params::CONTACT].set_from_gui(1.25);
+    let mut notes = NoteEdits::default();
+    notes.set(60, NoteField::FeltExponent, 0.5);
+    notes.set(60, NoteField::HammerMass, 1.2);
+    piano.params().recompute.set_note_edits(&notes);
+
+    let shown = drawn(&mut h);
+    let kh_line = shown
+        .iter()
+        .find(|text| text.starts_with("K_H · "))
+        .unwrap()
+        .clone();
+    let kh_text = kh_line.strip_prefix("K_H · ").unwrap().to_owned();
+    assert!(
+        shown.iter().any(|text| text == &kh_text),
+        "Felt stiffness input box should match Physical values {kh_text:?}; got {shown:?}"
+    );
+
+    // Typing a target K_H sets FeltStiffness so the resulting voiced K_H equals the target.
+    let current_k = piano
+        .physical_values(60)
+        .unwrap()
+        .key
+        .hammer
+        .unwrap()
+        .felt_k_n_mm_p;
+    let target_k = current_k * 1.5;
+    type_into(
+        &mut h,
+        &kh_text,
+        &format!("{target_k:.6}"),
+        egui::Key::Enter,
+    );
+    let after_k = piano
+        .physical_values(60)
+        .unwrap()
+        .key
+        .hammer
+        .unwrap()
+        .felt_k_n_mm_p;
+    assert!(
+        (after_k / target_k - 1.0).abs() < 1e-4,
+        "expected voiced K_H {target_k}, got {after_k}"
+    );
+
+    // Typing a negative hammer mass shows an invalid-number error instead of clamping.
+    let mass_text = {
+        let m = piano
+            .physical_values(60)
+            .unwrap()
+            .key
+            .hammer
+            .unwrap()
+            .mass_g;
+        format!("{m:.1} g")
+    };
+    let before_mass = edits(&h).get(60, NoteField::HammerMass);
+    type_into(&mut h, &mass_text, "-5 g", egui::Key::Enter);
+    assert_eq!(edits(&h).get(60, NoteField::HammerMass), before_mass);
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|text| text.contains("Not a number:"))
+    );
+
+    // Overridden physical fields show the NOTE scope tag; unedited ones show MODEL.
+    let shown = drawn(&mut h);
+    let mass_idx = shown.iter().position(|t| t == "Hammer mass").unwrap();
+    let stiff_idx = shown.iter().position(|t| t == "Felt stiffness").unwrap();
+    let strike_idx = shown.iter().position(|t| t == "Strike position").unwrap();
+    let width_idx = shown.iter().position(|t| t == "Hammer width").unwrap();
+    assert!(shown[mass_idx..stiff_idx].iter().any(|t| t == "NOTE"));
+    assert!(shown[strike_idx..width_idx].iter().any(|t| t == "MODEL"));
+}
+
+#[test]
+fn precomputed_pulse_model_disables_inert_hammer_note_fields() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let piano = Arc::new(
+        Piano::with_model_directory(&root.join("salamander-c5-physical-pulse/2026-12-14")).unwrap(),
+    );
+    let mut h = inspector_harness(egui::vec2(920.0, 1800.0));
+    h.editor.params = piano.params().clone();
+    h.editor.backend = h.editor.params.clone();
+    h.editor.local_model = Some((piano.clone(), piano.model()));
+    drawn(&mut h);
+    for label in [
+        "Brightness",
+        "Hammer contact",
+        "Hammer mass",
+        "Felt stiffness",
+        "Felt exponent",
+    ] {
+        let pos = button_rect(&mut h, label).center();
+        h.move_to(pos);
+        h.time += 1.0;
+        drawn(&mut h);
+        assert!(
+            drawn(&mut h)
+                .iter()
+                .any(|text| text.contains("precomputed hammer pulse")),
+            "{label} should be disabled on precomputed pulse models"
+        );
+    }
+    // Strike position and Hammer width still affect base_g on pulse models, so they stay enabled.
+    for label in ["Strike position", "Hammer width"] {
+        let pos = button_rect(&mut h, label).center();
+        h.move_to(pos);
+        h.time += 1.0;
+        drawn(&mut h);
+        assert!(
+            drawn(&mut h)
+                .iter()
+                .all(|text| !text.contains("precomputed hammer pulse")),
+            "{label} should stay enabled on precomputed pulse models"
+        );
+    }
+    // Offline Reference re-enables the hammer fields on pulse models.
+    piano.set_offline(true, Duration::ZERO);
+    drawn(&mut h);
+    let pos = button_rect(&mut h, "Hammer mass").center();
+    h.move_to(pos);
+    h.time += 1.0;
+    drawn(&mut h);
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .all(|text| !text.contains("precomputed hammer pulse")),
+        "offline Reference should re-enable Hammer mass on pulse models"
+    );
+}
+
+#[test]
+fn remote_loading_physical_model_shows_loading_and_popup_keeps_per_kind_hovers() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let model = PianoModelV8::load(&root.join("salamander-c5-physical/2026-12-10")).unwrap();
+    let mut h = inspector_harness(egui::vec2(920.0, 1800.0));
+    h.editor.string_counts = crate::params::string_counts(&model);
+    // Remote backend returns None while PhysicalValues is in flight.
+    assert!(h.editor.local_model.is_none());
+    drawn(&mut h);
+    let mass = button_rect(&mut h, "Hammer mass").center();
+    h.move_to(mass);
+    h.time += 1.0;
+    drawn(&mut h);
+    let texts = drawn(&mut h);
+    assert!(texts.iter().any(|t| t.contains("Loading...")));
+    assert!(texts.iter().all(|t| !t.contains("Needs a physical model")));
+
+    // Brightness hover uses string_counts even when physical values are absent (as in note_popup).
+    let bright = button_rect(&mut h, "Brightness").center();
+    h.move_to(bright);
+    h.time += 1.0;
+    drawn(&mut h);
+    assert!(
+        drawn(&mut h)
+            .iter()
+            .any(|t| t.contains("Scales felt stiffness by 10^(b/4)"))
+    );
 }

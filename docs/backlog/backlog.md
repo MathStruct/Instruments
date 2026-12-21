@@ -19,7 +19,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-085-models-from-maps-and-maestro|T-085]] Piano models from MAPS and MAESTRO, unrecorded keys filled in by the physical fit (proposed)
 - [[t-086-keys-outside-the-instruments-range|T-086]] Option to play keys outside the 88, extrapolated by the physical model (proposed)
-- [[t-095-physical-units-in-editor-and-model|T-095]] Relate editor and piano values as closely as possible to physical quantities (implemented, review pending)
 - [[t-097-spectral-modelling-piano|T-097]] Plan: a spectral-modelling piano kind (SMS), trained on physical-model renders (proposed)
 - [[t-098-digital-waveguide-piano|T-098]] Plan: digital waveguide (DWG) and commuted-synthesis piano kind (proposed)
 - [[t-099-fdtd-fem-offline-teacher-piano|T-099]] Plan: offline FDTD/FEM PDE piano as the gold-standard physical teacher (proposed)
@@ -51,6 +50,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## Left over from done tasks
 
+- Maintainer: inspect the physical units, read-only *Physical values* groups, and absolute physical Note controls (*Hammer mass*, *Felt stiffness*, *Felt exponent*, *Strike position*, *Hammer width*) across a physical, measured, T-096, and v11 pulse model in the editor and standalone window ([[t-095-physical-units-in-editor-and-model|T-095]]).
 - Maintainer: start the standalone on the desktop (`nix develop -c cargo run --release -p instruments-standalone`): the window opens, *Setup* switches audio system and device by ear, closing the window ends the app; try *Setup* from a paired phone; install the Linux archive's `.desktop` entry ([[t-112-standalone-as-a-desktop-app|T-112]], *Left to check*).
 
 - Maintainer: record the same live MIDI performance through the plugin again and confirm the scratching with many keys is gone ([[t-111-output-headroom-and-safety-limiter|T-111]]). New instances start at *Gain* −6 dB; a project saved earlier keeps its 0 dB, and the limiter protects it too.

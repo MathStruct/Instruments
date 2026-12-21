@@ -161,3 +161,151 @@ fn editor_readouts_cache_model_settings_and_edits() {
     );
     assert_eq!(cache.builds, 7);
 }
+
+#[test]
+fn single_string_has_no_unison_beat_and_string_one_has_no_self_beat() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let model = PianoModelV8::load(&root.join("salamander-c5-physical/2026-12-10")).unwrap();
+    let data = readouts(
+        &model,
+        &Settings::default(),
+        &NoteEdits::default(),
+        &StringEdits::default(),
+        0.0,
+        127.0,
+        None,
+    )
+    .unwrap();
+    // A0 (index 0, MIDI 21) is a single-string bass key: no unison beat.
+    assert_eq!(data.keys[0].strings.len(), 1);
+    assert_eq!(data.keys[0].unison_beat_hz, None);
+    assert_eq!(data.keys[0].strings[0].beat_against_first_hz, None);
+    // C4 (index 39, MIDI 60) has 3 strings: string 0 has no beat against itself, strings 1..2 do.
+    assert_eq!(data.keys[39].strings.len(), 3);
+    assert!(data.keys[39].unison_beat_hz.is_some());
+    assert_eq!(data.keys[39].strings[0].beat_against_first_hz, None);
+    assert!(data.keys[39].strings[1].beat_against_first_hz.is_some());
+    assert!(data.keys[39].strings[2].beat_against_first_hz.is_some());
+}
+
+#[test]
+fn degenerate_edits_and_tiny_denominators_stay_finite() {
+    assert_eq!(t60(0.0), None);
+    assert_eq!(t60(-1.0), None);
+    assert_eq!(t60(1e-310), None);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let phys_file = PianoModelV8::load(&root.join("salamander-c5-physical/2026-12-10")).unwrap();
+    for bad_y0 in [0.0, 1e-310] {
+        let mut parsed = ParsedModel::from_file(&phys_file).unwrap();
+        if let ParsedModel::Physical(m) = &mut parsed {
+            m.soundboard.y0 = bad_y0;
+        }
+        let data = readouts_from_parsed(
+            &phys_file,
+            &parsed,
+            &Settings::default(),
+            &NoteEdits::default(),
+            &StringEdits::default(),
+            0.0,
+            127.0,
+            None,
+        );
+        assert_eq!(data.instrument.bridge_impedance_kg_s, None);
+    }
+    for name in [
+        "salamander-c5/2026-12-18",
+        "salamander-c5-physical/2026-12-10",
+    ] {
+        let model = std::sync::Arc::new(PianoModelV8::load(&root.join(name)).unwrap());
+        let params = crate::params::SharedParams::default();
+        let mut notes = NoteEdits::default();
+        notes.set(60, NoteField::Sustain, 0.0);
+        notes.set(60, NoteField::Release, -1.0);
+        notes.set(60, NoteField::Contact, 0.0);
+        params.recompute.set_note_edits(&notes);
+        let mut cache = ReadoutCache::default();
+        let values = cache.get(model, &params, 60).unwrap();
+        assert!(values.key.contact_mf_ms.is_finite() && values.key.contact_mf_ms >= 0.0);
+        if let Some(t) = values.key.free_t60_s {
+            assert!(t.is_finite() && t > 0.0);
+        }
+        if let Some(t) = values.key.damped_t60_s {
+            assert!(t.is_finite() && t > 0.0);
+        }
+        if let Some(h) = values.key.hammer {
+            assert!(h.felt_k_n_mm_p.is_finite() && h.felt_k_n_mm_p > 0.0);
+            assert!(h.mass_g.is_finite() && h.mass_g > 0.0);
+        }
+    }
+    assert!(rigid_contact_seconds(0.008, 1e8, 2.5, 0.0).is_finite());
+    assert!(rigid_contact_seconds(0.0, 1e8, 2.5, 2.0).is_finite());
+    assert!(rigid_contact_seconds(0.008, 0.0, 2.5, 2.0).is_finite());
+}
+
+#[test]
+fn felt_stiffness_neutral_power_law_matches_voiced_hammer_exactly() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    let model = std::sync::Arc::new(
+        PianoModelV8::load(&root.join("salamander-c5-physical/2026-12-10")).unwrap(),
+    );
+    let params = crate::params::SharedParams::default();
+    params.store.cells()[crate::params::BRIGHTNESS].set_from_gui(3.5);
+    params.store.cells()[crate::params::CONTACT].set_from_gui(0.75);
+    let mut notes = NoteEdits::default();
+    notes.set(60, NoteField::Brightness, -1.5);
+    notes.set(60, NoteField::Contact, 1.4);
+    notes.set(60, NoteField::HammerMass, 1.3);
+    notes.set(60, NoteField::FeltExponent, -0.6);
+    notes.set(60, NoteField::FeltStiffness, 2.4);
+    params.recompute.set_note_edits(&notes);
+
+    let mut cache = ReadoutCache::default();
+    for (exp_offset, stiffness) in [(-0.6f32, 2.4f32), (-1.0, 0.25), (1.0, 4.0)] {
+        notes.set(60, NoteField::FeltExponent, exp_offset);
+        notes.set(60, NoteField::FeltStiffness, stiffness);
+        params.recompute.set_note_edits(&notes);
+        let values = cache.get(model.clone(), &params, 60).unwrap();
+        let actual = values.key.hammer.unwrap().felt_k_n_mm_p;
+        let neutral = values.felt_k_neutral_n_mm_p.unwrap();
+        let power = values.felt_stiffness_exponent.unwrap();
+        let predicted = neutral * f64::from(stiffness).powf(power);
+        assert!(
+            (predicted / actual - 1.0).abs() < 1e-12,
+            "exp={exp_offset} k={stiffness}: predicted {predicted} vs actual {actual}"
+        );
+    }
+}
+
+#[test]
+fn readouts_estimate_inharmonicity_from_partials_when_log10_b_is_absent() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/piano");
+    for name in [
+        "salamander-c5/2026-12-18",
+        "salamander-c5-physical/2026-12-10",
+    ] {
+        let file = PianoModelV8::load(&root.join(name)).unwrap();
+        let mut parsed = ParsedModel::from_file(&file).unwrap();
+        match &mut parsed {
+            ParsedModel::Physical(m) => m.log10_b = None,
+            ParsedModel::Measured(m) => m.log10_b = None,
+        }
+        let data = readouts_from_parsed(
+            &file,
+            &parsed,
+            &Settings::default(),
+            &NoteEdits::default(),
+            &StringEdits::default(),
+            0.0,
+            127.0,
+            None,
+        );
+        // C4 (key 39) has stretched partials: fallback must recover a plausible B > 0.
+        let b = data.keys[39]
+            .inharmonicity_b
+            .unwrap_or_else(|| panic!("{name}: expected fallback B from stretched partials"));
+        assert!(
+            (1e-5..1e-2).contains(&b),
+            "{name}: unexpected fallback B = {b:e}"
+        );
+    }
+}

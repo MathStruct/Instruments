@@ -103,8 +103,47 @@ impl ParamAccess for RemoteParamStore {
 pub(super) struct RemotePianoState {
     pub init: PianoInit,
     pub paired: bool,
+    pub connected: bool,
     pub physical: Option<instruments_piano::dsp::readouts::PhysicalValues>,
     pub physical_request: Option<(u8, web_time::Instant)>,
+    pub physical_sent: u64,
+    pub physical_received: u64,
+    pub physical_valid_from: u64,
+}
+impl RemotePianoState {
+    pub fn invalidate_physical(&mut self, clear_cached: bool) {
+        self.physical_request = None;
+        self.physical_valid_from = self.physical_sent + 1;
+        if clear_cached {
+            self.physical = None;
+        }
+    }
+
+    pub fn reset_physical(&mut self) {
+        self.connected = false;
+        self.physical = None;
+        self.physical_request = None;
+        self.physical_sent = 0;
+        self.physical_received = 0;
+        self.physical_valid_from = 0;
+    }
+}
+pub(super) fn affects_physical_readouts(id: u32) -> bool {
+    matches!(
+        id,
+        SUSTAIN_ID
+            | A4_ID
+            | VELOCITY_CURVE_ID
+            | TUNING_ID
+            | STRETCH_ID
+            | TEMPERAMENT_ID
+            | ROOT_ID
+            | HARDEST_TOUCH_ID
+            | MTS_ID
+            | BRIGHTNESS_ID
+            | RELEASE_ID
+            | CONTACT_ID
+    )
 }
 pub struct RemotePianoBackend {
     pub(super) state: Mutex<RemotePianoState>,
@@ -124,10 +163,14 @@ impl PianoBackend for RemotePianoBackend {
         note: u8,
     ) -> Option<instruments_piano::dsp::readouts::PhysicalValues> {
         let mut state = self.state.lock().unwrap();
+        if !state.connected {
+            return None;
+        }
         let now = web_time::Instant::now();
         if state.physical_request.is_none_or(|(requested, sent)| {
             requested != note || now.duration_since(sent).as_millis() >= 500
         }) {
+            state.physical_sent += 1;
             state.physical_request = Some((note, now));
             self.outgoing
                 .lock()
@@ -197,6 +240,7 @@ impl PianoBackend for RemotePianoBackend {
                 value: e.value,
             })
             .collect();
+        s.invalidate_physical(false);
         self.outgoing.lock().unwrap().push(C::SetNoteEdits {
             edits: s.init.note_edits.clone(),
         });
@@ -215,6 +259,7 @@ impl PianoBackend for RemotePianoBackend {
                 value: e.value,
             })
             .collect();
+        s.invalidate_physical(false);
         self.outgoing.lock().unwrap().push(C::SetStringEdits {
             edits: s.init.string_edits.clone(),
         });

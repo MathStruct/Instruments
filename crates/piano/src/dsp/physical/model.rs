@@ -42,6 +42,11 @@ impl HammerParams {
         );
         let contact =
             f64::from(NoteField::Contact.compose(settings.contact, edit(NoteField::Contact)));
+        let contact = if contact == 1.0 {
+            1.0
+        } else {
+            contact.max(1e-6)
+        };
         self.felt_k =
             self.felt_k * 10f64.powf(0.25 * brightness) * contact.powf(-(self.felt_p + 1.0));
 
@@ -63,9 +68,11 @@ impl HammerParams {
                     velocity.gamma,
                     64.0,
                 );
-                self.felt_k *= rigid_compression(self.mass_kg, self.felt_k, self.felt_p, v_mf)
-                    .powf(self.felt_p - p);
-                self.felt_p = p;
+                let x = rigid_compression(self.mass_kg, self.felt_k, self.felt_p, v_mf);
+                if x.is_finite() && x > 0.0 {
+                    self.felt_k *= x.powf(self.felt_p - p);
+                    self.felt_p = p;
+                }
             }
         }
         let position = f64::from(edit(NoteField::StrikePosition));

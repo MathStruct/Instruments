@@ -350,3 +350,122 @@ fn setup_page_asks_draws_and_applies() {
     a.select_tab(Tab::Play);
     assert!(!a.setup_open);
 }
+
+#[test]
+fn remote_physical_values_refresh_immediately_and_ignore_stale_replies() {
+    use instruments_piano::{
+        dsp::readouts::{InstrumentReadout, KeyReadout, PhysicalValues},
+        dsp::{NoteEdits, NoteField, StringEdits, StringField},
+        editor::PianoBackend,
+    };
+    let make_values = |f0_hz: f64| {
+        serde_json::to_value(PhysicalValues {
+            instrument: InstrumentReadout::default(),
+            key: KeyReadout {
+                midi: 60,
+                f0_hz: Some(f0_hz),
+                free_t60_s: Some(5.0),
+                damped_t60_s: Some(1.0),
+                inharmonicity_b: None,
+                contact_mf_ms: 2.0,
+                hammer: None,
+                modal_mass_g: None,
+                unison_beat_hz: None,
+                geometry: None,
+                strings: Vec::new(),
+            },
+            baseline: None,
+            brightness_factor: 1.0,
+            felt_k_neutral_n_mm_p: None,
+            felt_stiffness_exponent: None,
+        })
+        .unwrap()
+    };
+
+    let mut a = app();
+    a.pair(true);
+    let _ = a.backend.physical_values(60);
+    assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
+
+    // Without any edit, a second query inside 500 ms does not re-send.
+    let _ = a.backend.physical_values(60);
+    assert!(a.take_outgoing().is_empty());
+
+    // Unrelated parameters (e.g. Gain) do not invalidate physical readouts.
+    a.handle_server_message(S::ParamChanged {
+        id: GAIN_ID,
+        value: -3.0,
+    });
+    let _ = a.backend.physical_values(60);
+    assert!(a.take_outgoing().is_empty());
+
+    // A readout-affecting ParamChanged invalidates, sends a fresh request, and ignores the
+    // older in-flight reply for the same note.
+    a.handle_server_message(S::ParamChanged {
+        id: SUSTAIN_ID,
+        value: 1.5,
+    });
+    let _ = a.backend.physical_values(60);
+    assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
+    // Reply #1 (stale, from before Sustain changed) is ignored.
+    a.handle_server_message(S::PhysicalValues {
+        note: 60,
+        values: make_values(261.6),
+    });
+    assert!(a.backend.physical_values(60).is_none());
+    // Reply #2 (fresh) is accepted.
+    a.handle_server_message(S::PhysicalValues {
+        note: 60,
+        values: make_values(262.0),
+    });
+    assert_eq!(
+        a.backend.physical_values(60).unwrap().key.f0_hz,
+        Some(262.0)
+    );
+
+    // ParamsChanged with a readout-affecting parameter invalidates too.
+    a.handle_server_message(S::ParamsChanged {
+        values: vec![instruments_remote_protocol::ParamValue {
+            id: A4_ID,
+            value: 442.0,
+        }],
+    });
+    let _ = a.backend.physical_values(60);
+    assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
+
+    // Local Note and String edits both invalidate immediately.
+    let mut notes = NoteEdits::default();
+    notes.set(60, NoteField::HammerMass, 1.2);
+    a.backend.set_note_edits(&notes);
+    let _ = a.take_outgoing();
+    let _ = a.backend.physical_values(60);
+    assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
+
+    let mut strings = StringEdits::default();
+    strings.set(60, 0, StringField::Detune, 2.0);
+    a.backend.set_string_edits(&strings);
+    let _ = a.take_outgoing();
+    let _ = a.backend.physical_values(60);
+    assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
+
+    // Server PianoEditsChanged invalidates immediately.
+    a.handle_server_message(S::PianoEditsChanged {
+        note_edits: Some(vec![]),
+        string_edits: None,
+        mts_has_master: None,
+        mts_scale_name: None,
+        scala_name: None,
+        scala_description: None,
+        scala_has_mapping: None,
+    });
+    let _ = a.backend.physical_values(60);
+    assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
+
+    // Before Hello / while disconnected, no GetPhysicalValues is queued; disconnect resets state.
+    let mut disconnected = RemoteApp::new();
+    assert!(disconnected.backend.physical_values(60).is_none());
+    assert!(disconnected.take_outgoing().is_empty());
+    a.set_connection_status(ConnectionStatus::Disconnected { retry_in_secs: 1 });
+    assert!(a.backend.physical_values(60).is_none());
+    assert!(a.take_outgoing().is_empty());
+}

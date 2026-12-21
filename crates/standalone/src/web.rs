@@ -785,14 +785,20 @@ async fn connection<I: RemoteInstrument, L: Link>(
                     rate_limited: outcome == AuthOutcome::RateLimited,
                 }
             }
-            Ok(C::GetPhysicalValues { note }) => S::PhysicalValues {
-                note,
-                values: if (21..=108).contains(&note) {
-                    serde_json::to_value(s.instrument.physical_values(note)).unwrap_or_default()
+            Ok(C::GetPhysicalValues { note }) => {
+                let values = if (21..=108).contains(&note) {
+                    let shared = s.clone();
+                    tokio::task::spawn_blocking(move || shared.instrument.physical_values(note))
+                        .await
+                        .ok()
+                        .flatten()
+                        .and_then(|v| serde_json::to_value(v).ok())
+                        .unwrap_or_default()
                 } else {
                     serde_json::Value::Null
-                },
-            },
+                };
+                S::PhysicalValues { note, values }
+            }
             Ok(_) if !paired => S::Error {
                 code: "unauthorized".into(),
                 message: "Pairing required before changing settings".into(),

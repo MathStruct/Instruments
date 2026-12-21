@@ -170,6 +170,7 @@ impl RemoteApp {
             self.notes.release_all();
             self.cursor = self.notes.cursor();
             self.take_outgoing();
+            self.backend.state.lock().unwrap().reset_physical();
             self.state.publish_remote([0; 2], [0; 2], 0, false, 0);
             self.latest_peaks = [0.; 2];
         }
@@ -183,9 +184,11 @@ impl RemoteApp {
         match msg {
             S::PhysicalValues { note, values } => {
                 let mut state = self.backend.state.lock().unwrap();
-                if state
-                    .physical_request
-                    .is_some_and(|(requested, _)| requested == note)
+                state.physical_received += 1;
+                if state.physical_received >= state.physical_valid_from
+                    && state
+                        .physical_request
+                        .is_some_and(|(requested, _)| requested == note)
                 {
                     state.physical = serde_json::from_value(values).ok();
                 }
@@ -215,8 +218,7 @@ impl RemoteApp {
                 {
                     let mut state = self.backend.state.lock().unwrap();
                     state.init = init;
-                    state.physical = None;
-                    state.physical_request = None;
+                    state.invalidate_physical(true);
                 }
                 self.models = models;
                 self.params.disabled_reasons = disabled_reasons;
@@ -257,8 +259,8 @@ impl RemoteApp {
                 {
                     let mut state = self.backend.state.lock().unwrap();
                     state.init = init;
-                    state.physical = None;
-                    state.physical_request = None;
+                    state.connected = true;
+                    state.invalidate_physical(true);
                 }
                 self.editor = PianoEditor::with_backend(
                     self.backend.clone(),
@@ -278,10 +280,28 @@ impl RemoteApp {
                 self.pairing_input.clear();
             }
             S::SetupChanged { setup } => self.setup.update(setup),
-            S::ParamChanged { id, value } => self.params.apply_server_value(id, value),
+            S::ParamChanged { id, value } => {
+                self.params.apply_server_value(id, value);
+                if mirror::affects_physical_readouts(id) {
+                    self.backend
+                        .state
+                        .lock()
+                        .unwrap()
+                        .invalidate_physical(false);
+                }
+            }
             S::ParamsChanged { values } => {
+                let mut affects = false;
                 for v in values {
-                    self.params.apply_server_value(v.id, v.value)
+                    self.params.apply_server_value(v.id, v.value);
+                    affects |= mirror::affects_physical_readouts(v.id);
+                }
+                if affects {
+                    self.backend
+                        .state
+                        .lock()
+                        .unwrap()
+                        .invalidate_physical(false);
                 }
             }
             S::TransposeChanged { transpose } => self.transpose = transpose,
@@ -326,7 +346,8 @@ impl RemoteApp {
                 scala_description,
                 scala_has_mapping,
             } => {
-                let init = &mut self.backend.state.lock().unwrap().init;
+                let mut state = self.backend.state.lock().unwrap();
+                let init = &mut state.init;
                 if let Some(v) = note_edits {
                     init.note_edits = v;
                 }
@@ -348,6 +369,7 @@ impl RemoteApp {
                 if let Some(v) = scala_has_mapping {
                     init.scala_has_mapping = v;
                 }
+                state.invalidate_physical(false);
             }
         }
     }

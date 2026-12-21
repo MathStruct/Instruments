@@ -221,6 +221,19 @@ pub struct PianoEditor {
 }
 
 impl PianoEditor {
+    fn pulse_disabled_reason(&self, params: &dyn instruments_gui::ParamAccess) -> Option<String> {
+        params
+            .param_disabled_reason(crate::params::CONTACT)
+            .or_else(|| {
+                self.local_model.as_ref().and_then(|(piano, _)| {
+                    piano
+                        .param_disabled_reason(crate::params::CONTACT)
+                        .map(String::from)
+                })
+            })
+            .filter(|key| key == "reason.precomputed_pulse")
+    }
+
     fn refresh_undamped(state: &EditorState, m: &PianoModelV8) {
         let mut bits = [0; 2];
         for i in 0..crate::model_file::KEYS {
@@ -417,6 +430,7 @@ impl InstrumentEditor for PianoEditor {
         if let Some((note, key)) = self.dock.popup {
             let frame = inspector::Frame {
                 physical: None,
+                pulse_disabled_reason: self.pulse_disabled_reason(frame.params),
                 string_counts: self.string_counts.as_ref(),
                 selected_string: &self.state.selected_string,
                 params: frame.params,
@@ -605,9 +619,11 @@ impl InstrumentEditor for PianoEditor {
             Some((piano, _)) => piano.physical_values(note),
             None => self.backend.physical_values(note),
         };
+        let pulse_disabled_reason = self.pulse_disabled_reason(params);
         let area = egui::ScrollArea::vertical().id_salt("edit").show(ui, |ui| {
             let frame = inspector::Frame {
                 physical: physical.as_ref(),
+                pulse_disabled_reason,
                 string_counts: self.string_counts.as_ref(),
                 selected_string: &self.state.selected_string,
                 params,

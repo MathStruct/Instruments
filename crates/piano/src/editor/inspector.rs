@@ -68,6 +68,7 @@ pub(super) struct Inspector {
 /// What the inspector uses of the editor in one frame.
 pub(super) struct Frame<'a> {
     pub physical: Option<&'a crate::dsp::readouts::PhysicalValues>,
+    pub pulse_disabled_reason: Option<String>,
     pub params: &'a dyn instruments_gui::ParamAccess,
     pub backend: &'a dyn super::PianoBackend,
     pub selected_string: &'a AtomicU8,
@@ -220,9 +221,7 @@ impl Inspector {
                             &|_| true,
                             frame.host,
                             frame.palette,
-                            frame.physical.and_then(|values| {
-                                physical::hover(values.key.hammer.is_some(), index)
-                            }),
+                            physical::hover(frame.string_counts.is_some(), index),
                         );
                         if let Some(result) = frame
                             .physical
@@ -234,9 +233,6 @@ impl Inspector {
                 }
             });
         }
-        if let Some(values) = frame.physical {
-            physical::show_instrument(ui, frame.palette, &values.instrument);
-        }
         if !shown {
             ui.label(
                 RichText::new(if self.search.is_empty() {
@@ -246,6 +242,9 @@ impl Inspector {
                 })
                 .color(frame.palette.secondary),
             );
+        }
+        if let Some(values) = frame.physical {
+            physical::show_instrument(ui, frame.palette, &values.instrument);
         }
     }
 
@@ -504,7 +503,7 @@ impl Inspector {
                             &mut inspector.string_drafts,
                             (note, string, field),
                             &mut value,
-                            ValueDisplay::Relative(None),
+                            &ValueDisplay::Relative(None),
                         );
                         match value {
                             Some(v) => {
@@ -517,15 +516,6 @@ impl Inspector {
                         ui.add_space(2.0);
                     });
                 }
-                if let Some(values) = frame.physical
-                    && let Some(values) = values
-                        .key
-                        .strings
-                        .iter()
-                        .find(|value| value.index == string)
-                {
-                    physical::show_string(ui, frame.palette, values);
-                }
                 if last_group.is_none() {
                     ui.label(
                         RichText::new(if inspector.search.is_empty() {
@@ -535,6 +525,15 @@ impl Inspector {
                         })
                         .color(frame.palette.secondary),
                     );
+                }
+                if let Some(values) = frame.physical
+                    && let Some(values) = values
+                        .key
+                        .strings
+                        .iter()
+                        .find(|value| value.index == string)
+                {
+                    physical::show_string(ui, frame.palette, values);
                 }
             },
         );
@@ -750,29 +749,52 @@ impl Inspector {
         let desc = note_desc(field);
         let key = (note, field);
         let mut current = edits.get(note, field);
+        let pulse_reason = matches!(
+            field,
+            NoteField::Brightness
+                | NoteField::Contact
+                | NoteField::HammerMass
+                | NoteField::FeltStiffness
+                | NoteField::FeltExponent
+        )
+        .then(|| {
+            frame
+                .pulse_disabled_reason
+                .as_deref()
+                .map(instruments_gui::models::reason)
+        })
+        .flatten();
         let absolute = frame
             .physical
-            .and_then(|values| values.baseline)
-            .and_then(|hammer| Absolute::new(field, hammer));
-        let display = match absolute {
-            Some(absolute) => ValueDisplay::Absolute(absolute),
-            None if Absolute::is_physical(field) => {
-                self.drafts.remove(&key);
-                let reason = if frame
-                    .physical
-                    .is_some_and(|values| values.baseline.is_some())
-                {
-                    texts::ZERO_MODEL_WIDTH.text()
-                } else {
-                    texts::NEEDS_PHYSICAL.text()
-                };
-                ValueDisplay::Unavailable(reason)
+            .and_then(|values| Absolute::for_values(field, values));
+        let display = if let Some(reason) = pulse_reason {
+            self.drafts.remove(&key);
+            ValueDisplay::Unavailable(std::borrow::Cow::Owned(reason))
+        } else {
+            match absolute {
+                Some(absolute) => ValueDisplay::Absolute(absolute),
+                None if Absolute::is_physical(field) => {
+                    self.drafts.remove(&key);
+                    let reason = if field == NoteField::HammerWidth
+                        && frame
+                            .physical
+                            .is_some_and(|values| values.baseline.is_some())
+                    {
+                        std::borrow::Cow::Borrowed(texts::ZERO_MODEL_WIDTH.text())
+                    } else if frame.string_counts.is_some() {
+                        std::borrow::Cow::Owned(instruments_gui::models::reason(
+                            "ui.gui.models_loading",
+                        ))
+                    } else {
+                        std::borrow::Cow::Borrowed(texts::NEEDS_PHYSICAL.text())
+                    };
+                    ValueDisplay::Unavailable(reason)
+                }
+                None => ValueDisplay::Relative(
+                    instrument_index(field)
+                        .and_then(|index| physical::hover(frame.string_counts.is_some(), index)),
+                ),
             }
-            None => ValueDisplay::Relative(instrument_index(field).and_then(|index| {
-                frame
-                    .physical
-                    .and_then(|values| physical::hover(values.key.hammer.is_some(), index))
-            })),
         };
         ui.push_id(("note_field", key), |ui| {
             ui.add_enabled_ui(!matches!(display, ValueDisplay::Unavailable(_)), |ui| {
@@ -784,7 +806,7 @@ impl Inspector {
                     &mut self.drafts,
                     key,
                     &mut current,
-                    display,
+                    &display,
                 );
             });
         });
@@ -798,10 +820,21 @@ impl Inspector {
             None => edits.clear(note, field),
         }
         let (scope, source) = if let Some(absolute) = absolute {
-            (
-                texts::MODEL_SCOPE.text(),
-                absolute.source(current.unwrap_or(desc.default)),
-            )
+            let scope = if current.is_some() {
+                texts::NOTE.short()
+            } else if absolute.voiced_from_other_controls() {
+                if absolute.power != 1.0
+                    || edits.value(note, NoteField::Brightness) != NoteField::Brightness.neutral()
+                    || edits.value(note, NoteField::Contact) != NoteField::Contact.neutral()
+                {
+                    texts::NOTE.short()
+                } else {
+                    texts::INSTRUMENT.short()
+                }
+            } else {
+                texts::MODEL_SCOPE.text()
+            };
+            (scope, absolute.source(current.unwrap_or(desc.default)))
         } else {
             self.source(frame, edits, note, field)
         };
@@ -868,11 +901,11 @@ impl Inspector {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum ValueDisplay {
     Relative(Option<&'static str>),
     Absolute(Absolute),
-    Unavailable(&'static str),
+    Unavailable(std::borrow::Cow<'static, str>),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -884,7 +917,7 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
     drafts: &mut HashMap<K, Draft>,
     key: K,
     current: &mut Option<f32>,
-    display: ValueDisplay,
+    display: &ValueDisplay,
 ) {
     let format = |value| match display {
         ValueDisplay::Absolute(absolute) => absolute.format(f64::from(value)),
@@ -897,8 +930,8 @@ fn field_controls<K: std::hash::Hash + Eq + Copy>(
             namespace,
             desc,
             match display {
-                ValueDisplay::Unavailable(reason) => Some(reason),
-                ValueDisplay::Relative(detail) => detail,
+                ValueDisplay::Unavailable(reason) => Some(reason.as_ref()),
+                ValueDisplay::Relative(detail) => *detail,
                 _ => None,
             },
         )
@@ -1135,12 +1168,42 @@ mod physical_tests {
                 "0.150",
             ),
             (NoteField::HammerWidth, 0.01, "0.02", 2.0, "0.020"),
-            (NoteField::FeltStiffness, 2.0, "4 N/mm^p", 2.0, "4.00 N/mmᵖ"),
+            (
+                NoteField::FeltStiffness,
+                2.0,
+                "4 N/mm^p",
+                2.0,
+                "4.00 N/mm^p",
+            ),
+            (NoteField::FeltStiffness, 2.0, "4 N/mmᵖ", 2.0, "4.00 N/mm^p"),
+            (
+                NoteField::FeltStiffness,
+                1480.0,
+                "1480 N/mm^p",
+                1.0,
+                "1480 N/mm^p",
+            ),
         ] {
-            let value = Absolute { field, base };
+            let value = Absolute {
+                field,
+                base,
+                raw_base: base,
+                power: 1.0,
+            };
             let parsed = value.parse(input).unwrap();
             assert!((parsed - stored).abs() < 1e-6);
             assert_eq!(value.format(parsed), shown);
         }
+        // Non-unit power (when FeltExponent is edited) round-trips through parse/format.
+        let powered = Absolute {
+            field: NoteField::FeltStiffness,
+            base: 200.0,
+            raw_base: 100.0,
+            power: 4.5 / 3.5,
+        };
+        let target = 350.0;
+        let stored = powered.parse(&format!("{target} N/mm^p")).unwrap();
+        assert!((200.0 * stored.powf(powered.power) - target).abs() < 1e-9);
+        assert_eq!(powered.format(stored), "350 N/mm^p");
     }
 }

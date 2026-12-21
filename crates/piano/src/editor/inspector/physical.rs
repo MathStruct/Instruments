@@ -1,11 +1,13 @@
 use super::{Palette, Ui, eyebrow, texts};
 use crate::dsp::NoteField;
-use crate::dsp::readouts::{HammerReadout, InstrumentReadout, KeyReadout, StringReadout};
+use crate::dsp::readouts::{InstrumentReadout, KeyReadout, PhysicalValues, StringReadout};
 
 #[derive(Clone, Copy)]
 pub(super) struct Absolute {
     pub(super) field: NoteField,
     pub(super) base: f64,
+    pub(super) raw_base: f64,
+    pub(super) power: f64,
 }
 
 impl Absolute {
@@ -20,22 +22,42 @@ impl Absolute {
         )
     }
 
-    pub(super) fn new(field: NoteField, hammer: HammerReadout) -> Option<Self> {
-        let base = match field {
-            NoteField::HammerMass => hammer.mass_g,
-            NoteField::FeltStiffness => hammer.felt_k_n_mm_p,
-            NoteField::FeltExponent => hammer.felt_p,
-            NoteField::StrikePosition => hammer.strike_position_ratio,
-            NoteField::HammerWidth => hammer.width_ratio,
+    pub(super) fn for_values(field: NoteField, values: &PhysicalValues) -> Option<Self> {
+        let hammer = values.baseline?;
+        let (base, raw_base, power) = match field {
+            NoteField::HammerMass => (hammer.mass_g, hammer.mass_g, 1.0),
+            NoteField::FeltStiffness => (
+                values.felt_k_neutral_n_mm_p.unwrap_or(hammer.felt_k_n_mm_p),
+                hammer.felt_k_n_mm_p,
+                values.felt_stiffness_exponent.unwrap_or(1.0),
+            ),
+            NoteField::FeltExponent => (hammer.felt_p, hammer.felt_p, 1.0),
+            NoteField::StrikePosition => (
+                hammer.strike_position_ratio,
+                hammer.strike_position_ratio,
+                1.0,
+            ),
+            NoteField::HammerWidth => (hammer.width_ratio, hammer.width_ratio, 1.0),
             _ => return None,
         };
-        (base > 0.0).then_some(Self { field, base })
+        (base.is_finite()
+            && base > 0.0
+            && raw_base.is_finite()
+            && raw_base > 0.0
+            && power.is_finite()
+            && power > 0.0)
+            .then_some(Self {
+                field,
+                base,
+                raw_base,
+                power,
+            })
     }
 
     fn unit(self) -> &'static str {
         match self.field {
             NoteField::HammerMass => "g",
-            NoteField::FeltStiffness => "N/mmᵖ",
+            NoteField::FeltStiffness => "N/mm^p",
             _ => "",
         }
     }
@@ -45,18 +67,13 @@ impl Absolute {
             NoteField::FeltExponent if stored != 0.0 => (self.base + stored).clamp(1.5, 5.0),
             NoteField::FeltExponent => self.base,
             NoteField::StrikePosition if stored != 1.0 => (self.base * stored).clamp(0.02, 0.45),
+            NoteField::FeltStiffness if self.power != 1.0 => self.base * stored.powf(self.power),
             _ => self.base * stored,
         }
     }
 
     pub(super) fn format(self, stored: f64) -> String {
-        let value = self.value(stored);
-        match self.field {
-            NoteField::HammerMass => format!("{value:.1} g"),
-            NoteField::FeltStiffness => format!("{} {}", significant(value, 3, 2), self.unit()),
-            NoteField::FeltExponent => format!("{value:.2}"),
-            _ => format!("{value:.3}"),
-        }
+        format_field(self.field, self.value(stored))
     }
 
     pub(super) fn parse(self, input: &str) -> Option<f64> {
@@ -65,7 +82,7 @@ impl Absolute {
             .strip_suffix(self.unit())
             .or_else(|| {
                 if self.field == NoteField::FeltStiffness {
-                    text.strip_suffix("N/mm^p")
+                    text.strip_suffix("N/mmᵖ")
                 } else {
                     None
                 }
@@ -74,16 +91,37 @@ impl Absolute {
             .trim()
             .parse::<f64>()
             .ok()?;
+        if !number.is_finite() {
+            return None;
+        }
+        let positive = match self.field {
+            NoteField::HammerWidth => number >= 0.0,
+            _ => number > 0.0,
+        };
+        if !positive {
+            return None;
+        }
         let stored = if self.field == NoteField::FeltExponent {
             number - self.base
+        } else if self.field == NoteField::FeltStiffness && self.power != 1.0 {
+            (number / self.base).powf(self.power.recip())
         } else {
             number / self.base
         };
         stored.is_finite().then_some(stored)
     }
 
+    pub(super) fn voiced_from_other_controls(self) -> bool {
+        self.field == NoteField::FeltStiffness
+            && (self.power != 1.0 || (self.base - self.raw_base).abs() > 1e-9 * self.raw_base)
+    }
+
     pub(super) fn source(self, stored: f32) -> String {
-        let model = self.format(f64::from(self.field.neutral()));
+        let model = if self.field == NoteField::FeltStiffness && self.power == 1.0 {
+            format_field(self.field, self.raw_base)
+        } else {
+            self.format(f64::from(self.field.neutral()))
+        };
         let mut source = texts::RELATIVE_MODEL.fill(&[("value", &model)]);
         if self.field == NoteField::StrikePosition {
             source.push_str(&format!(
@@ -92,6 +130,15 @@ impl Absolute {
             ));
         }
         source
+    }
+}
+
+fn format_field(field: NoteField, value: f64) -> String {
+    match field {
+        NoteField::HammerMass => format!("{value:.1} g"),
+        NoteField::FeltStiffness => format!("{} N/mm^p", significant(value, 3, 0)),
+        NoteField::FeltExponent => format!("{value:.2}"),
+        _ => format!("{value:.3}"),
     }
 }
 
@@ -170,18 +217,18 @@ pub(super) fn show_note(ui: &mut Ui, palette: Palette, key: &KeyReadout) {
             "v_H (pp / mf / ff)",
             hammer.speed_m_s.map(speed).join(" / "),
         );
-        for (label, field) in [
-            ("m_H", NoteField::HammerMass),
-            ("K_H", NoteField::FeltStiffness),
-            ("p", NoteField::FeltExponent),
-            ("x₀/L", NoteField::StrikePosition),
-            ("w_H/L", NoteField::HammerWidth),
+        for (label, field, number) in [
+            ("m_H", NoteField::HammerMass, hammer.mass_g),
+            ("K_H", NoteField::FeltStiffness, hammer.felt_k_n_mm_p),
+            ("p", NoteField::FeltExponent, hammer.felt_p),
+            (
+                "x₀/L",
+                NoteField::StrikePosition,
+                hammer.strike_position_ratio,
+            ),
+            ("w_H/L", NoteField::HammerWidth, hammer.width_ratio),
         ] {
-            if let Some(absolute) = Absolute::new(field, hammer) {
-                value(ui, label, absolute.format(f64::from(field.neutral())));
-            } else {
-                value(ui, label, format!("{:.3}", hammer.width_ratio));
-            }
+            value(ui, label, format_field(field, number));
         }
     }
     optional(ui, "M_s", key.modal_mass_g, |v| format!("{v:.2} g"));
