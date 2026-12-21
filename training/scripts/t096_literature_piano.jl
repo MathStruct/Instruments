@@ -1,5 +1,5 @@
 # julia --project=training training/scripts/t096_literature_piano.jl export <name>|all
-#                                                                 report <name>
+#                                                                 report <name>|all
 #                                                                 listen [OUT_DIR]
 # `listen` (T-115) renders the listening clips of all five committed models through the Rust
 # engine (`cargo build --release -p instruments-demos` first) into OUT_DIR (default data/t115/).
@@ -12,7 +12,7 @@ using InstrumentsTraining.Piano.PhysicalExport: physical_golden
 using InstrumentsTraining.Piano.VelocityFit: write_smf
 using InstrumentsTraining.Wav: read_wav, write_wav
 
-const VERSION = "2026-12-19"
+const VERSION = "2026-12-21"
 
 # Citations identify published facts and equations. The articles themselves are
 # not redistributed. The source schema requires a licence for every entry.
@@ -78,7 +78,7 @@ function model_tables(d)
         "license"=>d.hybrid ? "CC-BY-4.0" : "MIT", "sources"=>paper_sources(),
         "fit"=>Dict("commit"=>readchomp(Cmd(`git rev-parse HEAD`; dir=LP.ROOT)),
             "julia_manifest_sha256"=>bytes2hex(sha256(read(joinpath(LP.ROOT, "training/Manifest.toml")))),
-            "tasks"=>["T-058","T-060","T-067","T-096"]),
+            "tasks"=>["T-058","T-060","T-067","T-096","T-116"]),
         "golden"=>Dict("rate_hz"=>LP.RATE, "seconds"=>2.0,
             # Rust's Ultra culling drops the quiet partials of a released note, and with them their share
             # of the bridge load the next strike sees (engine.rs, set_active_len); Julia keeps every
@@ -90,12 +90,13 @@ function model_tables(d)
             "max_partial_hz"=>model.phantom.max_partial_hz, "dc_block_hz"=>model.phantom.dc_block_hz),
     )
     if source !== nothing
-        for field in ("channel_names", "bridge", "attack", "noises")
+        for field in ("channel_names", "attack", "noises")
             manifest[field] = source.manifest[field]
         end
         manifest["sources"] = vcat(source.manifest["sources"], manifest["sources"])
         for (name, tensor) in source.tensors
-            if startswith(name,"soundboard.") || startswith(name,"attack.") || startswith(name,"noise.")
+            if name in ("soundboard.freq_hz", "soundboard.sigma") ||
+                    startswith(name,"attack.") || startswith(name,"noise.")
                 t[name] = tensor
             end
         end
@@ -128,7 +129,7 @@ function export_model(d; out=joinpath(LP.ROOT,"models/piano",d.name,VERSION))
         println(io, "# ", d.display_name, "\n")
         if d.hybrid
             println(io, read(joinpath(LP.SALAMANDER,"ATTRIBUTION.md"),String))
-            println(io, "\nThe committed physical model supplies the board, bridge, attack and mechanical noises.\n")
+            println(io, "\nThe committed physical model supplies the board frequencies, damping, directivity, attack and mechanical noises. Coupled bridge participation (`bridge_mu`) and soundboard output gains are rescaled relative to the source model to keep string–board coupling sub-critical with SI string admittance while preserving the fitted board transfer shape.\n")
         else
             println(io, "Generated from published acoustic measurements and physical laws. Model data are MIT-licensed.\n")
         end
@@ -191,16 +192,17 @@ function listen(out=joinpath(LP.ROOT, "data", "t115");
 end
 
 function main(args)
-    usage = "usage: t096_literature_piano.jl export <name>|all | report <name> | listen [OUT_DIR]"
+    usage = "usage: t096_literature_piano.jl export <name>|all | report <name>|all | listen [OUT_DIR]"
     if !isempty(args) && args[1] == "listen" && length(args) <= 2
         return listen(args[2:end]...)
     end
     length(args) == 2 || error(usage)
     cmd, name = args
+    targets = name == "all" ? LP.DESIGNS : (LP.design(name),)
     if cmd == "export"
-        foreach(export_model, name == "all" ? LP.DESIGNS : (LP.design(name),))
+        foreach(export_model, targets)
     elseif cmd == "report"
-        LP.report(stdout,LP.design(name))
+        foreach(d -> (LP.report(stdout, d); println()), targets)
     else
         error("unknown command: $cmd")
     end

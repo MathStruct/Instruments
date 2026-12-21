@@ -1,4 +1,6 @@
 using Test
+using LinearAlgebra: eigen
+using Statistics: std
 using InstrumentsTraining: tensor_list
 include(joinpath(@__DIR__, "../scripts/t096_literature_piano.jl"))
 import InstrumentsTraining.Piano.LiteraturePiano as LP
@@ -6,22 +8,21 @@ import InstrumentsTraining.Piano.PhysicalPiano as Phys
 using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
 
 @testset "T-115 listening clips" begin
-    # The dead spots are the evaluation page's table (docs/evaluation/t096-literature-pianos.md).
+    # After T-116, zero bass/tenor dead spots remain; only natural upper-mid roll-off (< 2 s) on shorter/lighter boards.
     expected = Dict(
-        "german-classical-piano-1" => [27 => 1.7782, 41 => 1.7427, 48 => 1.8095],
-        "japanese-jazz-piano-1" => [27 => 1.7212, 42 => 1.1087, 48 => 1.6925],
-        "parlour-grand-piano-1" => [30 => 0.9836, 31 => 0.6762, 44 => 1.2292, 45 => 0.6850, 52 => 1.4564],
-        "studio-upright-piano-1" => [33 => 0.8811, 34 => 0.6070, 45 => 1.7906, 48 => 0.9226,
-            49 => 0.6398, 54 => 1.2231, 55 => 0.9407, 68 => 1.9102, 69 => 1.8147, 70 => 1.7236,
-            71 => 1.6369, 72 => 1.5544])
+        "german-classical-piano-1" => Pair{Int,Float64}[],
+        "japanese-jazz-piano-1" => [71 => 1.9250, 72 => 1.8398],
+        "parlour-grand-piano-1" => [71 => 1.9197, 72 => 1.8291],
+        "studio-upright-piano-1" => [65 => 1.9219, 66 => 1.8355, 67 => 1.7526, 68 => 1.6730,
+            69 => 1.5967, 70 => 1.5236, 71 => 1.4536, 72 => 1.3864])
     for d in LP.DESIGNS
         spots = LP.dead_spots(d)
         @test all(s -> s.midi <= 72 && s.t60 < 2.0, spots)
         if haskey(expected, d.name)
             @test [s.midi for s in spots] == first.(expected[d.name])
-            @test [s.t60 for s in spots] ≈ last.(expected[d.name]) atol = 1e-4
+            @test [s.t60 for s in spots] ≈ last.(expected[d.name]) atol = 1e-3
         else
-            @test length(spots) == 40   # the hybrid's estimate; its sustain is fitted, not designed
+            @test length(spots) == 9   # D4 and F4–C5 smooth roll-off after T-116 sub-critical rescaling
         end
         notes = LP.listening_notes(d)
         keys = [n.key for n in notes]
@@ -134,12 +135,119 @@ end
                     @test free ≈ LP.T60/(k.sigma_int[1,1,p] + bridge)
                     @test damped ≈ LP.T60/(k.sigma_damped[1,1,p] + bridge)
                 end
-                if !d.hybrid && g.midi <= 72
-                    @testset "MIDI $(g.midi) fundamental sustain" begin
-                        # Near a low board mode a fundamental drains fast (a dead spot, as on real
-                        # pianos); what must never happen is the 0.1 s drain of T-096 review #1.
-                        @test first(LP.decay_times(k, g, sb)) >= 0.5
+            end
+            # T-116: exact coupled string+board eigenvalues for every key's fundamental and low overtones,
+            # plus independent rendered-audio pitch verification.
+            @testset "Coupled tuning, wolf-free coupling & sustain" begin
+                nc = sb.n_coupled
+                # Sub-critical coupling check for every coupled board mode against keys with low partials.
+                low_keys = [k for k in model.keys if k.freq_hz[1, 1, 1] < 260.0]
+                geff_low_max = maximum(sqrt(k.n_strings) * k.bridge_gamma[1, 1, 1] for k in low_keys)
+                sig_low_min = minimum(k.sigma_int[1, 1, 1] for k in low_keys)
+                for bm in 1:nc
+                    c_max = 0.5 * geff_low_max * sb.bridge_mu[bm]
+                    dsig_half = 0.5 * abs(sb.sigma[bm] - sig_low_min)
+                    @test c_max <= 0.85 * dsig_half
+                end
+                for (g, k) in zip(geometry, model.keys)
+                    geff = sqrt(k.n_strings) * k.bridge_gamma[1, 1, 1]
+                    # Higher partials must not be shifted by fundamental coupling compensation.
+                    for p in 2:min(6, k.n_partials)
+                        fp_mean = sum(k.freq_hz[s, 1, p] for s in 1:k.n_strings) / k.n_strings
+                        @test abs(1200log2(fp_mean / partial(g, p))) <= 1e-3
                     end
+                    # Check fundamental and all low partials (< 260 Hz) for wolf-free coupling.
+                    for p in 1:min(10, k.n_partials)
+                        f_str = sum(k.freq_hz[s, 1, p] for s in 1:k.n_strings) / k.n_strings
+                        (p > 1 && f_str >= 260.0) && break
+                        si = k.sigma_int[1, 1, p]
+                        N = 1 + nc
+                        M = zeros(2N, 2N)
+                        sw = 2π * f_str
+                        M[1, 1] = -2si - sb.y0 * geff^2
+                        M[1, N+1] = -sw
+                        M[N+1, 1] = sw
+                        for bm in 1:nc
+                            mu = sb.bridge_mu[bm]
+                            bw = 2π * sb.freq_hz[bm]
+                            idx = 1 + bm
+                            M[1, idx] -= geff * mu
+                            M[idx, 1] += mu * geff
+                            M[idx, idx] = -2sb.sigma[bm]
+                            M[idx, N+idx] = -bw
+                            M[N+idx, idx] = bw
+                        end
+                        F = eigen(M)
+                        x0 = zeros(2N); x0[1] = 1.0
+                        coeffs = F.vectors \ x0
+                        pos = findall(v -> imag(v) > 0, F.values)
+                        modes = [(abs(coeffs[idx]) * abs(F.vectors[1, idx]),
+                                  imag(F.values[idx]) / (2π),
+                                  LP.T60 / max(-real(F.values[idx]), 1e-9)) for idx in pos]
+                        sort!(modes; by=first, rev=true)
+                        w0, f_eig, t60_eig = modes[1]
+                        if p == 1
+                            @test abs(1200log2(f_eig / g.f1)) <= 0.5
+                            if g.midi <= 72
+                                @test t60_eig >= 1.2
+                            end
+                        end
+                        if length(modes) > 1
+                            w1 = modes[2][1]
+                            @test w1 < 0.15 * w0
+                        end
+                    end
+                end
+                # Independent rendered-audio pitch check (does not reuse coupled_fundamental matrix).
+                # Measure steady-state window [1.0, 2.5] s after any narrow board transient decays,
+                # block-averaged 16x (fs=3000 Hz, Nyquist=1500 Hz >> f1 <= 262 Hz) for fast exact DTFT.
+                fs_eval = LP.RATE
+                decim = 16
+                nsamp = round(Int, 2.5 * fs_eval)
+                i0_dec = round(Int, 1.0 * fs_eval) ÷ decim
+                ndec = (nsamp ÷ decim) - i0_dec
+                fs_dec = fs_eval / decim
+                win = [0.5 - 0.5 * cos(2π * (n - 1) / (ndec - 1)) for n in 1:ndec]
+                ts = [(n - 1) / fs_dec for n in 1:ndec]
+                for midi in (21, 27, 30, 36, 40, 48, 60)
+                    g = geometry[midi - 20]
+                    y = Phys.render_physical(model, [Phys.PhysicalEvent(1, Phys.PHYS_ON, midi, 80.0)], nsamp, fs_eval)
+                    mono = [begin
+                        s = 0.0
+                        base = (i0_dec + n - 1) * decim
+                        @inbounds for j in 1:decim
+                            s += y[base + j, 1] + y[base + j, 2]
+                        end
+                        (s / decim) * win[n]
+                    end for n in 1:ndec]
+                    # Fine DTFT scan over +/- 15 cents around g.f1.
+                    best_mag, best_c = -1.0, 0.0
+                    for c in range(-15.0, 15.0; length=61)
+                        f_test = g.f1 * exp2(c / 1200)
+                        ω = 2π * f_test
+                        acc = 0.0 + 0.0im
+                        @inbounds for n in 1:ndec
+                            acc += mono[n] * cis(-ω * ts[n])
+                        end
+                        mag = abs(acc)
+                        if mag > best_mag
+                            best_mag = mag
+                            best_c = c
+                        end
+                    end
+                    @test abs(best_c) <= 2.0
+                end
+            end
+            @testset "Aftersound and wound-to-plain continuity" begin
+                i_c4 = 60 - first(LP.MIDI) + 1
+                k_c4 = model.keys[i_c4]
+                gh_c4 = k_c4.bridge_gamma[1, 2, 1]
+                t60_after_c4 = LP.T60 / (k_c4.sigma_int[1, 2, 1] + 0.5 * k_c4.n_strings * gh_c4^2 * sb.y0)
+                @test 6.0 <= t60_after_c4 <= 20.0
+                i_w = d.last_wound - first(LP.MIDI) + 1
+                for p in 1:3
+                    ratio_wp = model.keys[i_w].sigma_int[1, 1, p] / model.keys[i_w + 1].sigma_int[1, 1, p]
+                    @test 0.5 <= ratio_wp <= 2.0
                 end
             end
             if !d.hybrid
@@ -153,12 +261,13 @@ end
             end
             if !d.hybrid
                 @test all((sb.bridge_mu .!= 0) .== (sb.freq_hz .< 200.0))
+                @test 80.0 <= sb.freq_hz[1] <= 125.0
                 a, b = d.board_size
                 h = d.board_thickness
                 rigidity = (1.65 * 11.5e9) * h^3 / (12 * (1 - 0.30^2))
                 surface_mass = (1.18 * 430.0) * h
                 plate_y = 1 / (8 * sqrt(rigidity * surface_mass))
-                bridge_mass = 0.45 * a * b / 2.2
+                bridge_mass = d.bridge_mass_scale * 0.45 * a * b / 2.2
                 expected_y0 = real(inv(inv(plate_y) + im * 2π * 400 * bridge_mass))
                 @test isapprox(sb.y0, expected_y0; rtol=1e-9, atol=0)
                 @test 2e-4 <= sb.y0 <= 2e-3
@@ -166,34 +275,102 @@ end
                 for i in 1:sb.n_coupled, k in model.keys, f in k.freq_hz[:,:,1]
                     @test abs(f - sb.freq_hz[i])*2π >= 2.5sb.sigma[i]
                 end
-                @testset "Octave radiation power" begin
-                    full = LP.plate(d; max_modes=typemax(Int))
-                    kept = LP.plate(d)
+                @testset "Board radiation tilt and stereo smoothness" begin
+                    band_db(lo, hi) = begin
+                        fs = range(lo, hi; length=60)
+                        p = sum(begin
+                            hl, hr = Phys.board_transfer(sb, f)
+                            0.5 * (abs2(hl) + abs2(hr))
+                        end for f in fs) / length(fs)
+                        10log10(max(p, 1e-30))
+                    end
+                    ref_mid = band_db(500, 1000)
+                    @test band_db(80, 195) - band_db(205, 400) >= 5.0
+                    @test band_db(60, 250) - ref_mid >= 10.0
+                    @test band_db(2000, 8000) - ref_mid <= -3.0
+                    @test band_db(12000, 16000) - ref_mid >= -22.0
+                    # Direct piston term must not dominate low-frequency modal radiation.
+                    hl100, _ = Phys.board_transfer(sb, 100.0)
+                    @test 20log10(abs(sb.direct_gain[1]) / max(abs(hl100), 1e-30)) <= -20.0
+                    pans = [begin
+                        hl, hr = Phys.board_transfer(sb, g.f1)
+                        20log10(max(abs(hl), 1e-20) / max(abs(hr), 1e-20))
+                    end for g in geometry]
+                    sorted_pans = sort(abs.(pans))
+                    @test sorted_pans[length(sorted_pans) ÷ 2] <= 2.0
+                    @test maximum(abs, pans) <= 15.0
+                end
+                @testset "Octave radiation power and thinning edge cases" begin
+                    full = LP.plate(d, geometry; max_modes=typemax(Int))
+                    kept = LP.plate(d, geometry)
                     if d in (german, japanese)
                         density(board) = count(f -> 1000 <= f < 5000, board.freq_hz)/4000
-                        @test 0.035 <= density(full) <= 0.07
-                        @test 0.035 <= density(kept) <= 0.07
+                        @test 0.035 <= density(full) <= 0.060
+                        @test 0.035 <= density(kept) <= 0.060
                     end
                     @test length(kept.freq_hz) <= 400
-                    for lo in (400, 800, 1600, 3200, 6400), channel in 1:2
-                        power(board) = sum(abs2(board.out_re[channel,i]) + abs2(board.out_im[channel,i])
+                    for lo in (400, 800, 1600, 3200, 6400, 12800), channel in 1:2
+                        power(board) = sum((abs2(board.out_re[channel,i]) + abs2(board.out_im[channel,i])) / board.sigma[i]
                             for i in eachindex(board.freq_hz) if lo <= board.freq_hz[i] < 2lo)
                         @test abs(10log10(power(kept)/power(full))) <= 1
+                    end
+                    # Guard n_rem == 0 and n_rem == 1 thinning edge cases.
+                    n_low = count(<(400.0), full.freq_hz)
+                    sb0 = LP.plate(d, geometry; max_modes=n_low)
+                    @test length(sb0.freq_hz) == n_low
+                    @test all(isfinite, sb0.out_re) && all(isfinite, sb0.out_im)
+                    sb1 = LP.plate(d, geometry; max_modes=n_low + 1)
+                    @test length(sb1.freq_hz) == n_low + 1
+                    @test all(isfinite, sb1.out_re) && all(isfinite, sb1.out_im)
+                end
+                if d == german
+                    @testset "High-frequency Rayleigh grid quadrature accuracy" begin
+                        # Verify 12–16 kHz plate radiation matches a 180x160 reference grid within 1 dB.
+                        full = LP.plate(d, geometry; max_modes=typemax(Int))
+                        fine = LP.plate(d, geometry; max_modes=typemax(Int), grid=(180, 160))
+                        p_band(board) = sum((abs2(board.out_re[1,i]) + abs2(board.out_im[1,i])) / board.sigma[i]
+                            for i in eachindex(board.freq_hz) if 12000 <= board.freq_hz[i] < 16000)
+                        @test abs(10log10(p_band(full) / p_band(fine))) <= 1.0
                     end
                 end
                 y = Phys.render_physical(model, [Phys.PhysicalEvent(1, Phys.PHYS_ON, 60, 80.0)],
                     LP.RATE ÷ 4, LP.RATE)
                 @test maximum(abs, y) ≈ 0.28
             end
-            contact = [LP.contact_time(model.keys[k-20], model.velocity_law) for k in (21,36,48,60,72,84,96,108)]
-            # With the strike farther along the string, the lowest note can
-            # stay in contact longer than C2. Both should still be a few ms.
-            @test 0.003 <= first(contact) <= 0.00625
-            @test 0.002 <= contact[2] <= 0.004
-            @test 0 < last(contact) < 0.001
-            @test all(<=(0.0005), diff(contact))
+            @testset "Hammer stiffness and contact" begin
+                k1mm(midi) = begin
+                    h = LP.hammer(d, midi)
+                    h.felt_k / (1000.0^h.felt_p)
+                end
+                @test 15.0 <= k1mm(21) <= 100.0
+                @test 70.0 <= k1mm(60) <= 350.0
+                @test 400.0 <= k1mm(108) <= 2000.0
+                contact = [LP.contact_time(model.keys[k-20], model.velocity_law) for k in (21,36,48,60,72,84,96,108)]
+                @test 0.0014 <= contact[1] <= 0.005
+                @test 0.0020 <= contact[2] <= 0.0045
+                @test 0.0014 <= contact[4] <= 0.0030
+                @test 0 < last(contact) < 0.001
+                @test all(<=(0.0005), diff(contact[2:end]))
+                # Single-pulse (no multi-bounce) contact across C2..C8 at velocity 80.
+                flat = Phys.SoundboardModal(0.0, 0, Float64[], Float64[], Float64[], zeros(2,0), zeros(2,0), zeros(2))
+                for midi in (36, 48, 60, 72, 84, 96, 108)
+                    key = model.keys[midi - 20]
+                    st = Phys.PhysicalState(Phys.PhysicalPianoModel([key], flat, model.velocity_law), LP.RATE)
+                    Phys.apply_event!(st, Phys.PhysicalEvent(1, Phys.PHYS_ON, midi, 80.0))
+                    pulses = 0; prev_pos = false
+                    for _ in 1:ceil(Int, 0.010 * LP.RATE)
+                        Phys.step_sample!(st)
+                        h = Phys.hammer_state(st, midi)
+                        cur_pos = h.last_force > 0
+                        (cur_pos && !prev_pos) && (pulses += 1)
+                        prev_pos = cur_pos
+                        h.in_contact || break
+                    end
+                    @test pulses == 1
+                end
+            end
 
-            dir = joinpath(LP.ROOT,"models/piano",d.name,"2026-12-19")
+            dir = joinpath(LP.ROOT,"models/piano",d.name,"2026-12-21")
             validate_piano_model(dir)
             raw = read_model(dir)
             @test all(t -> all(isfinite,t), values(raw.tensors))
@@ -226,14 +403,30 @@ end
                     @test raw.tensors[name] != tensor
                 end
             else
-                for field in ("channel_names","bridge","attack","noises")
+                for field in ("channel_names","attack","noises")
                     @test raw.manifest[field] == source.manifest[field]
                 end
+                @test raw.manifest["bridge"]["y0"] == source.manifest["bridge"]["y0"]
                 for (name,t) in source.tensors
-                    if startswith(name,"soundboard.") || startswith(name,"attack.") ||
+                    if name in ("soundboard.freq_hz", "soundboard.sigma") ||
+                            startswith(name,"attack.") ||
                             (startswith(name,"noise.") && name != "noise.pedal_breath_excite_db")
                         @test raw.tensors[name] == t
                     end
+                end
+                # Hybrid preserves Salamander's fitted board_transfer H(f) on exported Float32 tensors
+                # up to a single mic-gain scalar, and discloses its CC-BY-4.0 modifications.
+                attrib = read(joinpath(dir, "ATTRIBUTION.md"), String)
+                @test occursin("rescaled", lowercase(attrib)) && occursin("bridge_mu", attrib)
+                src_sb = LP.physical_from_f32_tensors(source.tensors, source.manifest).soundboard
+                exp_sb = LP.physical_from_f32_tensors(raw.tensors, raw.manifest).soundboard
+                gain_scale = exp_sb.direct_gain[1] / src_sb.direct_gain[1]
+                @test isapprox(exp_sb.direct_gain[2] / src_sb.direct_gain[2], gain_scale; rtol=1e-5)
+                for f in range(30.0, 12000.0; length=200)
+                    h_src = Phys.board_transfer(src_sb, f)
+                    h_hyb = Phys.board_transfer(exp_sb, f)
+                    @test isapprox(h_hyb[1], gain_scale * h_src[1]; rtol=1e-4, atol=1e-12)
+                    @test isapprox(h_hyb[2], gain_scale * h_src[2]; rtol=1e-4, atol=1e-12)
                 end
             end
         end

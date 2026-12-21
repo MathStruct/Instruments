@@ -16,7 +16,7 @@ fn check_model(name: &str, hybrid: bool) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../models/piano")
         .join(name)
-        .join("2026-12-19");
+        .join("2026-12-21");
     let model = PianoModelV8::load(&dir).expect("literature model loads");
     let manifest = model.manifest();
     assert_eq!(manifest.name, name);

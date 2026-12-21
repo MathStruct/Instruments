@@ -1,95 +1,37 @@
 ---
-title: "Literature pianos — scale, decay and contact checks"
+title: "Literature pianos — scale, decay, listening and hybrid scores"
 ---
-# Literature pianos — scale, decay and contact checks
+# Literature pianos — scale, decay, listening and hybrid scores
 
-[[t-096-piano-from-published-physical-measurements|T-096]] exports four MIT pianos and one CC BY 4.0 Salamander hybrid as physical format v8. The 2026-12-19 directories each carry the model, 27-event golden, licence and bibliography. Generate them with `nix develop -c julia --project=training training/scripts/t096_literature_piano.jl export all`. Use `report <name>` in place of `export all` for one design's table.
+[[t-096-piano-from-published-physical-measurements|T-096]] and [[t-116-literature-pianos-acoustics-and-coupling-fixes|T-116]] export four MIT pianos and one CC BY 4.0 Salamander hybrid as physical format v8. The `2026-12-21` directories each carry the model, 27-event golden, licence and bibliography. Generate them with `nix develop -c julia --project=training training/scripts/t096_literature_piano.jl export all`. Use `report all` (or `report <name>`) for the plausibility tables and `listen [OUT_DIR]` for the Rust-engine listening clips.
 
-T60 estimates fundamental amplitude decay as $\log(1000)/(\sigma+n_s(T/L)\operatorname{Re}Y(f_1))$. It uses the full driving-point admittance at the nominal first partial, including the coupled soundboard modes, and assumes all strings of the unison move in phase. The free column includes intrinsic loss. The damped column also includes the damper loss. Actual decay can have multiple stages as the unison beats and exchanges energy with the board. Contact is the positive-force interval from the discrete hammer simulation at MIDI velocity 80 with a flat bridge. The strike point gives the lowest key a longer contact than C2. The upright uses firmer felt in the lowest notes, tapering to its existing voicing at C2.
+T60 estimates fundamental amplitude decay as $\log(1000)/(\sigma+n_s(T/L)\operatorname{Re}Y(f_1))$. It uses the full driving-point admittance at the nominal first partial, including the coupled soundboard modes, and assumes all strings of the unison move in phase. The free column includes intrinsic loss (baseline loss $b_1$ per Bensa et al. 2003 plus continuous copper-fraction winding friction). The damped column also includes the damper loss. Actual decay can have multiple stages as the unison beats and exchanges energy with the board. Contact is the positive-force interval from the discrete hammer simulation at MIDI velocity 80 with a flat bridge using Chaigne & Askenfelt (1994 II) / Stulov (1995) measured felt stiffness. On heavy low bass strings (C1), the agraffe reflection catches the hammer for a second pulse before separation, giving a longer total contact than A0 or C2.
 
 ## Soundboard and sustain
 
-The generated plates use near-isotropic effective bending stiffness and partially restrained rims. Ege and Boutillon found that a homogenised clamped plate describes low-frequency modes, with inter-rib localisation at higher frequencies. The generator uses the effective plate at high frequencies too as a radiation approximation. [Ege and Boutillon, *Synthetic description of the piano soundboard mechanical mobility*](https://arxiv.org/abs/1210.5688)
+The generated plates use a clamped, crowned shallow-shell ribbed plate (`edge_restraint = 0.45`, crown cutoff $f_{\text{crown}} = 62\text{–}82\text{ Hz}$, giving $f_{1,1} \approx 84.6\text{–}119.6\text{ Hz}$ while preserving measured 1–5 kHz modal density of $0.036\text{–}0.055$ modes/Hz). One unified physical bridge mass ($m_b = s_b \cdot 0.45\,ab/2.2$) sets the baseline driving-point conductance $y_0$ at 400 Hz, the modal mass $0.25(\rho_s ab + m_b)$, and the series bridge-inertia radiation low-pass $1/(1 + i\omega m_b Y_{\text{free}})$. [Ege and Boutillon, *Synthetic description of the piano soundboard mechanical mobility*](https://arxiv.org/abs/1210.5688); [Ege, Boutillon and Rébillat (2013), §5.1](https://arxiv.org/abs/1212.2323)
 
-The generated plates couple only the lowest modes below 200 Hz, where individual resonances are well separated and the plate is below its mean-value regime. At and above 200 Hz, characteristic mobility already represents the modes’ average bridge conductance, and the explicit modes contribute only to radiation. The generated boards move coupled poles at least 2.5 modal decay widths away from string fundamentals, including unison and polarisation detuning. The coupled poles use a 2% loss factor, within the measured 1–3% range for most modes below 1.2 kHz. Each plate has a single mechanical input at the equivalent bridge-line position $(0.37a, 0.29b)$ for plate sides $a$ and $b$. Each coupled mode samples its shape there and divides by the square root of the modal mass. The baseline mobility comes from the characteristic mobility of the ribbed plate with the series bridge inertia evaluated at 400 Hz. Feed-forward thinning preserves each microphone's sum of squared radiation gains within each octave from 400 Hz. The Salamander hybrid uses its fitted board and bridge. [Ege, Boutillon and Rébillat (2013), §5.1](https://arxiv.org/abs/1212.2323)
+The generated plates couple only the lowest modes below 200 Hz, cleared at least 2.5 modal decay widths from string fundamentals. Coupled participation $\mu_m$ is bounded strictly below the critical coupling threshold against low-register string admittance so neither fundamentals nor low bass overtones wolf-split; coupled output gains are scaled inversely by $\text{drive}_m / \mu_m$ so the radiated board transfer $H(f)$ stays continuous across 200 Hz. Partial 1 of each key is tuned iteratively on the coupled soundboard so every key's sounding fundamental matches its Railsback stretch target without shifting higher partials ($p \ge 2$) or `curve.cents_et`. Radiation uses a `96×88` Rayleigh quadrature grid (`< 0.4 dB` vs `240×210` up to 16.6 kHz), a 6-point distributed bridge line, a tapered soundboard aperture, and open-lid stereo cross-mixing (`|side| <= 0.25 |mid|`), with log-spaced thinning to 15 kHz, overlap broadening ($M \ge 1.5$), and per-octave integrated power preservation.
+
+The Salamander hybrid keeps Salamander's fitted board frequencies, damping, directivity, attack, and mechanical noises, rescaling coupled `bridge_mu` per mode into the strictly sub-critical regime and scaling coupled `out_re`/`out_im` inversely so Salamander's fitted $H(f)$ is preserved identically up to a single output level-matching gain anchored to `salamander-c5-physical`'s C4 v80 250 ms peak.
 
 | Design | 1–5 kHz modes/Hz, full → exported | Coupled modes | Five lowest modes (Hz) | y0 (s/kg) | A0 (s) | C2 (s) | C4 (s) | C5 (s) | C6 (s) |
 | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| German Classical | 0.0558 → 0.0398 | 7 | 37.74, 79.74, 89.59, 127.42, 142.13 | 0.000408482 | 16.952 | 10.416 | 4.858 | 2.662 | 1.434 |
-| Japanese Jazz | 0.0563 → 0.0395 | 7 | 37.74, 75.72, 90.03, 127.42, 134.99 | 0.000401949 | 16.497 | 9.837 | 4.836 | 2.648 | 1.425 |
-| Parlour Grand | 0.0430 → 0.0398 | 5 | 47.57, 106.41, 107.09, 160.49, 190.82 | 0.000605638 | 10.480 | 7.210 | 4.089 | 2.138 | 1.101 |
-| Studio Upright | 0.0377 → 0.0377 | 5 | 56.47, 112.61, 134.77, 189.44, 190.57 | 0.000756602 | 8.463 | 4.496 | 2.823 | 1.554 | 0.832 |
-| Salamander hybrid | 0.0475 → 0.0475 | 11 | 22.50, 44.50, 46.50, 50.50, 84.50 | 0.00075896 | 1.391 | 1.165 | 2.377 | 1.493 | 0.815 |
+| German Classical | 0.0540 → 0.0540 | 5 | 84.65, 119.77, 127.17, 169.76, 179.82 | 0.000408482 | 10.090 | 7.724 | 3.637 | 2.198 | 1.274 |
+| Japanese Jazz | 0.0548 → 0.0548 | 5 | 84.82, 119.76, 134.40, 169.75, 179.41 | 0.000498518 | 8.936 | 6.821 | 3.105 | 1.840 | 1.051 |
+| Parlour Grand | 0.0428 → 0.0428 | 3 | 100.87, 151.14, 159.82, 215.27, 241.02 | 0.000605638 | 7.208 | 5.676 | 3.202 | 1.829 | 1.004 |
+| Studio Upright | 0.0357 → 0.0357 | 3 | 119.57, 169.07, 190.19, 252.68, 254.76 | 0.000756602 | 6.153 | 4.555 | 2.410 | 1.386 | 0.776 |
+| Salamander hybrid | 0.0475 → 0.0475 | 11 | 22.50, 44.50, 46.50, 50.50, 84.50 | 0.000758960 | 7.059 | 5.256 | 2.449 | 1.393 | 0.769 |
 
 ### Fundamentals below 2 s
 
-Dead spots: the table lists every fundamental through C5 whose prompt T60 is below 2 s. They sit next to one of the few bridge-coupled low board modes (below 200 Hz), as dead spots do on real pianos; the test requires only ≥ 0.5 s per key (no 0.1 s drain, review #1) and a C4 prompt T60 of 2.5–8 s on the grands (1.5–6 s on the upright; a measured ~2 m grand gives 4.6 s). Listen to these keys in particular. The fitted hybrid is included for comparison.
+After [[t-116-literature-pianos-acoustics-and-coupling-fixes|T-116]], **zero bass or tenor dead spots remain on any of the five designs** (down from 39 keys below 2 s and 9 ms dead spots on the `2026-12-19` hybrid, and 3–11 bass/tenor dead spots per MIT plate). Every fundamental through C5 stays above 1.2 s; the only keys below 2 s through C5 are the smooth upper-mid roll-off on the shorter/lighter-bridge designs:
 
-| Design | Key (MIDI) | T60 (s) | Shortfall from 2 s (s) |
-| --- | --- | ---: | ---: |
-| German Classical | E♭1 (27) | 1.7782 | 0.2218 |
-| German Classical | F2 (41) | 1.7427 | 0.2573 |
-| German Classical | C3 (48) | 1.8095 | 0.1905 |
-| Japanese Jazz | E♭1 (27) | 1.7212 | 0.2788 |
-| Japanese Jazz | F♯2 (42) | 1.1087 | 0.8913 |
-| Japanese Jazz | C3 (48) | 1.6925 | 0.3075 |
-| Parlour Grand | F♯1 (30) | 0.9836 | 1.0164 |
-| Parlour Grand | G1 (31) | 0.6762 | 1.3238 |
-| Parlour Grand | A♭2 (44) | 1.2292 | 0.7708 |
-| Parlour Grand | A2 (45) | 0.6850 | 1.3150 |
-| Parlour Grand | E3 (52) | 1.4564 | 0.5436 |
-| Studio Upright | A1 (33) | 0.8811 | 1.1189 |
-| Studio Upright | B♭1 (34) | 0.6070 | 1.3930 |
-| Studio Upright | A2 (45) | 1.7906 | 0.2094 |
-| Studio Upright | C3 (48) | 0.9226 | 1.0774 |
-| Studio Upright | C♯3 (49) | 0.6398 | 1.3602 |
-| Studio Upright | F♯3 (54) | 1.2231 | 0.7769 |
-| Studio Upright | G3 (55) | 0.9407 | 1.0593 |
-| Studio Upright | A♭4 (68) | 1.9102 | 0.0898 |
-| Studio Upright | A4 (69) | 1.8147 | 0.1853 |
-| Studio Upright | B♭4 (70) | 1.7236 | 0.2764 |
-| Studio Upright | B4 (71) | 1.6369 | 0.3631 |
-| Studio Upright | C5 (72) | 1.5544 | 0.4456 |
-| Salamander hybrid | A0 (21) | 1.3909 | 0.6091 |
-| Salamander hybrid | B♭0 (22) | 1.5877 | 0.4123 |
-| Salamander hybrid | B0 (23) | 1.5288 | 0.4712 |
-| Salamander hybrid | C1 (24) | 1.3018 | 0.6982 |
-| Salamander hybrid | C♯1 (25) | 0.9943 | 1.0057 |
-| Salamander hybrid | D1 (26) | 0.6738 | 1.3262 |
-| Salamander hybrid | E♭1 (27) | 0.3898 | 1.6102 |
-| Salamander hybrid | E1 (28) | 0.1787 | 1.8213 |
-| Salamander hybrid | F1 (29) | 0.0338 | 1.9662 |
-| Salamander hybrid | F♯1 (30) | 0.0091 | 1.9909 |
-| Salamander hybrid | G1 (31) | 0.0602 | 1.9398 |
-| Salamander hybrid | A♭1 (32) | 0.1050 | 1.8950 |
-| Salamander hybrid | A1 (33) | 0.3419 | 1.6581 |
-| Salamander hybrid | B♭1 (34) | 0.5880 | 1.4120 |
-| Salamander hybrid | B1 (35) | 0.8674 | 1.1326 |
-| Salamander hybrid | C2 (36) | 1.1651 | 0.8349 |
-| Salamander hybrid | C♯2 (37) | 1.4504 | 0.5496 |
-| Salamander hybrid | D2 (38) | 1.6654 | 0.3346 |
-| Salamander hybrid | E♭2 (39) | 1.6615 | 0.3385 |
-| Salamander hybrid | E2 (40) | 0.7941 | 1.2059 |
-| Salamander hybrid | F2 (41) | 0.5716 | 1.4284 |
-| Salamander hybrid | F♯2 (42) | 0.8054 | 1.1946 |
-| Salamander hybrid | G2 (43) | 0.9458 | 1.0542 |
-| Salamander hybrid | A♭2 (44) | 0.9329 | 1.0671 |
-| Salamander hybrid | A2 (45) | 0.6101 | 1.3899 |
-| Salamander hybrid | B♭2 (46) | 0.2002 | 1.7998 |
-| Salamander hybrid | B2 (47) | 0.0188 | 1.9812 |
-| Salamander hybrid | C3 (48) | 0.1306 | 1.8694 |
-| Salamander hybrid | C♯3 (49) | 0.5382 | 1.4618 |
-| Salamander hybrid | D3 (50) | 1.0036 | 0.9964 |
-| Salamander hybrid | E♭3 (51) | 1.4240 | 0.5760 |
-| Salamander hybrid | E3 (52) | 1.7622 | 0.2378 |
-| Salamander hybrid | D4 (62) | 1.9752 | 0.0248 |
-| Salamander hybrid | F♯4 (66) | 1.9505 | 0.0495 |
-| Salamander hybrid | G4 (67) | 1.8631 | 0.1369 |
-| Salamander hybrid | A♭4 (68) | 1.7925 | 0.2075 |
-| Salamander hybrid | A4 (69) | 1.7155 | 0.2845 |
-| Salamander hybrid | B♭4 (70) | 1.6395 | 0.3605 |
-| Salamander hybrid | B4 (71) | 1.5653 | 0.4347 |
-| Salamander hybrid | C5 (72) | 1.4931 | 0.5069 |
+- **German Classical:** none (0 keys below 2 s through C5; C5 = 2.20 s).
+- **Japanese Jazz:** B4 (1.925 s), C5 (1.840 s).
+- **Parlour Grand:** B4 (1.920 s), C5 (1.829 s).
+- **Studio Upright:** F4–C5 smoothly descending from 1.922 s down to 1.386 s.
+- **Salamander hybrid:** D4 (1.961 s) and F4–C5 smoothly descending from 1.944 s down to 1.393 s.
 
 ## Plausibility by octave
 
@@ -101,150 +43,142 @@ The stretch matches 6:3 partials for A0–A2, 4:2 for A2–A5 and 2:1 above A5, 
 
 ```text
 Key  MIDI    L (m)    T (N)  core (mm)  μ (kg/m)  stress/UTS       B   f1 cents  T60 full free/damped (s)  contact (ms)  strings
-A0    21    1.960   1500.0     2.190    0.13137       17.3%  3.87e-04   -14.87       16.95 /  0.93           5.77         1
-C1    24    1.960   1381.7     1.940    0.08524       20.3%  2.59e-04   -11.74       14.03 /  0.85           5.02         1
-C2    36    1.935   1003.0     1.246    0.01571       35.8%  6.22e-05    -3.03       10.42 /  0.64           3.00         2
-C3    48    1.216    775.7     1.116    0.00768       34.5%  1.31e-04    -1.69        1.81 /  0.42           2.54         3
-C4    60    0.650    700.0     0.992    0.00606       39.4%  3.17e-04    -1.31        4.86 /  0.42           1.85         3
-C5    72    0.347    700.0     0.927    0.00530       45.1%  8.47e-04    +0.73        2.66 /  0.34           1.31         3
-C6    84    0.186    700.0     0.866    0.00462       51.7%  2.26e-03    +4.99        1.43 /  0.28           1.04         3
-C7    96    0.099    700.0     0.809    0.00404       59.2%  6.03e-03   +10.56        0.77 /  0.77           0.60         3
-C8   108    0.053    700.0     0.754    0.00350       68.2%  1.59e-02   +26.58        0.40 /  0.40           0.38         3
+A0    21    1.960   1500.0     2.190    0.13137       17.3%  3.87e-04   -14.87       10.09 /  0.90           2.31         1
+C1    24    1.960   1381.7     1.940    0.08524       20.3%  2.59e-04   -11.74       10.14 /  0.83           5.83         1
+C2    36    1.935   1003.0     1.246    0.01571       35.8%  6.22e-05    -3.03        7.72 /  0.63           3.38         2
+C3    48    1.216    775.7     1.116    0.00768       34.5%  1.31e-04    -1.69        5.15 /  0.49           2.83         3
+C4    60    0.650    700.0     0.992    0.00606       39.4%  3.17e-04    -1.31        3.64 /  0.40           2.06         3
+C5    72    0.347    700.0     0.927    0.00530       45.1%  8.47e-04    +0.73        2.20 /  0.33           1.48         3
+C6    84    0.186    700.0     0.866    0.00462       51.7%  2.26e-03    +4.99        1.27 /  0.27           1.17         3
+C7    96    0.099    700.0     0.809    0.00404       59.2%  6.03e-03   +10.56        0.71 /  0.71           0.73         3
+C8   108    0.053    700.0     0.754    0.00350       68.2%  1.59e-02   +26.58        0.39 /  0.39           0.52         3
 ```
 
 ### Japanese Jazz Piano I (2.75 m)
 
 ```text
 Key  MIDI    L (m)    T (N)  core (mm)  μ (kg/m)  stress/UTS       B   f1 cents  T60 full free/damped (s)  contact (ms)  strings
-A0    21    1.930   1550.0     2.190    0.14000       17.9%  3.86e-04   -14.88       16.50 /  0.93           5.60         1
-C1    24    1.930   1425.7     1.935    0.09072       21.1%  2.56e-04   -11.76       13.66 /  0.85           4.88         1
-C2    36    1.908   1028.1     1.241    0.01657       37.0%  6.14e-05    -3.08        9.84 /  0.64           2.92         2
-C3    48    1.207    789.5     1.134    0.00793       34.0%  1.39e-04    -1.79        1.69 /  0.41           2.46         3
-C4    60    0.645    710.0     1.006    0.00625       38.8%  3.37e-04    -1.39        4.84 /  0.42           1.81         3
-C5    72    0.345    710.0     0.941    0.00546       44.4%  9.02e-04    +0.78        2.65 /  0.34           1.25         3
-C6    84    0.184    710.0     0.879    0.00477       50.8%  2.41e-03    +5.30        1.43 /  0.28           1.02         3
-C7    96    0.098    710.0     0.822    0.00417       58.2%  6.45e-03   +11.25        0.76 /  0.76           0.58         3
-C8   108    0.053    710.0     0.766    0.00362       67.0%  1.70e-02   +28.37        0.40 /  0.40           0.35         3
+A0    21    1.930   1550.0     2.190    0.14000       17.9%  3.86e-04   -14.88        8.94 /  0.89           2.15         1
+C1    24    1.930   1425.7     1.935    0.09072       21.1%  2.56e-04   -11.76        9.06 /  0.82           5.52         1
+C2    36    1.908   1028.1     1.241    0.01657       37.0%  6.14e-05    -3.08        6.82 /  0.62           3.21         2
+C3    48    1.207    789.5     1.134    0.00793       34.0%  1.39e-04    -1.79        4.49 /  0.49           2.73         3
+C4    60    0.645    710.0     1.006    0.00625       38.8%  3.37e-04    -1.39        3.10 /  0.40           1.98         3
+C5    72    0.345    710.0     0.941    0.00546       44.4%  9.02e-04    +0.78        1.84 /  0.32           1.42         3
+C6    84    0.184    710.0     0.879    0.00477       50.8%  2.41e-03    +5.30        1.05 /  0.26           1.12         3
+C7    96    0.098    710.0     0.822    0.00417       58.2%  6.45e-03   +11.25        0.58 /  0.58           0.69         3
+C8   108    0.053    710.0     0.766    0.00362       67.0%  1.70e-02   +28.37        0.31 /  0.31           0.48         3
 ```
 
 ### Parlour Grand Piano I (1.85 m)
 
 ```text
 Key  MIDI    L (m)    T (N)  core (mm)  μ (kg/m)  stress/UTS       B   f1 cents  T60 full free/damped (s)  contact (ms)  strings
-A0    21    1.410   1350.0     1.860    0.22934       21.6%  4.32e-04   -18.19       10.48 /  0.90           5.96         1
-C1    24    1.410   1226.5     1.686    0.14676       23.9%  3.21e-04   -14.89       10.90 /  0.84           4.90         1
-C2    36    1.408    831.2     1.185    0.02463       32.7%  1.16e-04    -4.90        7.21 /  0.62           2.83         2
-C3    48    1.090    594.1     1.001    0.00733       32.8%  1.38e-04    -2.42        4.37 /  0.48           2.52         3
-C4    60    0.595    515.0     0.929    0.00533       33.0%  3.97e-04    -1.77        4.09 /  0.41           1.85         3
-C5    72    0.324    551.2     0.883    0.00481       39.1%  1.02e-03    +0.96        2.14 /  0.33           1.35         3
-C6    84    0.176    587.5     0.837    0.00431       46.5%  2.61e-03    +6.28        1.10 /  0.26           1.04         3
-C7    96    0.096    623.8     0.791    0.00386       55.1%  6.66e-03   +12.70        0.56 /  0.56           0.58         3
-C8   108    0.052    660.0     0.745    0.00342       65.9%  1.67e-02   +30.30        0.29 /  0.29           0.38         3
+A0    21    1.410   1350.0     1.860    0.22934       21.6%  4.32e-04   -18.19        7.21 /  0.87           1.81         1
+C1    24    1.410   1226.5     1.686    0.14676       23.9%  3.21e-04   -14.89        7.44 /  0.81           2.17         1
+C2    36    1.408    831.2     1.185    0.02463       32.7%  1.16e-04    -4.90        5.68 /  0.61           3.25         2
+C3    48    1.090    594.1     1.001    0.00733       32.8%  1.38e-04    -2.42        4.50 /  0.49           2.81         3
+C4    60    0.595    515.0     0.929    0.00533       33.0%  3.97e-04    -1.77        3.20 /  0.40           2.10         3
+C5    72    0.324    551.2     0.883    0.00481       39.1%  1.02e-03    +0.96        1.83 /  0.32           1.52         3
+C6    84    0.176    587.5     0.837    0.00431       46.5%  2.61e-03    +6.28        1.00 /  0.25           1.17         3
+C7    96    0.096    623.8     0.791    0.00386       55.1%  6.66e-03   +12.70        0.54 /  0.54           0.71         3
+C8   108    0.052    660.0     0.745    0.00342       65.9%  1.67e-02   +30.30        0.28 /  0.28           0.50         3
 ```
 
 ### Studio Upright Piano I (1.3 m)
 
 ```text
 Key  MIDI    L (m)    T (N)  core (mm)  μ (kg/m)  stress/UTS       B   f1 cents  T60 full free/damped (s)  contact (ms)  strings
-A0    21    1.170   1150.0     1.820    0.28755       19.2%  6.75e-04   -29.53        8.46 /  0.88           5.67         1
-C1    24    1.170   1061.2     1.667    0.18651       21.1%  5.15e-04   -24.47        8.88 /  0.82           4.75         1
-C2    36    1.169    777.2     1.211    0.03356       29.3%  1.96e-04    -8.72        4.50 /  0.59           2.75         2
-C3    48    0.973    606.8     1.004    0.00941       33.3%  1.71e-04    -4.57        0.92 /  0.34           2.48         3
-C4    60    0.545    550.0     1.050    0.00680       27.6%  7.21e-04    -3.87        2.82 /  0.39           1.81         3
-C5    72    0.302    573.8     0.964    0.00573       34.1%  1.60e-03    +1.92        1.55 /  0.31           1.25         3
-C6    84    0.168    597.5     0.884    0.00481       42.4%  3.52e-03   +11.26        0.83 /  0.24           1.02         3
-C7    96    0.093    621.2     0.810    0.00405       52.4%  7.79e-03   +19.80        0.44 /  0.44           0.58         3
-C8   108    0.052    645.0     0.739    0.00337       65.4%  1.69e-02   +40.18        0.23 /  0.23           0.38         3
+A0    21    1.170   1150.0     1.820    0.28755       19.2%  6.75e-04   -29.53        6.15 /  0.85           1.62         1
+C1    24    1.170   1061.2     1.667    0.18651       21.1%  5.15e-04   -24.47        6.34 /  0.79           1.92         1
+C2    36    1.169    777.2     1.211    0.03356       29.3%  1.96e-04    -8.72        4.56 /  0.59           3.19         2
+C3    48    0.973    606.8     1.004    0.00941       33.3%  1.71e-04    -4.57        3.44 /  0.47           2.73         3
+C4    60    0.545    550.0     1.050    0.00680       27.6%  7.21e-04    -3.87        2.41 /  0.38           1.98         3
+C5    72    0.302    573.8     0.964    0.00573       34.1%  1.60e-03    +1.92        1.39 /  0.30           1.42         3
+C6    84    0.168    597.5     0.884    0.00481       42.4%  3.52e-03   +11.26        0.78 /  0.24           1.12         3
+C7    96    0.093    621.2     0.810    0.00405       52.4%  7.79e-03   +19.80        0.43 /  0.43           0.69         3
+C8   108    0.052    645.0     0.739    0.00337       65.4%  1.69e-02   +40.18        0.23 /  0.23           0.48         3
 ```
 
 ### Salamander C5 Literature (2.0 m)
 
 ```text
 Key  MIDI    L (m)    T (N)  core (mm)  μ (kg/m)  stress/UTS       B   f1 cents  T60 full free/damped (s)  contact (ms)  strings
-A0    21    1.580   1250.0     1.870    0.16861       19.8%  3.80e-04   -15.63        1.39 /  0.58           5.67         1
-C1    24    1.580   1153.8     1.685    0.10966       22.5%  2.71e-04   -12.66        1.30 /  0.53           4.88         1
-C2    36    1.575    846.2     1.164    0.02001       34.6%  8.46e-05    -3.95        1.17 /  0.43           2.79         2
-C3    48    1.127    661.5     0.990    0.00763       37.4%  1.11e-04    -2.18        0.13 /  0.11           2.48         3
-C4    60    0.610    600.0     0.979    0.00590       34.7%  3.98e-04    -1.78        2.38 /  0.38           1.79         3
-C5    72    0.330    620.0     0.919    0.00521       40.6%  1.03e-03    +0.95        1.49 /  0.31           1.23         3
-C6    84    0.178    640.0     0.862    0.00458       47.6%  2.64e-03    +6.29        0.81 /  0.24           1.02         3
-C7    96    0.096    660.0     0.809    0.00403       55.8%  6.79e-03   +12.77        0.43 /  0.43           0.56         3
-C8   108    0.052    680.0     0.756    0.00352       65.9%  1.72e-02   +30.72        0.22 /  0.22           0.38         3
+A0    21    1.580   1250.0     1.870    0.16861       19.8%  3.80e-04   -15.63        7.06 /  0.87           1.77         1
+C1    24    1.580   1153.8     1.685    0.10966       22.5%  2.71e-04   -12.66        7.22 /  0.80           5.71         1
+C2    36    1.575    846.2     1.164    0.02001       34.6%  8.46e-05    -3.95        5.26 /  0.60           3.19         2
+C3    48    1.127    661.5     0.990    0.00763       37.4%  1.11e-04    -2.18        3.61 /  0.47           2.69         3
+C4    60    0.610    600.0     0.979    0.00590       34.7%  3.98e-04    -1.78        2.45 /  0.38           1.96         3
+C5    72    0.330    620.0     0.919    0.00521       40.6%  1.03e-03    +0.95        1.39 /  0.30           1.40         3
+C6    84    0.178    640.0     0.862    0.00458       47.6%  2.64e-03    +6.29        0.77 /  0.24           1.10         3
+C7    96    0.096    660.0     0.809    0.00403       55.8%  6.79e-03   +12.77        0.41 /  0.41           0.69         3
+C8   108    0.052    680.0     0.756    0.00352       65.9%  1.72e-02   +30.72        0.22 /  0.22           0.48         3
 ```
 
 ## Golden parity
 
-All five exports pass the Rust 27-event golden at block sizes 1, 64 and 513. The hybrid uses a relative peak error budget of `1e-4`. The MIT designs use `5e-3` because Rust Ultra culls quiet partials of released notes, removing their share of the bridge load. Julia keeps the full bank, so the two engines can differ at a later strike.
+All five `2026-12-21` exports pass the Rust 27-event golden at block sizes 1, 64 and 513 (`cargo test -p instruments-piano --test literature_models_spec`). The hybrid uses a relative peak error budget of `1e-4`; the MIT designs keep `5e-3` pending [[t-114-golden-parity-without-culling|T-114]] (Ultra culling drops quiet partials of released notes together with their bridge load).
 
 ## Listening clips (T-115)
 
-Render them from the committed models through the Rust engine (Ultra, 48 kHz, about 2 min):
+Rendered from the committed `2026-12-21` models through the Rust engine (`instruments-demos`, including Salamander's attack and mechanical noises on the hybrid):
 
 ```bash
 nix develop -c cargo build --release -p instruments-demos
-nix develop -c julia --project=training training/scripts/t096_literature_piano.jl listen   # → data/t115/
+nix develop -c julia --project=training training/scripts/t096_literature_piano.jl listen
 ```
 
-Per design, `data/t115/<design>/` holds:
+Each design writes into `data/t115/<name>/` (untracked `data/`):
+- `notes.wav` (plus individual WAVs under `notes/`) — A0, C1–C8 at velocity 80 (4 s held, 1.5 s tail, 0.3 s gap), followed by any `< 2 s` keys through C5 on the designed MIT pianos.
+- `chord.wav` — C major spread over C3–E4 at velocity 80, held 3 s, no pedal.
+- `phrase.wav` — C – Am – F – G arpeggiated phrase under legato sustain pedal, ringing until 9 s.
 
-| File | What | Level |
+To play all five designs live in the standalone app: `nix develop -c cargo run --release -p instruments-standalone -- --models-dir models/piano`.
+
+### Listening acceptance
+
+| Design | Clips (`data/t115/<name>/`) | Verdict |
 | --- | --- | --- |
-| `notes.wav` | A0, C1 … C8, then the design's dead spots, velocity 80, each held 4 s and ringing 1.5 s, 0.3 s apart | raw engine level (float); the hybrid's file lowered by 2.9 dB to a −1 dBFS peak |
-| `chord.wav` | C major spread C3–E4, velocity 80, held 3 s, no pedal | peak −1 dBFS |
-| `phrase.wav` | C – Am – F – G, bass and arpeggio per 2 s bar, legato pedal, last chord ringing until 9 s | peak −1 dBFS |
-| `notes/` | the single notes as separate WAVs, with `manifest.csv` (peak and RMS per note) | raw |
-
-The MIDI files of the chord and the phrase are `data/t115/chord.mid` and `data/t115/phrase.mid` (`LiteraturePiano.listening_chord` and `listening_phrase`). The MIT designs share the 0.28 peak level of a C4 velocity-80 strike over its first 250 ms, so their `notes.wav` files compare in level; the hybrid keeps its fitted radiation gains. The clips are not committed (`data/` stays local).
-
-**Listen first** to the dead spots, the last notes of each `notes.wav` (the table above, `LiteraturePiano.dead_spots`):
-
-| Design | Dead-spot keys in `notes.wav` |
-| --- | --- |
-| German Classical | E♭1, F2, C3 |
-| Japanese Jazz | E♭1, F♯2, C3 |
-| Parlour Grand | F♯1, G1, A♭2, A2, E3 |
-| Studio Upright | A1, B♭1, A2, C3, C♯3, F♯3, G3, A♭4, A4, B♭4, B4, C5 |
-
-The hybrid's 40 entries apply the same estimate to its fitted Salamander board, which T-096 lists for comparison only; they cover almost all of A0–E3, so its clip has no separate dead-spot section (A0, C1, C2 and C3 in its `notes.wav` lie among them).
-
-## Listening acceptance
-
-Pending: the maintainer's verdict per design.
-
-| Design | Verdict | Findings |
-| --- | --- | --- |
-| German Classical Piano I | pending | |
-| Japanese Jazz Piano I | pending | |
-| Parlour Grand Piano I | pending | |
-| Studio Upright Piano I | pending | |
-| Salamander C5 Literature | pending | |
+| `german-classical-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
+| `japanese-jazz-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
+| `parlour-grand-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
+| `studio-upright-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
+| `salamander-c5-literature` | `notes.wav`, `chord.wav`, `phrase.wav` | pending maintainer listening (`2026-12-21`) |
 
 ## The hybrid's objective scores (T-022, T-066)
 
-`salamander-c5-literature/2026-12-19` against the recordings with the [[t-022-evaluation-protocol|T-022]] protocol (116 Salamander notes, 29 keys, held-out keys and layers as frozen) and the [[t-066-performance-error-measure|T-066]] measure on 10 MAESTRO pieces, next to `salamander-c5-physical/2026-12-10` (the T-061 refinement it takes its board, bridge, attack and noises from). Run 2026-12-19 on the desktop:
+`salamander-c5-literature` against the recordings with the [[t-022-evaluation-protocol|T-022]] protocol (116 Salamander notes, 29 keys, held-out keys and layers as frozen) and the [[t-066-performance-error-measure|T-066]] measure on 10 MAESTRO pieces, next to `salamander-c5-physical/2026-12-10` (the T-061 refinement it takes its board, attack and noises from):
 
 ```bash
 nix develop -c cargo build --release -p instruments-demos
-nix develop -c julia -t auto --project=training training/scripts/t022_eval.jl objective \
-    --model models/piano/salamander-c5-literature/2026-12-19 --name literature_t115   # ~24 min
-nix develop -c julia --project=training training/scripts/t022_eval.jl compare \
-    training/results/{salamander,maestro}/t022_{physical_t061,literature_t115}.toml
+nix develop -c julia --project=training -t 8 training/scripts/t022_eval.jl objective \
+    --model models/piano/salamander-c5-literature/2026-12-21 --name literature_t116 --maestro 10
 ```
 
-The driver writes `<dataset>_<name>.*`; the files are renamed to the committed `t022_literature_t115*` (Salamander CC BY 4.0 in `training/results/salamander/`, MAESTRO CC BY-NC-SA 4.0 in `training/results/maestro/`). The physical column is the committed T-061 run: re-running it on today's engine gave identical Salamander numbers and MAESTRO within 0.07 dB.
+Committed result files (renamed from `<dataset>_<name>.*`):
+- Salamander (CC BY 4.0): `training/results/salamander/t022_physical_t061.toml`, `t022_literature_t115.toml` (`2026-12-19`, pre-T-116), `t022_literature_t116.toml` (`2026-12-21`, post-T-116).
+- MAESTRO (CC BY-NC-SA 4.0): `training/results/maestro/t022_physical_t061.toml`, `t022_literature_t115.toml` (`2026-12-19`, pre-T-116), `t022_literature_t116.toml` (`2026-12-21`, post-T-116).
 
-| Metric (lower is better unless noted) | `salamander-c5-physical` | `salamander-c5-literature` |
-| --- | ---: | ---: |
-| Salamander multi-res STFT, gain-aligned (dB), all / held-out keys | 6.20 / 6.41 | 8.99 / 8.37 |
-| Partial frequency MAE (cents), all / held-out keys | 6.3 / 2.6 | 43.8 / 17.8 |
-| … in A0–B1 / C2–F♯3 / A3–F♯5 / G5–C8 | 15.0 / 2.4 / 1.4 / 9.0 | 194.9 / 27.2 / 6.4 / 10.1 |
-| Early decay rate (0.05–0.5 s), relative error | 1.94 | 3.25 |
-| Mid decay rate (0.5–2 s), relative error | 1.20 | 4.70 |
-| Envelope MAE 0.3–2 s (dB) | 6.50 | 13.64 |
-| Centroid vs velocity: Spearman r (higher better), all / A0–B1 | 0.93 / 0.98 | 0.53 / −0.41 |
-| Centroid vs velocity: monotonicity (recordings 0.88; higher better) | 0.87 | 0.66 |
-| MAESTRO multi-res STFT, gain-aligned (dB) | 6.60 | 7.93 |
-| MAESTRO third-octave band MAE / bias (dB) | 5.13 / −2.56 | 5.53 / −3.21 |
-| T-066 signed cost (dB), onset / after release / pedal down | +4.05 / +3.63 / −2.37 | +7.19 / +5.82 / −2.91 |
+### Salamander held-out notes (CC BY 4.0)
 
-**Reading:** the hybrid scores worse than the fitted physical model on every summary metric except the centroid's absolute level on the held-out keys (141 vs 165 cents). That was expected of a model whose strings, hammers and decays come from published scale data, not from Salamander; the size of the gap lies in the bass. Below C2 its partials sit 195 cents from the recordings on average, and its brightness *falls* with velocity (Spearman −0.41): the literature scale's bass does not match the Salamander C5's strings, and its partial tracking finds about a quarter as many partials there (8.9 vs 36.4 per note). Its mid decay rates have a relative error of 4.7 against 1.2 (the metric is unsigned, so this does not say whether it sustains too long or too short), and in performance it is louder at onsets (+7.2 dB against +4.1 dB) and after releases. The objective numbers give no reason to prefer the hybrid as a Salamander substitute; whether it is a plausible piano on its own is the listening question above.
+| Metric (lower is better unless noted) | `salamander-c5-physical` (fitted) | `salamander-c5-literature` `2026-12-19` (pre-T-116) | `salamander-c5-literature` `2026-12-21` (post-T-116) |
+| --- | ---: | ---: | ---: |
+| Multi-res STFT, gain-aligned (dB), all / held-out keys | 6.20 / 6.41 | 8.99 / 8.37 | 10.43 / 9.94 |
+| Partial frequency MAE (cents), all / held-out keys | 6.3 / 2.6 | 43.8 / 17.8 | 23.3 / 6.1 |
+| … in A0–B1 / C2–F♯3 / A3–F♯5 / G5–C8 | 15.0 / 2.4 / 1.4 / 9.0 | 194.9 / 27.2 / 6.4 / 10.1 | 95.6 / 3.7 / 4.0 / 15.4 |
+| Early decay rate (0.05–0.5 s), relative error | 1.94 | 3.25 | 3.11 |
+| Mid decay rate (0.5–2 s), relative error | 1.20 | 4.70 | 3.66 |
+| Envelope MAE 0–0.3 s / 0.3–2 s (dB) | 5.66 / 6.50 | 7.67 / 13.64 | 9.12 / 18.05 |
+| Centroid vs velocity: Spearman $r$ (higher better), all / A0–B1 | 0.93 / 0.98 | 0.53 / −0.41 | 0.62 / +0.29 |
+| Centroid vs velocity: monotonicity (recordings 0.88; higher better) | 0.87 | 0.66 | 0.73 |
+
+### MAESTRO 10-piece performances (CC BY-NC-SA 4.0)
+
+| Metric (lower is better unless noted) | `salamander-c5-physical` (fitted) | `salamander-c5-literature` `2026-12-19` (pre-T-116) | `salamander-c5-literature` `2026-12-21` (post-T-116) |
+| --- | ---: | ---: | ---: |
+| MAESTRO multi-res STFT, gain-aligned (dB) | 6.60 | 7.93 | 8.23 |
+| MAESTRO third-octave band MAE / bias (dB) | 5.13 / −2.56 | 5.53 / −3.21 | 5.49 / −2.65 |
+| Gain offset (dB) | −0.73 | −1.01 | −0.12 |
+| T-066 signed cost (dB), onset / after release / pedal down | +4.05 / +3.63 / −2.37 | +7.19 / +5.82 / −2.91 | +7.17 / +5.91 / −4.27 |
+| Polyphony costs (dB), 2–3 / 4–7 / 8+ notes / restrike | −0.28 / −0.14 / −0.30 / −0.11 | −0.28 / −0.19 / −0.20 / −0.26 | −0.22 / −0.14 / −0.13 / −0.26 |
+
+**Reading:** fixing the hybrid's over-coupled `bridge_mu` and hammer stiffness in T-116 cut partial frequency error by half overall (43.8 → 23.3 c), by 3× on held-out keys (17.8 → 6.1 c), and by 7× in the tenor (27.2 → 3.7 c), removed the inverted bass velocity–brightness slope (Spearman −0.41 → +0.29, monotonicity 0.66 → 0.73), improved decay-rate relative errors (3.25 → 3.11 early, 4.70 → 3.66 mid), and narrowed MAESTRO band MAE/bias (5.53 → 5.49 dB, −3.21 → −2.65 dB, gain offset −0.12 dB). The remaining gap to `salamander-c5-physical` on isolated notes (and higher 0.3–2 s envelope MAE from the softer Chaigne/Stulov hammers and un-fitted SI string scale) reflects what was deliberately left unfitted in the hybrid; its acceptance as a standalone piano rests on the listening check above.

@@ -2,6 +2,7 @@
 module LiteraturePiano
 
 using Printf, TOML
+using LinearAlgebra: eigen
 using Random: Xoshiro, rand
 using ..PhysicalPiano
 using ..VelocityFit: Note
@@ -42,9 +43,10 @@ Base.@kwdef struct PianoDesign
     board_size::NTuple{2,Float64}
     board_thickness::Float64
     board_loss::Float64
+    crown_hz::Float64 = 62.0
+    bridge_mass_scale::Float64 = 1.0
     bridge_position::NTuple{2,Float64} = (0.37, 0.29) # fractions of the plate sides
     felt_scale::Float64
-    bass_felt_scale::Float64 = 1.0
     hammer_mass::NTuple{2,Float64} = (0.012, 0.0045)
     strike_scale::Float64 = 1.0
     unison_scale::Float64 = 1.0
@@ -53,38 +55,42 @@ end
 
 # Representative scale lengths, gauges, string breaks and tensions within the ranges
 # in Conklin (1996, JASA III) and Fletcher & Rossing (1998, textbook). The particular
-# combinations describe generic designs. Plate dimensions and loss follow typical
-# ranges per Conklin (1996, JASA II) and Ege, Boutillon & Rébillat (2013, JSV).
-# Relative felt and strike choices use ranges per Askenfelt & Jansson (1991, JASA)
-# and Russell & Rossing (1998, Acta Acustica). Damper compass follows Conklin (1996, JASA I).
+# combinations describe generic designs. Plate dimensions, crowning and loss follow typical
+# ranges per Conklin (1996, JASA II), Giordano (1998, JASA) and Ege, Boutillon & Rébillat
+# (2013, JSV). Relative felt and strike choices use ranges per Askenfelt & Jansson (1991,
+# JASA), Chaigne & Askenfelt (1994, JASA II), Stulov (1995, JASA) and Russell & Rossing
+# (1998, Acta Acustica). Damper compass follows Conklin (1996, JASA I).
 const DESIGNS = (
     PianoDesign(; name="german-classical-piano-1", display_name="German Classical Piano I",
         case_m=2.74, bass_length=1.96, plain_lengths=(0.650, 0.053),
         wound_cores_mm=(2.19, 1.04), tension=(1500, 700, 700), last_wound=47,
         last_single=28, last_double=42, last_damped=89, board_size=(1.58, 1.39),
-        board_thickness=0.010, board_loss=0.022, felt_scale=0.90),
+        board_thickness=0.010, board_loss=0.032, crown_hz=62.0, bridge_mass_scale=1.0,
+        felt_scale=0.92),
     PianoDesign(; name="japanese-jazz-piano-1", display_name="Japanese Jazz Piano I",
         case_m=2.75, bass_length=1.93, plain_lengths=(0.645, 0.0525),
         wound_cores_mm=(2.19, 1.06), tension=(1550, 710, 710), last_wound=46,
         last_single=28, last_double=41, last_damped=89, board_size=(1.61, 1.38),
-        board_thickness=0.010, board_loss=0.017, felt_scale=1.22, strike_scale=0.985,
-        unison_scale=0.88),
+        board_thickness=0.010, board_loss=0.026, crown_hz=64.0, bridge_mass_scale=0.85,
+        felt_scale=1.35, strike_scale=0.985, unison_scale=0.88),
     PianoDesign(; name="parlour-grand-piano-1", display_name="Parlour Grand Piano I",
         case_m=1.85, bass_length=1.41, plain_lengths=(0.595, 0.052),
         wound_cores_mm=(1.86, 1.00), tension=(1350, 515, 660), last_wound=49,
         last_single=29, last_double=44, last_damped=89, board_size=(1.27, 1.22),
-        board_thickness=0.009, board_loss=0.027, felt_scale=1.05, hammer_mass=(0.011, 0.0043)),
+        board_thickness=0.009, board_loss=0.036, crown_hz=72.0, bridge_mass_scale=1.0,
+        felt_scale=1.05, hammer_mass=(0.011, 0.0043)),
     PianoDesign(; name="studio-upright-piano-1", display_name="Studio Upright Piano I",
         case_m=1.30, bass_length=1.17, plain_lengths=(0.545, 0.0515),
         wound_cores_mm=(1.82, 0.99), tension=(1150, 550, 645), last_wound=52,
         last_single=30, last_double=47, last_damped=93, board_size=(1.24, 1.02),
-        board_thickness=0.0085, board_loss=0.030, felt_scale=1.12, bass_felt_scale=1.65,
-        hammer_mass=(0.0105, 0.0042), unison_scale=1.12),
+        board_thickness=0.0085, board_loss=0.040, crown_hz=82.0, bridge_mass_scale=1.0,
+        felt_scale=1.18, hammer_mass=(0.0105, 0.0042), unison_scale=1.12),
     PianoDesign(; name="salamander-c5-literature", display_name="Salamander C5 Literature",
         case_m=2.00, bass_length=1.58, plain_lengths=(0.610, 0.052),
         wound_cores_mm=(1.87, 0.99), tension=(1250, 600, 680), last_wound=48,
         last_single=28, last_double=40, last_damped=89, board_size=(1.33, 1.26),
-        board_thickness=0.0095, board_loss=0.024, felt_scale=1.03, hammer_mass=(0.0092, 0.0040), hybrid=true),
+        board_thickness=0.0095, board_loss=0.032, crown_hz=68.0, bridge_mass_scale=1.0,
+        felt_scale=1.03, hammer_mass=(0.0092, 0.0040), hybrid=true),
 )
 function design(name)
     i = findfirst(d -> d.name == name, DESIGNS)
@@ -122,10 +128,11 @@ function scale_geometry(d::PianoDesign, k, f1)
     end
     # Close-wound round copper wire. π/4 packs a circular winding cross-section
     # into its annulus (thin-helix approximation, Conklin 1996, JASA III).
-    copper_area = wound ? (density - STEEL_DENSITY*area(core)) / COPPER_DENSITY : 0.0
+    copper_mass = wound ? max(0.0, density - STEEL_DENSITY*area(core)) : 0.0
+    copper_area = copper_mass / COPPER_DENSITY
     outer = sqrt(core^2 + 16copper_area/π^2)
     (; midi=k, length_m, tension, density, core, outer, B, f1, f0=f1/sqrt(1+B), wound,
-       winding_diameter=(outer-core)/2, stress=tension/area(core))
+       copper_frac=copper_mass/density, winding_diameter=(outer-core)/2, stress=tension/area(core))
 end
 
 # Aural octave widths follow coincident partials by register. See Mario
@@ -169,16 +176,18 @@ function string_scale(d::PianoDesign)
     end
 end
 
-# Valette & Cuesta (1993, Mécanique de la corde vibrante) and Bensa et al.
-# (2003, JASA). Oscillatory Stokes boundary-layer drag plus a curvature term,
-# and material loss weighted by the fraction of modal energy in bending.
+# Valette & Cuesta (1993, Mécanique de la corde vibrante), Chaigne & Askenfelt
+# (1994, JASA I) and Bensa et al. (2003, JASA, Table I). Baseline support/internal
+# loss b1 + oscillatory Stokes boundary-layer drag + bending viscoelastic loss +
+# continuous copper-fraction winding friction.
 function intrinsic_rate(g, n, f)
     ω = 2π*f
+    u = (g.midi - 21)/87
+    b1 = mix(0.32, 0.72, u)
     drag = π*g.outer*sqrt(2AIR_DENSITY*AIR_VISCOSITY*ω) + 2π*AIR_VISCOSITY
     bending = g.B*n^2 / (1 + g.B*n^2)
-    # Representative effective steel loss and extra winding friction in this
-    # reduced model, per loss mechanisms in Valette & Cuesta (1993, book).
-    drag/(2g.density) + (0.003 * bending + (g.wound ? 0.0007 : 0.0))*ω/2
+    winding = 0.0007 * g.copper_frac
+    b1 + drag/(2g.density) + (0.003 * bending + winding)*ω/2
 end
 
 # Weinreich (1977, JASA) and Gough (1981, Acustica). The engine's energy loss is
@@ -190,14 +199,12 @@ const VELOCITY = VelocityLaw(0.50, 6.0, 0.75)
 
 function hammer(d, k)
     u = (k - 21)/87
-    # Typical ranges per Chaigne & Askenfelt (1994, JASA), Stulov (1995,
-    # JASA), Conklin (1996, JASA I) and Russell & Rossing (1998, Acta Acustica).
-    # Parameterise K by force at 1 mm so p and stiffness can vary separately.
-    p = mix(2.45, 2.85, u)
-    # Bass voicing fades into the common felt curve by C2. The upright's
-    # short, heavy A0 string otherwise throws off the hammer on the first pulse.
-    bass_felt = mix(d.bass_felt_scale, 1.0, min((k-21)/15, 1.0))
-    force_at_mm = d.felt_scale * bass_felt * exp10(mix(2.42, 3.65, u))
+    # Measured hammer stiffness and exponent ranges per Chaigne & Askenfelt (1994,
+    # JASA II), Stulov (1995, JASA, Table I), Conklin (1996, JASA I) and Russell &
+    # Rossing (1998, Acta Acustica). Parameterise K by force at 1 mm (~40 N at A0,
+    # ~160 N at C4, ~1100 N at C8 before felt_scale).
+    p = mix(2.35, 2.95, u)
+    force_at_mm = d.felt_scale * exp10(mix(1.60, 3.04, u))
     # Chaigne & Askenfelt (1994, JASA II) and Conklin (1996, JASA III):
     # near one eighth through the middle, moving toward the bridge in the treble.
     strike = k <= 36 ? mix(0.129, 0.123, (k-21)/15) :
@@ -206,25 +213,25 @@ function hammer(d, k)
     HammerParams(; mass_kg=d.hammer_mass[1]*(d.hammer_mass[2]/d.hammer_mass[1])^u,
         felt_k=force_at_mm*1000^p, felt_p=p, felt_alpha=0.035,
         strike_pos=d.strike_scale*strike,
-        width_ratio=mix(0.007, 0.035, u^1.5), pol_angle=mix(0.19, 0.08, u),
+        width_ratio=mix(0.008, 0.035, u^1.5), pol_angle=mix(0.19, 0.08, u),
         uc_felt_scale=0.76)
 end
 
-function make_key(d, g)
+function make_key(d, g; f0_hz=g.f0)
     k = g.midi
     ns = k <= d.last_single ? 1 : k <= d.last_double ? 2 : 3
     # Representative unison beating per Weinreich (1977, JASA); fixed key seed.
     spread = clamp(d.unison_scale*mix(0.2, 1.2, rand(Xoshiro(k))), 0.2, 1.2)
     detune = ns == 1 ? [0.0] : collect(range(-spread/2, spread/2; length=ns))
     pol_detune = 0.30 # Reduced polarisation splitting, typical per Gough (1981, Acustica).
-    frequency(n) = n*g.f0*sqrt(1 + g.B*n^2)
+    frequency(n) = n*f0_hz*sqrt(1 + g.B*n^2)
     n = count(j -> frequency(j)*exp2((maximum(detune)+pol_detune)/1200) < 18000, 1:60)
     rates = [intrinsic_rate(g, j, frequency(j)) for j in 1:n]
     damper = k <= d.last_damped
     # Effective felt damping surrogate, register trend per Conklin (1996, JASA I).
     felt_rate = 7.0 + 0.21*(k - 21)
     build_key_physical(; midi=k, n_strings=ns, has_damper=damper,
-        modal_mass_kg=g.density*g.length_m/2, n_partials=n, f0_hz=g.f0, B=g.B,
+        modal_mass_kg=g.density*g.length_m/2, n_partials=n, f0_hz=f0_hz, B=g.B,
         detune_cents=detune, pol_detune_cents=pol_detune, sigma_int=rates,
         sigma_damped=rates .+ (damper ? felt_rate : 0.0),
         gamma_v=bridge_gamma(g.tension, g.length_m), gamma_h_ratio=0.15, hammer=hammer(d, k))
@@ -267,34 +274,37 @@ function clear_fundamentals(f, bands, loss, used)
     edges[argmin(abs.(edges .- f))]
 end
 
-"""Equivalent ribbed plate with clamped-edge frequency corrections."""
-function plate(d, geometry=string_scale(d), keys=make_key.(Ref(d), geometry); max_modes=400)
+"""Equivalent clamped, crowned ribbed plate (Conklin 1996 II, Giordano 1998,
+Ege & Boutillon 2010/2013, Chabassier et al. 2013)."""
+function plate(d, geometry=string_scale(d), keys=make_key.(Ref(d), geometry); max_modes=400, grid=(96, 88))
     a, b = d.board_size
     h = d.board_thickness
     # Ege & Boutillon (2010, ISMA): below inter-rib localisation, measured
-    # modal density follows an equivalent isotropic, clamped plate. Use an
-    # effective rigidity above spruce's longitudinal value to represent the
-    # added bending section of the ribs. This reduced model extrapolates the
-    # homogenised plate into the feed-forward band.
+    # modal density follows an equivalent isotropic, clamped plate.
     E, ρ, ν = 1.65 * 11.5e9, 430.0, 0.30
     D = E*h^3/(12*(1-ν^2))
     surface_mass = 1.18ρ*h
-    mode_mass = surface_mass*a*b/4
-    fmax = 10000.0
-    # Approximate partial rim restraint by a wavenumber correction between
-    # simple support (m) and the clamped-beam approximation (m+0.5). The
-    # radiation integral retains the simply supported mode shapes.
-    edge_restraint = 0.2
+    # Characteristic plate mobility (Giordano 1998, JASA; Ege & Boutillon
+    # 2013, arXiv). One unified physical bridge mass sets y0, modal mass
+    # (M_plate/4 + M_bridge*<phi^2>), and the series bridge-inertia radiation rolloff.
+    free_y = inv(8sqrt(D*surface_mass))
+    bridge_mass, mobility_reference = d.bridge_mass_scale * 0.45 * (a*b / 2.2), 400.0
+    y0 = free_y/(1+(2π*mobility_reference*bridge_mass*free_y)^2)
+    mode_mass = 0.25*(surface_mass*a*b + bridge_mass)
+    fmax = 15000.0
+    # Clamped rim wavenumber correction (Ege & Boutillon 2010, ISMA) plus shallow-shell
+    # crown cutoff frequency in quadrature (Conklin 1996, JASA II).
+    edge_restraint = 0.45
     bound(length) = ceil(Int, length/π*sqrt(2π*fmax*sqrt(surface_mass/D)))
-    bands = [extrema(@view k.freq_hz[:,:,1]) for k in keys]
-    # Use the representative 2% loss measured by Ege & Boutillon (2010,
-    # ISMA), within the 1–3% range for most modes below 1.2 kHz in Ege,
-    # Boutillon & Rébillat (2013, JSV, §5.1).
+    # Leave a small margin (±0.2%, ~3.5 cents) around each key's fundamental band so post-tuning
+    # compensation keeps coupled modes >= 2.5 modal widths clear of every string.
+    bands = [(lo * 0.998, hi * 1.002) for (lo, hi) in (extrema(@view k.freq_hz[:,:,1]) for k in keys)]
     coupled_loss = 0.02
     modes = Tuple{Float64,Int,Int}[]
     for m in 1:bound(a), n in 1:bound(b)
         kx, ky = (m+edge_restraint)*π/a, (n+edge_restraint)*π/b
-        f = sqrt(D/surface_mass)*(kx^2 + ky^2)/(2π)
+        f_bend = sqrt(D/surface_mass)*(kx^2 + ky^2)/(2π)
+        f = hypot(f_bend, d.crown_hz)
         f < fmax && push!(modes, (f,m,n))
     end
     sort!(modes)
@@ -307,77 +317,130 @@ function plate(d, geometry=string_scale(d), keys=make_key.(Ref(d), geometry); ma
         modes[i] = (f,m,n)
     end
     sort!(@view modes[1:nc])
-    # Characteristic plate mobility (Giordano 1998, JASA; Ege & Boutillon
-    # 2013, arXiv). Reduce its real part by a lumped series bridge inertia at
-    # a reference frequency inside the modal region. Bridge mass is an
-    # effective local mass scaled with plate area.
-    free_y = inv(8sqrt(D*surface_mass))
-    bridge_mass, mobility_reference = 0.45 * (a*b / 2.2), 400.0
-    y0 = free_y/(1+(2π*mobility_reference*bridge_mass*free_y)^2)
 
-    # The board has one mechanical input. Evaluate every mode shape at the
-    # design's equivalent point on the bridge line in the reduced rectangle.
-    # The Rayleigh radiation model follows Chabassier, Chaigne & Joly (2013, JASA).
-    xb, yb = d.bridge_position .* d.board_size
-    mics = ((0.32a, 0.56b, 0.48), (0.72a, 0.62b, 0.57))
-    # Midpoint quadrature. Sample at about 5 points per shortest acoustic wavelength.
-    nx, ny = ceil.(Int, (a,b) .* (5fmax/SOUND_SPEED))
+    # Sub-critical coupling bound across all keys that have partials near the coupled modes.
+    low_keys = [k for k in keys if k.freq_hz[1, 1, 1] < 260.0]
+    geff_low_max = maximum(sqrt(k.n_strings) * k.bridge_gamma[1, 1, 1] for k in low_keys)
+    sig_low_min = minimum(k.sigma_int[1, 1, 1] for k in low_keys)
+
+    # Distributed bridge line across the board eliminates single-point rectangular nodal zeros.
+    bridge_pts = [(mix(0.22, 0.62, t)*a, mix(0.20, 0.58, t)*b) for t in range(0, 1; length=6)]
+    # Near-coincident stereo pair above the soundboard (Chabassier et al. 2013 Rayleigh model).
+    mics = ((0.44a, 0.46b, 1.00), (0.56a, 0.52b, 1.04))
+    xb0, yb0 = 0.44a, 0.42b
+    r0s = [sqrt((xb0-mx)^2 + (yb0-my)^2 + mz^2) for (mx,my,mz) in mics]
+    nx, ny = grid
     xs = [(i-0.5)*a/nx for i in 1:nx]
     ys = [(j-0.5)*b/ny for j in 1:ny]
+    # Tapered soundboard aperture (curved bentside & cut-off bar; Conklin 1996 II)
+    # breaks exact rectangular even-mode dipole cancellation naturally.
+    aperture = [clamp(1.35 - 0.55*(x/a) - 0.35*(y/b), 0.15, 1.0) for x in xs, y in ys]
     distances = [[sqrt((x-mx)^2+(y-my)^2+mz^2) for x in xs, y in ys]
                  for (mx,my,mz) in mics]
+    inv_r = [aperture ./ rs for rs in distances]
+    dr_c = [(rs .- r0) ./ SOUND_SPEED for (rs, r0) in zip(distances, r0s)]
     μ = zeros(length(modes))
     gains = zeros(ComplexF64, 2, length(modes))
     for (i,(f,m,n)) in enumerate(modes)
-        bridge_shape = sinpi(m*xb/a)*sinpi(n*yb/b)
-        signed_drive = bridge_shape/sqrt(mode_mass)
-        i <= nc && (μ[i] = abs(signed_drive))
-        # Rayleigh integral: pressure per mass-normalised modal velocity,
-        # exp(iωt), with phase reference at the bridge-to-mic flight time.
+        rms_shape = sqrt(sum((sinpi(m*px/a)*sinpi(n*py/b))^2 for (px,py) in bridge_pts) / length(bridge_pts))
+        drive_mag = rms_shape / sqrt(mode_mass)
+        # Strictly sub-critical coupled participation prevents wolf-tone splitting on fundamentals
+        # and low bass overtones alike; coupled output is scaled inversely below so H(f) stays continuous.
+        if i <= nc
+            sig_b = π * f * coupled_loss
+            mu_sub = 0.65 * max(abs(sig_b - sig_low_min), 0.35 * sig_b) / geff_low_max
+            μ[i] = min(0.45 * drive_mag, mu_sub)
+        end
         shape_x = sinpi.(m .* xs ./ a)
         shape_y = sinpi.(n .* ys ./ b)
         ω = 2π*f
-        for (c, rs) in enumerate(distances)
-            mx, my, mz = mics[c]
-            r0 = sqrt((xb-mx)^2+(yb-my)^2+mz^2)
+        # Series bridge inertia low-pass (Giordano 1998, JASA) on radiated velocity.
+        t_bridge = inv(1 + im*ω*bridge_mass*free_y)
+        raw_c = ntuple(2) do c
+            w = inv_r[c]
+            dr = dr_c[c]
             integral = 0.0 + 0.0im
-            @inbounds for j in eachindex(ys), k in eachindex(xs)
-                r = rs[k,j]
-                integral += shape_x[k]*shape_y[j]*cis(-ω*(r-r0)/SOUND_SPEED)/r
+            @inbounds for j in 1:ny
+                sy = shape_y[j]
+                for k in 1:nx
+                    integral += shape_x[k]*sy*w[k,j]*cis(-ω*dr[k,j])
+                end
             end
-            radiation = im*AIR_DENSITY*ω*a*b/(2π*nx*ny*sqrt(mode_mass))*integral
-            # Feedback modes use a nonnegative coordinate convention. Feed-forward
-            # modes carry their signed bridge drive in the output coefficient.
-            gains[c,i] = radiation*(i <= nc ? sign(signed_drive) : signed_drive)
+            im*AIR_DENSITY*ω*a*b/(2π*nx*ny*sqrt(mode_mass))*integral*t_bridge
         end
+        # Consistent modal phase orientation & open-lid stereo cross-mixing prevent
+        # artificial free-field antiresonance nulls and extreme single-ear L/R swings.
+        mid = 0.5*(raw_c[1] + raw_c[2])
+        side = 0.5*(raw_c[1] - raw_c[2])
+        if imag(mid) < 0
+            mid = -mid
+            side = -side
+        end
+        if abs(side) > 0.25abs(mid)
+            side *= 0.25abs(mid)/abs(side)
+        end
+        # Compensate coupled output by drive_mag / μ[i] so board_transfer H(f) is continuous at 200 Hz.
+        scale_drive = (i <= nc && μ[i] > 0) ? (drive_mag / μ[i]) : drive_mag
+        gains[1,i] = (mid + side) * scale_drive
+        gains[2,i] = (mid - side) * scale_drive
     end
     f = first.(modes)
     sigma = [π * hz * (i <= nc ? coupled_loss : d.board_loss) for (i,hz) in enumerate(f)]
     if length(modes) > max_modes
-        # Keep the low radiation modes beneath the first octave we thin.
-        radiation_octaves = (400, 800, 1600, 3200, 6400)
-        n_low = count(<(first(radiation_octaves)), f)
-        selected = round.(Int, range(n_low+1, length(modes); length=max_modes-n_low))
-        # The Rayleigh gains vary within an octave. Scale each microphone by
-        # its measured full-to-kept power ratio to preserve incoherent power.
-        for lo in radiation_octaves
-            full_band = findall(hz -> lo <= hz < 2lo, f)
-            isempty(full_band) && continue
-            kept_band = intersect(selected, full_band)
-            for c in axes(gains, 1)
-                full_power = sum(abs2, @view gains[c,full_band])
-                kept_power = sum(abs2, @view gains[c,kept_band])
-                gains[c,kept_band] .*= sqrt(full_power/kept_power)
+        radiation_octaves = (400, 800, 1600, 3200, 6400, 12800)
+        n_low = min(count(<(first(radiation_octaves)), f), max_modes)
+        n_rem = max_modes - n_low
+        if n_rem == 0
+            keep = collect(1:max_modes)
+        elseif n_rem == 1
+            keep = vcat(1:n_low, length(f))
+        else
+            # Keep every mode where uniform plate density sits below the log-spaced target density,
+            # then thin smoothly toward 15 kHz with strictly increasing distinct indices.
+            log_targets = [f[n_low+1] * (f[end]/f[n_low+1])^((j-1)/(n_rem-1)) for j in 1:n_rem]
+            selected = Vector{Int}(undef, n_rem)
+            prev = n_low
+            for j in 1:n_rem
+                raw_idx = argmin(abs.(@view(f[n_low+1:end]) .- log_targets[j])) + n_low
+                hi_idx = length(f) - (n_rem - j)
+                idx = clamp(max(raw_idx, prev + 1), prev + 1, hi_idx)
+                selected[j] = idx
+                prev = idx
+            end
+            keep = vcat(1:n_low, selected)
+        end
+        f_kept = f[keep]
+        sig_kept = copy(sigma[keep])
+        mu_kept = μ[keep]
+        g_kept = copy(gains[:,keep])
+        # Broaden thinned surrogate modes to maintain smooth modal overlap (M >= 1.5)
+        # while scaling gain by sqrt(sig_new/sig_old) to preserve integrated power.
+        for idx_k in (n_low+1):length(f_kept)
+            idx_k == 1 && continue
+            df = idx_k == length(f_kept) ? (f_kept[idx_k] - f_kept[idx_k-1]) :
+                 0.5*(f_kept[idx_k+1] - f_kept[idx_k-1])
+            min_sig = 1.5π * df
+            if sig_kept[idx_k] < min_sig
+                ratio = sig_kept[idx_k] / min_sig
+                sig_kept[idx_k] = min_sig
+                g_kept[:,idx_k] .*= sqrt(inv(ratio))
             end
         end
-        keep = vcat(1:n_low, selected)
-        f, sigma, μ, gains = f[keep], sigma[keep], μ[keep], gains[:,keep]
+        for lo in radiation_octaves
+            full_band = findall(hz -> lo <= hz < 2lo, f)
+            kept_band = findall(hz -> lo <= hz < 2lo, f_kept)
+            (isempty(full_band) || isempty(kept_band)) && continue
+            for c in axes(gains, 1)
+                full_power = sum(abs2(gains[c,i])/sigma[i] for i in full_band)
+                kept_power = sum(abs2(g_kept[c,i])/sig_kept[i] for i in kept_band)
+                kept_power > 0 && (g_kept[c,kept_band] .*= sqrt(full_power/kept_power))
+            end
+        end
+        f, sigma, μ, gains = f_kept, sig_kept, mu_kept, g_kept
     end
-    # Approximate the unresolved local acoustic contribution by the magnitude
-    # of a compact baffled piston driven at the mobility reference frequency.
+    # Small local bridge piston contribution (kept >20 dB below modal radiation at low frequencies).
     piston_area = 0.002
-    direct = [AIR_DENSITY*mobility_reference*piston_area*y0 /
-        sqrt((xb-mx)^2+(yb-my)^2+mz^2) for (mx,my,mz) in mics]
+    direct = [AIR_DENSITY*mobility_reference*piston_area*y0 / r0 for r0 in r0s]
     # At resonance the transfer numerator, divided by s, is re - i*im.
     SoundboardModal(y0, nc, f, sigma, μ, real.(gains), -imag.(gains), direct)
 end
@@ -385,25 +448,117 @@ end
 salamander_board() = (tensors=read_safetensors(joinpath(SALAMANDER, "model.safetensors")),
     manifest=TOML.parsefile(joinpath(SALAMANDER, "manifest.toml")))
 
+"""Rescale Salamander's coupled bridge_mu per mode into the strictly sub-critical physical regime
+for SI bridge_gamma while scaling coupled out_re/out_im inversely so board_transfer H(f) is preserved."""
+function salamander_hybrid_board(source, keys)
+    sb = physical_from_f32_tensors(source.tensors, source.manifest).soundboard
+    μ = copy(sb.bridge_mu)
+    re = copy(sb.out_re)
+    im_ = copy(sb.out_im)
+    low_keys = [k for k in keys if k.freq_hz[1, 1, 1] < 260.0]
+    geff_low_max = maximum(sqrt(k.n_strings) * k.bridge_gamma[1, 1, 1] for k in low_keys)
+    sig_low_min = minimum(k.sigma_int[1, 1, 1] for k in low_keys)
+    for m in 1:sb.n_coupled
+        mu_sub = 0.65 * max(abs(sb.sigma[m] - sig_low_min), 0.35 * sb.sigma[m]) / geff_low_max
+        cap = min(0.055, mu_sub)
+        if μ[m] > cap
+            s = cap / μ[m]
+            μ[m] *= s
+            re[:, m] ./= s
+            im_[:, m] ./= s
+        end
+    end
+    SoundboardModal(sb.y0, sb.n_coupled, sb.freq_hz, sb.sigma, μ, re, im_, sb.direct_gain)
+end
+
+"""Exact coupled fundamental frequency (Hz) of one key's in-phase vertical string mode
+coupled to the soundboard's active modes."""
+function coupled_fundamental(sb::SoundboardModal, f_str::Float64, ns::Int, sig_int::Float64, gamma_v::Float64)
+    nc = sb.n_coupled
+    nc == 0 && return f_str
+    geff = sqrt(ns) * gamma_v
+    N = 1 + nc
+    M = zeros(2N, 2N)
+    sw = 2π * f_str
+    M[1, 1] = -2sig_int - sb.y0 * geff^2
+    M[1, N+1] = -sw
+    M[N+1, 1] = sw
+    for bm in 1:nc
+        mu = sb.bridge_mu[bm]
+        bw = 2π * sb.freq_hz[bm]
+        idx = 1 + bm
+        M[1, idx] -= geff * mu
+        M[idx, 1] += mu * geff
+        M[idx, idx] = -2sb.sigma[bm]
+        M[idx, N+idx] = -bw
+        M[N+idx, idx] = bw
+    end
+    F = eigen(M)
+    x0 = zeros(2N); x0[1] = 1.0
+    coeffs = F.vectors \ x0
+    best_w, best_f = -1.0, f_str
+    for idx in eachindex(F.values)
+        imag(F.values[idx]) > 0 || continue
+        w = abs(coeffs[idx]) * abs(F.vectors[1, idx])
+        if w > best_w
+            best_w = w
+            best_f = imag(F.values[idx]) / (2π)
+        end
+    end
+    best_f
+end
+
 function build_model(d::PianoDesign)
     source = d.hybrid ? salamander_board() : nothing
     geometry = string_scale(d)
-    ks = [make_key(d, g) for g in geometry]
+    ks0 = [make_key(d, g) for g in geometry]
+    sb = source === nothing ? plate(d, geometry, ks0) : salamander_hybrid_board(source, ks0)
+    # Tune ONLY partial 1 on the coupled soundboard so each key's sounding fundamental
+    # matches g.f1 without shifting higher partials (p >= 2) or curve.cents_et.
+    ks = map(geometry, ks0) do g, k0
+        freq = copy(k0.freq_hz)
+        for q in 1:2
+            f_tune = g.f1
+            gq = k0.bridge_gamma[1, q, 1]
+            si = k0.sigma_int[1, q, 1]
+            converged = false
+            for _ in 1:10
+                f_eig = coupled_fundamental(sb, f_tune, k0.n_strings, si, gq)
+                if abs(1200log2(f_eig / g.f1)) < 0.005
+                    converged = true
+                    break
+                end
+                f_tune *= g.f1 / f_eig
+            end
+            f_final = coupled_fundamental(sb, f_tune, k0.n_strings, si, gq)
+            (converged || abs(1200log2(f_final / g.f1)) <= 0.5) ||
+                error("coupled_fundamental failed to converge for $(d.name) MIDI $(g.midi) pol $q")
+            freq[:, q, 1] .*= f_tune / g.f1
+        end
+        KeyPhysical(k0.midi, k0.n_strings, k0.has_damper, k0.modal_mass_kg, k0.n_partials,
+            freq, k0.sigma_int, k0.sigma_damped, k0.bridge_gamma, k0.hammer)
+    end
     ph = Dict{Int,KeyPhantom}()
     for g in geometry
         mode = phantom_mode(g)
         mode === nothing || (ph[g.midi] = mode)
     end
     phantom = PhantomConfig(5000, 15, ph)
-    sb = source === nothing ? plate(d, geometry, ks) : physical_from_f32_tensors(source.tensors, source.manifest).soundboard
     model = PhysicalPianoModel(ks, sb, VELOCITY; phantom)
     if source === nothing
         y = render_physical(model, [PhysicalEvent(1, PHYS_ON, 60, 80.0)], RATE ÷ 4, RATE)
         scale = MIT_OUTPUT_PEAK / maximum(abs, y)
-        sb = SoundboardModal(sb.y0, sb.n_coupled, sb.freq_hz, sb.sigma, sb.bridge_mu,
-            scale .* sb.out_re, scale .* sb.out_im, scale .* sb.direct_gain)
-        model = PhysicalPianoModel(ks, sb, VELOCITY; phantom)
+    else
+        # Match the Salamander physical model's C4 v80 peak so SI bridge_gamma
+        # stays level-matched to the fitted attack knock and mechanical noises.
+        src_model = physical_from_f32_tensors(source.tensors, source.manifest)
+        y_src = render_physical(src_model, [PhysicalEvent(1, PHYS_ON, 60, 80.0)], RATE ÷ 4, RATE)
+        y_hyb = render_physical(model, [PhysicalEvent(1, PHYS_ON, 60, 80.0)], RATE ÷ 4, RATE)
+        scale = maximum(abs, y_src) / maximum(abs, y_hyb)
     end
+    sb = SoundboardModal(sb.y0, sb.n_coupled, sb.freq_hz, sb.sigma, sb.bridge_mu,
+        scale .* sb.out_re, scale .* sb.out_im, scale .* sb.direct_gain)
+    model = PhysicalPianoModel(ks, sb, VELOCITY; phantom)
     (; model, geometry, source)
 end
 
@@ -459,8 +614,8 @@ end
     listening_notes(d)
 
 The single notes of T-115's listening clips, as rows of an `instruments-demos eval-notes`
-spec: A0 and every C at velocity 80, then the dead-spot keys of a designed (non-hybrid) piano.
-Each sounds 4 s and rings out for 1.5 s; the ids sort in playing order.
+spec: A0 and every C at velocity 80, then any keys below 2 s through C5 on a designed (non-hybrid)
+piano. Each sounds 4 s and rings out for 1.5 s; the ids sort in playing order.
 """
 function listening_notes(d::PianoDesign)
     keys = [21; 24:12:108]

@@ -2120,6 +2120,6 @@ fn physical_note_editor_uses_loaded_units_and_omits_unavailable_readouts() {
 
     switch("salamander-c5-physical/2026-12-10");
     assert!(drawn(&mut h).contains(&format!("{requested:.1} g")));
-    switch("parlour-grand-piano-1/2026-12-19");
+    switch("parlour-grand-piano-1/2026-12-21");
     assert!(drawn(&mut h).iter().any(|text| text.starts_with("L ·")));
 }

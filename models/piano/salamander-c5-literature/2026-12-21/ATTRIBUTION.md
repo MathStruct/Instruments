@@ -10,7 +10,7 @@ Fitted or trained from:
   Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0)
 
 
-The committed physical model supplies the board, bridge, attack and mechanical noises.
+The committed physical model supplies the board frequencies, damping, directivity, attack and mechanical noises. Coupled bridge participation (`bridge_mu`) and soundboard output gains are rescaled relative to the source model to keep string–board coupling sub-critical with SI string admittance while preserving the fitted board transfer shape.
 
 ## Bibliography
 
