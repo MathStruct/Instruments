@@ -1,0 +1,52 @@
+# Maintainer: Daniel Boigk <dn.boigk@gmail.com>
+pkgname=@PKGNAME@
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="@PKGDESC@"
+arch=('x86_64' 'aarch64')
+url="@URL@"
+license=(@LICENSE@)
+depends=(@DEPENDS@)
+optdepends=(
+@OPTDEPENDS@
+)
+provides=(@PROVIDES@)
+conflicts=(@CONFLICTS@)
+options=(@OPTIONS@)
+source_x86_64=("@URL@/releases/download/${pkgver}/Instruments-${pkgver}-linux-x86_64.tar.gz")
+source_aarch64=("@URL@/releases/download/${pkgver}/Instruments-${pkgver}-linux-aarch64.tar.gz")
+sha256sums_x86_64=('@SHA256_X86_64@')
+sha256sums_aarch64=('@SHA256_AARCH64@')
+
+package() {
+    cd "${srcdir}/Instruments-${pkgver}-linux-${CARCH}"
+
+    install -Dm755 instruments-standalone "${pkgdir}/usr/bin/instruments-standalone"
+    install -Dm644 Instruments.clap "${pkgdir}/usr/lib/clap/Instruments.clap"
+    install -Dm644 "Instruments.vst3/Contents/${CARCH}-linux/Instruments.so" \
+        "${pkgdir}/usr/lib/vst3/Instruments.vst3/Contents/${CARCH}-linux/Instruments.so"
+    install -Dm644 instruments-standalone.desktop \
+        "${pkgdir}/usr/share/applications/instruments-standalone.desktop"
+
+    local size
+    for size in 16 32 48 64 128 256 512 1024; do
+        install -Dm644 "icons/${size}x${size}/instruments.png" \
+            "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/instruments.png"
+    done
+
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm644 NOTICE "${pkgdir}/usr/share/licenses/${pkgname}/NOTICE"
+    if [[ -f THIRD-PARTY-LICENSES.txt ]]; then
+        install -Dm644 THIRD-PARTY-LICENSES.txt \
+            "${pkgdir}/usr/share/licenses/${pkgname}/THIRD-PARTY-LICENSES.txt"
+    fi
+    install -Dm644 licenses/piano-model/LICENSE \
+        "${pkgdir}/usr/share/licenses/${pkgname}/piano-model/LICENSE"
+    install -Dm644 licenses/piano-model/ATTRIBUTION.md \
+        "${pkgdir}/usr/share/licenses/${pkgname}/piano-model/ATTRIBUTION.md"
+    local font_license
+    for font_license in licenses/fonts/*.txt; do
+        install -Dm644 "${font_license}" \
+            "${pkgdir}/usr/share/licenses/${pkgname}/fonts/$(basename "${font_license}")"
+    done
+}

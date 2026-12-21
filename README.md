@@ -30,11 +30,42 @@ just docs-serve      # preview the vault on http://localhost:8080
 
 ## Installing from a release
 
-Download the archive for your system from [GitHub Releases](https://github.com/MathStruct/Instruments/releases). Extract it and follow `INSTALL.txt` to install the CLAP or VST3 plugin or run the standalone app.
+Releases on [GitHub Releases](https://github.com/MathStruct/Instruments/releases) ship the CLAP plugin, the VST3 plugin and the `instruments-standalone` app.
+
+### Debian, Ubuntu and Raspberry Pi OS (`.deb`)
+
+Download `mathstruct-instruments_<version>_amd64.deb` (x86_64) or `mathstruct-instruments_<version>_arm64.deb` (ARM64, Raspberry Pi OS bookworm+) and install with:
+
+```bash
+sudo apt install ./mathstruct-instruments_<version>_amd64.deb
+```
+
+Installs into `/usr/lib/clap`, `/usr/lib/vst3`, `/usr/bin`, `/usr/share/applications` and `/usr/share/icons/hicolor`. Requires glibc 2.35 or newer. GUI and JACK libraries are `Recommends`, so the package also installs cleanly on headless machines.
+
+### Arch Linux (AUR)
+
+Install `mathstruct-instruments-bin` from the AUR (or build from the `PKGBUILD` attached to each release):
+
+```bash
+paru -S mathstruct-instruments-bin   # or yay -S mathstruct-instruments-bin
+```
+
+### Nix (Linux)
+
+```bash
+nix profile install github:MathStruct/Instruments#instruments
+nix run github:MathStruct/Instruments          # run instruments-standalone directly
+```
+
+For NixOS / Home Manager flakes, add `inputs.instruments.overlays.default` to `nixpkgs.overlays` to get `pkgs.instruments`.
+
+### Release archives (Linux, macOS, Windows)
+
+Download the `.tar.gz` (Linux x86_64 / aarch64) or `.zip` (Windows x86_64 / macOS universal) from [GitHub Releases](https://github.com/MathStruct/Instruments/releases), extract it and follow `INSTALL.txt`.
 
 ## Releases
 
-Run `cargo xtask release-version` to set the workspace version and update `Cargo.lock`. Commit both files, tag that commit with the printed `YYYYMMDD.N` tag, and push the commit and tag. GitHub Actions builds the archives and creates a draft release.
+Run `cargo xtask release-version` to set the workspace version and update `Cargo.lock`. Commit both files, tag that commit with the printed `YYYYMMDD.N` tag, and push the commit and tag. GitHub Actions builds and validates the archives, `.deb` packages (`debian:bookworm` and `ubuntu:24.04` containers + `lintian`) and Arch `PKGBUILD` / `.SRCINFO` (`archlinux:latest` container + `namcap`), then creates a draft release.
 
 ## Building the plugin
 

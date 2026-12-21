@@ -12,4 +12,4 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [[t-113-distribution-packages\|T-113]] | Distribution packages: `.deb` (amd64, arm64), AUR `-bin` PKGBUILD, the flake documented | ci, rust, nix, docs | T-023, T-112 | open |
+| *(none open)* | — | — | — | — |

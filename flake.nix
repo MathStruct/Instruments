@@ -231,7 +231,10 @@
                   rm -f $out/lib/*.rlib $out/lib/*.so
                   install -Dm644 release/linux/instruments-standalone.desktop \
                     $out/share/applications/instruments-standalone.desktop
-                  install -Dm644 release/icon/icon-256.png $out/share/icons/hicolor/256x256/apps/instruments.png
+                  for size in 16 32 48 64 128 256 512 1024; do
+                    install -Dm644 "release/icon/icon-''${size}.png" \
+                      "$out/share/icons/hicolor/''${size}x''${size}/apps/instruments.png"
+                  done
                 '';
                 postFixup = ''
                   patchelf --add-rpath ${
@@ -313,7 +316,10 @@
           mkDevShell =
             { withJulia }:
             pkgs.mkShell {
-              packages = common ++ lib.optionals withJulia [ pkgs.julia-bin ];
+              packages =
+                common
+                ++ lib.optionals stdenv.hostPlatform.isLinux [ pkgs.dpkg ]
+                ++ lib.optionals withJulia [ pkgs.julia-bin ];
               buildInputs = lib.optionals stdenv.hostPlatform.isLinux linuxLibs;
 
               LD_LIBRARY_PATH = lib.optionalString stdenv.hostPlatform.isLinux (lib.makeLibraryPath linuxLibs);
@@ -393,6 +399,26 @@
           };
         }
       );
+
+      apps =
+        nixpkgs.lib.genAttrs
+          [
+            "x86_64-linux"
+            "aarch64-linux"
+          ]
+          (system: {
+            default = {
+              type = "app";
+              program = "${self.packages.${system}.instruments}/bin/instruments-standalone";
+              meta.description = "The Instruments standalone app";
+            };
+          });
+
+      overlays.default =
+        _final: prev:
+        prev.lib.optionalAttrs ((self.packages.${prev.stdenv.hostPlatform.system} or { }) ? instruments) {
+          instruments = self.packages.${prev.stdenv.hostPlatform.system}.instruments;
+        };
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
     };

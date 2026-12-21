@@ -10,6 +10,7 @@ title: "Toolchain — one Nix flake, Julia from the system or from Nix"
 | Rust (rustc, cargo, clippy, rustfmt, rust-analyzer, rust-src) | `rust-toolchain.toml` via rust-overlay | One pin for Nix and rustup users alike |
 | cargo-nextest, cargo-deny, just | nixpkgs | Tests, licence checks, task runner |
 | vorbis-tools (`oggenc`) | nixpkgs | Ogg Vorbis encoding of the demo renders (T-040) |
+| dpkg (`dpkg-deb`) (Linux) | nixpkgs | Building `.deb` release packages in `cargo xtask package` ([[t-113-distribution-packages\|T-113]]) |
 | clap-validator 0.4.1 + fixes (master `55f0ff0`) | built from source, revision pinned in `flake.nix` (not in nixpkgs); past 0.4.1 for its preset-discovery deadlock fix ([[t-019-state-and-presets\|T-019]]) | CLAP conformance tests on the built bundle |
 | graphicle (optional) | **system** if installed; the flake's build only with `INSTRUMENTS_NIX_GRAPHICLE=1` | Code graph and memory for coding agents (CLI + MCP server) |
 | Node 22 | nixpkgs | Quartz (`site/build.sh`) |
@@ -22,6 +23,7 @@ title: "Toolchain — one Nix flake, Julia from the system or from Nix"
 - `nix develop .#pure` — Julia from the flake, always: for CI and exact reproduction.
 - `nix develop .#gui-test` (Linux) — adds Xvfb and Mesa's software OpenGL from Nix (with the glvnd, EGL and driver paths set so it works outside NixOS) for `scripts/gui-smoke-test.sh`.
 - `nix build .#julia` — just the pinned Julia. `nix build .#graphicle` / `nix run .#graphicle` — just Graphicle.
+- `nix build .#instruments`, `nix profile install github:MathStruct/Instruments#instruments`, `nix run github:MathStruct/Instruments` (`apps.default`), and `overlays.default` (`pkgs.instruments`) — installing or running Instruments on Linux ([[releases|Releases]]).
 - `direnv allow` (`.envrc` holds `use flake`) loads the default shell on `cd`.
 - `scripts/nix-develop-git.sh [args]` — the same as `nix develop [args]` where GitHub's API and archive downloads are blocked but `git clone` works (Claude Code cloud sessions): it overrides every `github:` input with `git+https` at its locked revision, without changing `flake.lock`.
 

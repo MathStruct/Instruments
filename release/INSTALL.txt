@@ -1,10 +1,76 @@
-Extract the archive. Copy Instruments.clap and/or the entire Instruments.vst3
+Instruments ships the CLAP plugin (`Instruments.clap`), the VST3 plugin
+(`Instruments.vst3`) and the standalone app (`instruments-standalone`).
+Remove any old `Instruments Piano.clap` and rescan plugins in your host.
+
+================================================================================
+1. Debian / Ubuntu / Raspberry Pi OS (.deb)
+================================================================================
+
+Download `mathstruct-instruments_<version>_amd64.deb` (x86_64) or
+`mathstruct-instruments_<version>_arm64.deb` (ARM64 / Raspberry Pi OS bookworm+)
+from GitHub Releases, then install with:
+
+  sudo apt install ./mathstruct-instruments_<version>_amd64.deb
+
+Installs system-wide into `/usr/lib/clap`, `/usr/lib/vst3`, `/usr/bin`,
+`/usr/share/applications` and `/usr/share/icons/hicolor`. Remove with:
+
+  sudo apt remove mathstruct-instruments
+
+Requires glibc 2.35 or newer (Debian 12+, Ubuntu 22.04+, Raspberry Pi OS
+bookworm+). OpenGL, Wayland, X11, xkbcommon and JACK are recommended rather
+than hard dependencies so the package also installs on headless machines.
+
+================================================================================
+2. Arch Linux (AUR)
+================================================================================
+
+Install the `mathstruct-instruments-bin` package from the AUR with your AUR
+helper (or manually with `makepkg -si`):
+
+  paru -S mathstruct-instruments-bin
+  # or: yay -S mathstruct-instruments-bin
+
+Installs into the same system paths (`/usr/lib/clap`, `/usr/lib/vst3`,
+`/usr/bin`, `/usr/share/applications`, `/usr/share/icons/hicolor`). Remove with:
+
+  sudo pacman -R mathstruct-instruments-bin
+
+================================================================================
+3. Nix (Linux, flake)
+================================================================================
+
+Install into your Nix profile:
+
+  nix profile install github:MathStruct/Instruments#instruments
+
+Or run the standalone directly without installing:
+
+  nix run github:MathStruct/Instruments
+
+In a NixOS or Home Manager flake, use `overlays.default` (provides
+`pkgs.instruments`). To update an existing profile install:
+
+  nix profile upgrade instruments
+
+================================================================================
+4. Manual install from a release archive
+================================================================================
+
+Extract the archive. Copy `Instruments.clap` and/or the entire `Instruments.vst3`
 directory into the corresponding folders below (create them if needed).
-Remove any old Instruments Piano.clap and rescan plugins in your host.
 
 Linux: ~/.clap (CLAP), ~/.vst3 (VST3)
 Requires glibc 2.35 or newer. The plugin editor needs X11 (or XWayland)
 and OpenGL.
+
+To start the standalone from the desktop's menu, copy the program, the
+icon and the menu entry:
+  mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
+  cp instruments-standalone ~/.local/bin/
+  cp instruments.png ~/.local/share/icons/hicolor/256x256/apps/
+  cp instruments-standalone.desktop ~/.local/share/applications/
+~/.local/bin must be on your PATH.
 
 macOS 11 or newer: ~/Library/Audio/Plug-Ins/CLAP
                    ~/Library/Audio/Plug-Ins/VST3
@@ -19,25 +85,23 @@ Windows: %COMMONPROGRAMFILES%\CLAP and %COMMONPROGRAMFILES%\VST3
 The executable is unsigned. If SmartScreen warns and you trust the download,
 choose More info, then Run anyway.
 
-To use the standalone, open a terminal in the extracted directory.
+================================================================================
+Running the standalone app
+================================================================================
+
 List audio and MIDI devices or show all options with:
-  ./instruments-standalone --list
-  ./instruments-standalone --help
-On Windows use .\instruments-standalone.exe instead.
+  instruments-standalone --list
+  instruments-standalone --help
+From an extracted archive run `./instruments-standalone` (Windows:
+`.\instruments-standalone.exe`).
 
 On a desktop the standalone opens its own window with the editor; closing the
 window ends it. Without a screen or over SSH it has no window: its controls are
 then a web page for a phone or browser in the same network. Start the web page
-on a desktop too with --web on, or with a port of your choice if 8080 is taken:
-  ./instruments-standalone --port 8099
+on a desktop too with `--web on`, or with a port of your choice if 8080 is taken:
+  instruments-standalone --port 8099
 Then open the printed address with the printed pairing code.
 
-Linux: to start the standalone from the desktop's menu, copy the program, the
-icon and the menu entry:
-  mkdir -p ~/.local/bin ~/.local/share/applications ~/.local/share/icons/hicolor/256x256/apps
-  cp instruments-standalone ~/.local/bin/
-  cp instruments.png ~/.local/share/icons/hicolor/256x256/apps/
-  cp instruments-standalone.desktop ~/.local/share/applications/
-~/.local/bin must be on your PATH. The standalone plays through PipeWire or
-PulseAudio (through PipeWire's PulseAudio server), JACK when chosen with
---audio-system jack, or ALSA.
+On Linux the release binary plays through PulseAudio (and PipeWire through
+PipeWire's PulseAudio server), JACK when chosen with `--audio-system jack`,
+or ALSA.

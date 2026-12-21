@@ -9,6 +9,9 @@
 //! * `toolbox-bench [--models-dir DIR] [--threads N] [--seconds S] [--update-doc FILE]` — benchmark
 //!   all discovered piano models and print (or update) the living modelling-toolbox comparison table.
 
+mod arch;
+mod deb;
+mod needed;
 mod package;
 #[path = "../../instrument/src/version.rs"]
 mod version;
@@ -31,6 +34,9 @@ fn main() -> ExitCode {
         Some("package") => package::package(&args[1..])
             .map_err(|e| e.to_string())
             .map(print_path),
+        Some("aur") => arch::generate_aur(&args[1..])
+            .map_err(|e| e.to_string())
+            .map(print_path),
         Some("bundle") => bundle(&args[1..]).map(print_path),
         Some("render-demos") => render_demos(&args[1..]).map(print_path),
         Some("toolbox-bench") => toolbox_bench(&args[1..]),
@@ -50,7 +56,7 @@ fn print_path(path: PathBuf) {
 }
 
 fn usage() -> String {
-    "usage: cargo xtask bundle [--release]\n       cargo xtask package [--third-party FILE]\n       cargo xtask check-tag TAG\n       cargo xtask release-version\n       cargo xtask render-demos [--out DIR] [--no-ogg]\n       cargo xtask toolbox-bench [--models-dir DIR] [--threads N] [--seconds S] [--update-doc FILE]"
+    "usage: cargo xtask bundle [--release]\n       cargo xtask package [--third-party FILE] [--check-portable]\n       cargo xtask aur --sha256sums FILE [--version VERSION] [--out DIR]\n       cargo xtask check-tag TAG\n       cargo xtask release-version\n       cargo xtask render-demos [--out DIR] [--no-ogg]\n       cargo xtask toolbox-bench [--models-dir DIR] [--threads N] [--seconds S] [--update-doc FILE]"
         .into()
 }
 

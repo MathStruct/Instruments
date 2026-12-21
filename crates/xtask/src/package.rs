@@ -39,7 +39,7 @@ pub fn check_tag(tag: &str, version: &str, today: u32) -> Result<(), String> {
     Ok(())
 }
 
-fn days_in_month(year: u32, month: u32) -> Option<u32> {
+pub(crate) fn days_in_month(year: u32, month: u32) -> Option<u32> {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
         4 | 6 | 9 | 11 => Some(30),
@@ -215,7 +215,7 @@ fn run(cmd: &mut Command) -> io::Result<()> {
 /// reaches PipeWire through its PulseAudio server, JACK is loaded at run time. cpal's native
 /// PipeWire host would make the archive need libpipewire ≥ 0.3.53 to start at all (the
 /// ubuntu-22.04 builder has 0.3.48); the Nix package and the dev shell have it.
-const LINUX_APP_FEATURES: &str = "window,pulseaudio,jack";
+pub(crate) const LINUX_APP_FEATURES: &str = "window,pulseaudio,jack";
 
 fn build(root: &Path, target: Option<&str>) -> io::Result<PathBuf> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -289,11 +289,22 @@ fn stage_binaries(root: &Path, stage: &Path, platform: &str) -> io::Result<()> {
 }
 
 pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
-    let third_party = match args {
-        [] => None,
-        [flag, file] if flag == "--third-party" => Some(file),
-        _ => return Err(super::usage().into()),
-    };
+    let mut third_party: Option<&String> = None;
+    let mut check_portable = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--third-party" => {
+                i += 1;
+                third_party = Some(args.get(i).ok_or_else(super::usage)?);
+            }
+            "--check-portable" => {
+                check_portable = true;
+            }
+            _ => return Err(super::usage().into()),
+        }
+        i += 1;
+    }
     let platform = platform_name(env::consts::OS, env::consts::ARCH)?;
     let (name, archive_name) = package_names(env!("CARGO_PKG_VERSION"), platform);
     let root = workspace_root();
@@ -323,6 +334,11 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
             root.join("release/icon/icon-256.png"),
             stage.join("instruments.png"),
         )?;
+        for size in crate::deb::ICON_SIZES {
+            let icon_dst = stage.join(format!("icons/{size}x{size}/instruments.png"));
+            fs::create_dir_all(icon_dst.parent().unwrap())?;
+            fs::copy(root.join(format!("release/icon/icon-{size}.png")), icon_dst)?;
+        }
     }
     if let Some(file) = third_party {
         fs::copy(file, stage.join("THIRD-PARTY-LICENSES.txt"))?;
@@ -341,7 +357,7 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
     if cfg!(target_os = "macos") {
         run(Command::new("ditto")
             .args(["-c", "-k", "--keepParent"])
-            .arg(stage)
+            .arg(&stage)
             .arg(&archive))?;
     } else {
         let mut tar = if cfg!(windows) {
@@ -354,7 +370,42 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
             tar.arg("-czf");
             tar
         };
-        run(tar.arg(&archive).arg("-C").arg(out).arg(name))?;
+        run(tar.arg(&archive).arg("-C").arg(&out).arg(&name))?;
+    }
+
+    if cfg!(target_os = "linux") {
+        let vst3_arch = match platform {
+            "linux-x86_64" => "x86_64-linux",
+            "linux-aarch64" => "aarch64-linux",
+            _ => return Err(format!("unsupported Linux platform: {platform}").into()),
+        };
+        let clap = stage.join(format!("{BUNDLE_NAME}.clap"));
+        let vst3_so = stage.join(format!(
+            "{BUNDLE_NAME}.vst3/Contents/{vst3_arch}/{BUNDLE_NAME}.so"
+        ));
+        let app = stage.join(APP);
+        let mapped = crate::needed::verify_release_binaries(&clap, &vst3_so, &app)?;
+        let portability =
+            crate::needed::check_portability(platform, &clap, &vst3_so, &app, mapped.max_glibc)?;
+        if !portability.is_empty() {
+            let msg = format!(
+                "Linux release binaries are not portable across target distributions:\n  - {}",
+                portability.join("\n  - ")
+            );
+            if check_portable {
+                return Err(msg.into());
+            }
+            eprintln!("warning: {msg}");
+        }
+        let deb = crate::deb::build_deb(
+            &root,
+            &stage,
+            &out,
+            env!("CARGO_PKG_VERSION"),
+            platform,
+            &mapped.deb_depends,
+        )?;
+        println!("{}", deb.display());
     }
     Ok(archive)
 }

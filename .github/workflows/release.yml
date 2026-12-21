@@ -76,7 +76,12 @@ jobs:
           INSTRUMENTS_WEB_DIR: web-remote
           RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
           MACOSX_DEPLOYMENT_TARGET: '11.0'
-        run: cargo xtask package --third-party THIRD-PARTY-LICENSES.txt
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cargo xtask package --third-party THIRD-PARTY-LICENSES.txt --check-portable
+          else
+            cargo xtask package --third-party THIRD-PARTY-LICENSES.txt
+          fi
       - name: Install clap-validator
         working-directory: ${{ runner.temp }}
         run: |
@@ -122,10 +127,216 @@ jobs:
             target/package/*-${{ matrix.platform }}.tar.gz
             target/package/*-${{ matrix.platform }}.zip
           if-no-files-found: error
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.platform }}
+          path: target/package/mathstruct-instruments_*.deb
+          if-no-files-found: error
+      - if: runner.os == 'Linux'
+        name: Stage validators for package check jobs
+        run: |
+          mkdir -p "$RUNNER_TEMP/validators-out"
+          cp "$RUNNER_TEMP/validator/bin/clap-validator" "$RUNNER_TEMP/validators-out/clap-validator"
+          cp "$RUNNER_TEMP/vst3-build/bin/Release/validator" "$RUNNER_TEMP/validators-out/validator"
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: validators-${{ matrix.platform }}
+          path: ${{ runner.temp }}/validators-out/
+          if-no-files-found: error
+
+  aur:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-linux-*
+          path: archives
+          merge-multiple: true
+      - name: Generate PKGBUILD and .SRCINFO
+        run: |
+          (cd archives && sha256sum *.tar.gz > SHA256SUMS)
+          cargo xtask aur --sha256sums archives/SHA256SUMS --out aur
+          test -f aur/PKGBUILD
+          test -f aur/.SRCINFO
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aur
+          path: |
+            aur/PKGBUILD
+            aur/.SRCINFO
+          include-hidden-files: true
+          if-no-files-found: error
+
+  check-deb:
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            image: debian:bookworm
+            vst3_arch: x86_64-linux
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            image: ubuntu:24.04
+            vst3_arch: x86_64-linux
+          - platform: linux-aarch64
+            runner: ubuntu-22.04-arm
+            image: debian:bookworm
+            vst3_arch: aarch64-linux
+          - platform: linux-aarch64
+            runner: ubuntu-22.04-arm
+            image: ubuntu:24.04
+            vst3_arch: aarch64-linux
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-${{ matrix.platform }}
+          path: pkg
+      - uses: actions/download-artifact@v4
+        with:
+          name: validators-${{ matrix.platform }}
+          path: pkg
+      - name: Check .deb in ${{ matrix.image }} (${{ matrix.platform }})
+        run: |
+          chmod +x pkg/clap-validator pkg/validator
+          docker run --rm \
+            -v "$PWD/pkg:/pkg:ro" \
+            -e VST3_ARCH="${{ matrix.vst3_arch }}" \
+            "${{ matrix.image }}" \
+            bash -euxo pipefail -c '
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y --no-install-recommends lintian
+              deb=(/pkg/mathstruct-instruments_*.deb)
+              test "${#deb[@]}" -eq 1
+              lintian --no-tag-display-limit --fail-on error "${deb[0]}"
+
+              # Headless install check (D5: GUI/JACK libs are Recommends, not Depends).
+              apt-get install -y --no-install-recommends "${deb[0]}"
+              instruments-standalone --version
+              /pkg/clap-validator validate /usr/lib/clap/Instruments.clap
+              /pkg/validator /usr/lib/vst3/Instruments.vst3
+              apt-get remove -y mathstruct-instruments
+
+              # Full install check (verifies Recommends actually install cleanly too).
+              apt-get install -y "${deb[0]}"
+              for pkg in libgl1 libwayland-client0 libx11-6 libxcursor1 libxi6 libxrandr2 libxkbcommon0 hicolor-icon-theme; do
+                dpkg-query -W -f="\${Status}\n" "$pkg" | grep -qx "install ok installed"
+              done
+              if ! dpkg-query -W -f="\${Status}\n" libjack-jackd2-0 2>/dev/null | grep -qx "install ok installed" \
+                && ! dpkg-query -W -f="\${Status}\n" libjack0 2>/dev/null | grep -qx "install ok installed"; then
+                echo "neither libjack-jackd2-0 nor libjack0 was installed" >&2
+                exit 1
+              fi
+              test -f /usr/lib/clap/Instruments.clap
+              test -f "/usr/lib/vst3/Instruments.vst3/Contents/${VST3_ARCH}/Instruments.so"
+              test -x /usr/bin/instruments-standalone
+              test -f /usr/share/applications/instruments-standalone.desktop
+              for size in 16 32 48 64 128 256 512 1024; do
+                test -f "/usr/share/icons/hicolor/${size}x${size}/apps/instruments.png"
+              done
+              test -f /usr/share/doc/mathstruct-instruments/copyright
+              test -f /usr/share/doc/mathstruct-instruments/changelog.gz
+              instruments-standalone --version
+              /pkg/clap-validator validate /usr/lib/clap/Instruments.clap
+              /pkg/validator /usr/lib/vst3/Instruments.vst3
+              apt-get remove -y mathstruct-instruments
+              test ! -e /usr/lib/clap/Instruments.clap
+              test ! -e /usr/lib/vst3/Instruments.vst3
+              test ! -e /usr/bin/instruments-standalone
+              test ! -e /usr/share/applications/instruments-standalone.desktop
+              for size in 16 32 48 64 128 256 512 1024; do
+                test ! -e "/usr/share/icons/hicolor/${size}x${size}/apps/instruments.png"
+              done
+              test ! -e /usr/share/doc/mathstruct-instruments
+            '
+
+  check-arch:
+    needs: [build, aur]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-linux-x86_64
+          path: pkg
+      - uses: actions/download-artifact@v4
+        with:
+          name: validators-linux-x86_64
+          path: pkg
+      - uses: actions/download-artifact@v4
+        with:
+          name: aur
+          path: pkg
+      - name: Check Arch PKGBUILD in archlinux:latest
+        run: |
+          chmod +x pkg/clap-validator pkg/validator
+          docker run --rm \
+            -v "$PWD/pkg:/pkg:ro" \
+            archlinux:latest \
+            bash -euxo pipefail -c '
+              pacman -Syu --noconfirm base-devel namcap
+              useradd -m builder
+              echo "builder ALL=(ALL) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/builder
+              mkdir -p /home/builder/orig /home/builder/build
+              cp /pkg/PKGBUILD /home/builder/orig/PKGBUILD
+              archive=(/pkg/Instruments-*-linux-x86_64.tar.gz)
+              test "${#archive[@]}" -eq 1
+              archive_name="$(basename "${archive[0]}")"
+              sed -E "s|^source_x86_64=.*|source_x86_64=(\"file:///pkg/${archive_name}\")|" \
+                /pkg/PKGBUILD > /home/builder/build/PKGBUILD
+              chown -R builder:builder /home/builder/orig /home/builder/build
+
+              diff -u <(grep -v "^#" /pkg/.SRCINFO) \
+                <(su - builder -c "cd /home/builder/orig && makepkg --printsrcinfo" | grep -v "^#")
+
+              su - builder -c "cd /home/builder/build && makepkg -si --noconfirm"
+
+              namcap_out="$(namcap /home/builder/orig/PKGBUILD /home/builder/build/*.pkg.tar.zst)"
+              printf "%s\n" "$namcap_out"
+              if grep -q " E: " <<<"$namcap_out"; then
+                echo "namcap reported errors" >&2
+                exit 1
+              fi
+
+              test -f /usr/lib/clap/Instruments.clap
+              test -f /usr/lib/vst3/Instruments.vst3/Contents/x86_64-linux/Instruments.so
+              test -x /usr/bin/instruments-standalone
+              test -f /usr/share/applications/instruments-standalone.desktop
+              for size in 16 32 48 64 128 256 512 1024; do
+                test -f "/usr/share/icons/hicolor/${size}x${size}/apps/instruments.png"
+              done
+              test -f /usr/share/licenses/mathstruct-instruments-bin/LICENSE
+              test -f /usr/share/licenses/mathstruct-instruments-bin/NOTICE
+              test -f /usr/share/licenses/mathstruct-instruments-bin/THIRD-PARTY-LICENSES.txt
+              instruments-standalone --version
+              /pkg/clap-validator validate /usr/lib/clap/Instruments.clap
+              /pkg/validator /usr/lib/vst3/Instruments.vst3
+
+              pacman -R --noconfirm mathstruct-instruments-bin
+              test ! -e /usr/lib/clap/Instruments.clap
+              test ! -e /usr/lib/vst3/Instruments.vst3
+              test ! -e /usr/bin/instruments-standalone
+              test ! -e /usr/share/applications/instruments-standalone.desktop
+              for size in 16 32 48 64 128 256 512 1024; do
+                test ! -e "/usr/share/icons/hicolor/${size}x${size}/apps/instruments.png"
+              done
+              test ! -e /usr/share/licenses/mathstruct-instruments-bin
+            '
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, aur, check-deb, check-arch]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -137,12 +348,24 @@ jobs:
           pattern: archive-*
           path: archives
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deb-*
+          path: archives
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: aur
+          path: archives
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: archives
         run: |
-          sha256sum *.tar.gz *.zip > SHA256SUMS
+          # GitHub Releases strips leading dots from asset names; attach as SRCINFO so
+          # SHA256SUMS matches the downloaded filename (AUR expects .SRCINFO).
+          mv .SRCINFO SRCINFO
+          sha256sum *.tar.gz *.zip *.deb PKGBUILD SRCINFO > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "Instruments $GITHUB_REF_NAME" --notes-file ../release/NOTES.md \
-            *.tar.gz *.zip SHA256SUMS
+            *.tar.gz *.zip *.deb PKGBUILD SRCINFO SHA256SUMS
