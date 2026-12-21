@@ -114,6 +114,9 @@ pub struct QualityProfile {
     pub engine_rate_cap: EngineRateCap,
     pub adaptive_quality: bool,
     pub oversample: u8,
+    /// Disables per-partial trailing-chunk culling (used by `Reference` and programmatic
+    /// parity tests via `prepare_with_settings`; never exposed as a CLAP parameter, saved
+    /// state, or `SettingsRequests` mailbox field — T-114).
     pub disable_culling: bool,
     pub reference_mode: bool,
 }
@@ -249,7 +252,9 @@ impl QualityProfile {
                 .clamp(Self::SYMP_FMAX_MIN_HZ, Self::SYMP_FMAX_MAX_HZ)
         };
         self.oversample = 1;
-        self.disable_culling = false;
+        if self.disable_culling {
+            self.adaptive_quality = false;
+        }
         self.reference_mode = false;
         self
     }

@@ -782,12 +782,28 @@ fn golden_output() -> Stereo {
 
 #[test]
 fn committed_v8_golden_matches_at_block_sizes_1_64_513() {
+    use instruments_piano::dsp::{QualityLevel, QualityProfile, QualitySettings, Settings};
+
     let spec = v8_model().1.spec();
     let rate = f64::from(spec.rate_hz);
     let want = golden_output();
     let events = golden_events();
+    let no_cull = Settings {
+        quality: QualitySettings {
+            level: QualityLevel::Custom,
+            custom: QualityProfile {
+                disable_culling: true,
+                ..QualityProfile::ULTRA
+            },
+        },
+        ..Settings::default()
+    };
+    let m = PhysicalModelData::new(&v8_model().0).expect("v8 engine layout");
     for block in [1usize, 64, 513] {
-        let mut e = v8_engine(rate);
+        let mut e = PianoEngine::from_physical(m.clone());
+        e.prepare_with_settings(rate, no_cull);
+        assert!(e.effective_quality().disable_culling);
+        assert_eq!(e.oversample_factor(), 1);
         assert_eq!(e.phantom_amount(), 1.0);
         let got = render_with(&mut e, block, want[0].len(), &events, false);
         assert_close(

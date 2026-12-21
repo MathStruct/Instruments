@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use instruments_dsp::{Event, Processor};
 use instruments_piano::PianoEngine;
-use instruments_piano::dsp::PianoModel;
+use instruments_piano::dsp::{PianoModel, QualityLevel, QualityProfile, QualitySettings, Settings};
 use instruments_piano::model_file::{EventKind, PianoGolden, PianoModelV8};
 
 #[cfg(debug_assertions)]
@@ -125,6 +125,19 @@ fn student_model_matches_the_golden_vectors_at_every_block_size() {
     assert_matches_golden(&m, &g, "student");
 }
 
+fn no_cull_settings() -> Settings {
+    Settings {
+        quality: QualitySettings {
+            level: QualityLevel::Custom,
+            custom: QualityProfile {
+                disable_culling: true,
+                ..QualityProfile::ULTRA
+            },
+        },
+        ..Settings::default()
+    }
+}
+
 /// Plays the golden events of `g` with `m` at every block size and compares the output.
 fn assert_matches_golden(m: &PianoModelV8, g: &PianoGolden, label: &str) {
     let spec = g.spec();
@@ -150,12 +163,19 @@ fn assert_matches_golden(m: &PianoModelV8, g: &PianoGolden, label: &str) {
             (ev.sample as usize, e)
         })
         .collect();
+    let no_cull = no_cull_settings();
     for &block in &spec.block_sizes {
         let mut e = PianoEngine::new(m).expect("engine");
-        e.prepare(f64::from(spec.rate_hz), 512);
+        e.prepare_with_settings(f64::from(spec.rate_hz), no_cull);
+        assert!(e.effective_quality().disable_culling);
+        assert_eq!(e.oversample_factor(), 1);
         e.set_sympathetic_amount(0.0);
         let got = render(&mut e, block, n, &events);
         for ch in 0..2 {
+            assert!(
+                got[ch].iter().all(|s| s.is_finite()),
+                "{label} block {block}, channel {ch}: non-finite sample"
+            );
             let (worst, at) = got[ch]
                 .iter()
                 .zip(&want[ch])
@@ -172,7 +192,7 @@ fn assert_matches_golden(m: &PianoModelV8, g: &PianoGolden, label: &str) {
 
 #[test]
 fn matches_the_golden_vectors_at_every_block_size() {
-    let (_, golden) = model();
+    let (m, golden) = model();
     let spec = golden.spec();
     let out = golden.output();
     let (n, c) = (out.shape()[0], out.shape()[1]);
@@ -181,11 +201,19 @@ fn matches_the_golden_vectors_at_every_block_size() {
     let pk = peak(&want[0]).max(peak(&want[1]));
     let tol = spec.max_abs_error_rel_peak as f32 * pk;
     let events = golden_events();
+    let no_cull = no_cull_settings();
     for &block in &spec.block_sizes {
-        let mut e = engine(f64::from(spec.rate_hz));
+        let mut e = PianoEngine::new(m).expect("engine");
+        e.prepare_with_settings(f64::from(spec.rate_hz), no_cull);
+        assert!(e.effective_quality().disable_culling);
+        assert_eq!(e.oversample_factor(), 1);
         e.set_sympathetic_amount(0.0);
         let got = render(&mut e, block, n, &events);
         for ch in 0..2 {
+            assert!(
+                got[ch].iter().all(|s| s.is_finite()),
+                "block {block}, channel {ch}: non-finite sample"
+            );
             let (worst, at) = got[ch]
                 .iter()
                 .zip(&want[ch])

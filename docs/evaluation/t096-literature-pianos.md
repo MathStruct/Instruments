@@ -116,7 +116,7 @@ C8   108    0.052    680.0     0.756    0.00352       65.9%  1.72e-02   +30.72  
 
 ## Golden parity
 
-All five `2026-12-21` exports pass the Rust 27-event golden at block sizes 1, 64 and 513 (`cargo test -p instruments-piano --test literature_models_spec`). The hybrid uses a relative peak error budget of `1e-4`; the MIT designs keep `5e-3` pending [[t-114-golden-parity-without-culling|T-114]] (Ultra culling drops quiet partials of released notes together with their bridge load).
+All five `2026-12-21` exports pass the Rust 27-event golden at block sizes 1, 64 and 513 with a `1e-4` relative peak error budget (`cargo test -p instruments-piano --test literature_models_spec`). Following [[t-114-golden-parity-without-culling|T-114]], parity is measured with trailing-chunk culling disabled at 1× rate (`2.3e-6`–`3.4e-6` across all five models, identical across block sizes 1, 64, and 513), while Ultra culling's cost is pinned by its own per-model test (`4.1e-5`–`1.01e-4` on the MIT designs, `7.8e-6` on the hybrid, `1.9e-6` on `salamander-c5-physical`; bound `<= 5e-3` MIT, `<= 1e-4` Salamander).
 
 ## Listening clips (T-115)
 

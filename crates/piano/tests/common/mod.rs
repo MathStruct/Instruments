@@ -1,7 +1,23 @@
 use assert_no_alloc::assert_no_alloc;
 use instruments_dsp::{Event, Processor};
 use instruments_piano::PianoEngine;
+use instruments_piano::dsp::{QualityLevel, QualityProfile, QualitySettings, Settings};
 use instruments_piano::model_file::{EventKind, PianoGolden};
+
+/// Ultra quality with trailing-chunk culling turned off at 1× host rate (T-114).
+#[allow(dead_code)]
+pub fn no_cull_settings() -> Settings {
+    Settings {
+        quality: QualitySettings {
+            level: QualityLevel::Custom,
+            custom: QualityProfile {
+                disable_culling: true,
+                ..QualityProfile::ULTRA
+            },
+        },
+        ..Settings::default()
+    }
+}
 
 pub type Stereo = [Vec<f32>; 2];
 pub fn note_on(key: u8, midi_velocity: f32) -> Event {

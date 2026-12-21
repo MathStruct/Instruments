@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-116-literature-pianos-acoustics-and-coupling-fixes|T-116]] (2026-12-21): fixed five physical defects in the `2026-12-19` literature pianos (coupled pitch pulling/wolf tones, upside-down radiation tilt & 24×22 HF aliasing, missing baseline loss $b_1$ / wound→plain cliff, over-stiff hammers, hybrid over-coupling); re-exported all five models as `2026-12-21`, triaged independent Claude Opus 5.5 High review (13 confirmed findings fixed with regression tests), refreshed Rust-engine `data/t115/` listening clips (`t096_literature_piano.jl listen`), and committed refreshed hybrid T-022/T-066 scores (`t022_literature_t116*`) on [[t096-literature-pianos|the evaluation page]]. Gates green.
+[[t-114-golden-parity-without-culling|T-114]] (2026-12-21): allowed `disable_culling` through `QualityProfile::sanitized()` on `Custom` at 1× rate (clearing `adaptive_quality`; default `Ultra` and `SettingsRequests`/CLAP unchanged); updated all 11 committed piano golden tests to measure parity with culling off at `1e-4` across block sizes 1/64/513 (`2.3e-6`–`3.4e-6` on the five literature models), tightened the four MIT `manifest.toml` files and `t096_literature_piano.jl` back to `1e-4`, and added per-model Ultra culling-cost tests (`4.1e-5`–`1.01e-4` MIT, `7.8e-6` hybrid, `1.9e-6` `salamander-c5-physical`). Independently reviewed by Codex `gpt-6.2-sol` and Claude Opus; all confirmed findings fixed, gates green.
 
 ## Next task
 
-**Maintainer:** listen to the refreshed `2026-12-21` clips in `data/t115/<design>/{notes,chord,phrase}.wav` (or play live in `instruments-standalone --models-dir models/piano`) and record a verdict per design in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table, then close [[t-115-literature-pianos-listening-and-scores|T-115]].
+**Maintainer:** record per-design verdicts for the `2026-12-21` literature pianos in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]] (initial listening feedback 2026-12-21: "definitely better").
 
-**Triage the T-095 review** (Mistral, on the maintainer's other machine; diff `git diff 718b637 3c57166`), then triage the T-112 review (`data/t112/REVIEW-from-claude.md`; #5 done by T-095), then [[t-114-golden-parity-without-culling|T-114]] and [[t-113-distribution-packages|T-113]].
+**Triage the T-095 review** (Mistral, on the maintainer's other machine; diff `git diff 718b637 3c57166`), then triage the T-112 review (`data/t112/REVIEW-from-claude.md`; #5 done by T-095), then [[t-113-distribution-packages|T-113]].
 
 **Read for that** — [[t-115-literature-pianos-listening-and-scores|T-115]] and [[t096-literature-pianos|the evaluation page]]'s *Listening clips*; for T-095: its *Design* and *Implementation*, the review file.
 

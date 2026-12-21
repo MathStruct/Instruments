@@ -1464,9 +1464,22 @@ fn committed_uncoupled_model_matches_julia_golden() {
             (ev.sample as usize, e)
         })
         .collect();
+    use instruments_piano::dsp::{QualityLevel, QualityProfile, QualitySettings, Settings};
+    let no_cull = Settings {
+        quality: QualitySettings {
+            level: QualityLevel::Custom,
+            custom: QualityProfile {
+                disable_culling: true,
+                ..QualityProfile::ULTRA
+            },
+        },
+        ..Settings::default()
+    };
     for &block in &spec.block_sizes {
         let mut e = PianoEngine::new(&m).expect("engine");
-        e.prepare(f64::from(spec.rate_hz), block);
+        e.prepare_with_settings(f64::from(spec.rate_hz), no_cull);
+        assert!(e.effective_quality().disable_culling);
+        assert_eq!(e.oversample_factor(), 1);
         let got = render_with(&mut e, block, n, &events);
         assert_close(
             &got,
@@ -1476,7 +1489,8 @@ fn committed_uncoupled_model_matches_julia_golden() {
         );
     }
     let mut e4 = PianoEngine::new(&m).expect("engine");
-    e4.prepare(f64::from(spec.rate_hz), 64);
+    e4.prepare_with_settings(f64::from(spec.rate_hz), no_cull);
+    assert!(e4.effective_quality().disable_culling);
     e4.set_threads(4).expect("4 threads");
     let got4 = render_with(&mut e4, 64, n, &events);
     assert_close(

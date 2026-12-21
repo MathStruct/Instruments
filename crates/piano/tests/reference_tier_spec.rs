@@ -398,16 +398,21 @@ fn reference_profile_matches_the_specification() {
 fn sanitized_strips_the_offline_only_fields() {
     let live = QualityProfile::REFERENCE.sanitized();
     assert_eq!(live.oversample, 1);
-    assert!(!live.disable_culling);
+    assert!(live.disable_culling);
     assert!(!live.reference_mode);
     assert!(!live.is_reference());
     assert!(live.sympathetic_partials <= 16);
     assert!(live.sympathetic_fmax_hz <= 4000.0);
 
-    // A Custom profile cannot smuggle offline-only values past `sanitized()`.
+    // Default Ultra keeps culling on through `sanitized()`.
+    assert!(!QualityProfile::ULTRA.sanitized().disable_culling);
+
+    // A Custom profile cannot smuggle offline-only values past `sanitized()`, while
+    // `disable_culling` is allowed through at 1× rate (T-114).
     let smuggled = QualityProfile {
         oversample: 2,
         disable_culling: true,
+        adaptive_quality: true,
         reference_mode: true,
         sympathetic_partials: 64,
         sympathetic_fmax_hz: 20_000.0,
@@ -415,7 +420,8 @@ fn sanitized_strips_the_offline_only_fields() {
     };
     let live = smuggled.sanitized();
     assert_eq!(live.oversample, 1);
-    assert!(!live.disable_culling);
+    assert!(live.disable_culling);
+    assert!(!live.adaptive_quality);
     assert!(!live.reference_mode);
     assert!(!live.is_reference());
     assert!(live.sympathetic_partials <= 16);
@@ -612,6 +618,51 @@ fn reference_does_not_cull_decayed_partials() {
         let early = rms(&out, RATE, 0.0, 0.5);
         let late = rms(&out, RATE, 4.5, 5.0);
         assert!(late < early, "{core:?}: the Reference tail gained energy");
+    }
+}
+
+#[test]
+fn custom_disable_culling_keeps_all_partials_at_1x_rate() {
+    let settings = Settings {
+        quality: QualitySettings {
+            level: QualityLevel::Custom,
+            custom: QualityProfile {
+                disable_culling: true,
+                ..QualityProfile::ULTRA
+            },
+        },
+        ..Settings::default()
+    };
+    for core in CORES {
+        let (start_u, ultra, _) = culling_run(core, QualityLevel::Ultra);
+        let mut e = engine(core, RATE, settings);
+        assert!(e.effective_quality().disable_culling);
+        assert_eq!(e.oversample_factor(), 1);
+        assert_eq!(e.latency_samples(), 0);
+        assert!(!e.effective_quality().is_reference());
+        e.set_sympathetic_amount(0.0);
+        let mut out = render(
+            &mut e,
+            samples(RATE, 0.02),
+            &[(0, Event::Sustain(1.0)), (0, note_on(48, 110.0))],
+        );
+        let start = e.active_resonators();
+        assert_eq!(start, start_u, "{core:?}: 1x bank size should match Ultra");
+        let mut counts = Vec::new();
+        for _ in 0..10 {
+            let more = render(&mut e, samples(RATE, 0.5), &[]);
+            append(&mut out, &more);
+            counts.push(e.active_resonators());
+        }
+        assert!(
+            *ultra.last().unwrap() < start_u,
+            "{core:?}: Ultra culled nothing in 5 s"
+        );
+        assert!(
+            counts.iter().all(|&c| c == start),
+            "{core:?}: Custom disable_culling dropped modes {counts:?}"
+        );
+        assert_finite(&out, &format!("{core:?} Custom disable_culling tail"));
     }
 }
 

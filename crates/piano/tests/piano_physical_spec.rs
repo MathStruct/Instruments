@@ -25,7 +25,8 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 mod common;
 
 use common::{
-    Stereo, events_from_golden, note_off, note_on, peak, render_with, stereo_from_golden,
+    Stereo, events_from_golden, no_cull_settings, note_off, note_on, peak, render_with,
+    stereo_from_golden,
 };
 
 const RATE: f64 = 48_000.0;
@@ -275,7 +276,11 @@ fn golden_output() -> Stereo {
 fn check_golden(block: usize, segmented: bool) {
     let spec = model().1.spec();
     let want = golden_output();
-    let mut e = engine(f64::from(spec.rate_hz));
+    let mut e = PianoEngine::new(&model().0).expect("engine");
+    e.prepare_with_settings(f64::from(spec.rate_hz), no_cull_settings());
+    assert!(e.effective_quality().disable_culling);
+    assert_eq!(e.oversample_factor(), 1);
+    assert_eq!(e.latency_samples(), 0);
     assert_eq!(e.sympathetic_amount(), 1.0);
     assert_eq!(e.release_noise_amount(), 1.0);
     assert_eq!(e.pedal_noise_amount(), 1.0);
@@ -1677,6 +1682,9 @@ mod convolution_board {
         let expected = stereo_from_golden(&golden);
         for &block in &spec.block_sizes {
             let mut fitted = PianoEngine::new(&model).unwrap();
+            fitted.prepare_with_settings(f64::from(spec.rate_hz), no_cull_settings());
+            assert!(fitted.effective_quality().disable_culling);
+            assert_eq!(fitted.oversample_factor(), 1);
             let got = render_with(&mut fitted, block, expected[0].len(), &events, false);
             eprintln!(
                 "Julia v9 golden, block {block}: {:e}",
@@ -1689,14 +1697,17 @@ mod convolution_board {
                 "Julia v9 golden",
             );
             if block == 64 {
+                let mut fitted_ultra = PianoEngine::new(&model).unwrap();
+                let got_ultra =
+                    render_with(&mut fitted_ultra, block, expected[0].len(), &events, false);
                 let mut explicit = variant(&model, "board-conv").unwrap();
                 assert_eq!(
-                    got,
+                    got_ultra,
                     render_with(&mut explicit, block, expected[0].len(), &events, false)
                 );
                 let mut plugin = Piano::with_model_directory(&dir).unwrap().engine().unwrap();
                 assert_eq!(
-                    got,
+                    got_ultra,
                     render_with(&mut plugin, block, expected[0].len(), &events, false)
                 );
             }
@@ -1715,7 +1726,9 @@ fn pulse_golden_with_serial_and_parallel_strings() {
     let spec = golden.spec();
     for &block in &spec.block_sizes {
         let mut engine = PianoEngine::new(&m).unwrap();
-        engine.prepare(f64::from(spec.rate_hz), block);
+        engine.prepare_with_settings(f64::from(spec.rate_hz), no_cull_settings());
+        assert!(engine.effective_quality().disable_culling);
+        assert_eq!(engine.oversample_factor(), 1);
         if block == 64 {
             engine.set_threads(4).unwrap();
         }

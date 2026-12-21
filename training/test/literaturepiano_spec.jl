@@ -394,6 +394,7 @@ end
                 @test without_gain(rebuilt.manifest) == without_gain(raw.manifest)
             end
             @test raw.manifest["license"] == (d.hybrid ? "CC-BY-4.0" : "MIT")
+            @test raw.manifest["golden"]["max_abs_error_rel_peak"] == 1e-4
             @test any(s -> occursin("Salamander",s["name"]),raw.manifest["sources"]) == d.hybrid
             @test haskey(raw.manifest,"attack") == haskey(raw.manifest,"noises") == d.hybrid
             if !d.hybrid

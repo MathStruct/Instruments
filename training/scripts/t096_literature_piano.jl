@@ -80,11 +80,9 @@ function model_tables(d)
             "julia_manifest_sha256"=>bytes2hex(sha256(read(joinpath(LP.ROOT, "training/Manifest.toml")))),
             "tasks"=>["T-058","T-060","T-067","T-096","T-116"]),
         "golden"=>Dict("rate_hz"=>LP.RATE, "seconds"=>2.0,
-            # Rust's Ultra culling drops the quiet partials of a released note, and with them their share
-            # of the bridge load the next strike sees (engine.rs, set_active_len); Julia keeps every
-            # partial. On these many-mode plates that is up to ~3e-3 of peak (T-096 F5); the hybrid
-            # stays below 1e-4.
-            "max_abs_error_rel_peak"=>d.hybrid ? 1e-4 : 5e-3,
+            # Golden parity is measured with trailing-chunk culling disabled (T-114), holding
+            # every model to 1e-4; Ultra culling's cost is bounded separately.
+            "max_abs_error_rel_peak"=>1e-4,
             "block_sizes"=>[1,64,513]),
         "phantom"=>Dict("kind"=>"longitudinal_modes", "max_modes"=>size(t["phantom.freq_hz"],2),
             "max_partial_hz"=>model.phantom.max_partial_hz, "dc_block_hz"=>model.phantom.dc_block_hz),

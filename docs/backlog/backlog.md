@@ -31,7 +31,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-105-neural-audio-piano|T-105]] Plan: black-box neural audio piano — causal GRU / FiLM-TCN / WaveNet (proposed)
 - [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
 - [[t-109-missing-string-energy|T-109]] String energy the measured model lacks: above partial 60 at A0–D#1, the attack at D#7–C8 (bass fixed 2026-12-17; the top keys' first 100 ms fixed as model version `2026-12-18`, the default; C8's whole note and a review by another provider left)
-- [[t-114-golden-parity-without-culling|T-114]] Golden parity measured with culling off (all models 1e-4); culling's cost pinned by its own test
 - [[t-115-literature-pianos-listening-and-scores|T-115]] Literature pianos (T-096): listening acceptance per design and the hybrid's T-022/T-066 scores (clips and scores in place after T-116; awaiting maintainer listening verdict)
 
 ## [[backlog-electric-piano|Electric piano]]

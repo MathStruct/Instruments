@@ -3,7 +3,7 @@ title: "T-096 — First-principles physical piano built from published literatur
 ---
 # T-096 — First-principles physical piano built from published literature measurements (MIT-licensed model)
 
-**Status:** done (2026-12-19; listening acceptance and the hybrid's T-022/T-066 scores → [[t-115-literature-pianos-listening-and-scores|T-115]], culling → [[t-114-golden-parity-without-culling|T-114]]) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
+**Status:** done (2026-12-19; listening acceptance and the hybrid's T-022/T-066 scores → [[t-115-literature-pianos-listening-and-scores|T-115]], culling → [[t-114-golden-parity-without-culling|T-114]] done 2026-12-21) · **Area:** julia, data, piano, docs · **Depends on:** [[t-058-physical-strings|T-058]] (done), [[t-060-phantom-partials|T-060]] (done), [[t-067-rust-physical-engine|T-067]] (done); interacts with [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-095-physical-units-in-editor-and-model|T-095]], [[t-086-keys-outside-the-instruments-range|T-086]]
 
 **Read for that:** [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[piano-01-the-ideal-string|Piano 01]]–[[piano-11-radiation-and-room|Piano 11]], [[piano-model-file|Piano model file]], [[t-058-physical-strings|T-058]], [[t-060-phantom-partials|T-060]], [[t-022-evaluation-protocol|T-022]], [[t-066-performance-error-measure|T-066]], [[piano-notes|Piano notes]].
 
@@ -95,4 +95,4 @@ Round five limits bridge feedback on the generated plates to modes below 200 Hz.
 | 9 | LICENSE holder rewritten | yes | root LICENSE verbatim, byte test |
 | 10 | Unconfirmed URLs in the bibliography | yes | removed |
 
-Culling (decided 2026-12-19): the engine keeps dropping a culled partial with its bridge load; the test changes instead — [[t-114-golden-parity-without-culling|T-114]] (MIT golden budget 5e-3 until then).
+Culling (decided 2026-12-19; completed in [[t-114-golden-parity-without-culling|T-114]], 2026-12-21): the engine keeps dropping a culled partial with its bridge load; golden parity runs with `disable_culling = true` at 1× rate (all five models back at `1e-4`, measured `2.3e-6`–`3.4e-6`), and Ultra culling's cost is bounded by its own per-model test (`4.1e-5`–`1.01e-4` on the `2026-12-21` MIT designs).
