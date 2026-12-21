@@ -82,27 +82,62 @@ pub fn apply(settings: &mut Settings, choice: &SetupChoice) -> Result<(), String
 
 /// What to save after a change from `before` to `after`: the fields the person changed, and
 /// for the others what the file has. A value from the command line is only for its run, so it
-/// is not saved unless it was changed on the page (D4).
+/// is not saved unless it was changed on the page (D4). `system` and `device` stay paired so
+/// saving a device chosen under `--audio-system` cannot pair it with the file's old system.
 pub fn to_save(file: &SetupChoice, before: &SetupChoice, after: &SetupChoice) -> SetupChoice {
-    merge(file, before, after)
+    let (system, device) = if after.system != before.system || after.device != before.device {
+        (after.system.clone(), after.device.clone())
+    } else {
+        (file.system.clone(), file.device.clone())
+    };
+    merge_independent(file, before, after, system, device)
 }
 
 /// Applies the fields edited relative to the draft's base to the current choice.
-pub fn merge(file: &SetupChoice, before: &SetupChoice, after: &SetupChoice) -> SetupChoice {
-    fn pick<T: Clone + PartialEq>(file: &T, before: &T, after: &T) -> T {
-        if after == before { file } else { after }.clone()
+/// `system` and `device` stay coupled: switching `system` replaces both together, and a stale
+/// `device` edit made against a different audio system is refused so the client refreshes first.
+pub fn merge(
+    live: &SetupChoice,
+    before: &SetupChoice,
+    after: &SetupChoice,
+) -> Result<SetupChoice, String> {
+    let (system, device) = if after.system != before.system {
+        (after.system.clone(), after.device.clone())
+    } else if after.device != before.device {
+        if live.system != before.system {
+            return Err(
+                "Audio system changed since this page loaded; review the updated setup and apply again"
+                    .into(),
+            );
+        }
+        (live.system.clone(), after.device.clone())
+    } else {
+        (live.system.clone(), live.device.clone())
+    };
+    Ok(merge_independent(live, before, after, system, device))
+}
+
+fn merge_independent(
+    target: &SetupChoice,
+    before: &SetupChoice,
+    after: &SetupChoice,
+    system: Option<String>,
+    device: Option<String>,
+) -> SetupChoice {
+    fn pick<T: Clone + PartialEq>(target: &T, before: &T, after: &T) -> T {
+        if after == before { target } else { after }.clone()
     }
     SetupChoice {
-        system: pick(&file.system, &before.system, &after.system),
-        device: pick(&file.device, &before.device, &after.device),
-        rate: pick(&file.rate, &before.rate, &after.rate),
-        buffer: pick(&file.buffer, &before.buffer, &after.buffer),
-        rt_priority: pick(&file.rt_priority, &before.rt_priority, &after.rt_priority),
-        midi_input: pick(&file.midi_input, &before.midi_input, &after.midi_input),
-        ble: pick(&file.ble, &before.ble, &after.ble),
-        ble_name: pick(&file.ble_name, &before.ble_name, &after.ble_name),
-        gui: pick(&file.gui, &before.gui, &after.gui),
-        web: pick(&file.web, &before.web, &after.web),
+        system,
+        device,
+        rate: pick(&target.rate, &before.rate, &after.rate),
+        buffer: pick(&target.buffer, &before.buffer, &after.buffer),
+        rt_priority: pick(&target.rt_priority, &before.rt_priority, &after.rt_priority),
+        midi_input: pick(&target.midi_input, &before.midi_input, &after.midi_input),
+        ble: pick(&target.ble, &before.ble, &after.ble),
+        ble_name: pick(&target.ble_name, &before.ble_name, &after.ble_name),
+        gui: pick(&target.gui, &before.gui, &after.gui),
+        web: pick(&target.web, &before.web, &after.web),
     }
 }
 

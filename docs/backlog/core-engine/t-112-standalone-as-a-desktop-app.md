@@ -97,7 +97,21 @@ Today audio and MIDI are chosen only in `standalone.toml` or with options (`--de
   8. `alsa:hw:USB,1` could open `alsa:hw:USB,10` (substring match) → right. An exact id or name match comes first (`matching_devices`).
   9. Inline (`audio = { … }`) or dotted tables could not be saved → right. `save` writes through `TableLike`.
 - Tests: `output.rs` `setup_regressions`, `main.rs` `audio_setup_regressions`, `tests/setup.rs` (three table forms, merge), `remote-protocol/tests/setup_message.rs`, the remote UI's apply test sends `base`.
-- **Open:** an independent review of `043d65c` by Gemini (`agy`): no model other than Codex had quota on 2026-12-19 (agy weekly limit, vibe monthly limit). Run it once agy's weekly quota resets (2026-12-20 18:00 UTC).
+
+### Review and triage of `043d65c` (2026-12-21)
+
+- **Review:** Claude (`data/t112/REVIEW-from-claude.md`, 9 findings) plus Gemini Neon audit of `043d65c`.
+- **Triage and fixes (Gemini Neon):**
+  1. Wrong error reported (`selection_error.unwrap_or(error)`) and per-system stderr messages gone → fixed. `select_first_candidate`/`start_candidate` log `"{system}: {error}"` when multiple systems are tried (avoiding double-prefixing), and startup/switching report the failing start/reconfigure error rather than an earlier selection error.
+  2. `wait_for_start` returns after the first callback rather than observing 2 s → accepted as by-design (unreproduced suspicion; waiting unconditionally 2 s would stall every healthy startup and *Setup* apply and conflict with #6). Ordering verified: `failure` wins if queued when `played` is sampled.
+  3. Field-by-field `setup::merge` could pair a device from system S with system T → fixed in both directions: switching `system` replaces `(system, device)` together, and a stale `device` edit when `live.system != base.system` is refused with an error so the client refreshes first (whole request refused so nothing applies partially); `setup::to_save` also keeps `(system, device)` paired under `--audio-system`. No-op/failed audio applies no longer rewrite `standalone.toml` when nothing changed.
+  4. Case-sensitive exact match fell through to case-insensitive substring match (`"usb"` opening `"USB Speakers"`) → fixed with 3-tier matching in `matching_devices` (exact case-sensitive → exact case-insensitive → substring case-insensitive).
+  5. `PROTOCOL_VERSION` stayed at 3 → already bumped to 4 in T-095.
+  6. Control loop blocked without checking `priority::STOP` → fixed across `poll_until` (`wait_for_start`, `wait_for_player`), `select_first_candidate`, `try_audio_candidates`, `switch_with_retry`, and `restart_with_retry`, exiting cleanly with `Ok(())` on shutdown.
+  7. `RETRY_NORMAL` restart dropped returned player on `StartError` → fixed via `restart_with_retry` (retries once after 50 ms when `StartError` returns `Some(player)` and `!STOP`; old stream cannot be restored because `denied = true` mutes it).
+  8. F5 busy retry only ran when every system failed selection before `stop()` → fixed: `switch_with_retry` also retries selection (explicitly dropping the pre-stop selection first) when an earlier preferred system was skipped (`skipped_earlier`); uncompiled `next.system` is rejected before `stop()` with no dropout.
+  9. Missing regression tests → added tests for `wait_for_start` succeeding on a later poll, `restore_output` playing the player from a failed `reconfigure`, and `finish_stream_build` waiting for a delayed player return, plus tests for #1, #3, #4, #6, #7, #8.
+- **Dual-family review and recheck of fixes:** Codex (`gpt-6.2-sol`, 2 rounds) and Claude (`opus` + `sonnet` recheck). Caught and fixed: lazy iterator `next()` advancing past `STOP` (and `STOP` raised during `next()`), `STOP` checked before `active.failure` and right after a successful switch, terminal player-loss error attributing the backend that actually kept the player, explicit `drop(stale)` before post-stop retry, and test-coverage gaps. Audio callback confirmed unchanged (zero alloc/lock/I/O). Gates green (`fmt`, `clippy`, `--no-default-features`, `--no-default-features --features window,pulseaudio,jack`, full workspace `nextest`, `scripts/gui-smoke-test.sh`).
 
 ### Left to check (maintainer)
 

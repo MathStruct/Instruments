@@ -242,8 +242,8 @@ fn stale_setup_edits_merge_by_field() {
         rate: Some(48_000),
         ..base.clone()
     };
-    let live = setup::merge(&base, &base, &first);
-    let live = setup::merge(&live, &base, &second);
+    let live = setup::merge(&base, &base, &first).unwrap();
+    let live = setup::merge(&live, &base, &second).unwrap();
     assert_eq!(live.buffer, 512);
     assert_eq!(live.rate, Some(48_000));
 }
@@ -255,5 +255,89 @@ fn applying_the_base_leaves_live_setup_unchanged() {
         buffer: 512,
         ..base.clone()
     };
-    assert_eq!(setup::merge(&live, &base, &base), live);
+    assert_eq!(setup::merge(&live, &base, &base).unwrap(), live);
+}
+
+#[test]
+fn changing_system_does_not_keep_live_device_from_old_system() {
+    let base = SetupChoice {
+        system: Some("alsa".into()),
+        device: None,
+        ..choice()
+    };
+    // Client B picked an ALSA device.
+    let live = SetupChoice {
+        device: Some("alsa:hw:USB,1".into()),
+        ..base.clone()
+    };
+    // Client A switched the system to PipeWire (leaving device as None).
+    let after = SetupChoice {
+        system: Some("pipewire".into()),
+        device: None,
+        ..base.clone()
+    };
+    let merged = setup::merge(&live, &base, &after).unwrap();
+    assert_eq!(merged.system.as_deref(), Some("pipewire"));
+    assert_eq!(merged.device, None);
+}
+
+#[test]
+fn stale_device_edit_after_system_change_is_refused() {
+    let base = SetupChoice {
+        system: Some("alsa".into()),
+        device: None,
+        ..choice()
+    };
+    // Client B switched from ALSA to PipeWire (or Automatic).
+    for live_system in [Some("pipewire".into()), None] {
+        let live = SetupChoice {
+            system: live_system,
+            device: None,
+            ..base.clone()
+        };
+        // Client A still had ALSA loaded and picked an ALSA device.
+        let after = SetupChoice {
+            device: Some("alsa:hw:USB,1".into()),
+            ..base.clone()
+        };
+        let error = setup::merge(&live, &base, &after).unwrap_err();
+        assert!(error.contains("Audio system changed"), "{error}");
+    }
+    // Changing an unrelated field (buffer) still merges cleanly onto the new system.
+    let live = SetupChoice {
+        system: Some("pipewire".into()),
+        device: None,
+        ..base.clone()
+    };
+    let after = SetupChoice {
+        buffer: 512,
+        ..base.clone()
+    };
+    let merged = setup::merge(&live, &base, &after).unwrap();
+    assert_eq!(merged.system.as_deref(), Some("pipewire"));
+    assert_eq!(merged.device, None);
+    assert_eq!(merged.buffer, 512);
+}
+
+#[test]
+fn to_save_pairs_cli_system_with_newly_chosen_device() {
+    let file = SetupChoice {
+        system: Some("alsa".into()),
+        device: Some("alsa:hw:0".into()),
+        ..choice()
+    };
+    // Started with --audio-system pipewire.
+    let before = SetupChoice {
+        system: Some("pipewire".into()),
+        device: None,
+        ..file.clone()
+    };
+    // User picked a PipeWire device on the Setup page.
+    let after = SetupChoice {
+        device: Some("pipewire:42".into()),
+        ..before.clone()
+    };
+    let save = setup::to_save(&file, &before, &after);
+    assert_eq!(save.system.as_deref(), Some("pipewire"));
+    assert_eq!(save.device.as_deref(), Some("pipewire:42"));
 }

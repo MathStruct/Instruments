@@ -8,15 +8,15 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-095-physical-units-in-editor-and-model|T-095]] (2026-12-21): completed independent review of `718b637..3c57166` (by Gemini Neon) and fixed all 7 confirmed findings (F1–F7): replaced unrenderable `N/mmᵖ` (`U+1D56`) with `"N/mm^p"` and dropped `.00` on 4-digit treble `K_H`; made the *Felt stiffness* row match `HammerParams::voiced` to `< 1e-12` under Brightness, Contact, Hammer mass, and Felt exponent via exact `(p+1)/(p0+1)` power-law conversion with honest `INSTRUMENT`/`NOTE` scope tags; disabled live-inert hammer Note fields on v11 precomputed-pulse models (`reason.precomputed_pulse`); offloaded `C::GetPhysicalValues` to `spawn_blocking` and cached `ParsedModel` inside `ReadoutCache`; added FIFO sequence filtering and readout-only invalidation in `remote-ui`, `"Loading..."` while physical readouts are in flight, and `string_counts`-based D5 hovers in `note_popup`; added post-division finiteness guards, `estimated_b` fallback, and single-string/self-beat suppression. Fixes independently reviewed and rechecked by Codex (`gpt-6.2-sol`) and Claude (`opus`/`sonnet`); all gates green (`fmt`, `clippy`, `nextest`, `bundle`, `clap-validator` 38/38, `vst3-validator` 47/47, `gui-smoke-test.sh`).
+[[t-112-standalone-as-a-desktop-app|T-112]] review triage (2026-12-21): triaged `data/t112/REVIEW-from-claude.md` (#1–#9) and audited `043d65c` (Gemini Neon), fixing #1 (prefer start error over earlier selection error + per-system stderr logging), #3 (coupled `(system, device)` in `setup::merge`/`to_save`, refusing stale device edits after a system switch), #4 (3-tier exact-CS → exact-CI → substring-CI device matching), #6 (honour `priority::STOP` across `poll_until`, lazy selection/fallback, switch, and restart with clean `Ok(())` exit), #7 (one-shot `restart_with_retry` on `RETRY_NORMAL` when player is returned), #8 (retry post-stop when an earlier preferred system was skipped, and reject uncompiled systems before `stop()`), and #9 (missing regression tests); #2 kept as first-callback + 2 s timeout by design, #5 already done in T-095. Dual-family reviewed and rechecked by Codex (`gpt-6.2-sol`) and Claude (`opus`/`sonnet`); all gates green (`fmt`, `clippy`, Pi/Linux feature builds, workspace `nextest`, `gui-smoke-test.sh`).
 
 ## Next task
 
 **Maintainer:** record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 
-**Triage the T-112 review** (`data/t112/REVIEW-from-claude.md`; #5 already done by T-095), then implement [[t-113-distribution-packages|T-113]].
+**Implement [[t-113-distribution-packages|T-113]]** (`.deb`, AUR `-bin` PKGBUILD, flake outputs & docs; D1–D7 accepted 2026-12-18).
 
-**Read for that** — [[t-112-standalone-as-a-desktop-app|T-112]] (*Review and triage*) and `data/t112/REVIEW-from-claude.md`; for T-115: [[t-115-literature-pianos-listening-and-scores|T-115]] and [[t096-literature-pianos|the evaluation page]]'s *Listening clips*; for T-113: [[t-113-distribution-packages|T-113]] and the pages it names.
+**Read for that** — [[t-113-distribution-packages|T-113]] and the pages it names; for T-115: [[t-115-literature-pianos-listening-and-scores|T-115]] and [[t096-literature-pianos|the evaluation page]]'s *Listening clips*.
 
 ## Hints for the next session
 

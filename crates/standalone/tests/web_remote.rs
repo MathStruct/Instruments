@@ -941,13 +941,15 @@ fn setup_requests_reach_the_audio_thread() {
                     let _ = reply.send(current.clone());
                 }
                 Request::Set(base, choice, reply) => {
-                    let choice =
-                        instruments_standalone::setup::merge(&current.choice, &base, &choice);
-                    if choice.buffer < 16 {
-                        current.error = Some("audio.buffer must be in 16..=8192".into());
-                    } else {
-                        current.choice = choice;
-                        current.error = None;
+                    match instruments_standalone::setup::merge(&current.choice, &base, &choice) {
+                        Err(error) => current.error = Some(error),
+                        Ok(choice) if choice.buffer < 16 => {
+                            current.error = Some("audio.buffer must be in 16..=8192".into());
+                        }
+                        Ok(choice) => {
+                            current.choice = choice;
+                            current.error = None;
+                        }
                     }
                     let _ = reply.send(current.clone());
                 }
