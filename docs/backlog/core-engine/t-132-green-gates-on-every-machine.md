@@ -35,3 +35,4 @@ Dual-family review of Claude Opus 5.6's implementation by **Gemini Neon** and **
 - **M3 (Codex, accepted/deferred):** Removal of the wall-clock worker latency assertion is accepted for deterministic CI; deterministic worker performance coverage belongs in [[t-125-sound-and-speed-regression-check|T-125]].
 
 **Left:** three green pushes in CI on `main`.
+- **Same cause, second test (2026-12-22):** `measured_sympathetic_on_and_off_match_one_thread` failed in a full run (error 4.4e-4, bound 1e-5) and in 2 of 12 repeats: it also renders at Medium, where the adaptive quality culls by wall-clock load. The fixed load of the first fix covered only `compare_threads_at_levels`; now `engine_at` in `parallel_spec.rs` reports it for every engine it builds. Bounds unchanged. 30/30 in the file, 25 repeats of each of the four tests below Ultra without a failure.
