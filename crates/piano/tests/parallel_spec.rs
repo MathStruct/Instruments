@@ -468,6 +468,32 @@ fn compare_threads(
     }
 }
 
+/// [`compare_threads`] on the dense passage at each level, without and with overload. The
+/// adaptive quality culls by the measured wall-clock load, which differs from run to run, so
+/// both engines get the same reported load instead.
+fn compare_threads_at_levels(core: Core, levels: &[QualityLevel], len: usize) {
+    for &level in levels {
+        for load in [0.0, 1.0] {
+            compare_threads(
+                core,
+                false,
+                level,
+                |e| {
+                    for _ in 0..10 {
+                        e.observe_block_load(load, 0.001);
+                    }
+                    let overloaded = load > 0.0 && level != QualityLevel::Ultra;
+                    assert_eq!(e.adaptive_boost_db(), if overloaded { 30.0 } else { 0.0 });
+                },
+                &dense_passage(),
+                len,
+                &[4],
+                &format!("{core:?} {level:?}, load {load}"),
+            );
+        }
+    }
+}
+
 #[test]
 fn measured_dense_pedalled_passage_matches_one_thread() {
     compare_threads(
@@ -522,23 +548,13 @@ fn measured_sympathetic_on_and_off_match_one_thread() {
 
 #[test]
 fn measured_every_quality_level_matches_one_thread() {
-    for level in [
+    let levels = [
         QualityLevel::Ultra,
         QualityLevel::High,
         QualityLevel::Medium,
         QualityLevel::Low,
-    ] {
-        compare_threads(
-            Core::Measured,
-            false,
-            level,
-            |_| {},
-            &dense_passage(),
-            samples(0.15),
-            &[4],
-            &format!("measured {level:?}"),
-        );
-    }
+    ];
+    compare_threads_at_levels(Core::Measured, &levels, samples(0.15));
 }
 
 #[test]
@@ -837,18 +853,8 @@ fn physical_block_sizes_match_one_thread() {
 
 #[test]
 fn physical_quality_levels_match_one_thread() {
-    for level in [QualityLevel::Ultra, QualityLevel::Medium, QualityLevel::Low] {
-        compare_threads(
-            Core::Physical,
-            false,
-            level,
-            |_| {},
-            &dense_passage(),
-            samples(0.05),
-            &[4],
-            &format!("physical {level:?}"),
-        );
-    }
+    let levels = [QualityLevel::Ultra, QualityLevel::Medium, QualityLevel::Low];
+    compare_threads_at_levels(Core::Physical, &levels, samples(0.05));
 }
 
 #[test]
