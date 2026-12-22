@@ -25,6 +25,7 @@ use clack_extensions::params::*;
 use clack_extensions::preset_discovery::prelude::{HostPresetLoad, Location, PluginPresetLoad};
 use clack_extensions::render::{PluginRender, PluginRenderImpl, RenderMode};
 use clack_extensions::state::{HostState, PluginState};
+use clack_extensions::tail::PluginTail;
 use clack_extensions::thread_pool::{PluginThreadPool, PluginThreadPoolImpl};
 use clack_plugin::entry::DefaultPluginFactory;
 use clack_plugin::prelude::*;
@@ -65,6 +66,7 @@ impl<I: Editor> Plugin for InstrumentPlugin<I> {
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginLatency>()
+            .register::<PluginTail>()
             .register::<PluginRender>()
             .register::<PluginThreadPool>()
             .register::<PluginParams>()

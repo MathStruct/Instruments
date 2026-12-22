@@ -1,6 +1,7 @@
 //! The audio thread: turns CLAP events into DSP events at their sample offsets and renders.
 
 use clack_extensions::params::PluginAudioProcessorParams;
+use clack_extensions::tail::{PluginTailImpl, TailLength};
 use clack_extensions::thread_pool::HostThreadPool;
 use clack_plugin::events::event_types::ParamValueEvent;
 use clack_plugin::events::spaces::CoreEventSpace;
@@ -8,7 +9,7 @@ use clack_plugin::events::{Event as _, EventFlags, Match};
 use clack_plugin::prelude::*;
 use instruments_dsp::parallel::ExternalPoolHandle;
 use instruments_dsp::{Event, Processor, db_to_gain};
-use instruments_instrument::{Engine, travel};
+use instruments_instrument::{Engine, VelocityPrefix, travel};
 use instruments_params::midi_map::Message;
 use std::sync::atomic::Ordering;
 
@@ -29,6 +30,7 @@ pub(crate) struct InstrumentAudioProcessor<'a, I: Editor> {
     slot: instruments_instrument::AudioEngineSlot<I>,
     cpu: f32,
     midi: AudioMidi,
+    velocity_prefix: VelocityPrefix,
     transpose: i8,
     epochs: Box<[u32]>,
     /// The gain the processor currently uses, in dB (to detect changes from other threads).
@@ -90,6 +92,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             cpu: 0.,
             transpose: 0,
             midi: shared.midi.activate(),
+            velocity_prefix: VelocityPrefix::default(),
             epochs: vec![0; instrument.store().cells().len()].into_boxed_slice(),
             gain_db,
             notes: Box::default(),
@@ -216,12 +219,14 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
     fn stop_processing(&mut self) {
         self.slot.event(Event::AllNotesOff);
         self.notes.clear();
+        self.velocity_prefix.clear();
         I::publish_editor_state(&self.shared.editor_state, self.slot.engine());
     }
 
     fn reset(&mut self) {
         self.slot.reset();
         self.notes.clear();
+        self.velocity_prefix.clear();
         I::publish_editor_state(&self.shared.editor_state, self.slot.engine());
     }
 }
@@ -367,8 +372,15 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                 let channel = u16::from(status & 0x0f);
                 let address = Pckn::new(e.port_index(), channel, u16::from(key), Match::All);
                 match status & 0xF0 {
-                    0x90 if data2 > 0 => self.strike(key, data2 as f32 / 127.0, address),
-                    0x80 | 0x90 => self.end_notes(address, false),
+                    0x80 | 0x90 => {
+                        let velocity = self.velocity_prefix.take(status & 0x0f, data2);
+                        if status & 0xF0 == 0x90 && data2 > 0 {
+                            self.strike(key, velocity, address);
+                        } else {
+                            self.end_notes(address, false);
+                        }
+                    }
+                    0xB0 if data1 == 88 => self.velocity_prefix.set(status & 0x0f, data2),
                     // the pedals (T-010): sustain and soft by travel, sostenuto on/off
                     0xB0 if data1 == 64 => self.slot.event(Event::Sustain(travel(data2))),
                     0xB0 if data1 == 66 => self.slot.event(Event::Sostenuto(data2 >= 64)),
@@ -383,10 +395,17 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                             self.slot.event(e);
                         }
                     }
-                    // all sound off, all notes off
-                    0xB0 if data1 == 120 || data1 == 123 => {
+                    // all sound off: silence at once, the pedals up
+                    0xB0 if data1 == 120 => {
                         self.slot.event(Event::AllNotesOff);
                         self.notes.clear();
+                    }
+                    // all notes off, also implied by the omni and mono/poly modes (T-119): the
+                    // keys go up and ring on as the pedals let them
+                    0xB0 if (123..=127).contains(&data1) => {
+                        let slot = &mut self.slot;
+                        self.notes
+                            .release_all(|key| slot.event(Event::NoteOff { key }));
                     }
                     _ => {}
                 }
@@ -409,6 +428,17 @@ struct ParamChanges {
     gain: bool,
     recompute: bool,
     learned: bool,
+}
+
+/// How long the plugin rings after its last note depends on the note, the pedals and the room,
+/// so the tail is infinite and `ProcessStatus::Sleep` says when the sound has ended (T-119).
+/// It is constant on purpose: a host may ask only once, and clap-wrapper turns a `tail.changed`
+/// into a VST3 latency restart, which would cut the sound. The host may call this on the main
+/// thread during `process`, so it must not read the processor's state.
+impl<I: Editor> PluginTailImpl for InstrumentAudioProcessor<'_, I> {
+    fn get(&self) -> TailLength {
+        TailLength::Infinite
+    }
 }
 
 impl<I: Editor> PluginAudioProcessorParams for InstrumentAudioProcessor<'_, I> {

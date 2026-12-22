@@ -8,7 +8,8 @@
 //!   A note-on while the key is held strikes it again.
 //! * CC 64 (sustain pedal travel, value / 127), CC 66 (sostenuto, value ≥ 64 down) and CC 67
 //!   (soft pedal, value / 127) as the plugin maps them (T-010), each emitted only when it changes;
-//! * CC 120 and CC 123 (all sound / all notes off), as the plugin maps them (T-009 D3).
+//! * CC 120 (all sound off) and CC 123 to 127 (all notes off: the keys go up, the pedals stay),
+//!   as the plugin maps them (T-009 D3, T-119).
 //!
 //! Everything else (program changes, volume, pitch bend, …) is ignored.
 
@@ -174,10 +175,17 @@ pub fn read(bytes: &[u8], sample_rate: f64) -> Result<Score, MidiError> {
                 soft = value;
                 push(Event::Soft(f32::from(value) / 127.0));
             }
-            Raw::Controller(120 | 123, _) => {
+            Raw::Controller(120, _) => {
                 held = [0; 128];
                 (pedal, sostenuto, soft) = (0, false, 0);
                 push(Event::AllNotesOff);
+            }
+            Raw::Controller(123..=127, _) => {
+                for (key, h) in held.iter_mut().enumerate() {
+                    if std::mem::take(h) > 0 {
+                        push(Event::NoteOff { key: key as u8 });
+                    }
+                }
             }
             Raw::Controller(..) | Raw::Other => {}
         }

@@ -86,7 +86,7 @@ Built by Codex from D1–D7; Claude read the diff and changed two things:
 
 - At most eight MIDI ports at a time; more are reported and ignored.
 - MIDI events take effect at the start of a buffer (D2), so large buffers make the timing coarser.
-- CC 120, 121 and 123 from one keyboard act on the whole instrument, as in the plugin.
+- CC 120, 121 and 123 to 127 from one keyboard act on the whole instrument, as in the plugin. Since [[t-119-midi-and-clap-conformance|T-119]] CC 123 to 127 lift the keys only.
 
 ## Review triage (Codex, second run)
 

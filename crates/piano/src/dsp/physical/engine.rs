@@ -508,6 +508,10 @@ impl PhysicalEngine {
         self.g[s..e].fill(0.0);
         self.gdisp[s..e].fill(0.0);
         self.c_g[s..e].fill(0.0);
+        self.phantom_u[k] = [0.0; MAX_PHANTOM_MODES];
+        self.phantom_p[k] = [0.0; MAX_PHANTOM_MODES];
+        self.phantom_dc[k] = 0.0;
+        self.phantom_live[k] = false;
         self.keys[k] = PhysicalKeyState {
             caught: self.keys[k].caught,
             ..PhysicalKeyState::default()

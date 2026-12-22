@@ -41,7 +41,8 @@ pub enum Event {
     Sostenuto(bool),
     /// The soft pedal, `0.0` (up) to `1.0` (down) (T-010 D4): it changes the next strikes only.
     Soft(f32),
-    /// Stop every sounding note at once (e.g. MIDI "all notes off", transport stop).
+    /// Stop every sounding note at once and lift the pedals (MIDI "all sound off", transport
+    /// stop). MIDI's "all notes off" is a `NoteOff` for each held key instead (T-119).
     AllNotesOff,
     /// Output gain, as a linear factor. Processors smooth it.
     Gain(f32),

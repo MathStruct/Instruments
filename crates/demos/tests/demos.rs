@@ -117,6 +117,36 @@ fn midi_file_becomes_events_at_sample_offsets() {
     );
 }
 
+/// T-119: all notes off lifts the keys once and leaves the pedals; all sound off resets both.
+#[test]
+fn all_notes_off_and_all_sound_off() {
+    let bytes = file(vec![vec![
+        ev(0, cc(64, 127)),
+        ev(0, on(60, 127)),
+        ev(0, on(60, 127)),
+        ev(96, cc(123, 0)),
+        ev(0, off(60)),
+        ev(0, cc(64, 127)),
+        ev(96, cc(120, 0)),
+        ev(0, cc(64, 127)),
+        ev(0, END),
+    ]]);
+    let events: Vec<_> = midi::read(&bytes, RATE)
+        .unwrap()
+        .events
+        .into_iter()
+        .skip(3)
+        .collect();
+    assert_eq!(
+        events,
+        [
+            at(24_000, Event::NoteOff { key: 60 }),
+            at(48_000, Event::AllNotesOff),
+            at(48_000, Event::Sustain(1.0)),
+        ]
+    );
+}
+
 /// A key held by two voices goes up only when both let go; a note ending where the same key is
 /// struck again (another track) is released first; pedals follow their values (sustain and soft
 /// by travel, sostenuto on/off), and a repeated value or state gives no event (T-010).

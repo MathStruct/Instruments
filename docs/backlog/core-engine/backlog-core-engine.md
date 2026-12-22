@@ -13,7 +13,7 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [[t-118-notes-across-engine-swaps\|T-118]] | Notes played during an engine swap: lost under the pedal, or up to 34 dB too loud | rust, piano, plugin, standalone (bug) | — | implemented (2026-12-22; review pending) |
-| [[t-119-midi-and-clap-conformance\|T-119]] | MIDI and CLAP conformance: tail, All Notes Off, high-resolution velocity | rust, plugin, standalone | — | open (proposed) |
+| [[t-119-midi-and-clap-conformance\|T-119]] | MIDI and CLAP conformance: tail, All Notes Off, high-resolution velocity | rust, plugin, standalone | — | implemented 2026-12-22, review pending |
 | [[t-120-standalone-midi-timing\|T-120]] | Standalone MIDI at its time within the block | rust, standalone | — | open (proposed) |
 | [[t-121-reverb-crate\|T-121]] | A reverb crate of its own: true stereo, adjustable, after the instrument | rust, dsp, julia, plugin, standalone | T-122 (steps 1–2) | open (proposed) |
 | [[t-122-engine-structure-before-new-kinds\|T-122]] | Engine structure before the next model kind or instrument | rust, architecture | — | open (proposed) |
