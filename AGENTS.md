@@ -18,6 +18,7 @@ Rules:
 - No plugin-framework API from memory: check the real crate docs or source (`~/.cargo/registry/src/`).
 - The audio thread never allocates, locks, or does I/O (`docs/architecture/plugin-formats.md`).
 - Conventions for pages, ADRs and tasks: `docs/templates/conventions.md`.
+- **Clean your target dir.** At the end of a session that compiled, run `du -sh target` in your own worktree (or on your own `CARGO_TARGET_DIR`). If it is over 30 GB, run `cargo clean` for it and say so in your report. Never clean another worktree's, and not while a build is running.
 
 ## Review and evidence
 
