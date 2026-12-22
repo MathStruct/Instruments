@@ -55,6 +55,17 @@ Both front ends, the plugin and the standalone (which the web remote controls), 
 
 A quality or engine-rate change (20 ms fade-out inside `PianoEngine`) and a model switch (15 ms, `AudioEngineSlot`) both silence what sounds. Notes struck during the fade-out are struck again on the successor by one shared type, `instruments_dsp::fade_strikes::FadeStrikes`: with the soft pedal of their strike, held by the sostenuto if it caught them, and released again if they were released but ring on. The engine decides what rings on (`Engine::rings_released`: no damper, sostenuto, or a sustain pedal above the start of its half-pedal zone). A new engine starts at the set gain without a glide (`Engine::set_gain`). A new instrument must implement these methods. ([[t-118-notes-across-engine-swaps|T-118]])
 
+## MIDI channel messages and the tail
+
+The plugin, the standalone app and the demo renderer treat these alike ([[t-119-midi-and-clap-conformance|T-119]]); all act on the whole instrument, whatever their channel:
+
+- **CC 120** (all sound off): silence at once, the room included, and the pedals up. The panic button.
+- **CC 123 to 127** (all notes off, also implied by the omni and mono/poly messages): a note-off for every held key. The pedals stay, and what they hold rings on.
+- **CC 121:** the pedals up.
+- **CC 88:** the low seven bits of the next note's velocity, on its channel only. The demo renderer ignores it.
+
+The CLAP `tail` is always infinite; `ProcessStatus::Sleep` ends the processing. Do not make it follow the sound: clap-wrapper turns `tail.changed` into a VST3 latency restart.
+
 ## Piano parameter state
 
 The plugin writes the state in an envelope that names the instrument: `INST`, version byte 1, id length, id (`piano`), then the instrument's own state; another instrument's state is refused, and the piano also accepts its older bare state ([[t-071-one-plugin-for-all-instruments|T-071]] D3). The piano's own state is the sectioned state v4 with `PARM` records for stable `u32` parameter ids and plain `f32` values, plus `MODL` for the model identity. Unknown ids are skipped and missing ids reset to table defaults. Earlier v1–v3 state still loads. Presets and state use the same snapshot application path. [[t-019-state-and-presets|T-019]]

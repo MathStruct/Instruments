@@ -7,7 +7,7 @@ title: "T-043 — Preserve pending Gain edits and overlapping piano note ownersh
 
 **Read for that:** [[t-041-piano-review-fixes|T-041]], [[plugin-formats|Plugin formats]].
 
-**What:** Address issues [#18](https://github.com/DanielBoigk/Instruments/issues/18), [#19](https://github.com/DanielBoigk/Instruments/issues/19) and [#20](https://github.com/DanielBoigk/Instruments/issues/20). Preserve GUI Gain values through host automation and output backpressure. Keep overlapping note addresses held independently on each physical key.
+**What:** Address issues [#18](https://github.com/MathStruct/Instruments/issues/18), [#19](https://github.com/MathStruct/Instruments/issues/19) and [#20](https://github.com/MathStruct/Instruments/issues/20). Preserve GUI Gain values through host automation and output backpressure. Keep overlapping note addresses held independently on each physical key.
 
 **Done when:** Regression tests cover the Gain interleaving, rejected output and overlapping same-key note-off and choke. Rust, Julia and plugin gates pass.
 

@@ -14,7 +14,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
 - [[t-118-notes-across-engine-swaps|T-118]] Notes played during an engine swap: lost under the pedal, or up to 34 dB too loud (implemented 2026-12-22; review pending)
-- [[t-119-midi-and-clap-conformance|T-119]] MIDI and CLAP conformance: tail, All Notes Off, high-resolution velocity (proposed)
+- [[t-119-midi-and-clap-conformance|T-119]] MIDI and CLAP conformance: tail, All Notes Off, high-resolution velocity (implemented 2026-12-22; review pending)
 - [[t-120-standalone-midi-timing|T-120]] Standalone MIDI at its time within the block (proposed)
 - [[t-121-reverb-crate|T-121]] A reverb crate of its own: true stereo, adjustable, after the instrument (proposed)
 - [[t-122-engine-structure-before-new-kinds|T-122]] Engine structure before the next model kind or instrument (proposed)

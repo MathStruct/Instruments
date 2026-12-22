@@ -5,6 +5,6 @@ import { siteConfig } from "./mathstruct/config"
 // to this repository.
 export default siteConfig({
   pageTitle: "Instruments",
-  baseUrl: "danielboigk.github.io/Instruments",
+  baseUrl: "mathstruct.github.io/Instruments",
   locale: "en-US",
 })

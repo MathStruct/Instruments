@@ -3,8 +3,8 @@
 //! [`NoteTable`] is the audio thread's bookkeeping: up to [`ADDRESSES_PER_KEY`] distinct host
 //! addresses per physical key, plus one editor slot (T-046 D2). A key is released in the engine
 //! when the last holder of either source lets go. Host note-offs and chokes never end an editor
-//! note, and the editor never ends a host note; [`NoteTable::clear`] (all notes off, stop,
-//! reset) ends both.
+//! note, and the editor never ends a host note; [`NoteTable::release_all`] (all notes off) and
+//! [`NoteTable::clear`] (all sound off, stop, reset) end both.
 //!
 use clack_plugin::events::{Match, Pckn};
 
@@ -144,7 +144,21 @@ impl NoteTable {
         was_held && !self.host[key].iter().flatten().any(|note| note.held)
     }
 
-    /// Forgets every holder (all notes off, stop processing, reset).
+    /// Every holder lets go (all notes off, T-119); `release` is called for each key that was
+    /// held. The addresses stay for chokes, as after note-offs.
+    pub(crate) fn release_all(&mut self, mut release: impl FnMut(u8)) {
+        for (key, (notes, editor)) in self.host.iter_mut().zip(&mut self.editor).enumerate() {
+            let mut held = std::mem::take(editor);
+            for note in notes.iter_mut().flatten() {
+                held |= std::mem::take(&mut note.held);
+            }
+            if held {
+                release(key as u8);
+            }
+        }
+    }
+
+    /// Forgets every holder (all sound off, stop processing, reset).
     pub(crate) fn clear(&mut self) {
         self.host.fill([None; ADDRESSES_PER_KEY]);
         self.editor.fill(false);
@@ -232,6 +246,27 @@ mod tests {
         table.clear();
         assert!(!table.release_editor(64), "cleared: nothing to release");
         assert!(ends(&mut table, Pckn::match_all(), false).is_empty());
+    }
+
+    #[test]
+    fn release_all_releases_each_held_key_once_and_keeps_addresses_for_chokes() {
+        let mut table = NoteTable::default();
+        assert!(table.strike_host(60, address(60, 1)));
+        assert!(table.strike_host(60, address(60, 2)));
+        table.strike_editor(60);
+        table.strike_editor(64);
+        assert!(table.strike_host(67, address(67, 3)));
+        ends(&mut table, address(67, 3), false);
+        let mut released = Vec::new();
+        table.release_all(|key| released.push(key));
+        assert_eq!(released, [60, 64], "67 was already up");
+        table.release_all(|key| released.push(key));
+        assert_eq!(released.len(), 2);
+        assert!(!table.release_editor(60));
+        assert_eq!(
+            ends(&mut table, Pckn::match_all(), true),
+            [(60, End::Choke), (67, End::Choke)]
+        );
     }
 
     #[test]

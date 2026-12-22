@@ -7,7 +7,7 @@
 //! Sample-accurate timing is the caller's job: it renders up to an event's sample offset, applies
 //! the event, and continues. That keeps processors independent of how a host slices its blocks.
 //!
-//! [ADR-0002]: https://danielboigk.github.io/Instruments/decisions/adr-0002-dsp-core-independent-of-the-plugin-framework
+//! [ADR-0002]: https://mathstruct.github.io/Instruments/decisions/adr-0002-dsp-core-independent-of-the-plugin-framework
 
 #![deny(unsafe_code)]
 
@@ -41,7 +41,8 @@ pub enum Event {
     Sostenuto(bool),
     /// The soft pedal, `0.0` (up) to `1.0` (down) (T-010 D4): it changes the next strikes only.
     Soft(f32),
-    /// Stop every sounding note at once (e.g. MIDI "all notes off", transport stop).
+    /// Stop every sounding note at once and lift the pedals (MIDI "all sound off", transport
+    /// stop). MIDI's "all notes off" is a `NoteOff` for each held key instead (T-119).
     AllNotesOff,
     /// Output gain, as a linear factor. Processors smooth it.
     Gain(f32),

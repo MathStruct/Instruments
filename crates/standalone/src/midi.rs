@@ -1,5 +1,5 @@
 use instruments_dsp::{Event, db_to_gain};
-use instruments_instrument::{AudioEngineSlot, Engine, Instrument, travel};
+use instruments_instrument::{AudioEngineSlot, Engine, Instrument, VelocityPrefix, travel};
 use instruments_params::{
     ParamTable,
     midi_map::{CcTable, Mapper, Message as Controller, MidiMap},
@@ -25,7 +25,7 @@ fn parse(bytes: &[u8]) -> Option<Message> {
     match status & 0xf0 {
         0x80 | 0x90 => Some([status, key, value]),
         0xe0 => Some([status, key, value]),
-        0xb0 if matches!(key, 0..=121 | 123) => Some([status, key, value]),
+        0xb0 if matches!(key, 0..=121 | 123..=127) => Some([status, key, value]),
         _ => None,
     }
 }
@@ -89,6 +89,7 @@ pub(crate) struct Midi {
     held: [[u16; MAX_PORTS]; 128],
     // The travel of each pedal, by port. The furthest down counts.
     pedals: [[u8; MAX_PORTS]; 3],
+    velocity_prefix: [VelocityPrefix; MAX_PORTS],
     table: CcTable,
     mapper: Mapper,
 }
@@ -105,6 +106,7 @@ impl Midi {
                 sounding: [[[NO_KEY; 128]; 16]; MAX_PORTS],
                 held: [[0; MAX_PORTS]; 128],
                 pedals: [[0; MAX_PORTS]; 3],
+                velocity_prefix: Default::default(),
                 table: CcTable::new(map, params),
                 mapper: Mapper::new(params),
             },
@@ -146,6 +148,7 @@ impl Midi {
         }
     }
     fn release_port(&mut self, slot: usize, engine: &mut AudioEngineSlot<impl Instrument>) {
+        self.velocity_prefix[slot].clear();
         self.sounding[slot].fill([NO_KEY; 128]);
         for (key, holders) in self.held.iter_mut().enumerate() {
             if std::mem::take(&mut holders[slot]) != 0 && holders.iter().all(|&h| h == 0) {
@@ -203,6 +206,7 @@ impl Midi {
         let channel = usize::from(status & 15);
         match status & 0xf0 {
             0x90 if value > 0 => {
+                let velocity = self.velocity_prefix[slot].take(status & 15, value);
                 let next = instrument.sounding_key(key, self.transpose);
                 // A re-strike on the key it already sounds strikes again without a release,
                 // as before; one that moved (a transpose change) releases the old key first.
@@ -215,13 +219,15 @@ impl Midi {
                 self.sounding[slot][channel][usize::from(key)] = sounding;
                 let key = sounding;
                 self.held[usize::from(key)][slot] |= 1 << channel;
-                let velocity = instrument
-                    .shape_velocity(travel(value))
-                    .max(f32::MIN_POSITIVE);
+                let velocity = instrument.shape_velocity(velocity).max(f32::MIN_POSITIVE);
                 engine.event(Event::NoteOn { key, velocity });
             }
-            0x80 | 0x90 => self.release(slot, channel, key, engine),
+            0x80 | 0x90 => {
+                self.velocity_prefix[slot].take(status & 15, value);
+                self.release(slot, channel, key, engine);
+            }
             0xb0 => match key {
+                88 => self.velocity_prefix[slot].set(status & 15, value),
                 64 => self.pedal(slot, 0, value, engine),
                 66 => self.pedal(slot, 1, value, engine),
                 67 => self.pedal(slot, 2, value, engine),
@@ -231,11 +237,22 @@ impl Midi {
                         self.pedal(slot, i, 0, engine);
                     }
                 }
-                120 | 123 => {
+                // all sound off: silence at once, the pedals up
+                120 => {
                     engine.event(Event::AllNotesOff);
                     self.sounding.fill([[NO_KEY; 128]; 16]);
                     self.held.fill([0; MAX_PORTS]);
                     self.pedals.fill([0; MAX_PORTS]);
+                }
+                // all notes off, also implied by the omni and mono/poly modes (T-119): the
+                // keys go up and ring on as the pedals let them
+                123..=127 => {
+                    self.sounding.fill([[NO_KEY; 128]; 16]);
+                    for (key, holders) in self.held.iter_mut().enumerate() {
+                        if std::mem::take(holders).iter().any(|&h| h != 0) {
+                            engine.event(Event::NoteOff { key: key as u8 });
+                        }
+                    }
                 }
                 _ => {}
             },
@@ -360,7 +377,7 @@ mod playing_tests {
         let (mut player, mut ports) = setup();
         let mut a = ports.add().unwrap();
         let mut b = ports.add().unwrap();
-        for cc in [121, 120, 123] {
+        for cc in [121, 120, 123, 124, 125, 126, 127] {
             a.send(&[0x90, 60, 100]);
             b.send(&[0x91, 64, 100]);
             for (pedal, value) in [(64, 50), (66, 64), (67, 99)] {
@@ -373,10 +390,56 @@ mod playing_tests {
             assert_eq!(p.soft, 99. / 127.);
             b.send(&[0xb1, cc, 0]);
             player.render(&mut [], 2);
-            assert_eq!(player.slot.engine().pedals(), Default::default());
+            // T-119: all notes off (123, implied by 124-127) lifts the keys, not the pedals
+            let lifted = player.slot.engine().pedals() == Default::default();
+            assert_eq!(lifted, cc <= 121, "CC {cc}");
             assert_eq!(held(&player, 60), cc == 121);
             assert_eq!(held(&player, 64), cc == 121);
+            assert_eq!(player.slot.engine().active_keys() > 0, cc != 120, "CC {cc}");
+            a.send(&[0xb0, 120, 0]);
+            player.render(&mut [], 2);
         }
+    }
+    /// T-119: after an All Notes Off the key can be struck and released again as usual.
+    #[test]
+    fn all_notes_off_forgets_the_holders() {
+        let (mut player, mut ports) = setup();
+        let mut a = ports.add().unwrap();
+        let mut b = ports.add().unwrap();
+        a.send(&[0x90, 60, 100]);
+        b.send(&[0x91, 60, 100]);
+        player.render(&mut [], 2);
+        b.send(&[0xb0, 123, 0]);
+        player.render(&mut [], 2);
+        assert!(!held(&player, 60));
+        a.send(&[0x90, 60, 100]);
+        player.render(&mut [], 2);
+        assert!(held(&player, 60));
+        a.send(&[0x80, 60, 0]);
+        player.render(&mut [], 2);
+        assert!(!held(&player, 60));
+    }
+    /// T-119: CC 88 refines the next strike of its own port and channel, once.
+    #[test]
+    fn high_resolution_velocity_prefix() {
+        let strike = |messages: &[(usize, [u8; 3])]| {
+            let (mut player, mut ports) = setup();
+            let mut inputs = [ports.add().unwrap(), ports.add().unwrap()];
+            for (port, message) in messages {
+                inputs[*port].send(message);
+            }
+            let mut out = vec![0f32; 2 * 4800];
+            player.render(&mut out, 2);
+            out
+        };
+        let on = (0, [0x90, 60, 64]);
+        let plain = strike(&[on]);
+        let energy = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>();
+        assert!(energy(&plain) > 0.);
+        assert!(energy(&strike(&[(0, [0xb0, 88, 64]), on])) > energy(&plain));
+        assert!(strike(&[(1, [0xb0, 88, 64]), on]) == plain);
+        assert!(strike(&[(0, [0xb1, 88, 64]), on]) == plain);
+        assert!(strike(&[(0, [0xb0, 88, 64]), (0, [0x80, 72, 0]), on]) == plain);
     }
     /// Review finding 7: a pedal is up once no port holds it down.
     #[test]

@@ -19,7 +19,7 @@ instruments-dsp = { workspace = true }
 instruments-params = { workspace = true }
 instruments-tuning = { workspace = true }
 clack-plugin = { workspace = true }
-clack-extensions = { workspace = true, features = ["latency"] }
+clack-extensions = { workspace = true, features = ["latency", "tail"] }
 egui-baseview = { workspace = true }
 egui = { workspace = true }
 baseview = { workspace = true }

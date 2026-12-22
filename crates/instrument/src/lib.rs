@@ -195,3 +195,54 @@ pub trait Engine: Processor + Send {
 pub fn travel(value: u8) -> f32 {
     f32::from(value.min(127)) / 127.0
 }
+
+/// MIDI's high-resolution velocity prefix (CC 88, T-119): the low seven bits of the velocity
+/// of the next note-on or note-off on the same channel. A prefix of 0 is the same as none.
+#[derive(Debug, Default)]
+pub struct VelocityPrefix([u8; 16]);
+
+impl VelocityPrefix {
+    pub fn set(&mut self, channel: u8, value: u8) {
+        self.0[usize::from(channel & 15)] = value & 127;
+    }
+
+    /// The normalised velocity of a note message on `channel`, which uses the prefix up.
+    /// Without one it is `velocity / 127`; with one it lies between that and the next step,
+    /// and never above 1.
+    pub fn take(&mut self, channel: u8, velocity: u8) -> f32 {
+        let low = std::mem::take(&mut self.0[usize::from(channel & 15)]);
+        ((f32::from(velocity.min(127)) + f32::from(low) / 128.0) / 127.0).min(1.0)
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn velocity_prefix_refines_one_note_of_its_channel() {
+        let mut prefix = VelocityPrefix::default();
+        for velocity in 0..=127 {
+            assert_eq!(prefix.take(0, velocity), travel(velocity));
+        }
+        prefix.set(3, 64);
+        assert_eq!(prefix.take(2, 100), travel(100));
+        assert_eq!(prefix.take(3, 100), 100.5 / 127.0);
+        assert_eq!(prefix.take(3, 100), travel(100));
+        // monotonic over all 14 bits, and never above full velocity
+        let mut last = 0.0;
+        for value in 128..=0x3fffu16 {
+            prefix.set(0, (value & 127) as u8);
+            let velocity = prefix.take(0, (value >> 7) as u8);
+            assert!(velocity >= last && velocity <= 1.0);
+            last = velocity;
+        }
+        prefix.set(0, 64);
+        prefix.clear();
+        assert_eq!(prefix.take(0, 1), travel(1));
+    }
+}

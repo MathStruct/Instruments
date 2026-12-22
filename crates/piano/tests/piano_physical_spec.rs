@@ -1153,6 +1153,27 @@ fn choke_silences_one_key() {
     assert!(rms(&choked, RATE, 0.2, 0.4) < 0.5 * rms(&ringing, RATE, 0.2, 0.4));
 }
 
+/// T-119: a choke also ends the key's phantom (longitudinal) resonators. Setting the phantom
+/// amount to zero clears them all, so after a choke it may change nothing but what the board
+/// drives back into the damped string.
+#[test]
+fn choke_ends_the_keys_phantom_resonators() {
+    let run = |clear: bool| {
+        let mut e = engine(RATE);
+        render(&mut e, 4800, &[(0, note_on(24, 127.0))]);
+        e.choke(24);
+        if clear {
+            e.set_phantom_amount(0.0);
+        }
+        render(&mut e, samples(RATE, 0.2), &[])
+    };
+    let (choked, cleared) = (run(false), run(true));
+    let diff = difference(&choked, &cleared);
+    let (left, ring) = (rms(&diff, RATE, 0.0, 0.2), rms(&cleared, RATE, 0.0, 0.2));
+    assert!(ring > 0.0);
+    assert!(left < 1e-3 * ring, "phantoms {left:e}, board {ring:e}");
+}
+
 // ---------------------------------------------------------------------------------------------
 // 8. Coexistence
 // ---------------------------------------------------------------------------------------------

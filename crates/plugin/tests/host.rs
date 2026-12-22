@@ -340,6 +340,98 @@ fn all_sound_off_silences() {
     plugin.deactivate(processor.stop_processing());
 }
 
+/// T-119: All Notes Off (CC 123) and the mode messages that imply it (CC 124-127) release the
+/// keys exactly like note-offs; a sustain pedal that is down keeps them ringing.
+#[test]
+fn all_notes_off_releases_the_keys_and_leaves_the_pedal() {
+    let render = |pedal: bool, release: &EventBuffer| {
+        let (_entry, mut plugin) = load();
+        let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+        let mut processor = processor.start_processing().unwrap();
+        run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
+        if pedal {
+            run(&mut processor, &midi([0xB0, 64, 127]), 1);
+        }
+        run(&mut processor, &note_on(60, 0.8), blocks(0.2));
+        let (left, _, _) = run(&mut processor, release, blocks(1.2));
+        plugin.deactivate(processor.stop_processing());
+        left
+    };
+    let mut off = EventBuffer::with_capacity(1);
+    off.push(&MidiEvent::new(10, 0, [0x80, 60, 0]));
+    for pedal in [false, true] {
+        let expected = render(pedal, &off);
+        for cc in 123..=127 {
+            let left = render(pedal, &midi([0xB0, cc, 0]));
+            assert!(left == expected, "CC {cc}, pedal {pedal}: not a note-off");
+        }
+        let tail = rms(&expected[blocks(1.0) * BLOCK..]);
+        assert_eq!(tail > 1e-3, pedal, "pedal {pedal}: tail {tail}");
+    }
+}
+
+/// T-119: CC 88 carries the low seven bits of the next note's velocity on its channel.
+#[test]
+fn high_resolution_velocity_prefix_refines_the_next_strike_only() {
+    let strike = |events: &[[u8; 3]]| {
+        let mut buffer = EventBuffer::with_capacity(4);
+        for &data in events {
+            buffer.push(&MidiEvent::new(10, 0, data));
+        }
+        render_note(&buffer).0
+    };
+    let on = [0x90, 60, 64];
+    let plain = strike(&[on]);
+    let fine = strike(&[[0xB0, 88, 64], on]);
+    let clap = render_note(&note_on(60, 64.5 / 127.0)).0;
+    let diff = fine
+        .iter()
+        .zip(&clap)
+        .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(
+        diff <= 1e-6 * peak(&clap),
+        "64.5/127 as CLAP plays it: {diff}"
+    );
+    assert!(rms(&fine) > rms(&plain));
+    // a zero prefix, another channel's, or one the last note used up changes nothing
+    assert!(strike(&[[0xB0, 88, 0], on]) == plain);
+    assert!(strike(&[[0xB1, 88, 64], on]) == plain);
+    assert!(strike(&[[0xB0, 88, 64], [0x80, 72, 0], on]) == plain);
+}
+
+/// T-119: the host must not cut the ringing. The tail is infinite whenever the plugin is
+/// active; that the sound has ended is reported by the process status.
+#[test]
+fn reports_an_infinite_tail_and_sleeps_when_the_sound_has_ended() {
+    use clack_extensions::tail::{PluginTail, TailLength};
+    let (_entry, mut plugin) = load();
+    let tail = plugin
+        .plugin_handle()
+        .get_extension::<PluginTail>()
+        .expect("tail extension");
+    let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+    let mut processor = processor.start_processing().unwrap();
+    // a host may ask only once, before the first note
+    assert_eq!(tail.get(&processor.plugin_handle()), TailLength::Infinite);
+    run(&mut processor, &note_on(60, 0.8), blocks(0.2));
+    let (left, _, status) = run(&mut processor, &note_off(60), 2);
+    assert!(peak(&left) > 0.0);
+    assert_eq!(status, ProcessStatus::Continue);
+    assert_eq!(tail.get(&processor.plugin_handle()), TailLength::Infinite);
+    let mut left = Vec::new();
+    for _ in 0..60 {
+        let (l, _, status) = run(&mut processor, &EventBuffer::new(), blocks(0.5));
+        left = l;
+        if status == ProcessStatus::Sleep {
+            break;
+        }
+    }
+    let (_, _, status) = run(&mut processor, &EventBuffer::new(), 1);
+    assert_eq!(status, ProcessStatus::Sleep, "still {} loud", peak(&left));
+    assert_eq!(tail.get(&processor.plugin_handle()), TailLength::Infinite);
+    plugin.deactivate(processor.stop_processing());
+}
+
 #[test]
 fn plays_at_other_rates() {
     for rate in [44_100.0, 96_000.0] {

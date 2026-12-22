@@ -873,7 +873,12 @@ fn local_client_is_paired_and_changes_the_engine_without_http() {
         panic!("no Hello")
     };
     assert!(paired);
-    assert!(woken.load(Relaxed) >= 1);
+    // The wake follows its message, on the server's thread.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while woken.load(Relaxed) == 0 {
+        assert!(std::time::Instant::now() < deadline, "never woken");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let gain = Piano::PARAMETERS.index(GAIN_ID).unwrap();
     client.send(&C::SetParam {
         id: GAIN_ID,
