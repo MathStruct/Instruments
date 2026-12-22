@@ -7,7 +7,7 @@
 //! Sample-accurate timing is the caller's job: it renders up to an event's sample offset, applies
 //! the event, and continues. That keeps processors independent of how a host slices its blocks.
 //!
-//! [ADR-0002]: https://danielboigk.github.io/Instruments/decisions/adr-0002-dsp-core-independent-of-the-plugin-framework
+//! [ADR-0002]: https://mathstruct.github.io/Instruments/decisions/adr-0002-dsp-core-independent-of-the-plugin-framework
 
 #![deny(unsafe_code)]
 

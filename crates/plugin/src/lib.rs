@@ -116,7 +116,7 @@ impl<I: Editor> DefaultPluginFactory for InstrumentPlugin<I> {
         use clack_plugin::plugin::features::*;
         PluginDescriptor::new(&plugin_id::<I>(), &plugin_name::<I>())
             .with_vendor("Instruments")
-            .with_url("https://github.com/DanielBoigk/Instruments")
+            .with_url("https://github.com/MathStruct/Instruments")
             .with_version(instruments_instrument::version::version())
             .with_description(I::INFO.description)
             .with_features([INSTRUMENT, SYNTHESIZER, STEREO])

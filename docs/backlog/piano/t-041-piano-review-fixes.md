@@ -7,7 +7,7 @@ title: "T-041 — Fix piano host integration and real-time clone behavior"
 
 **Read for that:** [[t-008-rust-engine-stage-1|T-008]], [[t-009-piano-clap-plugin|T-009]], [[plugin-formats|Plugin formats]].
 
-**What:** Address GitHub issues [#12–#16](https://github.com/DanielBoigk/Instruments/issues) covering CLAP note addressing, idle Gain changes, velocity-zero note-on, engine cloning and editor visibility.
+**What:** Address GitHub issues [#12–#16](https://github.com/MathStruct/Instruments/issues) covering CLAP note addressing, idle Gain changes, velocity-zero note-on, engine cloning and editor visibility.
 
 **Done when:** Host, engine and X11 regression checks cover these behaviors and the repository gates pass.
 

@@ -3,11 +3,11 @@ name: Deploy vault to GitHub Pages
 # Builds the vault in docs/ with site/build.sh (MathStruct's Quartz,
 # https://github.com/MathStruct/quartz) and publishes it to the gh-pages branch, which GitHub
 # Pages serves (Settings -> Pages -> Deploy from a branch: gh-pages, /). The address is
-# https://danielboigk.github.io/Instruments/ — adjust it when renaming the repo.
+# https://mathstruct.github.io/Instruments/ — adjust it when renaming the repo.
 #
 # The preview branch is a scratch branch anyone may push (or force-push) to, to see whether
 # the vault renders before it goes to main. It is published to /preview/ on the same
-# gh-pages branch: https://danielboigk.github.io/Instruments/preview/. Each deploy
+# gh-pages branch: https://mathstruct.github.io/Instruments/preview/. Each deploy
 # replaces only its own part, so main and preview never overwrite each other.
 #
 # A pull request that touches the vault or the site is built too, without publishing: the
@@ -47,7 +47,7 @@ jobs:
           node-version: 22
       - name: Build site with Quartz
         env:
-          SITE_BASEURL: ${{ github.ref_name == 'preview' && 'danielboigk.github.io/Instruments/preview' || '' }}
+          SITE_BASEURL: ${{ github.ref_name == 'preview' && 'mathstruct.github.io/Instruments/preview' || '' }}
         run: |
           [[ -n "$SITE_BASEURL" ]] || unset SITE_BASEURL
           site/build.sh

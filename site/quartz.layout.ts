@@ -3,7 +3,7 @@ import { siteLayout } from "./mathstruct/layout"
 export const { sharedPageComponents, defaultContentPageLayout, defaultListPageLayout } =
   siteLayout({
     footerLinks: {
-      GitHub: "https://github.com/DanielBoigk/Instruments",
+      GitHub: "https://github.com/MathStruct/Instruments",
     },
     // search only this vault, not other sites
     searchSites: [],

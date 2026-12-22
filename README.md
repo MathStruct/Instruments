@@ -80,7 +80,7 @@ Install by copying `Instruments.clap` to `~/.clap` (Linux), `~/Library/Audio/Plu
 
 ## Listening
 
-Demo renders of the current piano (a few MIDI pieces, refreshed by every task that changes the sound) are on the branch [`listening`](https://github.com/DanielBoigk/Instruments/tree/listening/demos): sources and licences in [`demos/README.md`](demos/README.md), what changed in [`demos/CHANGES.md`](demos/CHANGES.md).
+Demo renders of the current piano (a few MIDI pieces, refreshed by every task that changes the sound) are on the branch [`listening`](https://github.com/MathStruct/Instruments/tree/listening/demos): sources and licences in [`demos/README.md`](demos/README.md), what changed in [`demos/CHANGES.md`](demos/CHANGES.md).
 
 ## Standalone app
 

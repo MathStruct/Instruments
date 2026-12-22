@@ -19,7 +19,7 @@ title: "Status — handover: what was last done and what comes next"
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]): no result is recorded for any of them, and it should decide between the piano tasks.
 4. Decide next open piano task from [[backlog|Backlog]] (e.g. [[t-109-missing-string-energy|T-109]] remaining C8 whole-note & review, or propose/accept one of the T-085/T-086/T-097–T-106 plans).
-5. For T-119: bounce a pedalled ending in a CLAP and a VST3 host and listen for a cut tail; say whether the plugin's URL, the README and the site should name `MathStruct/Instruments` instead of `DanielBoigk/Instruments`.
+5. For T-119: bounce a pedalled ending in a CLAP and a VST3 host and listen for a cut tail.
 
 **Read for that** — the *Result* sections of T-132, T-118 and T-119, [[repository-audit-2026-12-22|the audit]] (*In short*, *Bugs*), the task's page, [[backlog|Backlog]]; for the maintainer's points also [[t-113-distribution-packages|T-113]] (*Result*) and [[t-115-literature-pianos-listening-and-scores|T-115]].
 
