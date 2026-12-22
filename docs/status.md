@@ -8,11 +8,11 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-132-green-gates-on-every-machine|T-132]] and [[t-118-notes-across-engine-swaps|T-118]] (2026-12-22), on the branch `claude/pensive-pascal-1ow2lu`: the two tests that turned CI red no longer depend on the CPU or on timing; notes played during a quality change or model switch are no longer lost or too loud. All gates green on the cloud machine. **Neither these changes nor the [[repository-audit-2026-12-22|repository audit]] have been reviewed by another family yet**, so nothing is merged to `main`.
+[[t-132-green-gates-on-every-machine|T-132]] and [[t-118-notes-across-engine-swaps|T-118]] (2026-12-22): the two tests that turned CI red no longer depend on the CPU or on timing; notes played during a quality change or model switch are no longer lost or too loud. All gates green on the cloud machine. Merged by the maintainer's decision (pull request 30). **The review of these changes and of the [[repository-audit-2026-12-22|repository audit]] by agy/Codex is with the maintainer; its findings are not recorded yet.**
 
 ## Next task
 
-**First:** the independent review of T-132 and T-118 (T-118 changes real-time code: two families), then merge and see CI green. **Then suggested:** [[t-119-midi-and-clap-conformance|T-119]] (proposed; needs the maintainer's go-ahead, as do the other new tasks).
+**First:** the independent review of T-132 and T-118 (T-118 changes real-time code: two families): triage its findings, and see CI green on `main`. **Then suggested:** [[t-119-midi-and-clap-conformance|T-119]] (proposed; needs the maintainer's go-ahead, as do the other new tasks).
 
 **Maintainer:**
 1. Push `main` and `release-test` over SSH to verify `.github/workflows/release.yml` (`.deb` and Arch container checks, Windows/macOS builds), and perform the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).

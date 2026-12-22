@@ -26,5 +26,6 @@ Build one shared fade-and-replay type (pending strike, released flag, pedals inc
 - A new engine starts at the set gain (`Engine::set_gain`).
 - Tests (`crates/piano/tests/engine_swap_strikes.rs`, failing before the fix): level after the swap against a settled engine. Quality change, both cores (held, sustain, half pedal, sostenuto, no damper): equal to 0.01 dB. Model switch at −6 and −40 dB: equal to 0.01 dB; with the sustain pedal 0.06 dB and half pedal 0.16 dB off. The replay does not allocate (`model_switch.rs`, `engine/tests.rs`).
 - `clap-validator`: 38 passed, 0 failed, 6 skipped; `vst3-validator`: 47 of 47.
+- The shared type makes the player about 512 bytes larger. In debug builds that overflowed the standalone's audio setup thread, whose 2 MiB stack was already nearly full (CI's GUI smoke test caught it); the thread now has 8 MiB.
 
 **Left:** the review by a second family (real-time change: two), and a listen in a DAW. A key held down *before* a model switch is not known to the new engine, so a sostenuto pressed or held across the switch does not catch it; its old note is silent anyway, as before.
