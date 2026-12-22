@@ -3,7 +3,6 @@
 //! modal model, and the editor path of the last instance reaches the worker.
 
 use instruments_piano::params::EDIT_LIMITS;
-use std::time::Duration;
 
 use clack_extensions::log::LogSeverity;
 use clack_extensions::state::PluginState;
@@ -147,8 +146,7 @@ fn render_with_edit(edit: Option<(u8, u8, StringField, f32)>, key: u16) -> Vec<f
     let processor = plugin.activate(|_, _| HostAudio, config).unwrap();
     let mut processor = processor.start_processing().unwrap();
     run(&mut processor, &EventBuffer::new(), 1);
-    // the worker publishes a new coefficient set within a few milliseconds
-    std::thread::sleep(Duration::from_millis(30));
+    instruments_plugin::testing::settle_last_instance();
     run(&mut processor, &EventBuffer::new(), 1);
     let out = run(&mut processor, &strike(key), 150);
     plugin.deactivate(processor.stop_processing());

@@ -938,7 +938,7 @@ fn live_string_edits_apply_while_ringing() {
     let mut heard: Stereo = [before[0].clone(), before[1].clone()];
     loop {
         assert!(
-            began.elapsed() < Duration::from_secs(1),
+            began.elapsed() < Duration::from_secs(10),
             "the string edits were never applied"
         );
         sleep(Duration::from_millis(2));

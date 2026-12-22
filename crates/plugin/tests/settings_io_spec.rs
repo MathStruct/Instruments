@@ -333,8 +333,7 @@ fn render(plugin: &mut PluginInstance<Host>, key: u16) -> Vec<f32> {
     let processor = plugin.activate(|_, _| HostAudio, config).unwrap();
     let mut processor = processor.start_processing().unwrap();
     run(&mut processor, &EventBuffer::new(), 1);
-    // the worker publishes a new coefficient set within a few milliseconds
-    std::thread::sleep(Duration::from_millis(30));
+    instruments_plugin::testing::settle_last_instance();
     run(&mut processor, &EventBuffer::new(), 1);
     let out = run(&mut processor, &strike(key), 150);
     plugin.deactivate(processor.stop_processing());

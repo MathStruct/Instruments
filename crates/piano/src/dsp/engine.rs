@@ -25,7 +25,7 @@ use super::room::Room;
 use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
 use super::variant::{AttackChoice, Board, EngineVariant, VariantError};
-use instruments_dsp::{DenormalGuard, Event, Processor, room::RoomTail};
+use instruments_dsp::{DenormalGuard, Event, Processor, fade_strikes::FadeStrikes, room::RoomTail};
 
 /// A key stops being computed when an upper bound of its output, $\sum \lvert G\rvert\,
 /// (\lvert z_r\rvert + \lvert z_i\rvert + \lvert u_r\rvert + \lvert u_i\rvert)$ over its
@@ -205,9 +205,8 @@ pub struct PianoEngine {
     fade: Fade,
     fade_len: usize,
     fade_pos: usize,
-    /// The latest strike `(velocity, soft pedal)` per key during a fade-out, replayed on the
-    /// new set once it is installed (review H2).
-    fade_strikes: [Option<(f32, f32)>; KEYS],
+    /// The strikes of a fade-out, replayed on the new set once it is installed (review H2).
+    fade_strikes: FadeStrikes,
     /// The ¼-rate sympathetic prefix back to the engine rate (review M7).
     symp_up: QuarterRateUpsampler,
     sample_step: f32,
@@ -261,7 +260,7 @@ impl Clone for PianoEngine {
             fade: self.fade,
             fade_len: self.fade_len,
             fade_pos: self.fade_pos,
-            fade_strikes: self.fade_strikes,
+            fade_strikes: self.fade_strikes.clone(),
             symp_up: self.symp_up.clone(),
             sample_step: self.sample_step,
             gain: self.gain,
@@ -413,7 +412,7 @@ impl PianoEngine {
             fade: Fade::Idle,
             fade_len: 1,
             fade_pos: 0,
-            fade_strikes: [None; KEYS],
+            fade_strikes: FadeStrikes::default(),
             symp_up: Default::default(),
             sample_step: (1.0 / DEFAULT_RATE) as f32,
             gain: 1.0,
@@ -593,7 +592,7 @@ impl PianoEngine {
         } else if self.fade == Fade::Out {
             // The old layout stays: the strikes of the fade already sound on it.
             self.fade = Fade::In;
-            self.fade_strikes = [None; KEYS];
+            self.fade_strikes.clear();
         }
         self.install(layout);
     }
@@ -706,16 +705,42 @@ impl PianoEngine {
     }
 
     /// Strikes again, on the set just installed, the keys struck during its fade-out (review
-    /// H2), each with the soft pedal as it was at its strike. Never allocates.
+    /// H2), and releases those that ring on without their key (T-118). Never allocates.
     fn replay_fade_strikes(&mut self) {
-        for k in 0..KEYS {
-            if let Some((velocity, soft)) = self.fade_strikes[k].take() {
-                let now = self.pedals.soft;
-                self.pedals.soft = soft;
-                self.strike(k, velocity);
-                self.pedals.soft = now;
-            }
-        }
+        let mut strikes = std::mem::take(&mut self.fade_strikes);
+        let Pedals {
+            soft, sostenuto, ..
+        } = self.pedals;
+        // The swap kept the sostenuto pedal and the dampers it holds, so the order in which
+        // the strikes come does not matter here.
+        strikes.replay(soft, sostenuto, |_| false, |event| self.event(event));
+    }
+
+    /// Whether the sostenuto pedal holds up the damper of MIDI key `key`.
+    pub fn caught(&self, key: u8) -> bool {
+        Self::key_index(key).is_some_and(|k| match self.physical.as_ref() {
+            Some(core) => core.caught(k),
+            None => self.keys[k].caught,
+        })
+    }
+
+    /// Whether the string of MIDI key `key` can ring without its key held down: it has no
+    /// damper, the sostenuto holds it, or the sustain pedal lifts it at least partly.
+    pub fn rings_released(&self, key: u8) -> bool {
+        let Some(k) = Self::key_index(key) else {
+            return false;
+        };
+        let has_damper = match self.physical.as_ref() {
+            Some(core) => core.coeff.has_damper[k],
+            None => self.model.keys[k].has_damper,
+        };
+        !has_damper || self.rest() < 1.0 || self.caught(key)
+    }
+
+    /// Jumps to a gain without smoothing, for an engine that has not sounded yet.
+    pub fn set_gain(&mut self, gain: f32) {
+        self.event(Event::Gain(gain));
+        self.gain = self.gain_target;
     }
 
     fn set_clock(&mut self) {
@@ -984,7 +1009,7 @@ impl PianoEngine {
         self.host_rate = sample_rate;
         resample::init();
         self.fade = Fade::Idle;
-        self.fade_strikes = [None; KEYS];
+        self.fade_strikes.clear();
         self.block_elapsed_s = 0.0;
         self.block_frames = 0;
         if let Some(core) = &mut self.physical {
@@ -1181,7 +1206,7 @@ impl PianoEngine {
         self.upsampler = Default::default();
         self.decimator = Default::default();
         self.symp_up = Default::default();
-        self.fade_strikes = [None; KEYS];
+        self.fade_strikes.clear();
         match self.physical.as_mut() {
             Some(core) => core.silence(),
             None => {
@@ -1206,7 +1231,7 @@ impl PianoEngine {
         let Some(k) = Self::key_index(key) else {
             return;
         };
-        self.fade_strikes[k] = None;
+        self.fade_strikes.forget(key);
         match self.physical.as_mut() {
             Some(core) => core.choke(k),
             None => {
@@ -1385,6 +1410,15 @@ impl PianoEngine {
                     bank.start_pedal_up(speed_gain);
                 }
             }
+        }
+    }
+
+    /// Forgets the released strikes of a fade-out that the pedals no longer let ring.
+    fn pedal_moved(&mut self) {
+        if self.fade == Fade::Out {
+            let mut strikes = std::mem::take(&mut self.fade_strikes);
+            strikes.pedal_moved(|key| self.rings_released(key));
+            self.fade_strikes = strikes;
         }
     }
 
@@ -1994,25 +2028,19 @@ impl Processor for PianoEngine {
                 }
                 // a note-on without velocity is a note-off, as in MIDI
                 if velocity <= 0.0 {
-                    self.fade_strikes[k] = None;
-                    match self.physical.as_mut() {
-                        Some(core) => {
-                            let amount = f64::from(self.release_noise_amount);
-                            core.note_off(k, amount);
-                        }
-                        None => self.note_off(k),
-                    }
+                    self.event(Event::NoteOff { key });
                     return;
                 }
                 if self.fade == Fade::Out {
                     // The old set plays it while it fades; the new one strikes it again.
-                    self.fade_strikes[k] = Some((velocity, self.pedals.soft));
+                    self.fade_strikes.strike(key, velocity, self.pedals.soft);
                 }
                 self.strike(k, velocity);
             }
             Event::NoteOff { key } => {
                 if let Some(k) = Self::key_index(key) {
-                    self.fade_strikes[k] = None;
+                    let rings = self.rings_released(key);
+                    self.fade_strikes.release(key, rings);
                     match self.physical.as_mut() {
                         Some(core) => {
                             let amount = f64::from(self.release_noise_amount);
@@ -2022,7 +2050,10 @@ impl Processor for PianoEngine {
                     }
                 }
             }
-            Event::Sustain(travel) => self.sustain(travel),
+            Event::Sustain(travel) => {
+                self.sustain(travel);
+                self.pedal_moved();
+            }
             Event::Sostenuto(down) => {
                 // T-010 D3: going down, it catches the dampers that keys hold up now
                 if down && !self.pedals.sostenuto {
@@ -2045,6 +2076,7 @@ impl Processor for PianoEngine {
                     }
                 }
                 self.pedals.sostenuto = down;
+                self.pedal_moved();
             }
             Event::Soft(amount) => self.pedals.soft = unit(amount),
             Event::AllNotesOff => self.silence(),

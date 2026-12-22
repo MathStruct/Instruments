@@ -168,6 +168,13 @@ pub trait Engine: Processor + Send {
     fn begin_block(&mut self);
     fn end_block(&mut self);
     fn choke(&mut self, key: u8);
+    /// Jumps to a linear output gain without smoothing; called before the engine first sounds.
+    fn set_gain(&mut self, gain: f32);
+    /// Whether the sostenuto pedal holds `key`'s note (T-118).
+    fn caught(&self, key: u8) -> bool;
+    /// Whether a note of `key` can ring on, wholly or partly damped, with its key up and the
+    /// pedals as they are now (T-118).
+    fn rings_released(&self, key: u8) -> bool;
     fn threads(&self) -> usize;
     fn set_threads(&mut self, threads: usize) -> io::Result<()>;
     fn render_segment(&mut self, left: &mut [f32], right: &mut [f32]);

@@ -192,6 +192,16 @@ impl Engine for SineEngine {
     fn choke(&mut self, key: u8) {
         self.event(Event::NoteOff { key });
     }
+    fn set_gain(&mut self, gain: f32) {
+        self.event(Event::Gain(gain));
+        self.reset();
+    }
+    fn caught(&self, _key: u8) -> bool {
+        false
+    }
+    fn rings_released(&self, _key: u8) -> bool {
+        false
+    }
     fn threads(&self) -> usize {
         1
     }

@@ -120,7 +120,10 @@ fn play<I: instruments_standalone::RemoteInstrument>(
     // The window needs the main thread (winit); audio, MIDI and the remote run beside it.
     std::thread::scope(|scope| {
         let (remote_tx, remote_rx) = std::sync::mpsc::channel();
-        let audio = scope.spawn(|| {
+        // The player moves by value through the audio setup: about 2 MB of stack in debug
+        // builds, the default limit of a thread.
+        let audio = std::thread::Builder::new().stack_size(8 << 20);
+        let audio = audio.spawn_scoped(scope, || {
             let result = run_audio(
                 settings,
                 manager,
@@ -134,7 +137,7 @@ fn play<I: instruments_standalone::RemoteInstrument>(
             // Closes the window when the audio ends first (a failure, or a signal).
             priority::STOP.store(true, Relaxed);
             result.map_err(|e| e.to_string())
-        });
+        })?;
         if window {
             show_window::<I>(remote_rx);
         }

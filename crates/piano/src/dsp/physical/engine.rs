@@ -494,6 +494,11 @@ impl PhysicalEngine {
         }
     }
 
+    /// Whether the sostenuto pedal holds up key `k`'s damper.
+    pub(crate) fn caught(&self, k: usize) -> bool {
+        self.keys[k].caught
+    }
+
     /// Immediately silences one key without touching the pedal state.
     pub(crate) fn choke(&mut self, k: usize) {
         let (s, e) = (self.coeff.spans[k].start, self.coeff.spans[k].end);

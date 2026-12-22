@@ -1,0 +1,20 @@
+---
+title: "T-122 — Engine structure before the next model kind or instrument"
+---
+# T-122 — Engine structure before the next model kind or instrument
+
+**Status:** open (proposed) · **Scope:** rust, architecture · **Depends on:** —
+
+**Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Refactoring*), [[adr-0010-interchangeable-model-kinds|ADR-0010]], [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]], [[overview|Overview]].
+
+**What:** The outer structure is ready for more instruments: `Instrument`, `Engine`, the model manager, parameters, editor shell. The inside of the piano is not. Do these as separate commits that leave the output bit-identical, in this order:
+
+1. **One core per kind.** `PianoEngine` (2086 lines) holds the measured engine's fields and an `Option<Box<PhysicalEngine>>`, and 28 methods branch on it. Introduce a `PianoCore` trait (events, block render, activity, coefficient swap, telemetry) with the measured and the physical core as implementations. Pedals, noises, fades, rate conversion and adaptive quality stay in the shell, once.
+2. **Move what is not a piano** out of `crates/piano`: the coefficient exchange and worker, adaptive quality, the third-octave noise filterbank (`attack.rs`, 2877 lines), the scalar bridge. Organs and electric pianos need the first three.
+3. **Room out of the engine**, to the slot after the instrument (with [[t-121-reverb-crate|T-121]]); `ROOM`, `ROOM_ENGINE` and `set_room_tail` leave the `Instrument` trait.
+4. **Model files.** Split `model_file.rs` (2230 lines) into the generic part (manifest, tensors, hashes, golden vectors → `crates/model-format`) and one reader per kind.
+5. **Workspace.** Take `spikes/*` out of the default members, so that every gate no longer builds them.
+
+Not worth doing now: a node-graph framework, splitting the plugin per instrument (ADR-0009 rejects it), or generic code for instruments that have no spec yet.
+
+**Done when:** Every committed model's golden vectors and the demo renders are bit-identical before and after each step; `toolbox-bench` within its run-to-run spread; adding a kind touches one core, one reader and one table entry (shown with a small test kind); all gates green.

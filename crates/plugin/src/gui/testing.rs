@@ -132,6 +132,18 @@ pub fn edit_note_of_last_instance(midi: u8, field: NoteField, value: f32) {
     requests.set_note_edits(&edits);
 }
 
+/// Waits until the coefficient worker of the instance this thread created last has built what
+/// is requested now, so that the next block takes it, however busy the machine is.
+pub fn settle_last_instance() {
+    let requests = REQUESTS
+        .with_borrow(Clone::clone)
+        .expect("a plugin instance on this thread");
+    assert!(
+        requests.refresh_sync(std::time::Duration::from_secs(60)),
+        "the coefficient worker did not finish"
+    );
+}
+
 pub fn edit_string_of_last_instance(
     midi: u8,
     string: u8,

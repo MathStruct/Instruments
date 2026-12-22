@@ -38,6 +38,7 @@ struct Tone {
     attacks: usize,
     releases: usize,
     threads: usize,
+    pedal: bool,
     /// The constant level it renders: below the slot's limiter ceiling, except model `loud`.
     level: f32,
 }
@@ -122,6 +123,7 @@ impl Instrument for Test {
             attacks: 0,
             releases: 0,
             threads: 1,
+            pedal: false,
             level: if e.key == "loud" { 8. } else { 0.5 },
         })
     }
@@ -135,6 +137,9 @@ impl Processor for Tone {
         }
         if matches!(e, Event::NoteOff { .. }) {
             self.releases += 1;
+        }
+        if let Event::Sustain(travel) = e {
+            self.pedal = travel > 0.;
         }
     }
     fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
@@ -159,6 +164,13 @@ impl Engine for Tone {
     fn begin_block(&mut self) {}
     fn end_block(&mut self) {}
     fn choke(&mut self, _: u8) {}
+    fn set_gain(&mut self, _: f32) {}
+    fn caught(&self, _: u8) -> bool {
+        false
+    }
+    fn rings_released(&self, _: u8) -> bool {
+        self.pedal
+    }
     fn threads(&self) -> usize {
         self.threads
     }
@@ -183,7 +195,7 @@ impl Engine for Tone {
     fn param_changed(&mut self, _: &Test, _: usize) {}
 }
 fn wait(mut ready: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !ready() {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(1))

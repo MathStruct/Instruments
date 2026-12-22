@@ -8,6 +8,36 @@ import InstrumentsTraining.Piano.PhysicalPiano as Phys
 import InstrumentsTraining.Piano.PhysicalExport as PE
 using InstrumentsTraining.Piano.PianoModelFile: read_model, validate_piano_model
 
+"""
+Paths at which two manifests differ: floating-point numbers beyond a relative 1e-12 (their last
+bits depend on the CPU), everything else unless equal.
+"""
+function manifest_differences(a, b, path="")
+    if a isa AbstractDict && b isa AbstractDict
+        return reduce(vcat, [haskey(a, k) && haskey(b, k) ?
+            manifest_differences(a[k], b[k], "$path.$k") : ["$path.$k"]
+            for k in sort!(collect(union(keys(a), keys(b))))]; init=String[])
+    elseif a isa AbstractVector && b isa AbstractVector && length(a) == length(b)
+        return reduce(vcat, [manifest_differences(a[i], b[i], "$path[$i]") for i in eachindex(a, b)];
+            init=String[])
+    elseif a isa Real && b isa Real && (a isa AbstractFloat || b isa AbstractFloat)
+        return a == b || isapprox(a, b; rtol=1e-12) ? String[] : [path]
+    end
+    return a == b ? String[] : [path]
+end
+
+@testset "Manifest comparison" begin
+    m = Dict("a" => Dict("x" => [0.26605775962203326, 2.0]), "n" => 3, "s" => "v")
+    with(change!) = (c = deepcopy(m); change!(c); c)
+    @test isempty(manifest_differences(m, with(c -> c["a"]["x"][1] = 0.2660577596220332)))
+    @test manifest_differences(m, with(c -> c["a"]["x"][1] *= 1 + 1e-9)) == [".a.x[1]"]
+    @test manifest_differences(m, with(c -> pop!(c["a"]["x"]))) == [".a.x"]
+    @test manifest_differences(m, with(c -> c["n"] = 4)) == [".n"]
+    @test manifest_differences(m, with(c -> c["s"] = "w")) == [".s"]
+    @test manifest_differences(m, with(c -> delete!(c, "s"))) == [".s"]
+    @test manifest_differences(m, with(c -> c["t"] = 1)) == [".t"]
+end
+
 @testset "T-115 listening clips" begin
     # After T-116, zero bass/tenor dead spots remain; only natural upper-mid roll-off (< 2 s) on shorter/lighter boards.
     expected = Dict(
@@ -392,11 +422,9 @@ end
                 for m in (rebuilt.manifest, raw.manifest), field in ("commit", "julia_manifest_sha256")
                     delete!(m["fit"], field)
                 end
-                # The board's Float64 direct gain differs in the last bits between CPUs (sums
-                # reassociated); the tensors above stay bit-identical.
-                @test rebuilt.manifest["bridge"]["direct_gain"] ≈ raw.manifest["bridge"]["direct_gain"] rtol = 1e-12
-                without_gain(m) = (m = deepcopy(m); delete!(m["bridge"], "direct_gain"); m)
-                @test without_gain(rebuilt.manifest) == without_gain(raw.manifest)
+                # The manifest's Float64s differ in the last bits between CPUs (sums
+                # reassociated); the Float32 tensors above stay bit-identical.
+                @test manifest_differences(rebuilt.manifest, raw.manifest) == String[]
             end
             @test raw.manifest["license"] == (d.hybrid ? "CC-BY-4.0" : "MIT")
             @test raw.manifest["golden"]["max_abs_error_rel_peak"] == 1e-4

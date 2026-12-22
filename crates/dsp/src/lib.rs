@@ -12,6 +12,7 @@
 #![deny(unsafe_code)]
 
 pub mod contact;
+pub mod fade_strikes;
 #[allow(unsafe_code)] // FTZ/DAZ control registers, local to this module
 mod ftz;
 pub mod limiter;
