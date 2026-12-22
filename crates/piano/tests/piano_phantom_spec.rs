@@ -689,7 +689,7 @@ fn live_string_edits_swap_is_alloc_free_and_finite() {
     let mut heard: Stereo = [Vec::new(), Vec::new()];
     loop {
         assert!(
-            began.elapsed() < Duration::from_secs(1),
+            began.elapsed() < Duration::from_secs(10),
             "string edits never applied"
         );
         sleep(Duration::from_millis(2));

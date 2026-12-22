@@ -1149,7 +1149,7 @@ fn check_live_change(what: &str, change: impl FnOnce(&SettingsRequests)) {
     loop {
         // The target is about 50 ms; the bound leaves room for loaded debug builds.
         assert!(
-            began.elapsed() < Duration::from_secs(1),
+            began.elapsed() < Duration::from_secs(10),
             "{what}: never applied"
         );
         sleep(Duration::from_millis(2));

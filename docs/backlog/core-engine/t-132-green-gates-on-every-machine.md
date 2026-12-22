@@ -3,7 +3,7 @@ title: "T-132 — A green gate on every machine: exact floats in Julia, a 50 ms 
 ---
 # T-132 — A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust
 
-**Status:** open (proposed) · **Scope:** julia, rust, ci (bug) · **Depends on:** —
+**Status:** implemented 2026-12-22, second-family review pending · **Scope:** julia, rust, ci (bug) · **Depends on:** —
 
 **Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Bugs* 6), [[testing-and-evaluation|Testing and evaluation]].
 
@@ -15,3 +15,12 @@ title: "T-132 — A green gate on every machine: exact floats in Julia, a 50 ms 
 Compare every Float64 of the manifest with a relative tolerance of 1e-12 and everything else exactly, instead of naming fields. Wait for the worker with a generous limit (10 s) and assert the number of builds, not the time. Look through the other test files that sleep (16 of them) for the same pattern; [[status|Status]] already warns of `crates/plugin/tests/note_edits.rs`.
 
 **Done when:** both suites pass in CI on three pushes in a row and with all cores kept busy by another process; a changed manifest value (relative 1e-9) still fails the test.
+
+## Result (2026-12-22)
+
+- **Julia:** `manifest_differences` compares every floating-point value of the manifest with a relative tolerance of 1e-12 and everything else exactly, and names the paths that differ. Its own tests include a relative change of 1e-9, which is found.
+- **Rust:** `SettingsRequests::refresh_sync` makes the coefficient worker look again and waits until its build is handed over (the wait `set_offline_sync` already had). The plugin tests use it (`testing::settle_last_instance`) instead of sleeping 30 to 300 ms. Polling tests wait up to 10 s, those of the model switch 30 s.
+- **Found under load:** `worker_applies_the_last_request_and_coalesces_a_burst` failed the same way with every core busy (best latency over 50 ms, always 1 or 2 builds). It still asserts the last settings, the number of builds and that every set is freed. The latency bound of 20/50 ms is now a printed warning, so **no gate checks the worker's latency any more**; that belongs in [[t-125-sound-and-speed-regression-check|T-125]].
+- **Checked on the cloud machine:** Julia 175,737 of 175,737; Rust 1168 of 1168. The timing-dependent tests (56) ran three times with four busy loops on four cores; only the burst test above failed, once. After its change the two worker tests passed 19 of 19 runs with eight busy loops.
+
+**Left:** three green pushes in CI (it runs only on `main` and pull requests), and the review by a second family.

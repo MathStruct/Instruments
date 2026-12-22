@@ -179,7 +179,7 @@ fn settings_io_without_allocating(physical: bool) {
                 assert_eq!(report.dropped_note_edits, 0);
                 assert_eq!(report.dropped_string_edits, 0);
                 // let the worker build the new set; the next blocks swap it in
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                instruments_plugin::testing::settle_last_instance();
             }
             _ => {}
         }
@@ -331,7 +331,7 @@ fn process_without_allocating(master: Option<&Master>, physical: bool) {
             }
             // Outside the checked region: give the worker time to build the new set, so the
             // next blocks swap it in under `assert_no_alloc`.
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            instruments_plugin::testing::settle_last_instance();
         }
         if matches!(b, 10 | 16) {
             use clack_extensions::render::{PluginRender, RenderMode};

@@ -438,7 +438,7 @@ fn automated_note(id: u32, value: f64, key: u16) -> Vec<f32> {
     let mut processor = processor.start_processing().unwrap();
     run(&mut processor, &note_on(key, 0.8), blocks(0.1));
     run(&mut processor, &parameter(id, value), 1);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    instruments_plugin::testing::settle_last_instance();
     let samples = run(&mut processor, &EventBuffer::new(), blocks(1.0)).0;
     plugin.deactivate(processor.stop_processing());
     samples
@@ -969,7 +969,7 @@ fn host_temperament_automation_retunes_a_held_note() {
     let before = pitch(&run(&mut processor, &empty, 256).0, 2570..2670);
     // Fractional automation is rounded on the audio thread to Werckmeister III (index 3).
     run(&mut processor, &parameter(7, 2.6), 1);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
         std::thread::sleep(std::time::Duration::from_millis(10));
         let after = pitch(&run(&mut processor, &empty, 256).0, 2570..2670);
@@ -1518,7 +1518,7 @@ fn scripted_noise(id: u32, value: f64, steps: &[(EventBuffer, f64)]) -> Vec<Vec<
     let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
     let mut processor = processor.start_processing().unwrap();
     run(&mut processor, &parameter(id, value), blocks(0.3));
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    instruments_plugin::testing::settle_last_instance();
     let out = steps
         .iter()
         .map(|(events, seconds)| run(&mut processor, events, blocks(*seconds)).0)

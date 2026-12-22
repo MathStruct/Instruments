@@ -357,7 +357,7 @@ fn render_until(
     let began = Instant::now();
     while !done(e) {
         assert!(
-            began.elapsed() < Duration::from_secs(2),
+            began.elapsed() < Duration::from_secs(10),
             "{what}: the swap never happened"
         );
         sleep(Duration::from_millis(2));

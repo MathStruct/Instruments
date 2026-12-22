@@ -294,11 +294,20 @@ impl SettingsRequests {
         self.publish();
     }
     pub fn set_offline_sync(&self, offline: bool, timeout: Duration) -> bool {
+        self.publish_sync(timeout, || self.set_offline(offline))
+    }
+    /// Makes every worker look at the requests (and an external tuning) again and waits until
+    /// their builds are handed over: the next block takes them. `false` after `timeout`. For
+    /// the control thread; tests use it instead of a guessed sleep.
+    pub fn refresh_sync(&self, timeout: Duration) -> bool {
+        self.publish_sync(timeout, || self.publish())
+    }
+    fn publish_sync(&self, timeout: Duration, publish: impl FnOnce()) -> bool {
         let progress = self
             .worker_progress
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        self.set_offline(offline);
+        publish();
         let generation = self.generation();
         self.wake.notify_all();
         let (progress, _) = self

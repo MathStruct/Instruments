@@ -402,7 +402,7 @@ fn live_quality_swap_on_four_threads_does_not_allocate_on_the_audio_thread() {
         let mut b = 8;
         while e.total_bank_modes() == ultra {
             assert!(
-                began.elapsed() < Duration::from_secs(5),
+                began.elapsed() < Duration::from_secs(10),
                 "{core:?}: no swap"
             );
             sleep(Duration::from_millis(2)); // the settings worker builds (and allocates) here

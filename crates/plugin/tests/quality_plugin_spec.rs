@@ -578,7 +578,7 @@ fn offline_while_active_applies_at_once_and_realtime_restores_the_level() {
     // back to real time: Low again (the worker may take a few ms)
     set_mode(&mut plugin, RenderMode::Realtime);
     run(&mut processor, &all_sound_off(), 2);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    instruments_plugin::testing::settle_last_instance();
     run(&mut processor, &EventBuffer::new(), 2);
     let (realtime, _) = run(&mut processor, &note_on(BRIGHT_KEY, 1.0), len);
     assert!(finite(&realtime));
@@ -604,7 +604,7 @@ fn offline_toggles_with_the_rate_cap_at_96_khz() {
     let (b, _) = run(&mut processor, &note_on(64, 0.8), blocks(rate, 0.1));
     set_mode(&mut plugin, RenderMode::Realtime);
     let (c, _) = run(&mut processor, &note_on(67, 0.8), blocks(rate, 0.1));
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    instruments_plugin::testing::settle_last_instance();
     let (d, d_right) = run(&mut processor, &note_on(72, 0.8), blocks(rate, 0.1));
     for (what, x) in [
         ("realtime", &a),
@@ -715,7 +715,7 @@ fn offline_reference_on_the_physical_model_restores_low_on_realtime() {
     // back to real time: Low again (the worker may take a few ms)
     set_mode(&mut plugin, RenderMode::Realtime);
     run(&mut processor, &all_sound_off(), 2);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    instruments_plugin::testing::settle_last_instance();
     run(&mut processor, &EventBuffer::new(), 2);
     let (realtime, _) = run(&mut processor, &note_on(BRIGHT_KEY, 1.0), blocks(rate, 0.3));
     assert!(finite(&realtime));

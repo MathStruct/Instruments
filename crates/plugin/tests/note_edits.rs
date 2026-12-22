@@ -103,9 +103,7 @@ fn render(saved: Option<&[u8]>, params: &[(u32, f64)], key: u16) -> Vec<f32> {
         ));
     }
     run(&mut processor, &events, 1);
-    // the worker publishes a new coefficient set within a few milliseconds; 300 ms leaves room
-    // for slower machines and the larger tables of the 2026-12-18 model (30 ms was flaky)
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    instruments_plugin::testing::settle_last_instance();
     run(&mut processor, &EventBuffer::new(), 1);
     let out = run(&mut processor, &strike(key), 150);
     plugin.deactivate(processor.stop_processing());

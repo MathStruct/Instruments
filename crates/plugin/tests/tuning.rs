@@ -5,7 +5,6 @@
 use instruments_piano::params::EDIT_LIMITS;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use clack_extensions::params::PluginParams;
 use clack_extensions::preset_discovery::prelude::*;
@@ -160,7 +159,7 @@ fn release(processor: &mut StartedPluginAudioProcessor<Host>, key: u16) {
 
 /// Lets the coefficient worker poll and build, then strikes A4 and returns its pitch.
 fn a4(processor: &mut StartedPluginAudioProcessor<Host>) -> f64 {
-    std::thread::sleep(Duration::from_millis(40));
+    instruments_plugin::testing::settle_last_instance();
     run(processor, &EventBuffer::new(), 1); // the swap
     let samples = run(processor, &note_on(69), 16_384 / BLOCK + 1);
     release(processor, 69);

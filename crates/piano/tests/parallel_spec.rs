@@ -968,7 +968,7 @@ fn render_until(
     let began = Instant::now();
     while !done(e) {
         assert!(
-            began.elapsed() < Duration::from_secs(5),
+            began.elapsed() < Duration::from_secs(10),
             "{what}: the swap never happened"
         );
         sleep(Duration::from_millis(2));
@@ -1058,7 +1058,7 @@ fn thread_count_lifecycle_completes_without_hangs() {
         drop(e);
         drop(many);
         assert!(
-            began.elapsed() < Duration::from_secs(5),
+            began.elapsed() < Duration::from_secs(10),
             "{core:?}: drop hangs"
         );
     }

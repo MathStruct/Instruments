@@ -214,7 +214,7 @@ fn append(into: &mut Stereo, more: &Stereo) {
     }
 }
 
-/// Renders blocks of `block` samples, 2 ms apart, until `done` holds, for at most two
+/// Renders blocks of `block` samples, 2 ms apart, until `done` holds, for at most ten
 /// seconds: waits for the worker's swap (the rendered audio is the swap's filler, not
 /// measured).
 fn render_until(
@@ -226,7 +226,7 @@ fn render_until(
     let began = Instant::now();
     while !done(e) {
         assert!(
-            began.elapsed() < Duration::from_secs(2),
+            began.elapsed() < Duration::from_secs(10),
             "{what}: the swap never happened"
         );
         sleep(Duration::from_millis(2));
@@ -319,7 +319,7 @@ fn reference_is_offline_only_and_unreachable_from_live_indices() {
     // The live settings request clamps index 5 to Custom (the sanitized default custom
     // profile, Ultra); only an offline request reaches Reference.
     let (mut e, requests) = activated(Core::Physical, RATE, |r| r.set_quality_level(5));
-    sleep(Duration::from_millis(50));
+    assert!(requests.refresh_sync(Duration::from_secs(60)));
     render(&mut e, 512, &[]);
     assert_ne!(
         e.effective_quality(),
