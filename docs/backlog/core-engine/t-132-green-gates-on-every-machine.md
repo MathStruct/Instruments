@@ -3,7 +3,7 @@ title: "T-132 — A green gate on every machine: exact floats in Julia, a 50 ms 
 ---
 # T-132 — A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust
 
-**Status:** implemented 2026-12-22, second-family review pending · **Scope:** julia, rust, ci (bug) · **Depends on:** —
+**Status:** open (reviewed & fixed 2026-12-22; awaiting 3 green CI pushes on `main`) · **Scope:** julia, rust, ci (bug) · **Depends on:** —
 
 **Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Bugs* 6), [[testing-and-evaluation|Testing and evaluation]].
 
@@ -25,4 +25,13 @@ Compare every Float64 of the manifest with a relative tolerance of 1e-12 and eve
 - **Found by CI on pull request 31:** `local_client_is_paired_and_changes_the_engine_without_http` checked the wake callback as soon as the message had arrived, but the server calls it just after. The test now waits for it, up to 5 s; with a forced gap of 100 ms the old test fails and the new one passes. The product is unchanged.
 - **Checked on the cloud machine:** Julia 175,737 of 175,737; Rust 1168 of 1168. The timing-dependent tests (56) ran three times with four busy loops on four cores; only the burst test above failed, once. After its change the two worker tests passed 19 of 19 runs with eight busy loops.
 
-**Left:** three green pushes in CI (it runs only on `main` and pull requests), and the review by a second family.
+## Review triage (2026-12-22)
+
+Dual-family review of Claude Opus 5.6's implementation by **Gemini Neon** and **Codex (`gpt-6.3-astra`)**; fixes implemented by Gemini Neon and independently rechecked by **Codex (`gpt-6.3-astra`/`gpt-6.2-sol`)** and **Claude (`opus`/`sonnet`)**:
+
+- **M1 (Both, fixed):** `Worker::start` (`crates/piano/src/dsp/exchange.rs`) now tags `unsent` with its generation and publishes worker progress only once the build actually enters `incoming` (and derives `latest` and `offline` from one `is_offline()` snapshot, tracking `applied_offline`). Verified with a failing-first full-ring regression test (`refresh_sync_waits_until_full_incoming_ring_delivers_the_latest_build`).
+- **N1 (Codex, fixed):** Replaced `<`/`>=` generation checks in `publish_sync` with wrap-aware modular comparison `generation_reached`, tested across `usize::MAX -> 0`.
+- **L4 (Both, fixed):** Tightened Julia `manifest_differences` to apply approximate equality only when both values are `AbstractFloat`, rejecting `Int`/`Float64` and `Bool`/`Int` mismatches and using `isequal` in the fallback (`missing`-safe).
+- **M3 (Codex, accepted/deferred):** Removal of the wall-clock worker latency assertion is accepted for deterministic CI; deterministic worker performance coverage belongs in [[t-125-sound-and-speed-regression-check|T-125]].
+
+**Left:** three green pushes in CI on `main`.

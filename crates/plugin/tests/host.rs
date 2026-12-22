@@ -397,6 +397,9 @@ fn high_resolution_velocity_prefix_refines_the_next_strike_only() {
     assert!(strike(&[[0xB0, 88, 0], on]) == plain);
     assert!(strike(&[[0xB1, 88, 64], on]) == plain);
     assert!(strike(&[[0xB0, 88, 64], [0x80, 72, 0], on]) == plain);
+    // Review L1: CC 121 (Reset All Controllers) and CC 120 (All Sound Off) clear pending CC 88.
+    assert!(strike(&[[0xB0, 88, 64], [0xB0, 121, 0], on]) == plain);
+    assert!(strike(&[[0xB0, 88, 64], [0xB0, 120, 0], on]) == plain);
 }
 
 /// T-119: the host must not cut the ringing. The tail is infinite whenever the plugin is

@@ -705,7 +705,8 @@ impl PianoEngine {
     }
 
     /// Strikes again, on the set just installed, the keys struck during its fade-out (review
-    /// H2), and releases those that ring on without their key (T-118). Never allocates.
+    /// H2), and releases those that ring on without their key (T-118) without re-firing
+    /// key-release noise (review M2). Never allocates.
     fn replay_fade_strikes(&mut self) {
         let mut strikes = std::mem::take(&mut self.fade_strikes);
         let Pedals {
@@ -713,7 +714,54 @@ impl PianoEngine {
         } = self.pedals;
         // The swap kept the sostenuto pedal and the dampers it holds, so the order in which
         // the strikes come does not matter here.
-        strikes.replay(soft, sostenuto, |_| false, |event| self.event(event));
+        strikes.replay(
+            soft,
+            sostenuto,
+            |_| false,
+            |event| match event {
+                Event::NoteOff { key } => self.release_silent(key),
+                other => self.event(other),
+            },
+        );
+    }
+
+    /// Whether the sustain pedal's noise-trigger hysteresis tracker is currently engaged.
+    pub fn sustain_engaged(&self) -> bool {
+        self.pedal_tracker.engaged
+    }
+
+    /// Sets the sustain pedal position silently, preserving `engaged` inside the `(up, down)`
+    /// hysteresis band so a fresh engine installed mid-pedal neither thumps nor misses the
+    /// later pedal-up edge (T-118, review M2).
+    pub fn set_sustain(&mut self, travel: f32, engaged: bool) {
+        let travel = unit(travel);
+        let lo = self
+            .pedal_settings
+            .half_start
+            .min(self.pedal_settings.half_end);
+        let up = (lo - 0.05).clamp(0.02, 0.90);
+        let down = (lo + 0.05).clamp(up + 0.04, 0.98);
+        self.pedals.sustain = travel;
+        self.pedal_tracker.last_travel = travel;
+        self.pedal_tracker.engaged = if travel >= down {
+            true
+        } else if travel <= up {
+            false
+        } else {
+            engaged
+        };
+    }
+
+    /// Lifts `key` without emitting key-release noise, for replaying notes already released
+    /// during a fade-out (T-118, review M2).
+    pub fn release_silent(&mut self, key: u8) {
+        let Some(k) = Self::key_index(key) else {
+            return;
+        };
+        match self.physical.as_mut() {
+            Some(core) => core.note_off(k, 0.0),
+            None => self.keys[k].held = false,
+        }
     }
 
     /// Whether the sostenuto pedal holds up the damper of MIDI key `key`.

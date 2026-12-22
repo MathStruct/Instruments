@@ -170,6 +170,21 @@ pub trait Engine: Processor + Send {
     fn choke(&mut self, key: u8);
     /// Jumps to a linear output gain without smoothing; called before the engine first sounds.
     fn set_gain(&mut self, gain: f32);
+    /// Whether the sustain pedal's hysteresis tracker is currently engaged (T-118, review M2).
+    fn sustain_engaged(&self) -> bool {
+        false
+    }
+    /// Sets the sustain pedal position without firing pedal-down noise or breath, carrying
+    /// `engaged` across hysteresis bands when installing a fresh engine while the pedal is
+    /// already held (T-118, review M2).
+    fn set_sustain(&mut self, travel: f32, _engaged: bool) {
+        self.event(instruments_dsp::Event::Sustain(travel));
+    }
+    /// Lifts `key` without firing key-release noise; used when replaying a note that was
+    /// already struck and released during a fade-out (T-118, review M2).
+    fn release_silent(&mut self, key: u8) {
+        self.event(instruments_dsp::Event::NoteOff { key });
+    }
     /// Whether the sostenuto pedal holds `key`'s note (T-118).
     fn caught(&self, key: u8) -> bool;
     /// Whether a note of `key` can ring on, wholly or partly damped, with its key up and the
@@ -207,8 +222,9 @@ impl VelocityPrefix {
     }
 
     /// The normalised velocity of a note message on `channel`, which uses the prefix up.
-    /// Without one it is `velocity / 127`; with one it lies between that and the next step,
-    /// and never above 1.
+    /// Without one it is `velocity / 127`; with one it lies between that and the next step
+    /// (`(velocity + low / 128) / 127`), clamped to `1.0` so all MSB 127 prefixes saturate at
+    /// full velocity while keeping unprefixed 7-bit velocities exact (review L3).
     pub fn take(&mut self, channel: u8, velocity: u8) -> f32 {
         let low = std::mem::take(&mut self.0[usize::from(channel & 15)]);
         ((f32::from(velocity.min(127)) + f32::from(low) / 128.0) / 127.0).min(1.0)
@@ -244,5 +260,13 @@ mod tests {
         prefix.set(0, 64);
         prefix.clear();
         assert_eq!(prefix.take(0, 1), travel(1));
+        // MSB 126 refines strictly below 1.0; MSB 127 saturates at 1.0 for all LSB values.
+        for low in [0u8, 1, 64, 127] {
+            prefix.set(0, low);
+            let v126 = prefix.take(0, 126);
+            assert!(v126 >= travel(126) && v126 < 1.0);
+            prefix.set(0, low);
+            assert_eq!(prefix.take(0, 127), 1.0);
+        }
     }
 }

@@ -232,13 +232,19 @@ impl Midi {
                 66 => self.pedal(slot, 1, value, engine),
                 67 => self.pedal(slot, 2, value, engine),
                 121 => {
+                    for vp in &mut self.velocity_prefix {
+                        vp.clear();
+                    }
                     for i in 0..3 {
                         self.pedals[i].fill(0);
                         self.pedal(slot, i, 0, engine);
                     }
                 }
-                // all sound off: silence at once, the pedals up
+                // all sound off: silence at once, the pedals up and velocity prefix cleared
                 120 => {
+                    for vp in &mut self.velocity_prefix {
+                        vp.clear();
+                    }
                     engine.event(Event::AllNotesOff);
                     self.sounding.fill([[NO_KEY; 128]; 16]);
                     self.held.fill([0; MAX_PORTS]);
@@ -440,6 +446,24 @@ mod playing_tests {
         assert!(strike(&[(1, [0xb0, 88, 64]), on]) == plain);
         assert!(strike(&[(0, [0xb1, 88, 64]), on]) == plain);
         assert!(strike(&[(0, [0xb0, 88, 64]), (0, [0x80, 72, 0]), on]) == plain);
+        // Review L1: CC 121 (Reset All Controllers) and CC 120 (All Sound Off) clear pending CC 88,
+        // including across channels and across ports (matching global pedal/panic semantics).
+        assert!(strike(&[(0, [0xb0, 88, 64]), (0, [0xb0, 121, 0]), on]) == plain);
+        assert!(strike(&[(0, [0xb0, 88, 64]), (0, [0xb1, 121, 0]), on]) == plain);
+        assert!(strike(&[(0, [0xb0, 88, 64]), (0, [0xb0, 120, 0]), on]) == plain);
+        assert!(strike(&[(0, [0xb0, 88, 64]), (0, [0xb1, 120, 0]), on]) == plain);
+        for cc in [120u8, 121] {
+            let (mut player, mut ports) = setup();
+            let mut p0 = ports.add().unwrap();
+            let mut p1 = ports.add().unwrap();
+            p0.send(&[0xb0, 88, 64]);
+            p1.send(&[0xb1, cc, 0]);
+            player.render(&mut [], 2); // drains port 0 then port 1 (CC 120/121 clears port 0's prefix)
+            p0.send(&on.1);
+            let mut out = vec![0f32; 2 * 4800];
+            player.render(&mut out, 2);
+            assert!(out == plain, "cross-port CC {cc} left port 0 prefix");
+        }
     }
     /// Review finding 7: a pedal is up once no port holds it down.
     #[test]

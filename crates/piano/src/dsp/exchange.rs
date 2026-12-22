@@ -313,14 +313,22 @@ impl SettingsRequests {
         let (progress, _) = self
             .wake
             .wait_timeout_while(progress, timeout, |p| {
-                p.iter().flatten().any(|&g| g < generation)
+                p.iter()
+                    .flatten()
+                    .any(|&g| !generation_reached(g, generation))
             })
             .unwrap_or_else(PoisonError::into_inner);
-        progress.iter().flatten().all(|&g| g >= generation)
+        progress
+            .iter()
+            .flatten()
+            .all(|&g| generation_reached(g, generation))
     }
     pub(super) fn build_settings(&self) -> Settings {
+        self.build_settings_for(self.is_offline())
+    }
+    pub(super) fn build_settings_for(&self, offline: bool) -> Settings {
         let mut settings = self.settings();
-        if self.is_offline() {
+        if offline {
             settings.quality.level = QualityLevel::Reference;
         }
         settings
@@ -684,9 +692,15 @@ impl<T: Send + Sync + 'static> Worker<T> {
         let thread_stats = Arc::clone(&stats);
         let mailbox = Arc::clone(&requests);
         let registration = Registration::new(requests.clone(), seen);
+        // Track the offline flag of the applied build alongside `applied` settings so a
+        // transition to/from offline always emits a build with the matching `offline` flag
+        // derived from the same snapshot (Codex recheck M1).
+        let mut applied_offline = requests.is_offline();
         // A finished build the incoming ring had no room for (the audio thread is not taking
-        // sets, e.g. the host paused callbacks); a newer build replaces it here, on the worker.
-        let mut unsent: Option<Arc<T>> = None;
+        // sets, e.g. the host paused callbacks), paired with the generation it satisfies; a
+        // newer build replaces it here, on the worker, and progress is published only once the
+        // build actually enters `incoming` (review M1).
+        let mut unsent: Option<(usize, Arc<T>)> = None;
         let thread = thread::Builder::new()
             .name("piano-coefficients".into())
             .spawn(move || {
@@ -721,14 +735,16 @@ impl<T: Send + Sync + 'static> Worker<T> {
                     while let Ok(old) = retired.pop() {
                         drop(old);
                     }
-                    send(&mut incoming, &mut unsent);
+                    if let Some(delivered) = send(&mut incoming, &mut unsent) {
+                        registration.publish(Some(delivered));
+                    }
                     let generation = requests.generation();
                     if generation == seen && !requests.polls_external() {
                         continue;
                     }
                     seen = generation;
                     let offline = requests.is_offline();
-                    let latest = requests.build_settings();
+                    let latest = requests.build_settings_for(offline);
                     let targets = requests.targets(&latest);
                     let moved = match (&targets, &applied_targets) {
                         (Some(a), Some(b)) => a.differs(b, RETUNE_CENTS),
@@ -742,11 +758,16 @@ impl<T: Send + Sync + 'static> Worker<T> {
                         applied_string_edits.clone()
                     };
                     if latest == applied
+                        && offline == applied_offline
                         && !moved
                         && edits == applied_edits
                         && (!watch_strings || string_edits == applied_string_edits)
                     {
-                        registration.publish(Some(seen));
+                        if let Some((pending_gen, _)) = &mut unsent {
+                            *pending_gen = seen;
+                        } else {
+                            registration.publish(Some(seen));
+                        }
                         continue;
                     }
                     let next = build(&BuildRequest {
@@ -759,10 +780,12 @@ impl<T: Send + Sync + 'static> Worker<T> {
                         stats: &thread_stats,
                     });
                     // A superseded unsent build is freed here, on the worker.
-                    drop(unsent.replace(next));
-                    send(&mut incoming, &mut unsent);
-                    registration.publish(Some(seen));
+                    drop(unsent.replace((seen, next)));
+                    if let Some(delivered) = send(&mut incoming, &mut unsent) {
+                        registration.publish(Some(delivered));
+                    }
                     applied = latest;
+                    applied_offline = offline;
                     applied_targets = targets;
                     applied_edits = edits;
                     applied_string_edits = string_edits;
@@ -787,14 +810,22 @@ impl<T: Send + Sync + 'static> Worker<T> {
     }
 }
 
+/// Wrap-aware modular comparison: `true` if `progress` is at or ahead of `target`
+/// (assuming fewer than `isize::MAX` generations are in flight at once).
+fn generation_reached(progress: usize, target: usize) -> bool {
+    (progress.wrapping_sub(target) as isize) >= 0
+}
+
 /// Hands the worker's newest build to the audio thread if the ring has room; otherwise keeps it
-/// for the next poll. Never blocks.
-fn send<T>(incoming: &mut Producer<Arc<T>>, unsent: &mut Option<Arc<T>>) {
-    if let Some(next) = unsent.take()
-        && let Err(PushError::Full(next)) = incoming.push(next)
-    {
-        *unsent = Some(next);
+/// for the next poll. Returns the delivered generation when the push succeeds. Never blocks.
+fn send<T>(incoming: &mut Producer<Arc<T>>, unsent: &mut Option<(usize, Arc<T>)>) -> Option<usize> {
+    if let Some((generation, next)) = unsent.take() {
+        match incoming.push(next) {
+            Ok(()) => return Some(generation),
+            Err(PushError::Full(next)) => *unsent = Some((generation, next)),
+        }
     }
+    None
 }
 
 #[cfg(test)]
@@ -863,5 +894,106 @@ mod string_tests {
         requests.set_string_edits(&edits);
         assert_eq!(requests.generation(), initial + 1);
         assert_eq!(requests.string_edits(), edits);
+    }
+
+    #[test]
+    fn refresh_sync_waits_until_full_incoming_ring_delivers_the_latest_build() {
+        let requests = Arc::new(SettingsRequests::default());
+        let initial = requests.build_settings();
+        let (worker, mut exchange) = Worker::start(
+            Arc::clone(&requests),
+            requests.generation(),
+            initial,
+            None,
+            NoteEdits::default(),
+            StringEdits::default(),
+            false,
+            |req| Arc::new(*req.settings),
+        )
+        .unwrap();
+
+        // Fill all INCOMING_CAPACITY slots without the audio thread draining them.
+        for i in 1..=INCOMING_CAPACITY {
+            requests.set_a4_hz(440.0 + i as f32);
+            assert!(
+                requests.refresh_sync(Duration::from_secs(5)),
+                "slot {i} should fit in the incoming ring"
+            );
+        }
+
+        // The 5th distinct build cannot enter the full ring yet; refresh_sync must NOT claim
+        // handover while the build sits in `unsent` on the worker.
+        requests.set_a4_hz(440.0 + (INCOMING_CAPACITY + 1) as f32);
+        assert!(
+            !requests.refresh_sync(Duration::from_millis(60)),
+            "refresh_sync returned true while the incoming ring was full"
+        );
+
+        // Once the audio thread drains the ring, the worker delivers the held build and
+        // refresh_sync completes with the 5th build available on the next swap.
+        let mut current = Arc::new(Settings::default());
+        assert!(exchange.pending().is_some());
+        assert!(exchange.swap(&mut current, |_, _| {}));
+        assert!(
+            requests.refresh_sync(Duration::from_secs(5)),
+            "refresh_sync should finish after the ring has space"
+        );
+        assert!(exchange.pending().is_some());
+        assert!(exchange.swap(&mut current, |_, _| {}));
+        assert_eq!(current.a4_hz, 440.0 + (INCOMING_CAPACITY + 1) as f32);
+
+        worker.stop(exchange, current);
+    }
+
+    #[test]
+    fn publish_sync_handles_generation_wraparound() {
+        let requests = Arc::new(SettingsRequests::default());
+        requests.generation.store(usize::MAX, Ordering::Release);
+        let reg = Registration::new(Arc::clone(&requests), usize::MAX);
+        // Publishing wraps generation from usize::MAX to 0; a worker still at usize::MAX is
+        // behind generation 0, so publish_sync must NOT treat usize::MAX >= 0 as complete.
+        assert!(
+            !requests.refresh_sync(Duration::ZERO),
+            "wrapped generation 0 was falsely satisfied by stale worker progress usize::MAX"
+        );
+        reg.publish(Some(0));
+        assert!(!requests.refresh_sync(Duration::ZERO));
+        // After a second refresh (gen = 1), publishing 1 satisfies it.
+        reg.publish(Some(requests.generation()));
+        assert!(requests.publish_sync(Duration::ZERO, || {}));
+    }
+
+    #[test]
+    fn offline_flag_and_settings_come_from_one_snapshot() {
+        let requests = Arc::new(SettingsRequests::default());
+        let initial = requests.build_settings();
+        let (worker, mut exchange) = Worker::start(
+            Arc::clone(&requests),
+            requests.generation(),
+            initial,
+            None,
+            NoteEdits::default(),
+            StringEdits::default(),
+            false,
+            |req| Arc::new((req.offline, *req.settings)),
+        )
+        .unwrap();
+
+        // Transitioning to offline must produce a build with offline=true and Reference quality,
+        // and transitioning back must produce offline=false with the live quality.
+        assert!(requests.set_offline_sync(true, Duration::from_secs(5)));
+        let mut current = Arc::new((false, initial));
+        assert!(exchange.pending().is_some());
+        assert!(exchange.swap(&mut current, |_, _| {}));
+        assert!(current.0);
+        assert_eq!(current.1.quality.level, QualityLevel::Reference);
+
+        assert!(requests.set_offline_sync(false, Duration::from_secs(5)));
+        assert!(exchange.pending().is_some());
+        assert!(exchange.swap(&mut current, |_, _| {}));
+        assert!(!current.0);
+        assert_eq!(current.1.quality.level, initial.quality.level);
+
+        worker.stop(exchange, current);
     }
 }

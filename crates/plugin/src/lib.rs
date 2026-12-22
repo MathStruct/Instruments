@@ -9,6 +9,9 @@ mod midi;
 mod notes;
 mod params;
 mod presets;
+#[allow(unsafe_code)]
+// Constant CLAP tail callback; avoids clack-extensions 0.2.0 audio_processor aliasing
+mod tail;
 pub mod texts;
 
 use std::cell::{Cell, RefCell};
@@ -25,7 +28,6 @@ use clack_extensions::params::*;
 use clack_extensions::preset_discovery::prelude::{HostPresetLoad, Location, PluginPresetLoad};
 use clack_extensions::render::{PluginRender, PluginRenderImpl, RenderMode};
 use clack_extensions::state::{HostState, PluginState};
-use clack_extensions::tail::PluginTail;
 use clack_extensions::thread_pool::{PluginThreadPool, PluginThreadPoolImpl};
 use clack_plugin::entry::DefaultPluginFactory;
 use clack_plugin::prelude::*;
@@ -66,7 +68,7 @@ impl<I: Editor> Plugin for InstrumentPlugin<I> {
             .register::<PluginAudioPorts>()
             .register::<PluginNotePorts>()
             .register::<PluginLatency>()
-            .register::<PluginTail>()
+            .register::<tail::ConstantInfiniteTail>()
             .register::<PluginRender>()
             .register::<PluginThreadPool>()
             .register::<PluginParams>()

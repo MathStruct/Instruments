@@ -62,7 +62,9 @@ pub struct Player<I: Instrument> {
     instrument: Arc<I>,
     transpose: Arc<AtomicI8>,
     telemetry: Arc<RemoteTelemetry>,
-    midi: midi::Midi,
+    /// Boxed to keep `Player` small on the stack across by-value setup and backend handoffs
+    /// (`sounding` is 16 KiB across ports and channels; review L5).
+    midi: Box<midi::Midi>,
     left: Vec<f32>,
     right: Vec<f32>,
     pub rt_priority: i32,
@@ -245,7 +247,7 @@ impl<I: RemoteInstrument> Player<I> {
                 paths,
                 cpu: 0.,
                 instrument,
-                midi,
+                midi: Box::new(midi),
                 transpose,
                 telemetry,
                 left: vec![0.; scratch.max(1)],

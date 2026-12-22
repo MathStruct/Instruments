@@ -53,18 +53,18 @@ Both front ends, the plugin and the standalone (which the web remote controls), 
 
 ### Notes across an engine swap
 
-A quality or engine-rate change (20 ms fade-out inside `PianoEngine`) and a model switch (15 ms, `AudioEngineSlot`) both silence what sounds. Notes struck during the fade-out are struck again on the successor by one shared type, `instruments_dsp::fade_strikes::FadeStrikes`: with the soft pedal of their strike, held by the sostenuto if it caught them, and released again if they were released but ring on. The engine decides what rings on (`Engine::rings_released`: no damper, sostenuto, or a sustain pedal above the start of its half-pedal zone). A new engine starts at the set gain without a glide (`Engine::set_gain`). A new instrument must implement these methods. ([[t-118-notes-across-engine-swaps|T-118]])
+A quality or engine-rate change (20 ms fade-out inside `PianoEngine`) and a model switch (15 ms, `AudioEngineSlot`) both silence what sounds. Notes struck during the fade-out are struck again on the successor by one shared type, `instruments_dsp::fade_strikes::FadeStrikes`: with the soft pedal of their strike, held by the sostenuto if it caught them, and silently released again (`Engine::release_silent`, without duplicate key-release noise) if they were released but ring on. The engine decides what rings on (`Engine::rings_released`: no damper, sostenuto, or a sustain pedal above the start of its half-pedal zone). A new engine starts at the set gain without a glide (`Engine::set_gain`) and receives the current sustain position and hysteresis engagement silently (`Engine::sustain_engaged`, `Engine::set_sustain`, without phantom pedal-down noise or breath). A new instrument must implement these methods. ([[t-118-notes-across-engine-swaps|T-118]])
 
 ## MIDI channel messages and the tail
 
 The plugin, the standalone app and the demo renderer treat these alike ([[t-119-midi-and-clap-conformance|T-119]]); all act on the whole instrument, whatever their channel:
 
-- **CC 120** (all sound off): silence at once, the room included, and the pedals up. The panic button.
+- **CC 120** (all sound off): silence at once, the room included, the pedals up, and any pending CC 88 velocity prefix cleared. The panic button.
 - **CC 123 to 127** (all notes off, also implied by the omni and mono/poly messages): a note-off for every held key. The pedals stay, and what they hold rings on.
-- **CC 121:** the pedals up.
-- **CC 88:** the low seven bits of the next note's velocity, on its channel only. The demo renderer ignores it.
+- **CC 121:** the pedals up and any pending CC 88 velocity prefix cleared.
+- **CC 88:** the low seven bits of the next note's velocity, on its channel only (`(velocity + low / 128) / 127`, saturating at `1.0` for MSB 127 so unprefixed 7-bit velocities stay exact). The demo renderer ignores it.
 
-The CLAP `tail` is always infinite; `ProcessStatus::Sleep` ends the processing. Do not make it follow the sound: clap-wrapper turns `tail.changed` into a VST3 latency restart.
+The CLAP `tail` is always infinite (`i32::MAX` via a constant aliasing-safe callback in `crates/plugin/src/tail.rs` that never borrows the audio processor); `ProcessStatus::Sleep` ends the processing. Do not make it follow the sound: clap-wrapper turns `tail.changed` into a VST3 latency restart.
 
 ## Piano parameter state
 

@@ -1,7 +1,6 @@
 //! The audio thread: turns CLAP events into DSP events at their sample offsets and renders.
 
 use clack_extensions::params::PluginAudioProcessorParams;
-use clack_extensions::tail::{PluginTailImpl, TailLength};
 use clack_extensions::thread_pool::HostThreadPool;
 use clack_plugin::events::event_types::ParamValueEvent;
 use clack_plugin::events::spaces::CoreEventSpace;
@@ -385,8 +384,9 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                     0xB0 if data1 == 64 => self.slot.event(Event::Sustain(travel(data2))),
                     0xB0 if data1 == 66 => self.slot.event(Event::Sostenuto(data2 >= 64)),
                     0xB0 if data1 == 67 => self.slot.event(Event::Soft(travel(data2))),
-                    // reset all controllers: the pedals up
+                    // reset all controllers: the pedals up and velocity prefix cleared (CA-031)
                     0xB0 if data1 == 121 => {
+                        self.velocity_prefix.clear();
                         for e in [
                             Event::Sustain(0.0),
                             Event::Sostenuto(false),
@@ -395,8 +395,9 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                             self.slot.event(e);
                         }
                     }
-                    // all sound off: silence at once, the pedals up
+                    // all sound off: silence at once, the pedals up and velocity prefix cleared
                     0xB0 if data1 == 120 => {
+                        self.velocity_prefix.clear();
                         self.slot.event(Event::AllNotesOff);
                         self.notes.clear();
                     }
@@ -428,17 +429,6 @@ struct ParamChanges {
     gain: bool,
     recompute: bool,
     learned: bool,
-}
-
-/// How long the plugin rings after its last note depends on the note, the pedals and the room,
-/// so the tail is infinite and `ProcessStatus::Sleep` says when the sound has ended (T-119).
-/// It is constant on purpose: a host may ask only once, and clap-wrapper turns a `tail.changed`
-/// into a VST3 latency restart, which would cut the sound. The host may call this on the main
-/// thread during `process`, so it must not read the processor's state.
-impl<I: Editor> PluginTailImpl for InstrumentAudioProcessor<'_, I> {
-    fn get(&self) -> TailLength {
-        TailLength::Infinite
-    }
 }
 
 impl<I: Editor> PluginAudioProcessorParams for InstrumentAudioProcessor<'_, I> {

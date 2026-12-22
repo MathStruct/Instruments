@@ -147,6 +147,36 @@ fn all_notes_off_and_all_sound_off() {
     );
 }
 
+/// Review L2: CC 121 (Reset All Controllers) lifts the pedals that are down without touching keys.
+#[test]
+fn reset_all_controllers_lifts_pedals_only() {
+    let bytes = file(vec![vec![
+        ev(0, cc(64, 100)),
+        ev(0, cc(66, 127)),
+        ev(0, cc(67, 80)),
+        ev(0, on(60, 100)),
+        ev(96, cc(121, 0)),
+        ev(96, cc(121, 0)), // already up: no duplicate events
+        ev(0, off(60)),
+        ev(0, END),
+    ]]);
+    let events: Vec<_> = midi::read(&bytes, RATE)
+        .unwrap()
+        .events
+        .into_iter()
+        .skip(4)
+        .collect();
+    assert_eq!(
+        events,
+        [
+            at(24_000, Event::Sustain(0.0)),
+            at(24_000, Event::Sostenuto(false)),
+            at(24_000, Event::Soft(0.0)),
+            at(48_000, Event::NoteOff { key: 60 }),
+        ]
+    );
+}
+
 /// A key held by two voices goes up only when both let go; a note ending where the same key is
 /// struck again (another track) is released first; pedals follow their values (sustain and soft
 /// by travel, sostenuto on/off), and a repeated value or state gives no event (T-010).

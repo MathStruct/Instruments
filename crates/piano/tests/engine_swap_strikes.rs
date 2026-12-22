@@ -251,3 +251,152 @@ fn a_note_released_inside_a_model_switch_rings_on_as_its_pedal_says() {
         assert!((got - want).abs() < 0.5, "{what}: {got} vs {want}");
     }
 }
+
+/// Review M2: a note struck and released under the sustain pedal during a fade already fired its
+/// key-release noise during the fade-out, and the sustain pedal was already down. Replaying the
+/// ringing note on the new layout or switched engine must not emit a duplicate release thud or a
+/// phantom pedal-down thump/breath.
+#[test]
+fn replaying_a_released_note_across_a_swap_adds_no_release_or_pedal_noise() {
+    // 1. Internal quality swap on both cores.
+    for name in [
+        "salamander-c5/2026-12-18",
+        "salamander-c5-physical/2026-12-10",
+    ] {
+        let model = PianoModelV8::load(&root().join(name)).unwrap();
+        let run = |noise: f32| {
+            let requests = Arc::new(SettingsRequests::default());
+            requests.set_quality_level(QualityLevel::Ultra as usize);
+            let mut engine = PianoEngine::new(&model).unwrap();
+            engine.activate(RATE, requests.clone()).unwrap();
+            engine.set_room(false, 0.0);
+            engine.set_release_noise_amount(noise);
+            engine.set_pedal_noise_amount(noise);
+            engine.event(Event::Sustain(1.0));
+            engine.event(Event::NoteOn {
+                key: 45,
+                velocity: 0.05,
+            });
+            render(4, |l, r| engine.render(l, r));
+            requests.set_quality_level(QualityLevel::Low as usize);
+            assert!(requests.refresh_sync(WAIT));
+            render(1, |l, r| engine.render(l, r));
+            assert_eq!(engine.effective_quality(), QualityProfile::ULTRA);
+            engine.event(on(72));
+            engine.event(off(72));
+            render(3, |l, r| engine.render(l, r));
+            assert_eq!(engine.effective_quality(), QualityProfile::LOW);
+            render(20, |l, r| engine.render(l, r))
+        };
+        let with_noise = run(1.0);
+        let silent_noise = run(0.0);
+        let diff = with_noise
+            .iter()
+            .zip(&silent_noise)
+            .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(
+            diff < 1e-6,
+            "{name}: quality swap replay emitted spurious release/pedal noise (max diff {diff:e})"
+        );
+    }
+
+    // 2. Outer model switch via AudioEngineSlot while sustain is already down.
+    let run_switch = |noise: f32| {
+        let piano = Arc::new(Piano::new().unwrap());
+        let manager = ModelManager::new(piano.clone(), ModelCatalog::scan::<Piano>(&[root()], &[]));
+        let mut engine = piano.engine().unwrap();
+        Engine::activate(&mut engine, &piano, RATE, BLOCK).unwrap();
+        let mut slot = manager.attach_audio(engine, RATE, BLOCK);
+        slot.reset();
+        slot.engine_mut().set_room(false, 0.0);
+        slot.engine_mut().set_release_noise_amount(noise);
+        slot.engine_mut().set_pedal_noise_amount(noise);
+        // Set noise parameters on the shared store (in percent) so the switched-in engine receives them too.
+        for (id, value) in [
+            (instruments_piano::params::RELEASE_NOISE, noise * 100.0),
+            (instruments_piano::params::PEDAL_NOISE, noise * 100.0),
+        ] {
+            piano.store().cells()[id].set_from_host(value);
+        }
+        slot.event(Event::Sustain(1.0));
+        // Let any initial pedal-down sound finish, leaving a quiet note ringing so the switch fades.
+        render(40, |l, r| {
+            slot.begin_block();
+            slot.render_segment(l, r);
+            slot.end_block();
+        });
+        slot.event(Event::NoteOn {
+            key: 45,
+            velocity: 0.05,
+        });
+        let key = manager
+            .catalog()
+            .entries
+            .iter()
+            .find(|e| e.kind_label == "measured-modal (student)")
+            .unwrap()
+            .key
+            .clone();
+        manager.request_switch(&key).unwrap();
+        let end = Instant::now() + WAIT;
+        // Strike and release on every block until the swap installs (just like `across_a_switch`)
+        // so the released note is guaranteed to land inside `Fade::Out` and be replayed.
+        while slot.installed_generation() == 0 {
+            assert!(Instant::now() < end, "{:?}", manager.status());
+            render(1, |l, r| {
+                slot.begin_block();
+                slot.event(on(72));
+                slot.event(off(72));
+                slot.render_segment(l, r);
+                slot.end_block();
+            });
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        render(20, |l, r| {
+            slot.begin_block();
+            slot.render_segment(l, r);
+            slot.end_block();
+        })
+    };
+    let with_noise = run_switch(1.0);
+    let silent_noise = run_switch(0.0);
+    assert!(
+        db(&silent_noise) > -60.0,
+        "fixture: replayed note must be audible after the switch ({:.2} dB)",
+        db(&silent_noise)
+    );
+    let diff = with_noise
+        .iter()
+        .zip(&silent_noise)
+        .fold(0f32, |m, (a, b)| m.max((a - b).abs()));
+    assert!(
+        diff < 1e-6,
+        "model switch emitted spurious release or pedal-down noise (max diff {diff:e})"
+    );
+}
+
+/// Review M2 follow-up: `set_sustain` preserves the pedal-noise hysteresis state inside the
+/// `(up, down)` band (0.30..0.40 by default) across a model switch in both directions.
+#[test]
+fn set_sustain_preserves_hysteresis_band_state() {
+    let model = PianoModelV8::load(&root().join("salamander-c5/2026-12-18")).unwrap();
+    let mut from_down = PianoEngine::new(&model).unwrap();
+    from_down.prepare(RATE, BLOCK);
+    from_down.set_sustain(0.35, true);
+    assert!(
+        from_down.sustain_engaged(),
+        "eased from full down into hysteresis band stays engaged"
+    );
+    let mut from_up = PianoEngine::new(&model).unwrap();
+    from_up.prepare(RATE, BLOCK);
+    from_up.set_sustain(0.35, false);
+    assert!(
+        !from_up.sustain_engaged(),
+        "pressed from up into hysteresis band stays disengaged"
+    );
+    // Outside the band, thresholds still win regardless of the carried hint.
+    from_down.set_sustain(0.20, true);
+    assert!(!from_down.sustain_engaged());
+    from_up.set_sustain(0.50, false);
+    assert!(from_up.sustain_engaged());
+}

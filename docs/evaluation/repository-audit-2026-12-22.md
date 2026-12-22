@@ -15,7 +15,7 @@ title: "Repository audit 2026-12-22 — where the piano takes shortcuts, what is
 - **Speed:** the shipped model is cheap. The coupled physical engine is the problem, because it solves the bridge in every sample.
 - **Refactoring:** yes, but only inside the piano crate, and before the next model kind or instrument. The outer structure holds.
 
-**Since then:** bugs 1, 2 and 6 are fixed ([[t-118-notes-across-engine-swaps|T-118]], [[t-132-green-gates-on-every-machine|T-132]]; review pending). The text below describes `06c6330`.
+**Since then:** bugs 1–4 and 7 are fixed and dual-family reviewed ([[t-118-notes-across-engine-swaps|T-118]], [[t-119-midi-and-clap-conformance|T-119]]); bug 6 is fixed and dual-family reviewed ([[t-132-green-gates-on-every-machine|T-132]], awaiting 3 green CI pushes on `main`). The text below describes `06c6330`.
 
 **Suggested order:** T-132, T-118, T-119 (small, bugs) → the listening tests → T-122 with T-121 (structure and reverb) → T-129 → T-126 → the rest.
 

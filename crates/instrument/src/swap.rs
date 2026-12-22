@@ -954,14 +954,19 @@ impl<I: Instrument> AudioEngineSlot<I> {
             self.gain
                 .unwrap_or_else(|| db_to_gain(i.store().cells()[I::GAIN].applied_value())),
         );
-        self.engine.event(Event::Sustain(self.pedals[0]));
-        // Preserve attacks played during the fade without restriking the old chord.
+        self.engine
+            .set_sustain(self.pedals[0], old.sustain_engaged());
+        // Preserve attacks played during the fade without restriking the old chord or
+        // re-firing key-release noise on notes already released during the fade-out.
         let engine = &mut self.engine;
         self.strikes.replay(
             self.pedals[2],
             self.pedals[1] != 0.,
             |key| old.caught(key),
-            |event| engine.event(event),
+            |event| match event {
+                Event::NoteOff { key } => engine.release_silent(key),
+                other => engine.event(other),
+            },
         );
         self.shared.latency(p.latency_samples);
         self.session.installed.store(p.generation, Release);
@@ -1093,6 +1098,9 @@ impl<I: Instrument> AudioEngineSlot<I> {
                     self.install(true);
                     self.engine.begin_block();
                 } else {
+                    if out {
+                        self.strikes.clear();
+                    }
                     self.fade = Fade::Steady
                 }
             }

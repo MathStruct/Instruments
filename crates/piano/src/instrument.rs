@@ -426,6 +426,15 @@ impl Engine for PianoEngine {
     fn set_gain(&mut self, gain: f32) {
         self.set_gain(gain);
     }
+    fn sustain_engaged(&self) -> bool {
+        self.sustain_engaged()
+    }
+    fn set_sustain(&mut self, travel: f32, engaged: bool) {
+        self.set_sustain(travel, engaged);
+    }
+    fn release_silent(&mut self, key: u8) {
+        self.release_silent(key);
+    }
     fn caught(&self, key: u8) -> bool {
         self.caught(key)
     }

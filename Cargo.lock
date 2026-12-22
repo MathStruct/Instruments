@@ -2038,6 +2038,7 @@ dependencies = [
  "clack-extensions",
  "clack-host",
  "clack-plugin",
+ "clap-sys",
  "dark-light",
  "egui",
  "egui-baseview",

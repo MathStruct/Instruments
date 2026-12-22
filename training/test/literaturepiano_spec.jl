@@ -20,19 +20,27 @@ function manifest_differences(a, b, path="")
     elseif a isa AbstractVector && b isa AbstractVector && length(a) == length(b)
         return reduce(vcat, [manifest_differences(a[i], b[i], "$path[$i]") for i in eachindex(a, b)];
             init=String[])
-    elseif a isa Real && b isa Real && (a isa AbstractFloat || b isa AbstractFloat)
+    elseif a isa AbstractFloat && b isa AbstractFloat
         return a == b || isapprox(a, b; rtol=1e-12) ? String[] : [path]
+    elseif (a isa Bool) != (b isa Bool) || (a isa AbstractFloat) != (b isa AbstractFloat)
+        return [path]
     end
-    return a == b ? String[] : [path]
+    return isequal(a, b) ? String[] : [path]
 end
 
 @testset "Manifest comparison" begin
-    m = Dict("a" => Dict("x" => [0.26605775962203326, 2.0]), "n" => 3, "s" => "v")
+    m = Dict("a" => Dict("x" => [0.26605775962203326, 2.0]), "n" => 3, "b" => true, "s" => "v")
     with(change!) = (c = deepcopy(m); change!(c); c)
     @test isempty(manifest_differences(m, with(c -> c["a"]["x"][1] = 0.2660577596220332)))
     @test manifest_differences(m, with(c -> c["a"]["x"][1] *= 1 + 1e-9)) == [".a.x[1]"]
     @test manifest_differences(m, with(c -> pop!(c["a"]["x"]))) == [".a.x"]
     @test manifest_differences(m, with(c -> c["n"] = 4)) == [".n"]
+    @test manifest_differences(m, with(c -> c["n"] = 3.0)) == [".n"]
+    @test manifest_differences(m, with(c -> c["n"] = 3.0 + 1e-13)) == [".n"]
+    @test manifest_differences(m, with(c -> c["b"] = 1)) == [".b"]
+    @test manifest_differences(m, with(c -> c["b"] = 1.0)) == [".b"]
+    @test isempty(manifest_differences(Dict("m" => missing), Dict("m" => missing)))
+    @test manifest_differences(Dict("m" => missing), Dict("m" => 1)) == [".m"]
     @test manifest_differences(m, with(c -> c["s"] = "w")) == [".s"]
     @test manifest_differences(m, with(c -> delete!(c, "s"))) == [".s"]
     @test manifest_differences(m, with(c -> c["t"] = 1)) == [".t"]

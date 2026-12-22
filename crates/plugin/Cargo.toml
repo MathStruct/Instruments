@@ -19,7 +19,8 @@ instruments-dsp = { workspace = true }
 instruments-params = { workspace = true }
 instruments-tuning = { workspace = true }
 clack-plugin = { workspace = true }
-clack-extensions = { workspace = true, features = ["latency", "tail"] }
+clack-extensions = { workspace = true, features = ["latency"] }
+clap-sys = "0.5"
 egui-baseview = { workspace = true }
 egui = { workspace = true }
 baseview = { workspace = true }
@@ -31,7 +32,7 @@ rtrb = "0.4"
 tempfile = "3.27"
 assert_no_alloc = { workspace = true }
 clack-host = { workspace = true }
-clack-extensions = { workspace = true, features = ["clack-host"] }
+clack-extensions = { workspace = true, features = ["clack-host", "tail"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { workspace = true }

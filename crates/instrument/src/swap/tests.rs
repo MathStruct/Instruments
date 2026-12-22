@@ -39,6 +39,7 @@ struct Tone {
     releases: usize,
     threads: usize,
     pedal: bool,
+    installed_engaged: Option<bool>,
     /// The constant level it renders: below the slot's limiter ceiling, except model `loud`.
     level: f32,
 }
@@ -124,6 +125,7 @@ impl Instrument for Test {
             releases: 0,
             threads: 1,
             pedal: false,
+            installed_engaged: None,
             level: if e.key == "loud" { 8. } else { 0.5 },
         })
     }
@@ -165,6 +167,16 @@ impl Engine for Tone {
     fn end_block(&mut self) {}
     fn choke(&mut self, _: u8) {}
     fn set_gain(&mut self, _: f32) {}
+    fn sustain_engaged(&self) -> bool {
+        self.pedal
+    }
+    fn set_sustain(&mut self, travel: f32, engaged: bool) {
+        self.pedal = travel > 0.;
+        self.installed_engaged = Some(engaged);
+    }
+    fn release_silent(&mut self, _: u8) {
+        self.releases += 1;
+    }
     fn caught(&self, _: u8) -> bool {
         false
     }
@@ -615,5 +627,21 @@ fn the_slot_limits_an_engine_far_above_full_scale() {
         slot.render_segment(&mut l, &mut r);
         assert!(l.iter().chain(&r).all(|x| x.abs() <= ceiling), "{}", l[0]);
         assert!((l[2047] - ceiling).abs() < 1e-6 && r[2047] == -l[2047]);
+    }
+}
+
+#[test]
+fn install_carries_sustain_engaged_from_old_engine() {
+    for engaged in [false, true] {
+        let m = manager();
+        let mut slot = m.activate(48000., 128).unwrap();
+        slot.event(Event::Gain(1.));
+        slot.set_offline(true);
+        slot.event(Event::Sustain(if engaged { 0.5 } else { 0.0 }));
+        m.request_switch("b").unwrap();
+        wait(|| !slot.incoming.is_empty());
+        slot.begin_block();
+        assert_eq!(slot.engine().name, "b");
+        assert_eq!(slot.engine().installed_engaged, Some(engaged));
     }
 }

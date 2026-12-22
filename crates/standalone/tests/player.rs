@@ -7,6 +7,15 @@ use instruments_piano::{
     params::{HARDEST_TOUCH, MTS, SharedParams, VELOCITY_CURVE},
 };
 use instruments_standalone::{Player, Ports};
+
+#[test]
+fn player_stack_size_stays_small() {
+    let bytes = std::mem::size_of::<Player<Piano>>();
+    assert!(
+        bytes < 8192,
+        "Player<Piano> is {bytes} bytes on the stack; large tables should be boxed"
+    );
+}
 #[cfg(debug_assertions)]
 #[global_allocator]
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;

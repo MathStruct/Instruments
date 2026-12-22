@@ -3,7 +3,7 @@ title: "T-119 — MIDI and CLAP conformance: tail, All Notes Off, high-resolutio
 ---
 # T-119 — MIDI and CLAP conformance: tail, All Notes Off, high-resolution velocity
 
-**Status:** implemented 2026-12-22, second-family review pending · **Scope:** rust, plugin, standalone · **Depends on:** —
+**Status:** done (2026-12-22; CLAP/VST3 DAW bounce check pending) · **Scope:** rust, plugin, standalone · **Depends on:** —
 
 **Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Bugs* 3 and 4), [[plugin-formats|Plugin formats]], [[t-010-pedals|T-010]].
 
@@ -28,4 +28,14 @@ title: "T-119 — MIDI and CLAP conformance: tail, All Notes Off, high-resolutio
 
 - Gates on the cloud machine: Rust 1177 of 1177, Julia 175,737 of 175,737, clippy and the GUI smoke test clean; `clap-validator` 38 passed, 0 failed, 6 skipped; `vst3-validator` 47 of 47.
 
-**Left:** the review by second families (real-time change: two); and a bounce in a CLAP and a VST3 host (maintainer). While the editor waits to learn a controller, a keyboard that sends CC 88 with every note is learnt as CC 88 if a note is played.
+## Review triage (2026-12-22)
+
+Dual-family review of Claude Opus 5.6's implementation by **Gemini Neon** and **Codex (`gpt-6.3-astra`)**; fixes implemented by Gemini Neon and independently rechecked by **Codex (`gpt-6.3-astra`/`gpt-6.2-sol`)** and **Claude (`opus`/`sonnet`)**:
+
+- **H1 (Codex, verified by Gemini, fixed):** `clack-extensions 0.2.0`'s `PluginTail` trampoline called `plugin.audio_processor()?.as_ref()` on `[main-thread,audio-thread]` while `process` holds `&mut AudioProcessor` (Rust aliasing UB on concurrent host/VST3 queries). Replaced with a local constant `ConstantInfiniteTail` (`crates/plugin/src/tail.rs`) returning `i32::MAX as u32` without dereferencing `plugin` or borrowing `AudioProcessor`, backed by a barrier-synchronized concurrent test.
+- **L1 (Both, fixed):** CC 120 (All Sound Off) and CC 121 (Reset All Controllers) now clear pending CC 88 `velocity_prefix` in both plugin and standalone (including cross-channel and cross-port tests).
+- **L2 (Both, fixed):** Added CC 121 handling to `crates/demos/src/midi.rs` with regression test so the demo renderer matches [[plugin-formats|Plugin formats]].
+- **L3 (Both, documented & tested):** Explicit MSB 127 saturation (`1.0`) in `VelocityPrefix::take` documented and covered by unit tests.
+- **M4 (Codex, pre-existing gap, deferred):** CLAP `NOTE_END` voice-lifecycle emission remains unimplemented and is tracked separately from T-119's scope.
+
+**Left:** a bounce in a CLAP and a VST3 host (maintainer). While the editor waits to learn a controller, a keyboard that sends CC 88 with every note is learnt as CC 88 if a note is played.
