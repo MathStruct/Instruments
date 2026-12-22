@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-118**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-133**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -13,7 +13,15 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-*(none open)*
+- [[t-118-notes-across-engine-swaps|T-118]] Notes played during an engine swap: lost under the pedal, or up to 34 dB too loud (proposed)
+- [[t-119-midi-and-clap-conformance|T-119]] MIDI and CLAP conformance: tail, All Notes Off, high-resolution velocity (proposed)
+- [[t-120-standalone-midi-timing|T-120]] Standalone MIDI at its time within the block (proposed)
+- [[t-121-reverb-crate|T-121]] A reverb crate of its own: true stereo, adjustable, after the instrument (proposed)
+- [[t-122-engine-structure-before-new-kinds|T-122]] Engine structure before the next model kind or instrument (proposed)
+- [[t-123-events-for-the-next-instruments|T-123]] Performance events the next instruments need (proposed)
+- [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
+- [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
+- [[t-132-green-gates-on-every-machine|T-132]] A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust (proposed)
 
 ## [[backlog-piano|Piano]]
 
@@ -31,6 +39,12 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
 - [[t-109-missing-string-energy|T-109]] String energy the measured model lacks: above partial 60 at A0–D#1, the attack at D#7–C8 (bass fixed 2026-12-17; the top keys' first 100 ms fixed as model version `2026-12-18`, the default; C8's whole note and a review by another provider left)
 - [[t-115-literature-pianos-listening-and-scores|T-115]] Literature pianos (T-096): listening acceptance per design and the hybrid's T-022/T-066 scores (clips and scores in place after T-116; awaiting maintainer listening verdict)
+- [[t-126-bridge-and-radiation-per-key|T-126]] The bridge and the radiation of each key: a place on the soundboard (proposed)
+- [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (proposed)
+- [[t-128-lid-and-microphone-position|T-128]] Lid and microphone position (Spec 001's missing controls) (proposed)
+- [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
+- [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (proposed)
+- [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 

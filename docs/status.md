@@ -8,16 +8,19 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-[[t-113-distribution-packages|T-113]] (2026-12-21): Linux distribution packages (D1–D7) — `.deb` (`amd64`/`arm64`, `dpkg-deb -Zxz --root-owner-group`, D4 paths, DEP-5 `copyright`, native `changelog.gz`, `DEBIAN/md5sums`) in `cargo xtask package`, per-binary ELF `NEEDED` + `GLIBC`/interpreter/RUNPATH checks (`crates/xtask/src/needed.rs`, tested in `cargo nextest run` with isolated `target/needed-check`, `--check-portable` in CI), AUR `-bin` `release/arch/PKGBUILD.in` + `cargo xtask aur` (`PKGBUILD` + `.SRCINFO` verified against `makepkg --printsrcinfo`), `release.yml` container check jobs (`debian:bookworm`, `ubuntu:24.04` headless + verified-Recommends + `lintian`; `archlinux:latest` `makepkg -si` + `namcap`), `flake.nix` (`pkgs.dpkg`, all 8 icon sizes, `apps.default`, `overlays.default`), and install/release docs (`README.md`, `release/{INSTALL.txt,NOTES.md}`, [[releases|Releases]], [[toolchain|Toolchain]]). Dual-family reviewed and rechecked by Codex (`gpt-6.2-sol`) and Claude (`opus`/`sonnet`); all local gates green.
+[[repository-audit-2026-12-22|Repository audit]] (2026-12-22): review of `06c6330` for shortcuts in the sound, bugs, performance and structure; no code changed. New proposed tasks T-118 to T-132. Two audible bugs reproduced (T-118), CI red on `main` because of two tests (T-132). **The report has not been reviewed by another family.**
 
 ## Next task
+
+**Suggested:** [[t-132-green-gates-on-every-machine|T-132]] (CI green again), then [[t-118-notes-across-engine-swaps|T-118]]. Both need the maintainer's go-ahead, as do the priorities of the other new tasks.
 
 **Maintainer:**
 1. Push `main` and `release-test` over SSH to verify `.github/workflows/release.yml` (`.deb` and Arch container checks, Windows/macOS builds), and perform the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
-3. Decide next open piano task from [[backlog|Backlog]] (e.g. [[t-109-missing-string-energy|T-109]] remaining C8 whole-note & review, or propose/accept one of the T-085/T-086/T-097–T-106 plans).
+3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]): no result is recorded for any of them, and it should decide between the piano tasks.
+4. Decide next open piano task from [[backlog|Backlog]] (e.g. [[t-109-missing-string-energy|T-109]] remaining C8 whole-note & review, or propose/accept one of the T-085/T-086/T-097–T-106 plans).
 
-**Read for that** — [[t-113-distribution-packages|T-113]] (*Result*), [[t-115-literature-pianos-listening-and-scores|T-115]], [[t096-literature-pianos|the evaluation page]]'s *Listening clips*, [[backlog|Backlog]].
+**Read for that** — [[repository-audit-2026-12-22|the audit]] (*In short*, *Bugs*), the task's page, [[backlog|Backlog]]; for the maintainer's points also [[t-113-distribution-packages|T-113]] (*Result*) and [[t-115-literature-pianos-listening-and-scores|T-115]].
 
 ## Hints for the next session
 
