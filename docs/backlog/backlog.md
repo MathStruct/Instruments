@@ -13,7 +13,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-core-engine|Core engine (shared by all instruments)]]
 
-- [[t-118-notes-across-engine-swaps|T-118]] Notes played during an engine swap: lost under the pedal, or up to 34 dB too loud (proposed)
+- [[t-118-notes-across-engine-swaps|T-118]] Notes played during an engine swap: lost under the pedal, or up to 34 dB too loud (implemented 2026-12-22; review pending)
 - [[t-119-midi-and-clap-conformance|T-119]] MIDI and CLAP conformance: tail, All Notes Off, high-resolution velocity (proposed)
 - [[t-120-standalone-midi-timing|T-120]] Standalone MIDI at its time within the block (proposed)
 - [[t-121-reverb-crate|T-121]] A reverb crate of its own: true stereo, adjustable, after the instrument (proposed)
@@ -21,7 +21,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-123-events-for-the-next-instruments|T-123]] Performance events the next instruments need (proposed)
 - [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
 - [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
-- [[t-132-green-gates-on-every-machine|T-132]] A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust (proposed)
+- [[t-132-green-gates-on-every-machine|T-132]] A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust (implemented 2026-12-22; review pending)
 
 ## [[backlog-piano|Piano]]
 

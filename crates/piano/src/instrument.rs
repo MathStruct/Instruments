@@ -423,6 +423,15 @@ impl Engine for PianoEngine {
     fn choke(&mut self, key: u8) {
         self.choke(key);
     }
+    fn set_gain(&mut self, gain: f32) {
+        self.set_gain(gain);
+    }
+    fn caught(&self, key: u8) -> bool {
+        self.caught(key)
+    }
+    fn rings_released(&self, key: u8) -> bool {
+        self.rings_released(key)
+    }
     fn threads(&self) -> usize {
         self.threads()
     }

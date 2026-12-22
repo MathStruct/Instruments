@@ -160,6 +160,12 @@ fn chord_swaps() {
             assert!(Instant::now() < end, "{:?}", m.status());
             COUNT.set(Some(0));
             slot.begin_block();
+            // a staccato note under the pedal, replayed on the new engine (T-118)
+            slot.event(Event::NoteOn {
+                key: 64,
+                velocity: 0.05,
+            });
+            slot.event(Event::NoteOff { key: 64 });
             slot.render_segment(&mut left, &mut right);
             slot.end_block();
             assert_eq!(COUNT.replace(None), Some(0));

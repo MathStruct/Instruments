@@ -5,7 +5,8 @@ use crate::{
     presets::ApplyReport,
 };
 use instruments_dsp::{
-    Event, Processor, db_to_gain, limiter::OutputLimiter, parallel::ExternalPoolHandle,
+    Event, Processor, db_to_gain, fade_strikes::FadeStrikes, limiter::OutputLimiter,
+    parallel::ExternalPoolHandle,
 };
 use instruments_params::{ModelId, Snapshot, StringRecord};
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
@@ -696,7 +697,7 @@ impl<I: Instrument> ModelManager<I> {
             pedals: [0.; 3],
             gain: None,
             limiter: OutputLimiter::new(rate),
-            strikes: [None; 128],
+            strikes: FadeStrikes::default(),
         }
     }
 }
@@ -845,8 +846,8 @@ pub struct AudioEngineSlot<I: Instrument> {
     gain: Option<f32>,
     /// The last stage of the output, after the gain and the fades (T-111 D3).
     limiter: OutputLimiter,
-    /// Attacks during a fade-out: velocity, and whether released under the sustain pedal.
-    strikes: [Option<(f32, bool)>; 128],
+    /// The strikes of a fade-out, replayed on the new engine.
+    strikes: FadeStrikes,
 }
 impl<I: Instrument> Drop for AudioEngineSlot<I> {
     fn drop(&mut self) {
@@ -888,49 +889,47 @@ impl<I: Instrument> AudioEngineSlot<I> {
     pub fn reset(&mut self) {
         self.engine.reset();
         self.pedals = [0.; 3];
-        self.strikes.fill(None);
+        self.strikes.clear();
         self.fade = Fade::Steady;
         self.limiter.reset();
     }
     pub fn choke(&mut self, key: u8) {
-        if let Some(strike) = self.strikes.get_mut(key as usize) {
-            *strike = None
-        }
+        self.strikes.forget(key);
         self.engine.choke(key);
     }
     pub fn event(&mut self, event: Event) {
+        self.engine.event(event);
+        let engine = &self.engine;
         match event {
             Event::Sustain(v) => {
                 self.pedals[0] = v;
-                if v < 0.5 {
-                    for strike in &mut self.strikes {
-                        if matches!(strike, Some((_, true))) {
-                            *strike = None;
-                        }
-                    }
-                }
+                self.strikes.pedal_moved(|key| engine.rings_released(key));
             }
-            Event::Sostenuto(v) => self.pedals[1] = u8::from(v) as f32,
+            Event::Sostenuto(v) => {
+                self.pedals[1] = u8::from(v) as f32;
+                self.strikes.pedal_moved(|key| engine.rings_released(key));
+            }
             Event::Soft(v) => self.pedals[2] = v,
             Event::Gain(v) => self.gain = Some(v),
             Event::AllNotesOff => {
                 self.pedals = [0.; 3];
-                self.strikes.fill(None);
+                self.strikes.clear();
             }
-            Event::NoteOn { key, velocity }
-                if key < 128 && matches!(self.fade, Fade::Out { .. }) =>
-            {
-                self.strikes[key as usize] =
-                    (velocity.is_finite() && velocity > 0.).then_some((velocity, false));
+            Event::NoteOn { key, velocity } if velocity > 0. && velocity.is_finite() => {
+                if matches!(self.fade, Fade::Out { .. }) {
+                    self.strikes.strike(key, velocity, self.pedals[2]);
+                }
             }
-            Event::NoteOff { key } if key < 128 => {
-                let pedalled = self.pedals[0] >= 0.5;
-                let strike = &mut self.strikes[key as usize];
-                *strike = strike.filter(|_| pedalled).map(|(v, _)| (v, true));
+            // a note-on without velocity is a note-off, as in MIDI
+            Event::NoteOff { key }
+            | Event::NoteOn {
+                key,
+                velocity: ..=0.,
+            } => {
+                self.strikes.release(key, engine.rings_released(key));
             }
-            _ => (),
+            Event::NoteOn { .. } => (),
         }
-        self.engine.event(event)
     }
     // At most two outstanding credits for a four-place return ring. If that
     // invariant ever changes, stall polling and installation until space returns.
@@ -951,22 +950,19 @@ impl<I: Instrument> AudioEngineSlot<I> {
         let old = std::mem::replace(&mut self.engine, p.engine);
         let i = &self.shared.instrument;
         self.engine.apply_params(i);
-        self.engine.event(Event::Gain(self.gain.unwrap_or_else(|| {
-            db_to_gain(i.store().cells()[I::GAIN].applied_value())
-        })));
+        self.engine.set_gain(
+            self.gain
+                .unwrap_or_else(|| db_to_gain(i.store().cells()[I::GAIN].applied_value())),
+        );
         self.engine.event(Event::Sustain(self.pedals[0]));
-        self.engine.event(Event::Sostenuto(self.pedals[1] != 0.));
-        self.engine.event(Event::Soft(self.pedals[2]));
         // Preserve attacks played during the fade without restriking the old chord.
-        for (key, strike) in self.strikes.iter_mut().enumerate() {
-            if let Some((velocity, released)) = strike.take() {
-                let key = key as u8;
-                self.engine.event(Event::NoteOn { key, velocity });
-                if released {
-                    self.engine.event(Event::NoteOff { key });
-                }
-            }
-        }
+        let engine = &mut self.engine;
+        self.strikes.replay(
+            self.pedals[2],
+            self.pedals[1] != 0.,
+            |key| old.caught(key),
+            |event| engine.event(event),
+        );
         self.shared.latency(p.latency_samples);
         self.session.installed.store(p.generation, Release);
         self.retire(Receipt {
@@ -1021,7 +1017,7 @@ impl<I: Instrument> AudioEngineSlot<I> {
                 };
             }
             // The old engine has already played these.
-            self.strikes.fill(None);
+            self.strikes.clear();
         }
         if self.held.is_none() && self.pending.is_some() {
             if self.offline || !self.engine.is_active() {

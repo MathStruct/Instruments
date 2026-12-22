@@ -3,7 +3,7 @@ title: "T-118 — Notes played during an engine swap: lost under the pedal, or u
 ---
 # T-118 — Notes played during an engine swap: lost under the pedal, or up to 34 dB too loud
 
-**Status:** open (proposed) · **Scope:** rust, piano, plugin, standalone (bug) · **Depends on:** —
+**Status:** implemented 2026-12-22, second-family review pending · **Scope:** rust, piano, plugin, standalone (bug) · **Depends on:** —
 
 **Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Bugs* 1 and 2), [[t-107-model-selector-and-comparison-toolbox|T-107]], [[t-016-parameter-changes-and-coefficient-swap|T-016]].
 
@@ -18,3 +18,13 @@ Build one shared fade-and-replay type (pending strike, released flag, pedals inc
 
 - Regression tests, both failing before the fix: note-on and note-off inside the fade with the sustain pedal down, half down, and with the sostenuto, on both cores; a strike across a model switch at −6 and −40 dB stays within 0.5 dB of the same strike on a settled engine.
 - One implementation is left; no allocation on the audio thread; all gates green.
+
+## Result (2026-12-22)
+
+- `instruments_dsp::fade_strikes::FadeStrikes` is the one implementation, used by `PianoEngine` and `AudioEngineSlot` ([[plugin-formats|Plugin formats]], *Notes across an engine swap*). The engine says whether a released note rings on, so the half-pedal zone, the sostenuto and **keys without a damper** count. The last were lost as well, even without a pedal.
+- `AudioEngineSlot` now also replays the soft pedal as it was at the strike and lets the sostenuto hold the notes it had caught.
+- A new engine starts at the set gain (`Engine::set_gain`).
+- Tests (`crates/piano/tests/engine_swap_strikes.rs`, failing before the fix): level after the swap against a settled engine. Quality change, both cores (held, sustain, half pedal, sostenuto, no damper): equal to 0.01 dB. Model switch at −6 and −40 dB: equal to 0.01 dB; with the sustain pedal 0.06 dB and half pedal 0.16 dB off. The replay does not allocate (`model_switch.rs`, `engine/tests.rs`).
+- `clap-validator`: 38 passed, 0 failed, 6 skipped; `vst3-validator`: 47 of 47.
+
+**Left:** the review by a second family (real-time change: two), and a listen in a DAW. A key held down *before* a model switch is not known to the new engine, so a sostenuto pressed or held across the switch does not catch it; its old note is silent anyway, as before.
