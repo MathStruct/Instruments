@@ -42,9 +42,11 @@ x11rb = "0.13"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+strip = "symbols" # lintian rejects a .deb with unstripped binaries (T-113)
 
 [profile.wasm-release]
 inherits = "release"
+strip = "none" # wasm-bindgen reads the module's custom sections
 opt-level = "z"
 lto = true
 codegen-units = 1
