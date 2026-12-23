@@ -1,17 +1,23 @@
 //! The whole organ: events, and the chain from the generators to the output.
 
+use crate::amp::Amplifier;
 use crate::contacts::Contact;
 use crate::generator::Generator;
 use crate::model::{self, BASS_KEYS, KEYS, Model, RANKS, Tab, TabSet};
-use crate::network::{Circuit, Network, PORTS};
+use crate::network::{Circuit, Filter, Network, PORTS};
 use crate::settings::Setting;
-use crate::tabs::{self, BassFilter};
+use crate::spring::Tank;
+use crate::tabs::{self, BassFilter, Reverb};
 use crate::{Rng, Smooth, drawbars};
 use core::f64::consts::TAU;
 use instruments_dsp::DenormalGuard;
 
 /// Output at *gain* 1: a full chord on every drawbar or voice peaks near 1.
 const OUTPUT: [f32; 2] = [1.8, 0.18];
+/// How far the organ is turned up for the guitar amplifier (estimated).
+const AMP_INPUT: [f32; 2] = [0.8, 0.06];
+/// Voltage behind the tank for the one in front of it (estimated).
+const TANK: [f32; 2] = [0.5, 0.003];
 
 /// Everything a player or a host can do. Values must be finite; outside their range they are
 /// clamped. Unknown keys and drawbars are ignored, and so is what the other [`Model`] has.
@@ -58,6 +64,24 @@ pub enum Event {
     Treble(f32),
     /// Tabs: level of the bass section, `0.0..=1.0`.
     BassLevel(f32),
+    /// The spring reverberation, `false` in a new organ.
+    Reverb(bool),
+    /// Tabs: *long* instead of *medium*.
+    ReverbLong(bool),
+    /// `0.0..=1.0`.
+    ReverbDepth(f32),
+    /// The guitar amplifier with its speakers instead of the organ's own output, `false` in a new
+    /// organ.
+    Amp(bool),
+    /// Volume of the amplifier's normal and of its brilliant channel, `0.0..=1.0`. The organ plays
+    /// through both.
+    AmpNormal(f32),
+    AmpBrilliant(f32),
+    /// Tone controls of the brilliant channel, `0.0..=1.0`.
+    AmpBass(f32),
+    AmpTreble(f32),
+    /// Takes treble away from both channels, `0.0..=1.0`.
+    AmpCut(f32),
     /// Pitch of the whole organ in cents, ±200.
     Tune(f32),
     /// Linear output gain.
@@ -96,6 +120,17 @@ pub struct ComboOrgan {
     stale_tone: bool,
     bass_filter: BassFilter,
     bass_level: Smooth,
+    reverb: Reverb,
+    send: Filter<2, 1>,
+    tank: Tank,
+    spring: [f32; 2],
+    /// Voltage behind the tank in the last sample.
+    wet: f32,
+    /// Drawbars: share of the tank in the output.
+    wet_level: Smooth,
+    amp: Amplifier,
+    amp_share: Smooth,
+    amp_input: f32,
     pedal: Smooth,
     knee: Smooth,
 
@@ -113,6 +148,8 @@ pub struct ComboOrgan {
     gain: Smooth,
     /// Samples since the last contact opened.
     quiet: u64,
+    /// The filters are empty.
+    hushed: bool,
 }
 
 impl ComboOrgan {
@@ -141,8 +178,21 @@ impl ComboOrgan {
             .into_iter()
             .fold(TabSet::default(), |s, t| s.with(t, true));
         let mut circuit = Circuit::default();
-        tabs::draw_amplifier(&mut circuit, 0.5, 0.5);
+        let reverb = Reverb {
+            on: false,
+            long: false,
+            depth: 0.5,
+        };
+        tabs::draw_send(&mut circuit);
+        let mut scratch = Network::new(&circuit, sample_rate);
+        let send = Filter::new(&circuit, &mut scratch);
+        tabs::draw_amplifier(&mut circuit, 0.5, 0.5, reverb);
         let amplifier = Network::new(&circuit, sample_rate);
+        // As the makers draw them: two springs, and three.
+        let springs = match model {
+            Model::Drawbars => 2,
+            Model::Tabs => 3,
+        };
         let smooth = |x, tau| Smooth::new(x, tau, sample_rate);
         let mut new = Self {
             model,
@@ -168,6 +218,15 @@ impl ComboOrgan {
             stale_tone: false,
             bass_filter: BassFilter::new(sample_rate),
             bass_level: smooth(0.7, 0.01),
+            reverb,
+            send,
+            tank: Tank::new(springs, sample_rate),
+            spring: [1.0; 2],
+            wet: 0.0,
+            wet_level: smooth(0.0, 0.01),
+            amp: Amplifier::new(sample_rate),
+            amp_share: smooth(0.0, 0.01),
+            amp_input: 1.0,
             pedal: smooth(1.0, 0.02),
             knee: smooth(0.0, 0.03),
             vibrato: smooth(0.0, 0.05),
@@ -182,6 +241,7 @@ impl ComboOrgan {
             scatter: 1.0,
             gain: smooth(1.0, 0.01),
             quiet: u64::MAX,
+            hushed: true,
         };
         new.set_vibrato();
         new.vibrato.snap();
@@ -207,6 +267,8 @@ impl ComboOrgan {
             &mut self.knee,
             &mut self.vibrato,
             &mut self.gain,
+            &mut self.wet_level,
+            &mut self.amp_share,
         ] {
             x.snap();
         }
@@ -218,6 +280,14 @@ impl ComboOrgan {
         self.filters.reset();
         self.amplifier.reset();
         self.bass_filter.reset();
+        self.hush_reverb();
+        self.amp.reset();
+    }
+
+    fn hush_reverb(&mut self) {
+        self.send.reset();
+        self.tank.reset();
+        self.wet = 0.0;
     }
 
     /// Applies an event at the current position. Does not allocate.
@@ -266,6 +336,32 @@ impl ComboOrgan {
                 self.stale_tone = true;
             }
             Event::BassLevel(x) => self.bass_level.target = x.clamp(0.0, 1.0),
+            Event::Reverb(on) => {
+                if on && !self.reverb.on {
+                    self.hush_reverb();
+                }
+                self.reverb.on = on;
+                self.set_reverb();
+            }
+            Event::ReverbLong(long) => {
+                self.reverb.long = long;
+                self.set_reverb();
+            }
+            Event::ReverbDepth(x) => {
+                self.reverb.depth = x.clamp(0.0, 1.0).into();
+                self.set_reverb();
+            }
+            Event::Amp(on) => {
+                if on && self.amp_share.now == 0.0 {
+                    self.amp.reset();
+                }
+                self.amp_share.target = if on { 1.0 } else { 0.0 };
+            }
+            Event::AmpNormal(x) => self.amp.controls().normal = x.clamp(0.0, 1.0),
+            Event::AmpBrilliant(x) => self.amp.controls().brilliant = x.clamp(0.0, 1.0),
+            Event::AmpBass(x) => self.amp.controls().bass = x.clamp(0.0, 1.0),
+            Event::AmpTreble(x) => self.amp.controls().treble = x.clamp(0.0, 1.0),
+            Event::AmpCut(x) => self.amp.controls().cut = x.clamp(0.0, 1.0),
             Event::Tune(cents) => {
                 self.tune = cents.clamp(-200.0, 200.0);
                 self.set_tune();
@@ -299,7 +395,27 @@ impl ComboOrgan {
                 self.trumpet = x;
                 self.stale = true;
             }
+            Setting::SpringRing => self.set_springs([x, self.spring[1]]),
+            Setting::SpringSpeed => self.set_springs([self.spring[0], x]),
+            Setting::AmpInput => self.amp_input = x,
+            Setting::AmpSag => self.amp.sag = x,
+            Setting::Speaker => self.amp.speaker.target = x,
         }
+    }
+
+    fn set_springs(&mut self, [ring, speed]: [f32; 2]) {
+        self.spring = [ring, speed];
+        self.tank.set(speed.into(), ring.into());
+    }
+
+    fn set_reverb(&mut self) {
+        self.stale_tone = true;
+        let level = if self.reverb.on {
+            self.reverb.depth
+        } else {
+            0.0
+        };
+        self.wet_level.target = level as f32;
     }
 
     fn set_tune(&mut self) {
@@ -352,9 +468,10 @@ impl ComboOrgan {
         if self.stale_tone {
             self.stale_tone = false;
             let [bass, treble] = self.tone.map(f64::from);
-            tabs::draw_amplifier(&mut self.circuit, bass, treble);
+            tabs::draw_amplifier(&mut self.circuit, bass, treble, self.reverb);
             self.amplifier.redraw(&self.circuit);
         }
+        self.amp.redraw();
     }
 
     fn holds(&self) -> bool {
@@ -362,9 +479,14 @@ impl ComboOrgan {
         contacts.chain(&self.bass).any(|c| !c.is_open())
     }
 
-    /// Samples in which the filters ring out.
+    /// Samples in which the filters and the springs ring out.
     fn tail(&self) -> u64 {
-        (0.3 * self.sample_rate) as u64
+        let springs = if self.reverb.on {
+            Tank::ring_s(self.spring[0].into())
+        } else {
+            0.0
+        };
+        ((0.3 + springs) * self.sample_rate) as u64
     }
 
     /// Whether there is sound now, or the filters still ring.
@@ -428,9 +550,11 @@ impl ComboOrgan {
             let knee = self.knee.next();
             let level = self.bass_level.next();
             *out = if self.quiet < tail {
+                self.hushed = false;
                 gain * self.sound(currents, loads, low, pedal, knee, level)
             } else {
-                if self.quiet == tail {
+                if !self.hushed {
+                    self.hushed = true;
                     self.hush();
                 }
                 0.0
@@ -471,7 +595,13 @@ impl ComboOrgan {
         match self.model {
             Model::Drawbars => {
                 let y = self.filters.process(&currents, &loads);
-                OUTPUT[0] * pedal * pedal * y
+                let dry = pedal * pedal * y;
+                // The larger models have the reverberation at their output.
+                let share = self.wet_level.next();
+                if share > 0.0 {
+                    self.wet = TANK[0] * self.tank.process(dry);
+                }
+                self.finish(dry + share * self.wet)
             }
             Model::Tabs => {
                 // Light-dependent resistors, opposite to each other (estimated).
@@ -484,8 +614,27 @@ impl ComboOrgan {
                 // The pedal's resistor, from 100 Ω closed to 1 MΩ open (estimated).
                 let mut shunt = [0.0; PORTS];
                 shunt[tabs::PEDAL] = 1e-2 * 1e-4f32.powf(pedal);
-                OUTPUT[1] * self.amplifier.process(&into, &shunt)
+                into[tabs::RETURN] = self.wet / tabs::RETURN_OHM as f32;
+                let y = self.amplifier.process(&into, &shunt);
+                if self.reverb.on {
+                    let current = self.amplifier.tap() / tabs::SEND_OHM as f32;
+                    let [sent, _] = self.send.process([current]);
+                    self.wet = TANK[1] * self.tank.process(sent);
+                }
+                self.finish(y)
             }
         }
+    }
+
+    /// From the organ's output jack, in volts, to the output.
+    #[inline]
+    fn finish(&mut self, volts: f32) -> f32 {
+        let own = OUTPUT[self.model as usize] * volts;
+        let share = self.amp_share.next();
+        if share == 0.0 {
+            return own;
+        }
+        let into = AMP_INPUT[self.model as usize] * self.amp_input * volts;
+        own + share * (self.amp.process(into) - own)
     }
 }

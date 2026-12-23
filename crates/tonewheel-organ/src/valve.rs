@@ -3,63 +3,7 @@
 
 use crate::preamp::Section;
 use crate::{Smooth, one_pole};
-
-/// Non-zero side taps of a half-band low-pass (Blackman-windowed sinc), one side.
-const SIDE: usize = 8;
-
-fn half_band() -> [f32; SIDE] {
-    let mut h: [f64; SIDE] = core::array::from_fn(|k| {
-        let n = (2 * k + 1) as f64;
-        let x = core::f64::consts::PI * n / 2.0;
-        let u = core::f64::consts::PI * n / (2 * SIDE) as f64;
-        x.sin() / x * 0.5 * (0.42 + 0.5 * u.cos() + 0.08 * (2.0 * u).cos())
-    });
-    let sum: f64 = h.iter().sum();
-    h.iter_mut().for_each(|x| *x *= 0.25 / sum);
-    h.map(|x| x as f32)
-}
-
-/// A half-band filter's delay line, used at the lower rate.
-#[derive(Clone)]
-struct Half {
-    h: [f32; SIDE],
-    past: [f32; 2 * SIDE],
-    delay: [f32; SIDE],
-}
-
-impl Half {
-    fn new() -> Self {
-        Self {
-            h: half_band(),
-            past: [0.0; 2 * SIDE],
-            delay: [0.0; SIDE],
-        }
-    }
-
-    fn clear(&mut self) {
-        self.past.fill(0.0);
-        self.delay.fill(0.0);
-    }
-
-    fn side(&mut self, x: f32) -> f32 {
-        self.past.copy_within(1.., 0);
-        self.past[2 * SIDE - 1] = x;
-        (0..SIDE)
-            .map(|k| self.h[k] * (self.past[SIDE + k] + self.past[SIDE - 1 - k]))
-            .sum()
-    }
-
-    fn up(&mut self, x: f32) -> [f32; 2] {
-        let between = 2.0 * self.side(x);
-        [self.past[SIDE - 1], between]
-    }
-
-    fn down(&mut self, x: [f32; 2]) -> f32 {
-        self.delay.copy_within(1.., 0);
-        self.delay[SIDE - 1] = x[0];
-        0.5 * self.delay[0] + self.side(x[1])
-    }
-}
+use instruments_dsp::half_band::HalfBand;
 
 /// `ln cosh x` without overflow.
 #[inline]
@@ -149,8 +93,8 @@ pub struct Amplifiers {
     dark: Section,
     darkness: Smooth,
     drive: Smooth,
-    up: Half,
-    down: [Half; 2],
+    up: HalfBand,
+    down: [HalfBand; 2],
     preamp: Stage,
     preamp_out: Couple,
     power: Stage,
@@ -169,8 +113,8 @@ impl Amplifiers {
             dark: Section::dark(sample_rate),
             darkness: Smooth::new(0.0, 0.015, sample_rate),
             drive: Smooth::new(1.0, 0.02, sample_rate),
-            up: Half::new(),
-            down: [Half::new(), Half::new()],
+            up: HalfBand::new(),
+            down: [HalfBand::new(), HalfBand::new()],
             preamp: Stage::new(twice, PREAMP),
             preamp_out: Couple::new(20.0, twice),
             power: Stage::new(twice, POWER),
@@ -222,7 +166,7 @@ impl Amplifiers {
         self.gains.iter_mut().for_each(Smooth::snap);
         self.drive.snap();
         self.up.clear();
-        self.down.iter_mut().for_each(Half::clear);
+        self.down.iter_mut().for_each(HalfBand::clear);
         self.preamp.clear();
         self.power.clear();
         self.preamp_out.low = 0.0;

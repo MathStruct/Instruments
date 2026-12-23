@@ -189,6 +189,39 @@ fn tabs(dir: &Path, set: &[Event]) {
     s.render("tabs", dir, Model::Tabs, 24.0, set);
 }
 
+/// The riff four times: the organ alone with its springs, through the guitar amplifier played
+/// softly, turned up, and turned up with the springs; then a short chord to hear them ring.
+fn amplified(dir: &Path, model: Model, set: &[Event]) {
+    let mut s = Score::default();
+    s.drawbars(0.0, [8, 6, 8, 8, 8, 5])
+        .tabs(
+            0.0,
+            &[Tab::Bass16, Tab::Flute8, Tab::Trumpet8, Tab::Strings4],
+        )
+        .at(0.0, Event::Vibrato(true))
+        .at(0.0, Event::Reverb(true))
+        .at(0.0, Event::ReverbLong(true))
+        .at(0.0, Event::ReverbDepth(0.7));
+    for part in 0..4 {
+        riff(&mut s, 4.2 * f64::from(part), 2);
+    }
+    s.at(4.1, Event::Reverb(false))
+        .at(4.1, Event::Amp(true))
+        .at(4.1, Event::AmpNormal(0.3))
+        .at(4.1, Event::AmpBrilliant(0.15))
+        .at(4.1, Event::Gain(2.5));
+    s.at(8.3, Event::AmpNormal(0.7))
+        .at(8.3, Event::AmpBrilliant(0.5))
+        .at(8.3, Event::Gain(0.8));
+    s.at(12.5, Event::Reverb(true));
+    s.chord(&[57, 60, 64, 69], 16.8, 0.15);
+    let name = match model {
+        Model::Drawbars => "drawbars-amp",
+        Model::Tabs => "tabs-amp",
+    };
+    s.render(name, dir, model, 20.0, set);
+}
+
 fn speed(model: Model) {
     let mut organ = ComboOrgan::new(model, f64::from(SR), 1);
     for tab in Tab::ALL {
@@ -197,7 +230,9 @@ fn speed(model: Model) {
             down: !matches!(tab, Tab::Booster),
         });
     }
-    organ.event(Event::Vibrato(true));
+    for event in [Event::Vibrato(true), Event::Reverb(true), Event::Amp(true)] {
+        organ.event(event);
+    }
     let (mut l, mut r) = ([0.0; 64], [0.0; 64]);
     let block = 64.0 / f64::from(SR);
     let mut time = |organ: &mut ComboOrgan| {
@@ -213,6 +248,8 @@ fn speed(model: Model) {
     let strike = time(&mut organ);
     let mut parts: Vec<f64> = (0..8000).map(|_| time(&mut organ)).collect();
     parts.sort_by(f64::total_cmp);
+    organ.event(Event::AmpTreble(0.7));
+    organ.event(Event::Reverb(false));
     organ.event(Event::Drawbar { index: 0, step: 3 });
     organ.event(Event::Tab {
         tab: Tab::Oboe8,
@@ -220,7 +257,7 @@ fn speed(model: Model) {
     });
     let change = time(&mut organ);
     println!(
-        "{model:?}, all keys, 64 samples: median {:.1} %, 99.9th percentile {:.1} %, strike \
+        "{model:?}, all keys, reverberation, amplifier, 64 samples: median {:.1} %, 99.9th percentile {:.1} %, strike \
          {strike:.1} %, change of voice {change:.1} % of the block's time",
         parts[parts.len() / 2],
         parts[parts.len() * 999 / 1000],
@@ -250,6 +287,8 @@ fn main() {
     fs::create_dir_all(dir).expect("create the directory");
     drawbars(dir, &set);
     tabs(dir, &set);
-    speed(Model::Drawbars);
-    speed(Model::Tabs);
+    for model in [Model::Drawbars, Model::Tabs] {
+        amplified(dir, model, &set);
+        speed(model);
+    }
 }

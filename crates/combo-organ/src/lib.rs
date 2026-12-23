@@ -7,6 +7,9 @@
 //! follows from it is there without being modelled: chords that load their busbar, tabs that change
 //! each other's sound, formants that stay where they are while the notes move.
 //!
+//! Behind the organ there can be a spring reverberation (`spring`) and the guitar amplifier most of
+//! these organs were played through (`amp`); both are off in a new organ.
+//!
 //! Like the rest of the DSP code it knows no plugin framework (ADR-0002). [`ComboOrgan`] allocates
 //! in [`ComboOrgan::new`] only. The caller renders up to an event's sample, applies the event with
 //! [`ComboOrgan::event`] and continues; the output does not depend on how the blocks are sliced.
@@ -15,6 +18,7 @@
 
 #![deny(unsafe_code)]
 
+mod amp;
 mod contacts;
 mod drawbars;
 mod engine;
@@ -22,7 +26,9 @@ mod generator;
 pub mod model;
 pub mod network;
 mod settings;
+mod spring;
 pub mod tabs;
+mod valve;
 
 pub use engine::{ComboOrgan, Event};
 pub use model::{Model, Tab, TabSet};

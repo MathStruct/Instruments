@@ -16,6 +16,8 @@ pub const SHARP_LDR: usize = 7;
 pub const TREBLE: usize = 0;
 pub const BASS: usize = 1;
 pub const PEDAL: usize = 2;
+/// The reverberation's tank, at the grid behind it.
+pub const RETURN: usize = 3;
 
 /// Resistor from the emitter follower and from the bass volume control (its middle position).
 pub const TREBLE_OHM: f64 = 4.7e3;
@@ -139,14 +141,50 @@ pub fn draw(c: &mut Circuit, tabs: TabSet, coil: f64, trumpet: f64) {
     c.output(out);
 }
 
-/// Draws the amplifier. `bass` and `treble` are the tone controls, `0.0..=1.0`.
-///
-/// The reverberation is left out, but not its load.
-pub fn draw_amplifier(c: &mut Circuit, bass: f64, treble: f64) {
+/// One half of an ECC83 at about half a milliampere (data sheet, rounded).
+const SIEMENS: f64 = 1.25e-3;
+const PLATE_OHM: f64 = 80e3;
+
+/// Resistors from the first stage to the tank's driver, and at the grid behind the tank.
+pub const SEND_OHM: f64 = 330e3;
+pub const RETURN_OHM: f64 = 470e3;
+
+/// The reverberation's switches and its control, `0.0..=1.0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reverb {
+    pub on: bool,
+    /// *Long* instead of *medium*: twice the level.
+    pub long: bool,
+    pub depth: f64,
+}
+
+/// A stage of the reverberation (SE-15): 220 kΩ at the plate, 2.2 kΩ and only 0.1 µF at the
+/// cathode, which holds low notes back, 10 nF behind it. Nodes: grid, cathode, plate, output.
+fn reverb_stage(c: &mut Circuit, [grid, cathode, plate, out]: [usize; 4]) {
+    c.stage(plate, cathode, grid, cathode, SIEMENS);
+    c.resistor(plate, cathode, PLATE_OHM);
+    c.resistor(cathode, GND, 2.2e3);
+    c.capacitor(cathode, GND, 0.1e-6);
+    c.resistor(plate, GND, 220e3);
+    c.capacitor(plate, out, 10e-9);
+}
+
+/// The driver of the tank, for a current through [`SEND_OHM`]. What the tank itself takes is not
+/// known; it hangs directly at the plate, so it must be much.
+pub fn draw_send(c: &mut Circuit) {
     c.clear();
-    // One half of an ECC83 at about half a milliampere (data sheet, rounded).
-    const SIEMENS: f64 = 1.25e-3;
-    const PLATE_OHM: f64 = 80e3;
+    c.port(0, 1);
+    c.resistor(1, GND, SEND_OHM);
+    c.resistor(1, GND, 220e3);
+    reverb_stage(c, [1, 2, 3, 4]);
+    c.resistor(4, GND, 470e3);
+    c.output(4);
+}
+
+/// Draws the amplifier. `bass` and `treble` are the tone controls, `0.0..=1.0`. Its tap is where
+/// the reverberation takes its signal, behind the volume pedal.
+pub fn draw_amplifier(c: &mut Circuit, bass: f64, treble: f64, reverb: Reverb) {
+    c.clear();
     // A control with "A" taper: a tenth of the resistance in the middle.
     let taper = |x: f64| ((81f64.powf(x.clamp(0.0, 1.0)) - 1.0) / 80.0).max(1e-4);
 
@@ -166,7 +204,8 @@ pub fn draw_amplifier(c: &mut Circuit, bass: f64, treble: f64) {
     c.resistor(plate1, GND, PLATE_OHM);
     c.resistor(plate1, GND, 220e3);
     c.capacitor(plate1, after1, 10e-9);
-    c.resistor(after1, GND, 330e3 + 220e3);
+    c.resistor(after1, GND, SEND_OHM + 220e3);
+    c.tap(after1);
     c.resistor(after1, grid2, 470e3);
     c.resistor(grid2, GND, 100e3);
     c.stage(plate2, cathode2, grid2, cathode2, SIEMENS);
@@ -175,7 +214,20 @@ pub fn draw_amplifier(c: &mut Circuit, bass: f64, treble: f64) {
     c.resistor(plate2, GND, 100e3);
     c.capacitor(plate2, after2, 47e-9);
     c.resistor(after2, tone, 100e3);
-    c.resistor(tone, GND, 47e3 + 125e3);
+    let (grid3, cathode3, plate3, long, medium, back) = (14, 15, 16, 17, 18, 19);
+    c.port(RETURN, grid3);
+    c.resistor(grid3, GND, RETURN_OHM);
+    reverb_stage(c, [grid3, cathode3, plate3, long]);
+    c.resistor(long, medium, 100e3);
+    c.resistor(medium, GND, 100e3);
+    c.switch(long, back, reverb.on && reverb.long);
+    c.switch(medium, back, reverb.on && !reverb.long);
+    c.switch(back, GND, !reverb.on);
+    c.resistor(
+        tone,
+        back,
+        47e3 + 250e3 * (1.0 - reverb.depth.clamp(0.0, 1.0)),
+    );
     c.capacitor(tone, low, 10e-9);
     c.resistor(low, GND, 500e3 * taper(treble));
     c.capacitor(tone, volume, 1e-9);
@@ -274,7 +326,12 @@ mod tests {
     fn tone_controls_do_what_they_say() {
         let level = |bass, treble, hz| {
             let mut c = Circuit::default();
-            draw_amplifier(&mut c, bass, treble);
+            let reverb = Reverb {
+                on: false,
+                long: false,
+                depth: 0.5,
+            };
+            draw_amplifier(&mut c, bass, treble, reverb);
             20.0 * size(c.response(TREBLE, &[], hz)).log10()
         };
         assert!(level(0.5, 1.0, 5000.0) - level(0.5, 0.0, 5000.0) > 10.0);

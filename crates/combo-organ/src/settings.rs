@@ -46,6 +46,16 @@ settings! {
     CoilLoss "coil-loss" 0.1..=10.0, 1.0;
     /// Tab organ: resistor in the trumpet's filter in kilohms. The maker's drawings have 4.7 and 47.
     TrumpetResistor "trumpet-resistor" 2.0..=100.0, 4.7;
+    /// How long the springs ring, as a factor.
+    SpringRing "spring-ring" 0.2..=3.0, 1.0;
+    /// How fast the springs' waves run, as a factor: stiffer or softer springs.
+    SpringSpeed "spring-speed" 0.5..=1.5, 1.0;
+    /// Level from the organ into the guitar amplifier, as a factor.
+    AmpInput "amp-input" 0.0..=10.0, 1.0;
+    /// How much the guitar amplifier's supply gives way, as a factor.
+    AmpSag "amp-sag" 0.0..=5.0, 1.0;
+    /// From the guitar amplifier's speaker terminals, 0, to the sound of its speakers, 1.
+    Speaker "speaker" 0.0..=1.0, 1.0;
 }
 
 impl Setting {

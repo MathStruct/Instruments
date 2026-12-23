@@ -52,7 +52,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-combo-organ|Combo organ]]
 
-- Tasks **C-001** to **C-003**, started at the maintainer's request (2026-12-23): two transistor organs from their circuit diagrams, built, review pending. See [[backlog-combo-organ|the category page]].
+- Tasks **C-001** to **C-004**, started at the maintainer's request (2026-12-23): two transistor organs from their circuit diagrams, with spring reverberation and a guitar amplifier, built, review pending. See [[backlog-combo-organ|the category page]].
 
 ## [[backlog-organ-pipes|Organ pipes (pipe organ)]]
 

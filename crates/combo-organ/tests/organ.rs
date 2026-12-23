@@ -239,29 +239,39 @@ fn vibrato_moves_all_notes_by_its_depth() {
 /// A passage that uses everything.
 fn passage(o: &mut ComboOrgan, slices: &[usize]) -> Vec<f32> {
     let mut out = Vec::new();
+    o.event(Event::ReverbDepth(0.8));
     for k in 0..48u8 {
-        o.event(match k % 12 {
-            0 => Event::KeyDown { key: k, speed: 0.4 },
-            1 => Event::KeyDown {
-                key: 12 + k / 2,
-                speed: 0.9,
+        o.event(match k {
+            11 => Event::Reverb(true),
+            14 => Event::Amp(true),
+            20 => Event::AmpNormal(0.7),
+            27 => Event::AmpTreble(0.9),
+            32 => Event::ReverbLong(true),
+            35 => Event::Reverb(false),
+            38 => Event::Amp(false),
+            k => match k % 12 {
+                0 => Event::KeyDown { key: k, speed: 0.4 },
+                1 => Event::KeyDown {
+                    key: 12 + k / 2,
+                    speed: 0.9,
+                },
+                2 => Event::Tab {
+                    tab: Tab::ALL[usize::from(k / 4)],
+                    down: k % 8 < 4,
+                },
+                3 => Event::Drawbar {
+                    index: k / 12,
+                    step: k / 6,
+                },
+                4 => Event::Vibrato(k < 24),
+                5 => Event::BassDown { key: k / 6 },
+                6 => Event::Pedal(1.0 - f32::from(k) / 60.0),
+                7 => Event::Knee(f32::from(k) / 48.0),
+                8 => Event::KeyUp { key: k - 8 },
+                9 => Event::Treble(f32::from(k) / 48.0),
+                10 => Event::BassUp { key: k / 6 },
+                _ => Event::Tune(f32::from(k)),
             },
-            2 => Event::Tab {
-                tab: Tab::ALL[usize::from(k / 4)],
-                down: k % 8 < 4,
-            },
-            3 => Event::Drawbar {
-                index: k / 12,
-                step: k / 6,
-            },
-            4 => Event::Vibrato(k < 24),
-            5 => Event::BassDown { key: k / 6 },
-            6 => Event::Pedal(1.0 - f32::from(k) / 60.0),
-            7 => Event::Knee(f32::from(k) / 48.0),
-            8 => Event::KeyUp { key: k - 8 },
-            9 => Event::Treble(f32::from(k) / 48.0),
-            10 => Event::BassUp { key: k / 6 },
-            _ => Event::Tune(f32::from(k)),
         });
         let mut left = 1000;
         for &n in slices.iter().cycle() {
@@ -305,6 +315,22 @@ fn events_do_not_allocate() {
                 o.event(Event::BassDown { key: 90 });
                 o.render(&mut l, &mut r);
             }
+            for event in [
+                Event::Reverb(true),
+                Event::ReverbLong(true),
+                Event::ReverbDepth(1.0),
+                Event::Amp(true),
+                Event::AmpNormal(0.9),
+                Event::AmpBrilliant(0.9),
+                Event::AmpBass(0.9),
+                Event::AmpTreble(0.1),
+                Event::AmpCut(0.9),
+                Event::Set(Setting::SpringRing, 2.0),
+                Event::Set(Setting::SpringSpeed, 0.7),
+            ] {
+                o.event(event);
+                o.render(&mut l, &mut r);
+            }
             o.event(Event::AllUp);
             o.reset();
         });
@@ -332,6 +358,50 @@ fn sound_ends_after_the_last_key() {
     }
 }
 
+#[test]
+fn springs_ring_on_and_stop_with_their_switch() {
+    for model in BOTH {
+        let mut o = organ(model, &[Event::Reverb(true), Event::ReverbLong(true)]);
+        o.event(down(24));
+        play(&mut o, 0.4);
+        o.event(Event::AllUp);
+        play(&mut o, 0.3);
+        let power = |x: &[f32]| x.iter().map(|x| f64::from(x * x)).sum::<f64>();
+        let early = power(&play(&mut o, 0.2));
+        play(&mut o, 0.8);
+        let late = power(&play(&mut o, 0.2));
+        // 60 dB in about two seconds.
+        let fall = 10.0 * (early / late).log10();
+        assert!((18.0..45.0).contains(&fall), "{model:?} {fall}");
+        assert!(o.is_active());
+        o.event(Event::Reverb(false));
+        play(&mut o, 0.4);
+        assert!(!o.is_active());
+        // Nothing of the old sound is left in the springs.
+        o.event(Event::Reverb(true));
+        assert!(play(&mut o, 0.2).iter().all(|x| x.abs() < 1e-6));
+    }
+}
+
+#[test]
+fn the_medium_position_gives_half_the_reverberation() {
+    // SE-15: a tap in the middle of two times 100 kΩ.
+    let ring = |long| {
+        let set = [Event::Reverb(true), Event::ReverbLong(long)];
+        let mut o = organ(Model::Tabs, &set);
+        o.event(down(24));
+        play(&mut o, 0.4);
+        o.event(Event::AllUp);
+        play(&mut o, 0.3);
+        play(&mut o, 0.5)
+            .iter()
+            .map(|x| f64::from(x * x))
+            .sum::<f64>()
+    };
+    let off = 10.0 * (ring(true) / ring(false)).log10();
+    assert!((3.0..7.0).contains(&off), "{off}");
+}
+
 fn safe(x: &[f32]) -> bool {
     x.iter().all(|x| x.is_finite() && x.abs() < 12.0)
 }
@@ -354,6 +424,8 @@ fn every_setting_is_heard_and_safe(model: Model) {
         for event in [
             Event::AllUp,
             Event::Vibrato(true),
+            Event::Reverb(true),
+            Event::Amp(true),
             Event::Tab {
                 tab: Tab::Oboe8,
                 down: true,
@@ -383,6 +455,9 @@ fn every_setting_is_heard_and_safe(model: Model) {
         );
         let tabs_only = matches!(setting, Setting::CoilLoss | Setting::TrumpetResistor);
         for x in [from, to] {
+            if x == setting.default_value() {
+                continue;
+            }
             let out = chord(&mut o, setting, x);
             assert!(safe(&out), "{model:?} {setting:?}");
             let heard = out != plain;

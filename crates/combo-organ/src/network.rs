@@ -35,8 +35,11 @@ pub struct Circuit {
     y: Box<[[f64; NODES + 1]; NODES + 1]>,
     reactive: [Element; REACTIVE],
     len: usize,
+    /// Highest node in use.
+    nodes: usize,
     ports: [usize; PORTS],
     output: usize,
+    tap: usize,
 }
 
 impl Default for Circuit {
@@ -45,8 +48,10 @@ impl Default for Circuit {
             y: Box::new([[0.0; NODES + 1]; NODES + 1]),
             reactive: [Element::default(); REACTIVE],
             len: 0,
+            nodes: 0,
             ports: [GND; PORTS],
             output: GND,
+            tap: GND,
         }
     }
 }
@@ -56,11 +61,14 @@ impl Circuit {
     pub fn clear(&mut self) {
         self.y.iter_mut().for_each(|row| row.fill(0.0));
         self.len = 0;
+        self.nodes = 0;
         self.ports = [GND; PORTS];
+        self.tap = GND;
     }
 
     pub fn resistor(&mut self, a: usize, b: usize, ohm: f64) {
         let g = 1.0 / ohm;
+        self.nodes = self.nodes.max(a).max(b);
         self.y[a][a] += g;
         self.y[b][b] += g;
         self.y[a][b] -= g;
@@ -80,6 +88,7 @@ impl Circuit {
     }
 
     fn react(&mut self, from: usize, to: usize, value: f64) {
+        self.nodes = self.nodes.max(from).max(to);
         self.reactive[self.len] = Element { from, to, value };
         self.len += 1;
     }
@@ -87,6 +96,7 @@ impl Circuit {
     /// A transistor or a valve for small signals: draws `siemens` · (`plus` − `minus`) out of node
     /// `from` into node `to`.
     pub fn stage(&mut self, from: usize, to: usize, plus: usize, minus: usize, siemens: f64) {
+        self.nodes = self.nodes.max(from).max(to).max(plus).max(minus);
         self.y[from][plus] += siemens;
         self.y[from][minus] -= siemens;
         self.y[to][plus] -= siemens;
@@ -94,11 +104,17 @@ impl Circuit {
     }
 
     pub fn port(&mut self, index: usize, node: usize) {
+        self.nodes = self.nodes.max(node);
         self.ports[index] = node;
     }
 
     pub fn output(&mut self, node: usize) {
         self.output = node;
+    }
+
+    /// A second output, see [`Network::tap`].
+    pub fn tap(&mut self, node: usize) {
+        self.tap = node;
     }
 
     /// Voltage at the output for one ampere into `port`, at `hz`, with `loads` in siemens at the
@@ -178,10 +194,13 @@ pub struct Network {
     a: Box<[[f32; REACTIVE]; REACTIVE]>,
     to_ports: [[f32; PORTS]; REACTIVE],
     to_output: [f32; REACTIVE],
+    to_tap: [f32; REACTIVE],
     /// The same for a current into each port.
     b: [[f32; REACTIVE]; PORTS],
     q: [[f32; PORTS]; PORTS],
     r: [f32; PORTS],
+    r_tap: [f32; PORTS],
+    tap: f32,
     /// Conductance at each port, and the ports' solution for it.
     loads: [f32; PORTS],
     solved: [[f32; PORTS]; PORTS],
@@ -198,9 +217,12 @@ impl Network {
             a: Box::new([[0.0; REACTIVE]; REACTIVE]),
             to_ports: [[0.0; PORTS]; REACTIVE],
             to_output: [0.0; REACTIVE],
+            to_tap: [0.0; REACTIVE],
             b: [[0.0; REACTIVE]; PORTS],
             q: [[0.0; PORTS]; PORTS],
             r: [0.0; PORTS],
+            r_tap: [0.0; PORTS],
+            tap: 0.0,
             loads: [0.0; PORTS],
             solved: [[0.0; PORTS]; PORTS],
             sources: [0.0; REACTIVE],
@@ -232,7 +254,7 @@ impl Network {
             m[e.from][e.to] -= g;
             m[e.to][e.from] -= g;
         }
-        invert(m, &mut self.inverse);
+        invert(m, &mut self.inverse, circuit.nodes);
         let z = &self.inverse;
         for (k, source) in reactive.iter().enumerate() {
             let at = |node: usize| z[node][source.from] - z[node][source.to];
@@ -244,6 +266,7 @@ impl Network {
             }
             self.to_ports[k] = circuit.ports.map(|node| at(node) as f32);
             self.to_output[k] = at(circuit.output) as f32;
+            self.to_tap[k] = at(circuit.tap) as f32;
         }
         for (p, &from) in circuit.ports.iter().enumerate() {
             for (j, e) in reactive.iter().enumerate() {
@@ -252,6 +275,7 @@ impl Network {
             }
             self.q[p] = circuit.ports.map(|node| z[node][from] as f32);
             self.r[p] = z[circuit.output][from] as f32;
+            self.r_tap[p] = z[circuit.tap][from] as f32;
         }
         self.solve_ports();
     }
@@ -295,6 +319,7 @@ impl Network {
         let mut next = [0.0f32; REACTIVE];
         let mut w = [0.0f32; PORTS];
         let mut out = 0.0;
+        let mut tap = 0.0;
         for k in 0..n {
             let s = self.sources[k];
             next.iter_mut()
@@ -304,6 +329,7 @@ impl Network {
                 .zip(&self.to_ports[k])
                 .for_each(|(x, c)| *x += c * s);
             out += self.to_output[k] * s;
+            tap += self.to_tap[k] * s;
         }
         for (q, j) in self.q.iter().zip(currents) {
             w.iter_mut().zip(q).for_each(|(x, q)| *x += q * j);
@@ -315,19 +341,109 @@ impl Network {
                 .zip(&self.b[p])
                 .for_each(|(x, b)| *x += b * i);
             out += self.r[p] * i;
+            tap += self.r_tap[p] * i;
+        }
+        self.sources = next;
+        self.tap = tap;
+        out
+    }
+
+    /// The voltage at [`Circuit::tap`] in the last sample.
+    #[inline]
+    pub fn tap(&self) -> f32 {
+        self.tap
+    }
+
+    pub fn reset(&mut self) {
+        self.sources.fill(0.0);
+        self.tap = 0.0;
+    }
+}
+
+/// A small circuit in motion, cheaper than [`Network`]: `S` capacitors and coils, currents into the
+/// first `I` ports, no varying conductances. Gives the output and the tap.
+#[derive(Debug, Clone)]
+pub struct Filter<const S: usize, const I: usize> {
+    a: [[f32; S]; S],
+    b: [[f32; S]; I],
+    c: [[f32; 2]; S],
+    d: [[f32; 2]; I],
+    sources: [f32; S],
+}
+
+impl<const S: usize, const I: usize> Filter<S, I> {
+    /// `network` is only used to solve the drawing.
+    pub fn new(circuit: &Circuit, network: &mut Network) -> Self {
+        let mut new = Self {
+            a: [[0.0; S]; S],
+            b: [[0.0; S]; I],
+            c: [[0.0; 2]; S],
+            d: [[0.0; 2]; I],
+            sources: [0.0; S],
+        };
+        new.redraw(circuit, network);
+        new
+    }
+
+    /// As [`Network::redraw`]. Does not allocate.
+    pub fn redraw(&mut self, circuit: &Circuit, network: &mut Network) {
+        assert_eq!(circuit.len, S);
+        network.redraw(circuit);
+        for k in 0..S {
+            self.a[k].copy_from_slice(&network.a[k][..S]);
+            self.c[k] = [network.to_output[k], network.to_tap[k]];
+        }
+        for p in 0..I {
+            self.b[p].copy_from_slice(&network.b[p][..S]);
+            self.d[p] = [network.r[p], network.r_tap[p]];
+        }
+    }
+
+    /// Output and tap for no current in this sample.
+    #[inline]
+    pub fn rest(&self) -> [f32; 2] {
+        let mut out = [0.0; 2];
+        for (c, s) in self.c.iter().zip(&self.sources) {
+            out[0] += c[0] * s;
+            out[1] += c[1] * s;
+        }
+        out
+    }
+
+    /// Volts at the output per ampere into the first port, within the same sample.
+    #[inline]
+    pub fn at_once(&self) -> f32 {
+        self.d[0][0]
+    }
+
+    #[inline]
+    pub fn process(&mut self, currents: [f32; I]) -> [f32; 2] {
+        let mut out = self.rest();
+        let mut next = [0.0f32; S];
+        for (a, s) in self.a.iter().zip(&self.sources) {
+            next.iter_mut().zip(a).for_each(|(x, a)| *x += a * s);
+        }
+        for ((b, d), i) in self.b.iter().zip(&self.d).zip(currents) {
+            next.iter_mut().zip(b).for_each(|(x, b)| *x += b * i);
+            out[0] += d[0] * i;
+            out[1] += d[1] * i;
         }
         self.sources = next;
         out
     }
 
     pub fn reset(&mut self) {
-        self.sources.fill(0.0);
+        self.sources = [0.0; S];
     }
 }
 
-/// Inverse of rows and columns 1 and up; row and column 0 (ground) become zero, nodes that are not
+/// Inverse of rows and columns 1 to `nodes`; row and column 0 (ground) become zero, nodes that are not
 /// used stay without effect.
-fn invert(m: &mut [[f64; NODES + 1]; NODES + 1], z: &mut [[f64; NODES + 1]; NODES + 1]) {
+fn invert(
+    m: &mut [[f64; NODES + 1]; NODES + 1],
+    z: &mut [[f64; NODES + 1]; NODES + 1],
+    nodes: usize,
+) {
     for (i, row) in z.iter_mut().enumerate() {
         row.fill(0.0);
         if i > 0 {
@@ -340,9 +456,9 @@ fn invert(m: &mut [[f64; NODES + 1]; NODES + 1], z: &mut [[f64; NODES + 1]; NODE
             row[i] = 1.0;
         }
     }
-    for k in 1..=NODES {
+    for k in 1..=nodes {
         let mut best = k;
-        for i in k + 1..=NODES {
+        for i in k + 1..=nodes {
             if m[i][k].abs() > m[best][k].abs() {
                 best = i;
             }
@@ -350,14 +466,20 @@ fn invert(m: &mut [[f64; NODES + 1]; NODES + 1], z: &mut [[f64; NODES + 1]; NODE
         m.swap(k, best);
         z.swap(k, best);
         let scale = 1.0 / m[k][k];
-        m[k].iter_mut().for_each(|x| *x *= scale);
-        z[k].iter_mut().for_each(|x| *x *= scale);
+        m[k][..=nodes].iter_mut().for_each(|x| *x *= scale);
+        z[k][..=nodes].iter_mut().for_each(|x| *x *= scale);
         let (pivot, solved) = (m[k], z[k]);
-        for i in 1..=NODES {
+        for i in 1..=nodes {
             let f = m[i][k];
             if i != k && f != 0.0 {
-                m[i].iter_mut().zip(&pivot).for_each(|(x, p)| *x -= f * p);
-                z[i].iter_mut().zip(&solved).for_each(|(x, p)| *x -= f * p);
+                m[i][..=nodes]
+                    .iter_mut()
+                    .zip(&pivot)
+                    .for_each(|(x, p)| *x -= f * p);
+                z[i][..=nodes]
+                    .iter_mut()
+                    .zip(&solved)
+                    .for_each(|(x, p)| *x -= f * p);
             }
         }
     }

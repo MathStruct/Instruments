@@ -16,7 +16,9 @@ title: "C-002 — Review, listening, and the values still estimated"
 - time between the contacts of a key; contacts do not bounce yet
 - tuning error of the oscillators (1.5 cents)
 
-**Not built:** the transistors and valves do not distort; no spring reverberation; no second manual, percussion or preset tabs of the larger models; no guitar amplifier, through which these organs were mostly heard.
+The estimates of the amplifier and the springs are listed in [[c-004-guitar-amplifier-and-spring-reverb|C-004]].
+
+**Not built:** the organs' own transistors and valves do not distort (the guitar amplifier's do); no second manual, percussion or preset tabs of the larger models.
 
 **Recordings:** none of either organ under a usable licence was found on Freesound, Wikimedia Commons or Musical Artifacts (2026-12-23). A dry recording of single notes, one voice at a time, with vibrato on and off, would settle most of the list.
 
