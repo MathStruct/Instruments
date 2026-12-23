@@ -15,6 +15,7 @@ mod engine;
 mod generator;
 mod leslie;
 pub mod model;
+mod preamp;
 mod scanner;
 mod valve;
 

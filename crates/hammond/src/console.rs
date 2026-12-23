@@ -50,6 +50,8 @@ pub struct Signals {
     pub upper: Wave,
     pub lower: Wave,
     pub pedals: Wave,
+    /// Joins after the vibrato.
+    pub percussion: Wave,
 }
 
 /// First key, number of contacts and first busbar of a key's keyboard.
@@ -86,7 +88,7 @@ impl Console {
                 fast: true,
                 third: true,
             },
-            charge: 1.0,
+            charge: PERCUSSION_FAST_LEVEL,
             decay: [decay(PERCUSSION_TAU_SLOW), decay(PERCUSSION_TAU_FAST)],
             recharge: one_pole(PERCUSSION_RECHARGE, sample_rate),
             level: [Smooth::new(0.0, 0.004, sample_rate); 2],
@@ -99,7 +101,11 @@ impl Console {
     pub fn reset(&mut self) {
         self.keys.fill(Key::default());
         self.rng = Rng(self.seed);
-        self.charge = 1.0;
+        self.charge = if self.percussion.fast {
+            PERCUSSION_FAST_LEVEL
+        } else {
+            1.0
+        };
         self.now = 0;
         self.drawbars.iter_mut().for_each(Smooth::snap);
         self.level.iter_mut().for_each(Smooth::snap);
@@ -225,8 +231,10 @@ impl Console {
                     }
                 };
                 if bus0 == 2 * DRAWBARS {
-                    for (offset, weight) in PEDAL_MIX[c] {
-                        add(1 + note as u8 + offset, weight);
+                    for (wheel, weight) in pedal_wheels(note).into_iter().zip(PEDAL_MIX[c]) {
+                        if let Some(wheel) = wheel {
+                            add(wheel, weight);
+                        }
                     }
                 } else {
                     add(wheel_for(note, c), 1.0);
@@ -244,6 +252,11 @@ impl Console {
         }
 
         let decay = self.decay[usize::from(self.percussion.fast)];
+        let full = if self.percussion.fast {
+            PERCUSSION_FAST_LEVEL
+        } else {
+            1.0
+        };
         for k in 0..n {
             let mut sums = [0.0f32; 3];
             for (bus, gain) in self.drawbars.iter_mut().enumerate() {
@@ -258,11 +271,12 @@ impl Console {
             if load[TOP][k] > BUS_LOAD + 0.5 {
                 self.charge *= decay;
             } else {
-                self.charge += (1.0 - self.charge) * self.recharge;
+                self.charge += (full - self.charge) * self.recharge;
             }
             let second = self.level[0].next() * current[Footage::F4 as usize][k];
             let third = self.level[1].next() * current[Footage::F2_2_3 as usize][k];
-            out.upper[k] = self.duck.next() * sums[0] + self.charge * (second + third);
+            out.upper[k] = self.duck.next() * sums[0];
+            out.percussion[k] = self.charge * (second + third);
             out.lower[k] = sums[1];
             out.pedals[k] = sums[2];
         }

@@ -35,6 +35,15 @@ A single sine through a waveshaper gains harmonics; a Hammond chord through it g
 
 The nonlinearity creates harmonics above Nyquist that fold back as inharmonic tones. Remedies, to be compared on the real signal: **oversampling** (2–4×, with good half-band filters) or **antiderivative anti-aliasing** (ADAA; Parker, Zavalishin and Le Bivic, page 00) for the static curve, at 1× or 2×. Whatever is chosen, the stages are parametrised in physical units (seconds, volts, hertz) so that a different host sample rate gives the same instrument ([[problem-log|Problem log]], P-001).
 
+## The documented circuit
+
+The service manual ([[hammond-organ-06-percussion|page 06]]) prints the AO-28 with all parts and stage gains. Solved for small signals, the channel without vibrato falls by 2.5 dB at 500 Hz, 6 dB at 1 kHz, 10 dB at 2 kHz and 13 dB at 4 kHz against 130 Hz. Two checks:
+
+- One source resistance (227 kΩ ± 3 %) explains both printed gains, 27 and 30 at 130 Hz.
+- The manual's Table V lists the output voltage of all 91 wheels, 9.8 V at the bottom and 0.25 V at the top. Divided by this response, wheels 1–43 lie on a nearly level line with 1.1 dB rms around it: much of the organ's soft treble is the preamplifier.
+
+With the pedal closed only the network R30–R34, C18–C21 passes: −19 dB at 130 Hz, −32 dB at 1 kHz, −13 dB at 8 kHz.
+
 ## What we have now
 
 A console that sounds like an organ through a clean amplifier at low expression, and growls when pushed. Everything after this point belongs to the speaker.

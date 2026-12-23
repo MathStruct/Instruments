@@ -1,6 +1,8 @@
 //! The instrument's constants, with where each comes from.
 //!
 //! *Documented*: from the instrument's literature. *Measured by others*: one published unit.
+//! *Service manual*: "Hammond Organ Service Manual" HO-495, consoles, restored scan on the Internet
+//! Archive (item HSM4952016); the parts' names are those of figure 24, amplifier AO-28.
 //! *Estimate*: chosen for plausibility, to be replaced by a measurement (H-004). Nothing here was
 //! fitted to a recording.
 
@@ -74,9 +76,9 @@ pub const OFFSETS: [i32; DRAWBARS] = [-12, 7, 0, 12, 19, 24, 28, 31, 36];
 
 /// The wheel under a manual key (`0` = C2 … `60` = C7) and drawbar.
 ///
-/// Documented: wheels above 91 fold back by octaves, and the manuals do not use wheels 1–12, so
-/// the lowest octave's 16′ repeats the 8′. Two published entries are checked in the tests: the
-/// lowest C's 16′ is wheel 13, the top G's 1′ is wheel 80.
+/// Documented (service manual, "Frequencies used in manuals", columns A and E): wheels above 91
+/// fold back by octaves, and the manuals do not use wheels 1–12, so the lowest octave's 16′ repeats
+/// the 8′.
 pub fn wheel_for(key: usize, drawbar: usize) -> u8 {
     let mut wheel = 13 + key as i32 + OFFSETS[drawbar];
     while wheel > WHEELS as i32 {
@@ -88,11 +90,31 @@ pub fn wheel_for(key: usize, drawbar: usize) -> u8 {
     wheel as u8
 }
 
-/// Each pedal drawbar is a fixed mixture: semitones above wheel `1 + key`, and weight (estimate).
-pub const PEDAL_MIX: [[(u8, f32); 4]; 2] = [
-    [(0, 1.0), (12, 0.35), (19, 0.2), (24, 0.12)],
-    [(12, 1.0), (24, 0.35), (31, 0.15), (36, 0.1)],
+/// The seven wheels under pedal `0..=24` (service manual, "Frequencies used in pedal switches",
+/// columns 1, 2, 4, 6, 8, 9 and 11, the ones of a B-3): harmonics 1, 3, 2, 4, 6, 8 and 12. The
+/// second contact repeats the octave on the lowest seven pedals and is not connected on the next
+/// five.
+pub fn pedal_wheels(key: usize) -> [Option<u8>; 7] {
+    let at = |semitones: usize| Some((1 + key + semitones) as u8);
+    let third = match key {
+        0..7 => at(12),
+        7..12 => None,
+        _ => at(19),
+    };
+    [at(0), third, at(12), at(24), at(31), at(36), at(43)]
+}
+
+/// What the wheels of [`pedal_wheels`] give on the 16′ and the 8′ pedal drawbar. Solved from the
+/// network of the service manual (pedal circuits, figure 11: 5, 5, 10, 20, 470, 470 and 10 Ω),
+/// for wires like [`KEY_WIRE_OHM`]. Estimates in it: the choke, 20 mH, taken at 46 Hz, and the
+/// transformer's load, the one of [`BUS_LOAD`].
+pub const PEDAL_MIX: [[f32; 7]; 2] = [
+    [0.63, 0.28, 0.26, 0.26, 0.02, 0.02, 0.02],
+    [0.02, 0.01, 0.48, 0.48, 0.63, 0.63, 0.32],
 ];
+
+/// Resistance of one key contact's circuit ("equivalent key circuit resistor" R50).
+pub const KEY_WIRE_OHM: f32 = 22.0;
 
 /// Gain of drawbar position `0.0..=8.0`: 3 dB per step (documented as approximate), 0 is off.
 /// Between 0 and 1 it is linear, so that a continuous control has no jump.
@@ -105,9 +127,28 @@ pub fn drawbar_gain(position: f32) -> f32 {
     }
 }
 
-/// Load of a busbar in units of one contact's conductance (estimate): ten contacts on one busbar
-/// give 1.7 dB less per contact than one.
+/// Load of a busbar in units of one contact's conductance (estimate: 0.55 Ω against
+/// [`KEY_WIRE_OHM`]): ten contacts on one busbar give 1.7 dB less per contact than one.
 pub const BUS_LOAD: f32 = 40.0;
+
+/// Level in decibels of `wheel` on its wire, relative to wheel 22.
+///
+/// From the service manual's Table V, the factory's voltage of every wheel at the preamplifier's
+/// output, divided by the preamplifier's response. What remains over the wheels 1–43 is a line with
+/// 1.1 dB rms around it, and over 61–91 a level part up to 71 with a fall after it, 2.1 dB rms.
+/// Estimate: that the wheels go on at one level from 43 to 71. The table steps down by 11 dB at 44,
+/// where the generator's filters begin, and up by 5 dB at 61, but its probe loads the bare
+/// generator with a transformer tap, without the key's wire.
+pub fn wheel_db(wheel: u8) -> f32 {
+    let octaves = |from: f32| (f32::from(wheel) - from) / 12.0;
+    if wheel <= 43 {
+        -1.19 * octaves(22.0)
+    } else {
+        -2.08 - 6.67 * octaves(71.0).max(0.0)
+    }
+}
+/// Largest deviation of one wheel in decibels: the scatter of Table V around the lines above.
+pub const WHEEL_SCATTER_DB: f32 = 1.9;
 
 /// Second and third harmonic of a wheel, relative to its fundamental (estimate, inside the
 /// published −25 to −45 dB).
@@ -121,18 +162,53 @@ pub const ECCENTRICITY: f32 = 0.01;
 /// published −35 to −60 dB).
 pub const LEAK_DB: (f32, f32) = (-56.0, -38.0);
 
-/// Percussion (all estimates; published decays are "0.2–0.3 s" and "about 1 s" to near silence).
-pub const PERCUSSION_TAU_FAST: f64 = 0.07;
-pub const PERCUSSION_TAU_SLOW: f64 = 0.29;
-pub const PERCUSSION_RECHARGE: f64 = 0.02;
+/// Percussion: C31 discharges through R58, with R57 beside it when fast, to the voltage at which
+/// the control tube is adjusted to go silent (service manual).
+const PERCUSSION_C31: f64 = 0.33e-6;
+const PERCUSSION_R57: f64 = 1.5e6;
+const PERCUSSION_R58: f64 = 4.7e6;
+pub const PERCUSSION_TAU_SLOW: f64 = PERCUSSION_C31 * PERCUSSION_R58;
+pub const PERCUSSION_TAU_FAST: f64 =
+    PERCUSSION_C31 * PERCUSSION_R57 * PERCUSSION_R58 / (PERCUSSION_R57 + PERCUSSION_R58);
+/// C31 charges through R55 and R56 (service manual).
+pub const PERCUSSION_RECHARGE: f64 = PERCUSSION_C31 * (82e3 + 22e3);
+/// Fast percussion starts "about 50 %" louder (service manual).
+pub const PERCUSSION_FAST_LEVEL: f32 = 1.5;
+/// Level against a drawbar at 8 at 500 Hz, for the volume tablet at normal and soft (estimates:
+/// the transformers' ratios are not published).
 pub const PERCUSSION_NORMAL: f32 = 1.4;
 pub const PERCUSSION_SOFT: f32 = 0.7;
-/// Drawbars while percussion is on at normal volume.
+/// Drawbars while percussion is on at normal volume (estimate. Documented is that R1 lowers them so
+/// that the manuals balance; its printed 3.9 MΩ would take them down by more than 20 dB).
 pub const PERCUSSION_DUCK: f32 = 0.71;
+/// The coupling of the percussion to the second stage: R62, R63, and C32 to C35 (service manual).
+pub const PERCUSSION_R: [f64; 2] = [100e3, 390e3];
+pub const PERCUSSION_C: [f64; 4] = [390e-12, 3.3e-9, 1e-9, 150e-12];
 
-/// Scanner rotation in hertz at nominal shaft speed (estimate: published as "about 7 Hz" and, in
-/// the paper cited below, "about 6 Hz").
-pub const SCANNER_HZ: f64 = 6.87;
+/// Preamplifier AO-28 (service manual): feedback of the first stage without vibrato (R5, R4, C2)
+/// and with (R14 + R15, R13, C7), in ohms and farads.
+pub const PRE_DRY: (f64, f64, f64) = (10e6, 1.8e6, 39e-12);
+pub const PRE_VIBRATO: (f64, f64, f64) = (12.7e6, 4.7e6, 24e-12);
+/// At its input: R3 beside R2, and C1.
+pub const PRE_GRID: f64 = 270e3 * 1e6 / (270e3 + 1e6);
+pub const PRE_INPUT_C: f64 = 470e-12;
+/// Resistance of the source, derived: the one with which both channels have the gains printed on
+/// the schematic, 27 and 30 at 130 Hz.
+pub const PRE_SOURCE: f64 = 227e3;
+/// Gain of the first valve without feedback (estimate; it matters little).
+pub const PRE_LOOP: f64 = 150.0;
+/// Between the stages: R9, R10 and C6.
+pub const PRE_MIX_R: [f64; 2] = [820e3, 3.9e6];
+pub const PRE_MIX_C: f64 = 30e-12;
+/// Second stage: C15, R27, and its printed gain.
+pub const PRE_FEEDBACK_C: f64 = 51e-12;
+pub const PRE_SECOND_GRID: f64 = 1.8e6;
+pub const PRE_SECOND_GAIN: f64 = 75.0;
+pub const PRE_REFERENCE_HZ: f64 = 130.0;
+
+/// Scanner rotation in hertz at nominal shaft speed (service manual: 412 revolutions per
+/// minute).
+pub const SCANNER_HZ: f64 = 412.0 / 60.0;
 
 /// The vibrato line of a late B-3 (documented: Werner, Dunkel and Germain, "A computational model
 /// of the Hammond organ vibrato/chorus using wave digital filters", DAFx-16, tables 1 and 2, from
@@ -173,9 +249,12 @@ pub struct Rotor {
     pub decelerate_s: f64,
     /// Radius of the source's path in metres (documented for the horn, estimate for the drum).
     pub radius: f32,
-    /// Split between the weakly and the strongly directed band, in hertz (estimate).
+    /// Split between the weakly and the strongly directed band, in hertz.
     pub beam_hz: f64,
-    /// Level behind the rotor relative to in front, for the two bands (estimate).
+    /// Level behind the rotor relative to in front, for the two bands. For the horn read from
+    /// figure 13 of Smith, Serafin, Abel and Berners, "Doppler simulation and the Leslie",
+    /// DAFx-02 (one horn of a model 600 in the free field, without its cabinet); for the drum an
+    /// estimate.
     pub back: [f32; 2],
 }
 
@@ -185,8 +264,8 @@ pub const HORN: Rotor = Rotor {
     accelerate_s: 0.9 / 3.0,
     decelerate_s: 1.0 / 3.0,
     radius: 0.15,
-    beam_hz: 2_000.0,
-    back: [0.5, 0.12],
+    beam_hz: 1_100.0,
+    back: [0.62, 0.47],
 };
 
 pub const DRUM: Rotor = Rotor {

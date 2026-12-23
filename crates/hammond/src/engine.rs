@@ -4,6 +4,7 @@ use crate::console::{Console, Percussion, Signals};
 use crate::generator::{Generator, sine};
 use crate::leslie::{Leslie, Speed};
 use crate::model::Manual;
+use crate::preamp::Preamp;
 use crate::scanner::{Scanner, Vibrato};
 use crate::valve::Amplifiers;
 use crate::{CHUNK, Rng, Smooth};
@@ -90,6 +91,7 @@ pub struct Hammond {
     signals: Signals,
     scanner: Scanner,
     vibrato: [Smooth; 2],
+    preamp: Preamp,
     amplifiers: Amplifiers,
     leslie: Leslie,
     noise: Smooth,
@@ -115,9 +117,11 @@ impl Hammond {
                 upper: [0.0; CHUNK],
                 lower: [0.0; CHUNK],
                 pedals: [0.0; CHUNK],
+                percussion: [0.0; CHUNK],
             },
             scanner: Scanner::new(sample_rate),
             vibrato: [Smooth::new(0.0, 0.005, sample_rate); 2],
+            preamp: Preamp::new(sample_rate),
             amplifiers: Amplifiers::new(sample_rate),
             leslie: Leslie::new(sample_rate),
             noise: Smooth::new(0.3, 0.02, sample_rate),
@@ -155,6 +159,7 @@ impl Hammond {
         self.console.reset();
         self.scanner.reset();
         self.vibrato.iter_mut().for_each(Smooth::snap);
+        self.preamp.reset();
         self.amplifiers.reset();
         self.leslie.reset();
         self.noise.snap();
@@ -265,14 +270,17 @@ impl Hammond {
         let s = &self.signals;
         for k in 0..n {
             let (u, l) = (self.vibrato[0].next(), self.vibrato[1].next());
-            let shaken = self.scanner.process(u * s.upper[k] + l * s.lower[k]);
-            let still = (1.0 - u) * s.upper[k] + (1.0 - l) * s.lower[k] + s.pedals[k];
+            // The pedals share the lower manual's matching transformer and its vibrato switch.
+            let lower = s.lower[k] + s.pedals[k];
+            let line = self.preamp.line_input(u * s.upper[k] + l * lower);
+            let shaken = self.scanner.process(line);
+            let still = (1.0 - u) * s.upper[k] + (1.0 - l) * lower;
             // Hum at the mains frequency and twice it, and hiss (levels estimated).
             let noise = self.noise.next();
             let hum = sine(self.hum) + 0.6 * sine(self.hum.wrapping_mul(2));
             self.hum = self.hum.wrapping_add(self.hum_step);
             let dirt = noise * HUM * (hum + 0.7 * self.noise_rng.signed());
-            let x = WHEEL_LEVEL * (shaken + still);
+            let x = WHEEL_LEVEL * self.preamp.mix(still, shaken, s.percussion[k]);
             let [line, amplified] = self.amplifiers.process(x);
             // Added after the expression pedal, which does not turn it down.
             let y = self.leslie.process(line + dirt, amplified + dirt);

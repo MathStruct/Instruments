@@ -150,8 +150,11 @@ impl RotorState {
                 let facing = 0.5 + 0.5 * (px * dx + py * dy) / distance;
                 let [low, high] = self.read(1.0 + ((distance - near) * per_metre).max(0.0));
                 let [back_low, back_high] = self.model.back;
-                let beam = facing * facing;
-                let heard = low * (back_low + (1.0 - back_low) * facing)
+                // The powers follow the measured horn: 3 dB down at 90° below 1 kHz, at 30° above.
+                let wide = facing * facing;
+                let four = wide * wide;
+                let beam = four * four * four;
+                let heard = low * (back_low + (1.0 - back_low) * wide)
                     + high * (back_high + (1.0 - back_high) * beam);
                 sum += gain * heard / distance;
             }

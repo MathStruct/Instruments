@@ -65,7 +65,7 @@ impl Generator {
                 gear,
                 teeth,
                 offset: rng.bits() as u32,
-                level: db(rng.signed()),
+                level: db(wheel_db(i as u8 + 1) + WHEEL_SCATTER_DB * rng.signed()),
                 h2: WHEEL_H2 * vary(&mut rng) * keep(2.0),
                 h3: h3 * vary(&mut rng) * keep(3.0),
                 eccentricity: if teeth <= 16 {

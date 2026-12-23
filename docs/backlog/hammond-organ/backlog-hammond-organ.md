@@ -14,7 +14,7 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[h-001-hammond-spec\|H-001]] | The spec | spec | T-072 | done |
 | [[h-002-engine-stage-1\|H-002]] | The engine, stage 1: wheels to Leslie | rust, dsp | H-001 | in progress (review pending) |
 | [[h-003-review-and-listening\|H-003]] | Independent review and first listening | review | H-002 | open |
-| [[h-004-measured-parameters\|H-004]] | Replace estimates by documented or measured values; Julia golden vectors | julia, data | H-002 | open |
+| [[h-004-measured-parameters\|H-004]] | Replace estimates by documented or measured values; Julia golden vectors | julia, data | H-002 | in progress |
 | [[h-005-plugin-and-app\|H-005]] | The organ in the plugin and the app | rust | T-122, T-123, H-003 | open |
 | [[h-006-raspberry-pi-3\|H-006]] | Measure on the Raspberry Pi 3 | rust | H-002 | open |
 | [[h-007-the-rest-of-the-console\|H-007]] | Preset keys, motor start, dirty contacts and more | rust, dsp | H-002 | open |

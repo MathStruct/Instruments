@@ -1,6 +1,7 @@
 //! Expression, preamp and Leslie amplifier (Hammond organ 08, 10): behavioural valve stages at
 //! twice the sample rate with first-order antiderivative anti-aliasing.
 
+use crate::preamp::Section;
 use crate::{Smooth, one_pole};
 
 /// Non-zero side taps of a half-band low-pass (Blackman-windowed sinc), one side.
@@ -138,8 +139,7 @@ pub struct Amplifiers {
     // Expression: a gain per band, so that closing the pedal takes the middle down first.
     bass: f32,
     bass_coef: f32,
-    treble: f32,
-    treble_coef: f32,
+    treble: Section,
     gains: [Smooth; 3],
     drive: Smooth,
     up: Half,
@@ -156,9 +156,8 @@ impl Amplifiers {
         let hz = |f: f64| one_pole(1.0 / (core::f64::consts::TAU * f), sample_rate);
         let mut s = Self {
             bass: 0.0,
-            bass_coef: hz(200.0),
-            treble: 0.0,
-            treble_coef: hz(4_000.0),
+            bass_coef: hz(17.0),
+            treble: Section::high_pass(15_000.0, sample_rate),
             gains: [Smooth::new(1.0, 0.015, sample_rate); 3],
             drive: Smooth::new(1.0, 0.02, sample_rate),
             up: Half::new(),
@@ -173,11 +172,12 @@ impl Amplifiers {
         s
     }
 
-    /// Expression pedal, `0.0` heel to `1.0` toe. Range of the middle 34 dB, of bass and treble
-    /// less (estimate).
+    /// Expression pedal, `0.0` heel to `1.0` toe. Closed, only the network R30–R34 and C18–C21 of
+    /// the preamplifier is left (service manual), here as three bands: the middle goes down by
+    /// 32 dB, bass and treble by less. How the bands move in between is an estimate.
     pub fn set_expression(&mut self, position: f32) {
         let closed = 1.0 - position.clamp(0.0, 1.0);
-        for (g, range) in self.gains.iter_mut().zip([-24.0, -34.0, -26.0]) {
+        for (g, range) in self.gains.iter_mut().zip([0.0, -32.5, -8.0]) {
             g.target = crate::db(range * closed);
         }
     }
@@ -189,7 +189,7 @@ impl Amplifiers {
 
     pub fn reset(&mut self) {
         self.bass = 0.0;
-        self.treble = 0.0;
+        self.treble.reset();
         self.gains.iter_mut().for_each(Smooth::snap);
         self.drive.snap();
         self.up.clear();
@@ -204,8 +204,7 @@ impl Amplifiers {
     #[inline]
     pub fn process(&mut self, x: f32) -> [f32; 2] {
         self.bass += (x - self.bass) * self.bass_coef;
-        self.treble += (x - self.treble) * self.treble_coef;
-        let (low, high) = (self.bass, x - self.treble);
+        let (low, high) = (self.bass, self.treble.process(x));
         let middle = self.gains[1].next();
         let x = middle * x
             + (self.gains[0].next() - middle) * low
@@ -318,7 +317,18 @@ mod tests {
             }
             20.0 * (amplitude(&out, hz, sr) / 1e-2).log10()
         };
-        assert!(gain(60.0) > gain(1_000.0) + 3.0);
-        assert!(gain(8_000.0) > gain(1_000.0) + 2.0);
+        // The network solved in the frequency domain.
+        for (hz, want) in [
+            (30.0, -5.6),
+            (60.0, -10.6),
+            (130.0, -18.8),
+            (300.0, -28.2),
+            (1_000.0, -32.3),
+            (2_000.0, -28.2),
+            (4_000.0, -20.9),
+            (8_000.0, -13.2),
+        ] {
+            assert!((gain(hz) - want).abs() < 4.0, "{hz}: {}", gain(hz));
+        }
     }
 }

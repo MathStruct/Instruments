@@ -106,6 +106,23 @@ fn key_map_folds_back_at_both_ends() {
     assert_eq!(wheel_for(0, Footage::F16 as usize), 13);
     assert_eq!(wheel_for(0, Footage::F8 as usize), 13);
     assert_eq!(wheel_for(55, Footage::F1 as usize), 80);
+    // Whole rows of it: keys 12, 44, 49, 52, 56 and 61, drawbars 1 to 9.
+    for (key, row) in [
+        (12, [24, 31, 24, 36, 43, 48, 52, 55, 60]),
+        (44, [44, 63, 56, 68, 75, 80, 84, 87, 80]),
+        (49, [49, 68, 61, 73, 80, 85, 89, 80, 85]),
+        (52, [52, 71, 64, 76, 83, 88, 80, 83, 88]),
+        (56, [56, 75, 68, 80, 87, 80, 84, 87, 80]),
+        (61, [61, 80, 73, 85, 80, 85, 89, 80, 85]),
+    ] {
+        assert_eq!(core::array::from_fn(|bar| wheel_for(key - 1, bar)), row);
+    }
+    // Pedals 1, 8, 13 and 25.
+    let some = |row: [u8; 7]| row.map(|w| (w > 0).then_some(w));
+    assert_eq!(pedal_wheels(0), some([1, 13, 13, 25, 32, 37, 44]));
+    assert_eq!(pedal_wheels(7), some([8, 0, 20, 32, 39, 44, 51]));
+    assert_eq!(pedal_wheels(12), some([13, 32, 25, 37, 44, 49, 56]));
+    assert_eq!(pedal_wheels(24), some([25, 44, 37, 49, 56, 61, 68]));
     for key in 0..MANUAL_KEYS {
         for (bar, offset) in OFFSETS.into_iter().enumerate() {
             let wheel = wheel_for(key, bar);
@@ -126,7 +143,7 @@ fn a_key_sounds_its_wheel_at_every_rate() {
         render(&mut h, 0.1, sr);
         let x = render(&mut h, 0.5, sr);
         let level = amplitude(&x, 440.0, sr);
-        assert!((0.03..0.05).contains(&level), "{sr}: {level}");
+        assert!((0.018..0.032).contains(&level), "{sr}: {level}");
         // The rest (harmonics, leakage) lies far below.
         assert!(rms(&x) < level * 0.5f64.sqrt() * 1.01, "{sr}");
     }
@@ -139,7 +156,7 @@ fn tune_moves_the_whole_organ() {
     down(&mut h, 33);
     render(&mut h, 0.1, SR);
     let x = render(&mut h, 1.0, SR);
-    assert!(amplitude(&x, 440.0 * 2f64.powf(1.0 / 12.0), SR) > 0.03);
+    assert!(amplitude(&x, 440.0 * 2f64.powf(1.0 / 12.0), SR) > 0.018);
     assert!(amplitude(&x, 440.0, SR) < 0.001);
 }
 
@@ -203,7 +220,7 @@ fn percussion_is_single_triggered_and_mutes_the_top_drawbar() {
         "{} {want}",
         later / early
     );
-    render(&mut h, 1.0, SR);
+    render(&mut h, 4.0, SR);
     // The 1′ is silent although its drawbar is out.
     assert!(rms(&render(&mut h, 0.2, SR)) < 1e-4);
     // Legato: nothing. Detached: again.
@@ -213,6 +230,62 @@ fn percussion_is_single_triggered_and_mutes_the_top_drawbar() {
     up(&mut h, 28);
     render(&mut h, 0.2, SR);
     assert!(hit(&mut h, 24, third) > 0.9 * first);
+}
+
+#[test]
+fn percussion_decays_as_long_as_players_report_and_skips_the_vibrato() {
+    let level = |fast: bool, vibrato: bool, at: f64| {
+        let mut h = dry(SR);
+        draw(&mut h, [0.0; 9]);
+        h.event(Event::Percussion {
+            on: true,
+            soft: false,
+            fast,
+            third: false,
+        });
+        h.event(Event::Vibrato(Vibrato::V3));
+        h.event(Event::VibratoOn {
+            manual: Manual::Upper,
+            on: vibrato,
+        });
+        h.reset();
+        down(&mut h, 24);
+        render(&mut h, at, SR);
+        amplitude(
+            &render(&mut h, 0.05, SR),
+            wheel_hz(wheel_for(24, Footage::F4 as usize)),
+            SR,
+        )
+    };
+    // "About 1 s" and "4" to "5 s" to the end, from owners of B-3 and A-100: 20 to 30 dB down.
+    for (fast, end) in [(true, 1.0), (false, 4.5)] {
+        let fall = db(level(fast, false, 0.02) / level(fast, false, end));
+        assert!((20.0..30.0).contains(&fall), "{fall} dB");
+    }
+    let start = db(level(true, false, 0.02) / level(false, false, 0.02));
+    // 50 % louder, less what the fast one has lost by the middle of the measured stretch.
+    let lost = 0.045 * (1.0 / PERCUSSION_TAU_FAST - 1.0 / PERCUSSION_TAU_SLOW);
+    let want = db(1.5 * (-lost).exp());
+    assert!((start - want).abs() < 0.2, "{start} dB, want {want}");
+    assert_eq!(level(false, true, 0.3), level(false, false, 0.3));
+}
+
+#[test]
+fn the_pedals_follow_the_lower_manuals_vibrato_switch() {
+    let carrier = |manual: Manual| {
+        let mut h = dry(SR);
+        h.event(Event::PedalDrawbar {
+            index: 1,
+            position: 8.0,
+        });
+        h.event(Event::Vibrato(Vibrato::V3));
+        h.event(Event::VibratoOn { manual, on: true });
+        h.reset();
+        h.event(Event::PedalDown { key: 24 });
+        render(&mut h, 0.2, SR);
+        amplitude(&render(&mut h, 2.0, SR), wheel_hz(61), SR)
+    };
+    assert!(carrier(Manual::Lower) < 0.8 * carrier(Manual::Upper));
 }
 
 #[test]

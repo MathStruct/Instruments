@@ -64,6 +64,8 @@ with $G_c$ the conductance of contact $c$'s wire and $w(c)$ its wheel. Two effec
 
 The network is **linear** in the wheel signals; only its coefficients change, and only when a contact opens or closes. That keeps the mix cheap ([[hammond-organ-14-computational-cost|page 14]]): per busbar, a running sum over closed contacts and one normalising gain.
 
+**Levels.** The service manual ([[hammond-organ-06-percussion|page 06]]) gives the key circuit an equivalent resistance of 22 Ω (R50) and the output voltage of every wheel (Table V, [[hammond-organ-08-preamp-expression-and-overdrive|page 08]]). The table jumps by −11 dB at wheel 44 and +5 dB at 61. It was taken with a probe from the bare generator to a transformer tap, without the key's wire, so the jumps are probably loading; the engine assumes one level from wheel 43 to 71 and takes the table's fall of 6.7 dB per octave above.
+
 ## What we have now
 
 A manual: per key nine tempered pitches, the player's drawbar mix, foldback at the top, and a mixing network in which shared wheels and chords behave as on the real thing. The keys still switch instantly; the next page gives them their contacts.
