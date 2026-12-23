@@ -27,6 +27,8 @@ The engine is inside the spread of these organs in every group and 2 to 4 dB bri
 
 **Old capacitors:** eight consoles with their old wax capacitors are 5 to 8 dB darker above wheel 55. That is the setting `old-capacitors`; `taper` scales the wires ([[h-008-settings-to-experiment|H-008]]).
 
+**Default:** the maintainer decided on 2026-12-23 to keep the new, brighter sound.
+
 **Still open:** the busbars' load is an estimate (now 0.6 Ω; that it is small fits the tables); the pedal wheels 1–12 keep their level from Table V, because their open voltage collapses under load; the lower manual is taken to have the same wires.
 
 **Sources:** K. Zissis' tables and C. Meyer's tapering scheme ([technical information](https://meyer-musik.de/hammond/techinfo.html): `Kons_TG_Tapering_data.XLS`, `KeyboardTapering.pdf`). They agree on 545 of 549 contacts.
