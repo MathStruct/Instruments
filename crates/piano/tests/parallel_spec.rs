@@ -104,11 +104,14 @@ fn with_level(level: QualityLevel) -> Settings {
 }
 
 /// An engine prepared (without a settings worker) at `level`, running on `threads` threads.
+/// It gets a reported load of zero: below Ultra the adaptive quality otherwise culls by the
+/// measured wall-clock load, so two engines could differ from run to run.
 fn engine_at(core: Core, full: bool, level: QualityLevel, threads: usize) -> PianoEngine {
     let mut e = unprepared(core, full);
     e.prepare_with_settings(RATE, with_level(level));
     e.set_threads(threads).expect("set_threads");
     assert_eq!(e.threads(), threads.clamp(1, MAX_THREADS));
+    e.observe_block_load(0.0, 0.001);
     e
 }
 
@@ -468,9 +471,8 @@ fn compare_threads(
     }
 }
 
-/// [`compare_threads`] on the dense passage at each level, without and with overload. The
-/// adaptive quality culls by the measured wall-clock load, which differs from run to run, so
-/// both engines get the same reported load instead.
+/// [`compare_threads`] on the dense passage at each level, without and with a reported
+/// overload, which makes the adaptive quality cull more.
 fn compare_threads_at_levels(core: Core, levels: &[QualityLevel], len: usize) {
     for &level in levels {
         for load in [0.0, 1.0] {
