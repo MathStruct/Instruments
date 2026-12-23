@@ -20,4 +20,9 @@ title: "C-002 — Review, listening, and the values still estimated"
 
 **Recordings:** none of either organ under a usable licence was found on Freesound, Wikimedia Commons or Musical Artifacts (2026-12-23). A dry recording of single notes, one voice at a time, with vibrato on and off, would settle most of the list.
 
+## Listening
+
+- 2026-12-23, maintainer, `drawbars.wav` and `tabs.wav` of commit `7747fcd`: "Sounds good!" Not judged one by one yet: vibrato depth, knee lever, bass level.
+- Independent review: still open.
+
 **Done when:** Findings are recorded with their regression tests; the verdict of the listening is here.
