@@ -18,4 +18,3 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[t-123-events-for-the-next-instruments\|T-123]] | Performance events the next instruments need | rust, architecture | T-122 | open (proposed) |
 | [[t-124-standalone-recorder-and-player\|T-124]] | Record and play back in the standalone app | rust, gui, standalone | — | open (proposed) |
 | [[t-125-sound-and-speed-regression-check\|T-125]] | A regression check for sound and speed | ci, rust, julia | — | open (proposed) |
-| [[t-132-green-gates-on-every-machine\|T-132]] | A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust | julia, rust, ci (bug) | — | open (reviewed & fixed 2026-12-22; awaiting 3 green CI pushes) |

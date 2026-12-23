@@ -19,7 +19,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-123-events-for-the-next-instruments|T-123]] Performance events the next instruments need (proposed)
 - [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
 - [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
-- [[t-132-green-gates-on-every-machine|T-132]] A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust (reviewed & fixed 2026-12-22; awaiting 3 green CI pushes on `main`)
 
 ## [[backlog-piano|Piano]]
 
@@ -62,7 +61,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## Left over from done tasks
 
-- Maintainer: push to `release-test` to verify the `.deb` (`debian:bookworm`, `ubuntu:24.04`, `amd64`/`arm64`, `lintian`) and Arch (`archlinux:latest`, `makepkg`, `namcap`) container checks in `release.yml`, and perform the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
+- Maintainer: perform the first AUR upload of `mathstruct-instruments-bin`, and start the app from an installed package on a real desktop (the package checks in `release.yml` pass) ([[t-113-distribution-packages|T-113]]).
 - Maintainer: inspect the physical units, read-only *Physical values* groups, and absolute physical Note controls (*Hammer mass*, *Felt stiffness*, *Felt exponent*, *Strike position*, *Hammer width*) across a physical, measured, T-096, and v11 pulse model in the editor and standalone window ([[t-095-physical-units-in-editor-and-model|T-095]]).
 - Maintainer: start the standalone on the desktop (`nix develop -c cargo run --release -p instruments-standalone`): the window opens, *Setup* switches audio system and device by ear, closing the window ends the app; try *Setup* from a paired phone; install the Linux archive's `.desktop` entry ([[t-112-standalone-as-a-desktop-app|T-112]], *Left to check*).
 

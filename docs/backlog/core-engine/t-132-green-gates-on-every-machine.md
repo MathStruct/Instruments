@@ -3,7 +3,7 @@ title: "T-132 — A green gate on every machine: exact floats in Julia, a 50 ms 
 ---
 # T-132 — A green gate on every machine: exact floats in Julia, a 50 ms deadline in Rust
 
-**Status:** open (reviewed & fixed 2026-12-22; awaiting 3 green CI pushes on `main`) · **Scope:** julia, rust, ci (bug) · **Depends on:** —
+**Status:** done (2026-12-23) · **Scope:** julia, rust, ci (bug) · **Depends on:** —
 
 **Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Bugs* 6), [[testing-and-evaluation|Testing and evaluation]].
 
@@ -23,6 +23,7 @@ Compare every Float64 of the manifest with a relative tolerance of 1e-12 and eve
 - **Found under load:** `worker_applies_the_last_request_and_coalesces_a_burst` failed the same way with every core busy (best latency over 50 ms, always 1 or 2 builds). It still asserts the last settings, the number of builds and that every set is freed. The latency bound of 20/50 ms is now a printed warning, so **no gate checks the worker's latency any more**; that belongs in [[t-125-sound-and-speed-regression-check|T-125]].
 - **Found later the same day:** `measured_every_quality_level_matches_one_thread` failed about once in twelve runs. The adaptive quality culls by measured wall-clock load, so the one-thread and four-thread engines could cull differently. It and its physical counterpart now report a fixed load to both engines (`observe_block_load`), once idle and once overloaded, with the same tolerance; 40 runs of the measured test and 20 of the physical one passed.
 - **Found by CI on pull request 31:** `local_client_is_paired_and_changes_the_engine_without_http` checked the wake callback as soon as the message had arrived, but the server calls it just after. The test now waits for it, up to 5 s; with a forced gap of 100 ms the old test fails and the new one passes. The product is unchanged.
+- **Same cause, second test (2026-12-22):** `measured_sympathetic_on_and_off_match_one_thread` failed in a full run (error 4.4e-4, bound 1e-5) and in 2 of 12 repeats: it also renders at Medium, where the adaptive quality culls by wall-clock load. The fixed load of the first fix covered only `compare_threads_at_levels`; now `engine_at` in `parallel_spec.rs` reports it for every engine it builds. Bounds unchanged. 30/30 in the file, 25 repeats of each of the four tests below Ultra without a failure. This change came after the review below and was not independently reviewed (test code only).
 - **Checked on the cloud machine:** Julia 175,737 of 175,737; Rust 1168 of 1168. The timing-dependent tests (56) ran three times with four busy loops on four cores; only the burst test above failed, once. After its change the two worker tests passed 19 of 19 runs with eight busy loops.
 
 ## Review triage (2026-12-22)
@@ -34,5 +35,4 @@ Dual-family review of Claude Opus 5.6's implementation by **Gemini Neon** and **
 - **L4 (Both, fixed):** Tightened Julia `manifest_differences` to apply approximate equality only when both values are `AbstractFloat`, rejecting `Int`/`Float64` and `Bool`/`Int` mismatches and using `isequal` in the fallback (`missing`-safe).
 - **M3 (Codex, accepted/deferred):** Removal of the wall-clock worker latency assertion is accepted for deterministic CI; deterministic worker performance coverage belongs in [[t-125-sound-and-speed-regression-check|T-125]].
 
-**Left:** three green pushes in CI on `main`.
-- **Same cause, second test (2026-12-22):** `measured_sympathetic_on_and_off_match_one_thread` failed in a full run (error 4.4e-4, bound 1e-5) and in 2 of 12 repeats: it also renders at Medium, where the adaptive quality culls by wall-clock load. The fixed load of the first fix covered only `compare_threads_at_levels`; now `engine_at` in `parallel_spec.rs` reports it for every engine it builds. Bounds unchanged. 30/30 in the file, 25 repeats of each of the four tests below Ultra without a failure.
+**Closed:** CI was green on three pushes to `main` in a row (`5f1c26c`, `57cedf6`, `6176fa5`). The random failure found after that is fixed in [pull request 32](https://github.com/MathStruct/Instruments/pull/32), whose CI passed too.
