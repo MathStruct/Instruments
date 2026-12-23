@@ -24,7 +24,7 @@ Without an instrument, recordings alone have to carry everything, with the ident
 
 The piano's per-note analysis ([[t-006-per-note-analysis-of-salamander|T-006]]) finds onset, $f_0$, partial frequencies and decays. Applied here it finds, per note:
 
-- the **fundamental** and the **upper bar modes** (the ping: inharmonic, short), with their frequencies and decays. A beat or two-stage decay of the fundamental gives the Rhodes' tine–tonebar pair ([[electric-piano-02-the-rhodes-tine-and-tonebar|page 02]]);
+- the **fundamental** and the **upper bar modes** (the ping: inharmonic, short), with their frequencies and decays. A beat or two-stage decay of the fundamental, if there is one, may be the Rhodes' tine–tonebar pair, or the tine's two polarisations ([[electric-piano-02-the-rhodes-tine-and-tonebar|page 02]]);
 - the **harmonics** $2f, 3f, \dots$. These are **not** bar modes but products of the pickup, and their behaviour shows it: for small amplitudes the $k$-th harmonic of a decaying fundamental decays at about $k$ times the fundamental's rate, because it grows with the $k$-th power of the amplitude.
 
 That last point is the useful one. As a note decays, its amplitude sweeps from the strike's maximum down to zero, and at every moment the ratio of harmonics to fundamental tells where on the pickup curve the tine is moving. **A single long note scans the pickup curve**, from bark to round. Several velocities scan it from different starting points, and their overlap checks the fit.

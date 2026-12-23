@@ -8,7 +8,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-Closed [[t-109-missing-string-energy|T-109]] (2026-12-23): replaced `CoeffSet::levels`'s incoherent $t = 0$ sum (`crates/piano/src/dsp/coeffs.rs`) with the coherent 0.1 s modal-energy integral per partial on an adaptively bisected velocity grid (55 knots on `2026-12-18`, 0.027 dB worst interpolation error across all 88 keys × 498 velocities, linear-power interpolation/exact inverse across `−∞` knots), fixing the T-062/T-109 soft-pedal depth side effect across A1–C8 (`−2.95…−3.03 dB` full, `−9.06 dB` at C4 depth 9) and tightening `piano.rs`/`host.rs` back to `< 0.5 dB`. Diagnosed C8's remaining −3.0 dB whole-note gap (82% sub-3.5 kHz knock/4-layer soft-velocity extrapolation; 72–93% `< 100 Hz` room rumble at 0.3–1 s) and A0 2–3 kHz (partials +0.0 dB median; 54–59% between-partial energy), keeping `2026-12-18` unchanged. Completed Gemini Neon's second-family review of prior T-109 commits (`09cc1d0..c0b35c7`) and dual-family reviews/rechecks of the `CoeffSet` fix by Codex (`gpt-6.3-astra`/`gpt-6.2-sol`) and Claude 5.6 (`opus`/`sonnet`); all gates green.
+[[e-001-check-the-series-figures|E-001]] (2026-12-23): the electric piano series checked against service manuals, the 200A schematic and papers; results on [[electric-piano-15-parameters-and-sources|Electric piano 15]], series pages corrected. Before it, the electric piano's tasks E-001 to E-028 were written ([[backlog-electric-piano|Electric piano tasks]]); the split into *Electric piano* (Rhodes, Wurlitzer) and *Clavinet* is accepted, the rest of [[e-004-electric-piano-spec|E-004]] is a proposal. Documentation only. Last code task: [[t-109-missing-string-energy|T-109]].
 
 ## Next task
 
@@ -17,6 +17,9 @@ Closed [[t-109-missing-string-energy|T-109]] (2026-12-23): replaced `CoeffSet::l
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]) and choose the next open proposed task from [[backlog|Backlog]] (e.g. [[t-120-standalone-midi-timing|T-120]], [[t-122-engine-structure-before-new-kinds|T-122]]/[[t-121-reverb-crate|T-121]], or [[t-129-exact-block-wise-bridge|T-129]]).
 4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
+5. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
+
+**Next electric-piano task:** [[e-002-clavinet-explanatory-pages|E-002]] (Clavinet pages), or [[e-003-data-survey-and-licences|E-003]]; [[e-006-spike-pickup-map|E-006]] is the first one with code. *Read for that:* the task's page and what it names.
 
 **Read for that** — [[t-109-missing-string-energy|T-109]], [[t-132-green-gates-on-every-machine|T-132]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 
