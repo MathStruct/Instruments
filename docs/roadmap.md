@@ -18,7 +18,7 @@ A piano made purely by physical modelling, explained step by step in the [[piano
 
 ## After the piano — more physical instruments
 
-(Exception, 2026-12-23: the Hammond organ was started earlier on a branch, [[backlog-hammond-organ|H-tasks]].) Only once the piano is **completely finished**, the same steps (own spec, explanatory series, analysis and fitting, reference model, real-time engine, plugin) for, in this order: an **electric piano** (T-031), a **Hammond organ** (T-032), a **pipe organ** (T-033). All of them come before Project 2.
+(Exception, 2026-12-23: the Hammond organ was started earlier on a branch, [[backlog-hammond-organ|H-tasks]], and two [[backlog-combo-organ|combo organs]] with it.) Only once the piano is **completely finished**, the same steps (own spec, explanatory series, analysis and fitting, reference model, real-time engine, plugin) for, in this order: an **electric piano** (T-031), a **Hammond organ** (T-032), a **pipe organ** (T-033). All of them come before Project 2.
 
 ## Project 2 — the synthesizer ([[spec-002-synthesizer|Spec 002]], last priority)
 

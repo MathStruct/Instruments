@@ -1939,6 +1939,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-combo-organ"
+version = "20261216.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "instruments-dsp",
+]
+
+[[package]]
 name = "instruments-convolution"
 version = "20261216.2.0"
 dependencies = [
