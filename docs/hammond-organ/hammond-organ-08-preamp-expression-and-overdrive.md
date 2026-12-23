@@ -40,7 +40,7 @@ The nonlinearity creates harmonics above Nyquist that fold back as inharmonic to
 The service manual ([[hammond-organ-06-percussion|page 06]]) prints the AO-28 with all parts and stage gains. Solved for small signals, the channel without vibrato falls by 2.5 dB at 500 Hz, 6 dB at 1 kHz, 10 dB at 2 kHz and 13 dB at 4 kHz against 130 Hz. Two checks:
 
 - One source resistance (227 kΩ ± 3 %) explains both printed gains, 27 and 30 at 130 Hz.
-- The manual's Table V lists the output voltage of all 91 wheels, 9.8 V at the bottom and 0.25 V at the top. Divided by this response, wheels 1–43 lie on a nearly level line with 1.1 dB rms around it: much of the organ's soft treble is the preamplifier.
+- The manual's Table V lists the output voltage of all 91 wheels, 9.8 V at the bottom and 0.25 V at the top. Divided by this response, wheels 1–43 lie on a nearly level line with 1.1 dB rms around it: much of the organ's soft treble is the preamplifier. (From wheel 44 up the table does not show the wheels as the keys hear them, see [[hammond-organ-04-drawbars-busbars-and-the-mix|page 04]].)
 
 **A contradiction, resolved 2026-12-23.** Moro et al. ([[hammond-organ-05-key-contacts-and-key-click|page 05]], figure 3) swept the preamplifier of a C-3 and found it much brighter: −3 dB at 1 kHz, −5 at 4 kHz, −11 at 10 kHz. Two things that the paper does not state explain it: how the sweep was fed in, and where the **tone control** stood. The first stage's feedback works against the resistance of its source, so a generator of low resistance loses hardly any treble there, while the matching transformer does. The tone control (R40 300 kΩ, R41 100 kΩ, C25 1 nF) does nothing at full brightness and is a shelf of −4 dB in the middle, −12 dB at the end.
 

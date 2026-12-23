@@ -34,6 +34,8 @@ pub struct Console {
     keys: Vec<Key>,
     /// Where each contact touches in the key's travel, `0.0..=1.0`: fixed for one instrument.
     travel: Box<[[f32; DRAWBARS]; KEYS]>,
+    /// Conductance of each manual contact, in units of the busbars' load.
+    wires: Box<[[f32; DRAWBARS]; MANUAL_KEYS]>,
     drawbars: [Smooth; BUSES],
     percussion: Percussion,
     charge: f32,
@@ -97,6 +99,7 @@ impl Console {
             seed,
             keys: vec![Key::default(); KEYS],
             travel,
+            wires: Box::new([[1.0; DRAWBARS]; MANUAL_KEYS]),
             drawbars: [Smooth::new(0.0, 0.004, sample_rate); BUSES],
             percussion: Percussion {
                 on: false,
@@ -120,6 +123,7 @@ impl Console {
             sample_rate,
         };
         s.set_percussion_length(1.0);
+        s.set_taper(1.0);
         s
     }
 
@@ -218,6 +222,15 @@ impl Console {
         self.spread = factor;
     }
 
+    /// Exponent on the differences between the contacts' wires.
+    pub fn set_taper(&mut self, factor: f32) {
+        for (key, wires) in self.wires.iter_mut().enumerate() {
+            for (drawbar, wire) in wires.iter_mut().enumerate() {
+                *wire = contact_conductance(key, drawbar).powf(factor);
+            }
+        }
+    }
+
     pub fn set_bounce(&mut self, factor: f32) {
         self.bounce = factor;
     }
@@ -289,6 +302,10 @@ impl Console {
                 }
                 key.live = true;
                 let bus = bus0 + c;
+                if first < 2 * MANUAL_KEYS {
+                    let wire = self.wires[note][c];
+                    g[..n].iter_mut().for_each(|g| *g *= wire);
+                }
                 used[bus] = true;
                 for (l, g) in load[bus][..n].iter_mut().zip(&g) {
                     *l += g;
@@ -311,7 +328,8 @@ impl Console {
             }
         }
 
-        // Millman's theorem per busbar, scaled so that a single contact passes its wheel at 1.
+        // Millman's theorem per busbar, scaled so that a single contact of 24 ohms passes its
+        // wheel at 1.
         for bus in 0..BUSES {
             if used[bus] {
                 for (i, l) in current[bus][..n].iter_mut().zip(&load[bus]) {
@@ -337,7 +355,8 @@ impl Console {
             }
             // The 1′ contacts of the upper manual discharge the envelope; it recharges only when
             // all of them are open.
-            if load[TOP][k] > self.bus_load + 0.5 {
+            // One closed contact has a conductance of 0.28 or more.
+            if load[TOP][k] > self.bus_load + 0.2 {
                 self.charge *= decay;
             } else {
                 self.charge += (full - self.charge) * self.recharge;

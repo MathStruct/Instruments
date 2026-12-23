@@ -53,6 +53,9 @@ pub struct Generator {
     turns: [[Wave; 2]; 12],
     have_turns: u16,
     leak_gain: f32,
+    /// Factors on the wheels' scatter and on what old capacitors do.
+    scatter: f32,
+    old_capacitors: f32,
     /// Factors on second harmonic, third harmonic of the pedal wheels and of the others, and
     /// wobble.
     second: f32,
@@ -94,6 +97,8 @@ impl Generator {
             turns: [[[0.0; CHUNK]; 2]; 12],
             have_turns: 0,
             leak_gain: 0.0,
+            scatter: 1.0,
+            old_capacitors: 0.0,
             second: 1.0,
             third: [1.0; 2],
             wobble: 1.0,
@@ -119,8 +124,21 @@ impl Generator {
 
     /// Factor on the differences of the wheels in level.
     pub fn set_scatter(&mut self, factor: f32) {
-        for (i, w) in self.wheels.iter_mut().enumerate() {
-            w.level = db(wheel_db(i as u8 + 1) + WHEEL_SCATTER_DB * factor * w.scatter);
+        self.scatter = factor;
+        self.set_levels();
+    }
+
+    /// State of the filters' capacitors, from sound (`0.0`) to old wax ones (`1.0`).
+    pub fn set_old_capacitors(&mut self, factor: f32) {
+        self.old_capacitors = factor;
+        self.set_levels();
+    }
+
+    fn set_levels(&mut self) {
+        for (w, number) in self.wheels.iter_mut().zip(1..) {
+            w.level = db(wheel_db(number)
+                + WHEEL_SCATTER_DB * self.scatter * w.scatter
+                + self.old_capacitors * old_capacitors_db(number));
         }
     }
 

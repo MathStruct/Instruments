@@ -162,6 +162,8 @@ impl Hammond {
             Setting::Tone => self.amplifiers.set_tone(x),
             Setting::PreampSource => self.preamp.set_source(1e3 * f64::from(x)),
             Setting::WheelScatter => self.generator.set_scatter(x),
+            Setting::OldCapacitors => self.generator.set_old_capacitors(x),
+            Setting::Taper => self.console.set_taper(x),
             Setting::SecondHarmonic => self.generator.set_second(x),
             Setting::ThirdHarmonic => self.generator.set_third(x),
             Setting::PedalHarmonic => self.generator.set_pedal_third(x),

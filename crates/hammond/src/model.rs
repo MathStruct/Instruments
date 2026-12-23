@@ -108,15 +108,62 @@ pub fn pedal_wheels(key: usize) -> [Option<u8>; 7] {
 
 /// What the wheels of [`pedal_wheels`] give on the 16′ and the 8′ pedal drawbar. Solved from the
 /// network of the service manual (pedal circuits, figure 11: 5, 5, 10, 20, 470, 470 and 10 Ω),
-/// for wires like [`KEY_WIRE_OHM`]. Estimates in it: the choke, 20 mH, taken at 46 Hz, and the
+/// for a key circuit of 22 ohms ("equivalent key circuit resistor" R50). Estimates in it: the choke, 20 mH, taken at 46 Hz, and the
 /// transformer's load, the one of [`BUS_LOAD`].
 pub const PEDAL_MIX: [[f32; 7]; 2] = [
     [0.63, 0.28, 0.26, 0.26, 0.02, 0.02, 0.02],
     [0.02, 0.01, 0.48, 0.48, 0.63, 0.63, 0.32],
 ];
 
-/// Resistance of one key contact's circuit ("equivalent key circuit resistor" R50).
-pub const KEY_WIRE_OHM: f32 = 22.0;
+/// Resistance in ohms of the wire between a manual contact and its wheel, per drawbar from the
+/// lowest key up, each with the number of keys that have it: C. Meyer's scheme of console manuals,
+/// which agrees with the wires of one organ of 1946 (K. Zissis' tables) at 545 of 549 contacts.
+const KEY_WIRES: [&[(f32, usize)]; DRAWBARS] = [
+    &[
+        (100., 10),
+        (50., 6),
+        (34., 8),
+        (24., 12),
+        (15., 12),
+        (10., 13),
+    ],
+    &[(34., 14), (24., 24), (15., 12), (10., 11)],
+    &[(50., 15), (34., 8), (24., 14), (15., 12), (10., 12)],
+    &[(34., 13), (24., 26), (34., 22)],
+    &[(10., 12), (15., 8), (24., 20), (34., 12), (50., 9)],
+    &[(10., 11), (15., 9), (24., 21), (34., 14), (50., 6)],
+    &[(15., 18), (24., 24), (34., 9), (50., 10)],
+    &[(24., 43), (34., 5), (50., 13)],
+    &[(24., 43), (50., 18)],
+];
+/// The most frequent wire: conductances are given in units of this one's.
+pub const WIRE_UNIT_OHM: f32 = 24.0;
+/// Resistance of a wheel's circuit from number 44 up, where transformers and filters begin.
+/// Derived: five tables of three organs, measured through 24 ohms, are 1.3 to 2.6 dB lower there
+/// than the open generator, the wire and the preamplifier give; below 44 they are not.
+pub const FILTER_OHM: f32 = 6.0;
+
+/// Resistance in ohms of the wire of a manual contact.
+pub fn key_wire_ohm(key: usize, drawbar: usize) -> f32 {
+    let mut left = key;
+    for &(ohm, keys) in KEY_WIRES[drawbar] {
+        if left < keys {
+            return ohm;
+        }
+        left -= keys;
+    }
+    unreachable!("key out of range")
+}
+
+/// Conductance from a wheel through the wire of a manual contact, in units of 24 ohms.
+pub fn contact_conductance(key: usize, drawbar: usize) -> f32 {
+    let filter = if wheel_for(key, drawbar) > 43 {
+        FILTER_OHM
+    } else {
+        0.0
+    };
+    WIRE_UNIT_OHM / (key_wire_ohm(key, drawbar) + filter)
+}
 
 /// Gain of drawbar position `0.0..=8.0`: 3 dB per step (documented as approximate), 0 is off.
 /// Between 0 and 1 it is linear, so that a continuous control has no jump.
@@ -129,27 +176,64 @@ pub fn drawbar_gain(position: f32) -> f32 {
     }
 }
 
-/// Load of a busbar in units of one contact's conductance (estimate: 0.55 Ω against
-/// [`KEY_WIRE_OHM`]): ten contacts on one busbar give 1.7 dB less per contact than one.
+/// Load of a busbar in units of [`WIRE_UNIT_OHM`]'s conductance (estimate: 0.6 ohms): ten such
+/// contacts on one busbar give 1.7 dB less per contact than one.
 pub const BUS_LOAD: f32 = 40.0;
 
-/// Level in decibels of `wheel` on its wire, relative to wheel 22.
+/// Level in decibels of `wheel` on its open wire, relative to wheels 25–36.
 ///
-/// From the service manual's Table V, the factory's voltage of every wheel at the preamplifier's
-/// output, divided by the preamplifier's response. What remains over the wheels 1–43 is a line with
-/// 1.1 dB rms around it, and over 61–91 a level part up to 71 with a fall after it, 2.1 dB rms.
-/// Estimate: that the wheels go on at one level from 43 to 71. The table steps down by 11 dB at 44,
-/// where the generator's filters begin, and up by 5 dB at 61, but its probe loads the bare
-/// generator with a transformer tap, without the key's wire.
+/// From 13 up the median of ten consoles whose filter capacitors are sound (generator voltages
+/// collected by K. Zissis, published by C. Meyer), as straight lines through these points.
+/// The standard deviation between organs is up to 2.6 dB above 48 and below 1 dB under it.
+///
+/// The twelve pedal wheels give five times the open voltage but lose it under load, so theirs are
+/// from the service manual's Table V, divided by the preamplifier's response. The same table is no
+/// measure of the wheels from 44 up: it was taken without key wires, and the busbar loads them.
 pub fn wheel_db(wheel: u8) -> f32 {
-    let octaves = |from: f32| (f32::from(wheel) - from) / 12.0;
-    if wheel <= 43 {
-        -1.19 * octaves(22.0)
-    } else {
-        -2.08 - 6.67 * octaves(71.0).max(0.0)
+    const POINTS: [(f32, f32); 9] = [
+        (13.0, 2.4),
+        (25.0, 0.0),
+        (36.0, 0.0),
+        (48.0, 1.5),
+        (54.0, 1.9),
+        (61.0, 4.1),
+        (67.0, 5.1),
+        (84.0, 5.0),
+        (91.0, 4.5),
+    ];
+    let w = f32::from(wheel);
+    if wheel < 13 {
+        return -1.19 * (w - 22.0) / 12.0;
     }
+    line(&POINTS, w)
 }
-/// Largest deviation of one wheel in decibels: the scatter of Table V around the lines above.
+
+/// What old wax capacitors do to the level of `wheel`, in decibels: the median of eight consoles
+/// that have them against the ten of [`wheel_db`]. Single organs differ by 3 to 5 dB from it.
+pub fn old_capacitors_db(wheel: u8) -> f32 {
+    const POINTS: [(f32, f32); 5] = [
+        (48.0, 0.0),
+        (54.0, -4.5),
+        (61.0, -6.5),
+        (82.0, -7.0),
+        (91.0, -4.0),
+    ];
+    line(&POINTS, f32::from(wheel))
+}
+
+/// Straight lines through `points`, level outside them.
+fn line(points: &[(f32, f32)], x: f32) -> f32 {
+    let x = x.clamp(points[0].0, points[points.len() - 1].0);
+    let k = points[1..points.len() - 1]
+        .iter()
+        .take_while(|p| p.0 < x)
+        .count();
+    let ((x0, y0), (x1, y1)) = (points[k], points[k + 1]);
+    y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+}
+
+/// Largest deviation of one wheel in decibels: the scatter of Table V around a line. Within one
+/// of the ten consoles of [`wheel_db`] it is about the same.
 pub const WHEEL_SCATTER_DB: f32 = 1.9;
 
 /// Second harmonic of a wheel, relative to its fundamental (estimate, inside the published −25 to

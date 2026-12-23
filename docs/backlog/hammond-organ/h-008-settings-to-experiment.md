@@ -10,8 +10,8 @@ title: "H-008 — Settings to experiment with"
 | Settings | What they change |
 | --- | --- |
 | `tone`, `preamp-source` | the preamplifier's tone control, and what feeds it: lower is brighter ([[hammond-organ-08-preamp-expression-and-overdrive\|08]]) |
-| `wheel-scatter`, `second-harmonic`, `third-harmonic`, `pedal-harmonic`, `wobble` | the wheels |
-| `bus-load`, `contact-spread`, `bounce`, `rebound` | busbars and key contacts |
+| `wheel-scatter`, `old-capacitors`, `second-harmonic`, `third-harmonic`, `pedal-harmonic`, `wobble` | the wheels |
+| `taper`, `bus-load`, `contact-spread`, `bounce`, `rebound` | busbars and key contacts |
 | `percussion-level`, `percussion-length`, `percussion-duck` | percussion |
 | `valve-bias`, `sag` | the amplifiers |
 | `directivity`, `rotor-radius`, `rotor-inertia`, `walls` | the Leslie |

@@ -64,7 +64,7 @@ with $G_c$ the conductance of contact $c$'s wire and $w(c)$ its wheel. Two effec
 
 The network is **linear** in the wheel signals; only its coefficients change, and only when a contact opens or closes. That keeps the mix cheap ([[hammond-organ-14-computational-cost|page 14]]): per busbar, a running sum over closed contacts and one normalising gain.
 
-**Levels.** The service manual ([[hammond-organ-06-percussion|page 06]]) gives the key circuit an equivalent resistance of 22 Ω (R50) and the output voltage of every wheel (Table V, [[hammond-organ-08-preamp-expression-and-overdrive|page 08]]). The table jumps by −11 dB at wheel 44 and +5 dB at 61. It was taken with a probe from the bare generator to a transformer tap, without the key's wire, so the jumps are probably loading; the engine assumes one level from wheel 43 to 71 and takes the table's fall of 6.7 dB per octave above.
+**Levels.** The wires are not alike: 10, 15, 24, 34, 50 or 100 Ω by key and drawbar (*tapering*). The low footages are weak at the bottom of the keyboard and strong at the top, the high ones the other way round, which keeps the drawbars in balance over five octaves. From wheel 44 up the generator's transformers and filters add about 6 Ω of their own. The open wheels of ten consoles rise by 5 dB from the middle to wheel 67 and stay there; wires and preamplifier turn that into a fall of about 11 dB at the top, as measured through the keys. The service manual's Table V is no measure of the high wheels: it was taken without the wires, where the busbar loads the filters. Sources and check: [[h-009-key-resistances|H-009]].
 
 ## What we have now
 

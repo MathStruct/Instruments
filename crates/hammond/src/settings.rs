@@ -40,6 +40,11 @@ settings! {
     PreampSource "preamp-source" 0.6..=500.0, 227.0;
     /// How much the wheels differ in level, as a factor.
     WheelScatter "wheel-scatter" 0.0..=3.0, 1.0;
+    /// State of the generator's capacitors: `0.0` sound, `1.0` old wax ones, which darken it.
+    OldCapacitors "old-capacitors" 0.0..=2.0, 0.0;
+    /// How much the wires of the key contacts differ, which balances the drawbars over the
+    /// keyboard: `0.0` all alike, `1.0` as built.
+    Taper "taper" 0.0..=1.5, 1.0;
     /// Second harmonic of the wheels, as a factor.
     SecondHarmonic "second-harmonic" 0.0..=8.0, 1.0;
     /// Third harmonic of the wheels, as a factor. The twelve pedal wheels have their own.

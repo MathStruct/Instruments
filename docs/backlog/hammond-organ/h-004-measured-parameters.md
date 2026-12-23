@@ -15,7 +15,7 @@ title: "H-004 — Replace the estimates by documented or measured values"
 | scanner speed, 412 rpm | service manual |
 | percussion decay, recharge, +50 % when fast, coupling, after the vibrato ([[hammond-organ-06-percussion\|06]]) | service manual |
 | preamplifier response, closed expression pedal ([[hammond-organ-08-preamp-expression-and-overdrive\|08]]) | service manual |
-| wheel levels 1–43 and 71–91, scatter ([[hammond-organ-04-drawbars-busbars-and-the-mix\|04]]) | service manual, Table V |
+| wheel levels 1–12, scatter ([[hammond-organ-04-drawbars-busbars-and-the-mix\|04]]) | service manual, Table V |
 | tone control ([[hammond-organ-08-preamp-expression-and-overdrive\|08]]) | service manual; checked against two organs |
 | wheels of the manuals and pedals, pedal resistors, pedals with the lower manual's vibrato | service manual |
 | closing order and spread of the contacts, bounce, late bounce ([[hammond-organ-05-key-contacts-and-key-click\|05]]) | Moro, McPherson, Sandler, JASA 2017, read from figures |
@@ -34,11 +34,11 @@ These rest on one or two wheels of one spinet organ; a console may differ.
 
 **Contradiction resolved 2026-12-23:** a C-3's preamplifier was measured brighter than the circuit computed here. Other measurements show why: it depends on what feeds the preamplifier and on the tone control ([[hammond-organ-08-preamp-expression-and-overdrive|08]]). The circuit stays; the tone control is new.
 
-**Found on the way:** through keys and drawbars the highest wheels are louder than here; see [[h-009-key-resistances|H-009]].
+**Wheel levels again, 2026-12-23:** from the generators of ten consoles and with each contact's wire, instead of Table V for wheels 13 and up; this also replaces the estimate for wheels 44–70 ([[h-009-key-resistances|H-009]]).
 
 **Still estimates**, because no source found gives them:
 
-- *Console:* the busbars' load; the level of wheels 44–70 against 1–43; the pedal choke; percussion level, soft level and how far the drawbars go down; the contacts' release and the pedals' contacts.
+- *Console:* the busbars' load; the pedal choke; percussion level, soft level and how far the drawbars go down; the contacts' release and the pedals' contacts.
 - *Generator:* second harmonic, the pedal wheels' profile, how much leakage grows with age, the wobble at the main shaft's rate (measured, not modelled).
 - *Amplifiers and Leslie:* valve bias and sag, the expression pedal between its ends, hum, drum directivity, voicing of horn and woofer, cabinet walls.
 

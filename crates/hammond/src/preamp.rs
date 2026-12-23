@@ -238,30 +238,73 @@ mod tests {
         );
     }
 
-    /// Service manual, Table V, in volts, for wheels 1 to 91. Number 23 is illegible in both scans
-    /// and read as 15.
-    const TABLE_V: [f64; 91] = [
+    /// Service manual, Table V, in volts, for wheels 1 to 43 (above, the busbar loads the
+    /// generator's filters). Number 23 is illegible in both scans and read as 15.
+    const TABLE_V: [f64; 43] = [
         9.8, 11., 11.5, 12., 13., 14., 15., 15., 16., 15., 16., 13., 14.5, 15., 14., 15., 14., 15.,
         15., 16., 15., 13., 15., 14., 11.5, 12., 10., 11., 10., 10., 11., 8.5, 10., 9., 10., 8.,
-        9.5, 10., 9., 10., 8., 9., 9., 2.5, 2.7, 2., 2.5, 2., 2.25, 3., 1.5, 2., 1.8, 1.8, 1.8,
-        1.8, 2., 1., 1.8, 1.5, 3., 3., 2., 2.5, 2.2, 3., 1.2, 1.6, 2., 1.6, 2., 1.4, 1.4, 1.2, 1.,
-        1.2, 1., 1.2, 0.8, 0.6, 0.7, 0.4, 0.6, 0.5, 0.7, 0.5, 0.3, 0.4, 0.2, 0.5, 0.25,
+        9.5, 10., 9., 10., 8., 9., 9.,
     ];
 
     #[test]
-    fn wheels_and_preamp_give_the_factory_voltages() {
-        // Per range, up to its unknown level: see `wheel_db`.
-        for (range, rms) in [(1..=43u8, 1.2), (61..=91, 2.2)] {
-            let gaps: Vec<f64> = range
-                .map(|w| {
-                    let table = 20.0 * TABLE_V[usize::from(w) - 1].log10();
-                    table - f64::from(wheel_db(w)) - dry_db(wheel_hz(w))
-                })
-                .collect();
-            let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
-            let off = gaps.iter().map(|g| (g - mean).powi(2)).sum::<f64>() / gaps.len() as f64;
-            assert!(off.sqrt() < rms, "{}", off.sqrt());
+    fn low_wheels_and_preamp_give_the_factory_voltages() {
+        // Up to the unknown level of the whole table.
+        let gaps: Vec<f64> = (1..=43u8)
+            .map(|w| {
+                let table = 20.0 * TABLE_V[usize::from(w) - 1].log10();
+                table - f64::from(wheel_db(w)) - dry_db(wheel_hz(w))
+            })
+            .collect();
+        let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
+        let off = rms(gaps.iter().map(|g| g - mean));
+        assert!(off < 1.3, "{off}");
+    }
+
+    #[test]
+    fn wheels_wires_and_preamp_give_the_levels_through_the_keys() {
+        // Output through keys and drawbars, tone control full, in decibels against wheels 25–36
+        // (tables collected by K. Zissis, published by C. Meyer): the factory's curve and a C-3 of
+        // 1973, both corrected from the tone control's middle position, a C-3 of 1959 and an
+        // RT-3 of 1960 with its old capacitors. First and last wheel of each group.
+        const TABLE: [(u8, u8, [f64; 4]); 11] = [
+            (13, 16, [-4.8, -4.7, -4.8, -3.4]),
+            (17, 24, [-1.4, -2.0, -2.0, -1.7]),
+            (37, 43, [-3.9, -0.8, -0.2, -0.9]),
+            (44, 48, [-5.0, -0.7, -2.4, -2.3]),
+            (49, 54, [-5.4, -1.9, -6.2, -8.9]),
+            (55, 60, [-5.8, -1.3, -5.9, -10.8]),
+            (61, 66, [-6.6, -1.9, -4.8, -12.5]),
+            (67, 72, [-7.7, -2.5, -6.6, -12.2]),
+            (73, 78, [-9.4, -3.0, -9.1, -15.8]),
+            (79, 84, [-11.4, -4.2, -12.8, -17.5]),
+            (85, 91, [-14.4, -7.7, -14.6, -17.8]),
+        ];
+        let through_key = |w: u8| {
+            let (key, drawbar) = match w {
+                0..=36 => (w - 1, 0),
+                37..=48 => (w - 20, 1),
+                _ => (w - 49, 8),
+            };
+            assert_eq!(wheel_for(key.into(), drawbar), w);
+            let wire = f64::from(contact_conductance(key.into(), drawbar));
+            f64::from(wheel_db(w)) + 20.0 * wire.log10() + dry_db(wheel_hz(w))
+        };
+        let mean =
+            |from: u8, to: u8| (from..=to).map(through_key).sum::<f64>() / f64::from(to - from + 1);
+        let zero = mean(25, 36);
+        let mut factory = Vec::new();
+        for (from, to, organs) in TABLE {
+            let level = mean(from, to) - zero;
+            let low = organs.into_iter().fold(f64::MAX, f64::min);
+            let high = organs.into_iter().fold(f64::MIN, f64::max);
+            assert!(
+                (low - 0.5..high + 0.5).contains(&level),
+                "wheels {from}–{to}: {level}, organs {low} to {high}"
+            );
+            factory.push(level - organs[0]);
         }
+        let off = rms(factory.into_iter());
+        assert!(off < 2.5, "{off}");
     }
 
     #[test]

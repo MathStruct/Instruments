@@ -162,7 +162,7 @@ fn tune_moves_the_whole_organ() {
 }
 
 #[test]
-fn a_shared_wheel_does_not_double_and_chords_give_way() {
+fn a_shared_wheel_does_not_double_and_wires_weigh_the_contacts() {
     // The lowest and the 13th key share wheel 13 on the 16′ busbar.
     assert_eq!(wheel_for(0, 0), wheel_for(12, 0));
     let hz = wheel_hz(13);
@@ -175,18 +175,25 @@ fn a_shared_wheel_does_not_double_and_chords_give_way() {
         amplitude(&render(&mut h, 1.0, SR), hz, SR)
     };
     let one = level(&[0]);
-    let load = f64::from(BUS_LOAD);
-    // Two closures of one wheel: 2/(G + 2) against 1/(G + 1), Millman's theorem.
-    let both = level(&[0, 12]) / one;
-    assert!(
-        (both - 2.0 * (load + 1.0) / (load + 2.0)).abs() < 0.03,
-        "{both}"
-    );
-    let chord = level(&[0, 16, 19, 23]) / one;
-    assert!(
-        (chord - (load + 1.0) / (load + 4.0)).abs() < 0.02,
-        "{chord}"
-    );
+    // Millman's theorem with each contact's own wire.
+    let g = |key: u8| f64::from(contact_conductance(key.into(), 0));
+    let expected = |keys: &[u8]| {
+        let own: f64 = keys
+            .iter()
+            .filter(|&&k| k == 0 || k == 12)
+            .map(|&k| g(k))
+            .sum();
+        own / (f64::from(BUS_LOAD) + keys.iter().map(|&k| g(k)).sum::<f64>())
+    };
+    // Lone contacts of 100 and 50 ohms: the second is louder.
+    for keys in [&[12][..], &[0, 12], &[0, 16, 19, 23]] {
+        let want = expected(keys) / expected(&[0]);
+        let ratio = level(keys) / one;
+        assert!(
+            (ratio / want - 1.0).abs() < 0.02,
+            "{keys:?}: {ratio}, {want}"
+        );
+    }
 }
 
 #[test]
@@ -603,4 +610,28 @@ fn the_tone_control_darkens_the_treble_only() {
     // R41 / (R40 + R41) is −12 dB.
     assert!((treble + 11.5).abs() < 0.8, "{treble}");
     assert!((-0.4..0.0).contains(&bass), "{bass}");
+}
+
+#[test]
+fn old_capacitors_and_wires_change_the_balance() {
+    // Key 0 at 8′ is wheel 13 behind 50 ohms, key 60 at 8′ wheel 73 behind 10 and 6.
+    let level = |key: u8, setting: Setting, value: f32| {
+        let mut h = dry(SR);
+        h.event(Event::Set(setting, value));
+        h.reset();
+        down(&mut h, key);
+        let x = render(&mut h, 1.0, SR);
+        db(rms(&x[24_000..]))
+    };
+    let change = |key, setting: Setting, value| {
+        level(key, setting, value) - level(key, setting, setting.default_value())
+    };
+    let near = |x: f64, want: f64| assert!((x - want).abs() < 0.3, "{x}, not {want}");
+    near(change(0, Setting::Taper, 0.0), db(50.0 / 24.0));
+    near(change(60, Setting::Taper, 0.0), db(16.0 / 24.0));
+    near(change(0, Setting::OldCapacitors, 1.0), 0.0);
+    near(
+        change(60, Setting::OldCapacitors, 1.0),
+        f64::from(old_capacitors_db(73)),
+    );
 }
