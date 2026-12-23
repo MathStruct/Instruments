@@ -3,8 +3,9 @@
 //! *Documented*: from the instrument's literature. *Measured by others*: one published unit.
 //! *Service manual*: "Hammond Organ Service Manual" HO-495, consoles, restored scan on the Internet
 //! Archive (item HSM4952016); the parts' names are those of figure 24, amplifier AO-28.
-//! *Estimate*: chosen for plausibility, to be replaced by a measurement (H-004). Nothing here was
-//! fitted to a recording.
+//! *Estimate*: chosen for plausibility, to be replaced by a measurement (H-004).
+//! *CC0 note*: measured on one recording in the public domain, a note of an M-100 from its line
+//! output (Freesound 244711 by Olichite), see the task H-004.
 
 /// Sounding wheels of a console generator, numbered 1 to 91 from C1 (documented).
 pub const WHEELS: usize = 91;
@@ -15,13 +16,14 @@ pub const DRAWBARS: usize = 9;
 /// Shaft speed at 60 Hz mains, in revolutions per second (documented).
 pub const SHAFT_HZ: f64 = 20.0;
 
-/// Driving over driven teeth for C, C#, … B (documented).
+/// Driving over driven teeth for C, C#, … B (documented). For E the literature has both 103/100 and
+/// 69/67; two recorded organs have the second, within 10 of the 145 millionths between them.
 pub const GEARS: [(u32, u32); 12] = [
     (85, 104),
     (71, 82),
     (67, 73),
     (105, 108),
-    (103, 100),
+    (69, 67),
     (84, 77),
     (74, 64),
     (98, 80),
@@ -150,16 +152,20 @@ pub fn wheel_db(wheel: u8) -> f32 {
 /// Largest deviation of one wheel in decibels: the scatter of Table V around the lines above.
 pub const WHEEL_SCATTER_DB: f32 = 1.9;
 
-/// Second and third harmonic of a wheel, relative to its fundamental (estimate, inside the
-/// published −25 to −45 dB).
+/// Second harmonic of a wheel, relative to its fundamental (estimate, inside the published −25 to
+/// −45 dB; the CC0 note allows at most −35 dB).
 pub const WHEEL_H2: f32 = 0.014;
-pub const WHEEL_H3: f32 = 0.010;
+/// CC0 note: wheel 68 has -62 dB at the organ's output, with about 5 dB for the fall of a
+/// preamplifier from 1.6 to 4.7 kHz. One wheel only.
+pub const WHEEL_H3: f32 = 0.0014;
 /// Third harmonic of the pedal wheels 1–12, which are cut with a complex profile (estimate).
 pub const PEDAL_WHEEL_H3: f32 = 0.2;
-/// Amplitude modulation at the rotation rate of wheels with up to 16 teeth (estimate).
-pub const ECCENTRICITY: f32 = 0.01;
+/// Largest amplitude modulation and phase modulation (radians) of a wheel at its own rotation
+/// rate, whatever its number of teeth: twice the means of the two wheels that the CC0 note
+/// resolves (0.7 and 1.4 %, 0.039 and 0.010 rad), taken as evenly distributed.
+pub const ECCENTRICITY: (f32, f32) = (0.021, 0.049);
 /// Leakage of one neighbour in decibels for a clean and a worn organ (estimate, inside the
-/// published −35 to −60 dB).
+/// published −35 to −60 dB; the CC0 note has a median of −53 dB).
 pub const LEAK_DB: (f32, f32) = (-56.0, -38.0);
 
 /// Percussion: C31 discharges through R58, with R57 beside it when fast, to the voltage at which

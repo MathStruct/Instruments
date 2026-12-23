@@ -4,8 +4,8 @@
 use crate::model::*;
 use crate::{CHUNK, Rng, db};
 
-/// Leaks into one wheel: its compartment partner and three more.
-const LEAKS: usize = 4;
+/// Leaks into one wheel: its compartment partner and four more.
+const LEAKS: usize = 5;
 const TURN: f64 = 4_294_967_296.0;
 
 pub type Wave = [f32; CHUNK];
@@ -32,7 +32,8 @@ struct Wheel {
     level: f32,
     h2: f32,
     h3: f32,
-    eccentricity: f32,
+    /// Amplitude and phase modulation by the wheel's own rotation.
+    eccentricity: [f32; 2],
     /// Wheel index and unscaled gain of each leak.
     leaks: [(u8, f32); LEAKS],
 }
@@ -46,6 +47,9 @@ pub struct Generator {
     wheels: [Wheel; WHEELS],
     clean: Box<[Wave; WHEELS]>,
     have: u128,
+    /// Sine and cosine of each gear's angle, for the eccentricity.
+    turns: [[Wave; 2]; 12],
+    have_turns: u16,
     leak_gain: f32,
 }
 
@@ -68,11 +72,7 @@ impl Generator {
                 level: db(wheel_db(i as u8 + 1) + WHEEL_SCATTER_DB * rng.signed()),
                 h2: WHEEL_H2 * vary(&mut rng) * keep(2.0),
                 h3: h3 * vary(&mut rng) * keep(3.0),
-                eccentricity: if teeth <= 16 {
-                    ECCENTRICITY * rng.unit()
-                } else {
-                    0.0
-                },
+                eccentricity: [ECCENTRICITY.0 * rng.signed(), ECCENTRICITY.1 * rng.signed()],
                 leaks: leaks(i, &mut rng),
             };
         }
@@ -83,6 +83,8 @@ impl Generator {
             wheels,
             clean: Box::new([[0.0; CHUNK]; WHEELS]),
             have: 0,
+            turns: [[[0.0; CHUNK]; 2]; 12],
+            have_turns: 0,
             leak_gain: 0.0,
         };
         s.set_speed(1.0);
@@ -106,6 +108,7 @@ impl Generator {
     pub fn reset(&mut self) {
         self.angle = [0; 12];
         self.have = 0;
+        self.have_turns = 0;
     }
 
     /// Moves on by `n` samples.
@@ -114,6 +117,7 @@ impl Generator {
             *angle = angle.wrapping_add(step.wrapping_mul(n as u32));
         }
         self.have = 0;
+        self.have_turns = 0;
     }
 
     fn compute(&mut self, i: usize, n: usize) {
@@ -123,18 +127,25 @@ impl Generator {
         self.have |= 1 << i;
         let w = &self.wheels[i];
         let (angle, step) = (self.angle[w.gear], self.step[w.gear]);
-        for (k, out) in self.clean[i][..n].iter_mut().enumerate() {
+        let [sin, cos] = &mut self.turns[w.gear];
+        if self.have_turns >> w.gear & 1 == 0 {
+            self.have_turns |= 1 << w.gear;
+            for (k, (s, c)) in sin[..n].iter_mut().zip(&mut cos[..n]).enumerate() {
+                let turn = angle.wrapping_add(step.wrapping_mul(k as u32));
+                *s = sine(turn);
+                *c = sine(turn.wrapping_add(1 << 30));
+            }
+        }
+        let [am, pm] = w.eccentricity;
+        let turns = sin[..n].iter().zip(&cos[..n]);
+        for (k, (out, (sin, cos))) in self.clean[i][..n].iter_mut().zip(turns).enumerate() {
             let turn = angle.wrapping_add(step.wrapping_mul(k as u32));
             let phase = turn.wrapping_mul(w.teeth).wrapping_add(w.offset);
             let s = sine(phase);
             let c = sine(phase.wrapping_add(1 << 30));
-            *out = w.level * s * (1.0 + 2.0 * w.h2 * c + w.h3 * (3.0 - 4.0 * s * s));
-        }
-        if w.eccentricity > 0.0 {
-            for (k, out) in self.clean[i][..n].iter_mut().enumerate() {
-                let turn = angle.wrapping_add(step.wrapping_mul(k as u32));
-                *out *= 1.0 + w.eccentricity * sine(turn);
-            }
+            let tone = s * (1.0 + 2.0 * w.h2 * c + w.h3 * (3.0 - 4.0 * s * s));
+            // sin(φ + ε) ≈ sin φ + ε cos φ, to 0.2 %.
+            *out = w.level * (tone * (1.0 + am * sin) + pm * cos * c);
         }
     }
 
@@ -156,8 +167,9 @@ impl Generator {
 }
 
 /// Which wheels leak into wheel index `i`. Documented: the two wheels of a compartment share a
-/// gear and lie four octaves apart (the 192-tooth wheels with the 16-tooth ones). Estimated: that
-/// the terminals beside a wheel's own are its semitone neighbours, and all gains.
+/// gear and lie four octaves apart (the 192-tooth wheels with the 16-tooth ones). The others are the
+/// nearest wheels a fifth up and down: in the recorded M-100 note of H-004 ten of its twelve such
+/// wheels sound and semitone neighbours hardly do. Estimated: all gains.
 fn leaks(i: usize, rng: &mut Rng) -> [(u8, f32); LEAKS] {
     let partner = match i {
         0..36 => Some(i + 48),
@@ -169,9 +181,10 @@ fn leaks(i: usize, rng: &mut Rng) -> [(u8, f32); LEAKS] {
     let mut out = [(0, 0.0); LEAKS];
     let near = [
         partner,
-        i.checked_sub(1),
-        Some(i + 1).filter(|&x| x < WHEELS),
-        Some(i + 2).filter(|&x| x < WHEELS),
+        i.checked_sub(7),
+        i.checked_sub(5),
+        Some(i + 5).filter(|&x| x < WHEELS),
+        Some(i + 7).filter(|&x| x < WHEELS),
     ];
     for (o, from) in out.iter_mut().zip(near) {
         let sign = if rng.bits() & 1 == 0 { 1.0 } else { -1.0 };
@@ -212,6 +225,41 @@ mod tests {
         }
         // 48 compartments, 96 places: 43 full pairs and 5 wheels beside a blank.
         assert_eq!(pairs, 86);
+    }
+
+    /// Every wheel wobbles at its rotation rate, by no more than the measured range.
+    #[test]
+    fn wheels_are_modulated_at_their_rotation_rate() {
+        const SR: f64 = 48_000.0;
+        let mut g = Generator::new(SR, 3);
+        for wheel in [13u8, 44, 68, 80] {
+            g.reset();
+            let (hz, turn) = (
+                wheel_hz(wheel),
+                wheel_hz(wheel) / f64::from(gear_and_teeth(wheel).1),
+            );
+            // One second and a half, windowed: the lines are 16 Hz and more apart.
+            let n = CHUNK * 1125;
+            let mut sums = [(0.0f64, 0.0f64); 3];
+            let mut wave = [0.0; CHUNK];
+            for b in 0..n / CHUNK {
+                g.wire(wheel, CHUNK, &mut wave);
+                for (k, x) in wave.iter().enumerate() {
+                    let t = (b * CHUNK + k) as f64;
+                    let w = 1.0 - (core::f64::consts::TAU * t / n as f64).cos();
+                    for (sum, f) in sums.iter_mut().zip([hz - turn, hz, hz + turn]) {
+                        let (s, c) = (core::f64::consts::TAU * f * t / SR).sin_cos();
+                        sum.0 += w * f64::from(*x) * c;
+                        sum.1 += w * f64::from(*x) * s;
+                    }
+                }
+                g.advance(CHUNK);
+            }
+            let [low, mid, high] = sums.map(|(a, b)| a.hypot(b));
+            let side = (low * low + high * high).sqrt() / mid;
+            // Both sidebands together: √(am² + pm²) / √2.
+            assert!((0.001..0.039).contains(&side), "wheel {wheel}: {side}");
+        }
     }
 
     #[test]

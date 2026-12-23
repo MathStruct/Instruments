@@ -19,10 +19,21 @@ title: "H-004 — Replace the estimates by documented or measured values"
 | wheels of the manuals and pedals, pedal resistors, pedals with the lower manual's vibrato | service manual |
 | horn directivity ([[hammond-organ-09-the-leslie-rotors\|09]]) | Smith, Serafin, Abel, Berners, DAFx-02, read from a figure |
 
+From recordings (list, licences and method: [[hammond-organ-12-fitting-to-recordings|12]]):
+
+| Value | Source |
+| --- | --- |
+| gear of E, 69/67 instead of 103/100 ([[hammond-organ-01-the-tonewheel-generator\|01]]) | two M-100 organs |
+| which wheels leak into which ([[hammond-organ-03-leakage-crosstalk-and-noise\|03]]) | one M-100 note, CC0 |
+| wobble of all wheels in amplitude and phase; it was only on wheels up to 16 teeth, at most 1 % | the same: two wheels |
+| third harmonic, −57 dB instead of −40 dB | the same: one wheel |
+
+These rest on one or two wheels of one spinet organ; a console may differ.
+
 **Still estimates**, because no source found gives them:
 
-- *Console:* the busbars' load; the level of wheels 44–70 against 1–43; the pedal choke; percussion level, soft level and how far the drawbars go down; contact spread and bounce.
-- *Generator:* harmonics of the wheels, eccentricity, leakage.
+- *Console:* the busbars' load; the level of wheels 44–70 against 1–43; the pedal choke; percussion level, soft level and how far the drawbars go down; contact spread and bounce (measured in Moro et al., JASA 2017, which a person has to download).
+- *Generator:* second harmonic, the pedal wheels' profile, how much leakage grows with age, the wobble at the main shaft's rate (measured, not modelled).
 - *Amplifiers and Leslie:* valve bias and sag, the expression pedal between its ends, hum, drum directivity, voicing of horn and woofer, cabinet walls.
 
 They need a real organ or recordings that pass [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]. Fitted values then go into a model file with Julia golden vectors ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]); until then there are none.
