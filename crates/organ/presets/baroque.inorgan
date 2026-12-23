@@ -1,0 +1,24 @@
+format = "instruments-organ-preset"
+format_version = 1
+
+[preset]
+name = "Baroque"
+creator = "Instruments"
+description = "Principals with mixture on flexible wind, a semitone low, in Werckmeister III."
+
+[model]
+name = "small-organ"
+version = "2026-12-23"
+
+[params]
+"2" = 415.0 # A4
+"3" = 2.0 # Temperament
+"10" = 1.0 # Great Principal 8'
+"12" = 1.0 # Great Octave 4'
+"14" = 1.0 # Great Superoctave 2'
+"15" = 1.0 # Great Mixture III
+"17" = 1.0 # Swell Flute 8'
+"20" = 1.0 # Swell Flute 4'
+"22" = 1.0 # Pedal Subbass 16'
+"23" = 1.0 # Pedal Octave bass 8'
+"50" = 70.0 # Wind flexibility

@@ -224,10 +224,12 @@ fn instrument_can_be_selected_in_settings_or_on_the_command_line() {
     config.write("instrument = 'piano'");
     assert_eq!(config.load(&cli(&[])).unwrap().instrument, "piano");
     config.write("instrument = 'organ'");
+    assert_eq!(config.load(&cli(&[])).unwrap().instrument, "organ");
+    config.write("instrument = 'harpsichord'");
     let error = config.load(&cli(&[])).unwrap_err();
-    assert!(error.contains("organ") && error.contains("piano"));
-    let error = Cli::parse(["--instrument=organ".into()]).unwrap_err();
-    assert!(error.contains("organ") && error.contains("piano"));
+    assert!(error.contains("harpsichord") && error.contains("piano"));
+    let error = Cli::parse(["--instrument=harpsichord".into()]).unwrap_err();
+    assert!(error.contains("harpsichord") && error.contains("piano"));
     assert_eq!(
         config
             .load(&cli(&["--instrument", "piano"]))

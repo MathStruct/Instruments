@@ -27,29 +27,43 @@ pub(crate) enum End {
 /// Per-key note ownership on the audio thread.
 pub(crate) struct NoteTable {
     /// Released addresses stay for chokes while their shared resonator may still ring.
-    host: [[Option<NoteAddress>; ADDRESSES_PER_KEY]; 128],
-    editor: [bool; 128],
+    host: [[Option<NoteAddress>; ADDRESSES_PER_KEY]; KEYS],
+    editor: [bool; KEYS],
+    /// The rows above 127 that have held an address since `clear`, as bits.
+    high: u128,
 }
+
+/// Rows by sounding key code: 0–127 MIDI keys, above them the further keyboards of an
+/// instrument that has any (O-005).
+const KEYS: usize = 256;
 
 impl Default for NoteTable {
     fn default() -> Self {
         Self {
-            host: [[None; ADDRESSES_PER_KEY]; 128],
-            editor: [false; 128],
+            host: [[None; ADDRESSES_PER_KEY]; KEYS],
+            editor: [false; KEYS],
+            high: 0,
         }
     }
 }
 
-fn sounding_rows(key: Match<u16>) -> std::ops::Range<usize> {
+/// The rows a played key can sound on: near it (transposed), and those in use above 127, whose
+/// relation to the played key only the instrument knows. A piano never has any of these.
+fn sounding_rows(key: Match<u16>, high: u128) -> impl Iterator<Item = usize> {
     let limit = instruments_params::MAX_TRANSPOSE as usize;
-    match key {
+    let (low, high) = match key {
         Match::Specific(key @ 0..=127) => {
             let key = usize::from(key);
-            key.saturating_sub(limit)..(key + limit + 1).min(128)
+            (key.saturating_sub(limit)..(key + limit + 1).min(128), high)
         }
-        Match::Specific(_) => 0..0,
-        Match::All => 0..128,
-    }
+        Match::Specific(_) => (0..0, 0),
+        Match::All => (0..128, high),
+    };
+    low.chain(
+        (0..128)
+            .filter(move |bit| high >> bit & 1 != 0)
+            .map(|bit| 128 + bit),
+    )
 }
 
 impl NoteTable {
@@ -60,7 +74,7 @@ impl NoteTable {
         next: Option<u8>,
         mut release: impl FnMut(u8),
     ) {
-        for key in sounding_rows(address.key) {
+        for key in sounding_rows(address.key, self.high) {
             if Some(key as u8) == next {
                 continue;
             }
@@ -81,7 +95,10 @@ impl NoteTable {
 
     /// Records a host strike; false if the key is full of distinct held addresses (ignored).
     pub(crate) fn strike_host(&mut self, key: u8, address: Pckn) -> bool {
-        let notes = &mut self.host[usize::from(key & 127)];
+        if key >= 128 {
+            self.high |= 1 << (key - 128);
+        }
+        let notes = &mut self.host[usize::from(key)];
         let slot = notes
             .iter()
             .position(|note| note.is_some_and(|note| note.address == address))
@@ -103,7 +120,7 @@ impl NoteTable {
     /// Ends the host notes matching `target`; `end` is called for each key the engine must
     /// release or choke (none while another holder, host or editor, still holds it).
     pub(crate) fn end_host(&mut self, target: Pckn, choke: bool, mut end: impl FnMut(u8, End)) {
-        for key in sounding_rows(target.key) {
+        for key in sounding_rows(target.key, self.high) {
             let notes = &mut self.host[key];
             let mut matched = false;
             for slot in notes.iter_mut() {
@@ -133,13 +150,13 @@ impl NoteTable {
 
     /// Records that the editor holds `key` (a strike follows in the engine).
     pub(crate) fn strike_editor(&mut self, key: u8) {
-        self.editor[usize::from(key & 127)] = true;
+        self.editor[usize::from(key)] = true;
     }
 
     /// The editor lets go of `key`; true if the engine must release it (no host address holds
     /// it, and the editor held it).
     pub(crate) fn release_editor(&mut self, key: u8) -> bool {
-        let key = usize::from(key & 127);
+        let key = usize::from(key);
         let was_held = std::mem::replace(&mut self.editor[key], false);
         was_held && !self.host[key].iter().flatten().any(|note| note.held)
     }
@@ -162,6 +179,7 @@ impl NoteTable {
     pub(crate) fn clear(&mut self) {
         self.host.fill([None; ADDRESSES_PER_KEY]);
         self.editor.fill(false);
+        self.high = 0;
     }
 }
 
@@ -275,6 +293,31 @@ mod tests {
         assert!(!table.release_editor(60));
         assert!(table.strike_host(60, address(60, 1)));
         assert!(!table.release_editor(60));
+    }
+
+    /// O-005: one MIDI key on three channels plays three keyboards, each with its own code.
+    #[test]
+    fn channels_that_sound_on_codes_above_127_end_separately() {
+        let mut table = NoteTable::default();
+        let on = |channel: u16| Pckn::new(0u16, channel, 60u16, Match::All);
+        for (channel, code) in [(0, 60), (1, 152), (2, 216)] {
+            assert!(table.strike_host(code, on(channel)));
+        }
+        assert_eq!(ends(&mut table, on(1), false), [(152, End::Release)]);
+        assert_eq!(ends(&mut table, on(0), false), [(60, End::Release)]);
+        // Struck again after a transpose: the old code goes up.
+        let mut released = Vec::new();
+        table.release_moved(on(2), Some(218), |key| released.push(key));
+        assert_eq!(released, [216]);
+        assert!(table.strike_host(218, on(2)));
+        table.strike_editor(255);
+        assert_eq!(
+            ends(&mut table, Pckn::match_all(), false),
+            [(218, End::Release)]
+        );
+        assert!(table.release_editor(255));
+        table.clear();
+        assert!(ends(&mut table, Pckn::match_all(), true).is_empty());
     }
 
     #[test]

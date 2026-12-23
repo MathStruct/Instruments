@@ -1999,6 +1999,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-organ"
+version = "20261216.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "egui",
+ "instruments-convolution",
+ "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-model-format",
+ "instruments-params",
+ "pulp",
+ "serde",
+]
+
+[[package]]
 name = "instruments-params"
 version = "20261216.2.0"
 dependencies = [
@@ -2045,6 +2061,7 @@ dependencies = [
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
+ "instruments-organ",
  "instruments-params",
  "instruments-piano",
  "instruments-remote-protocol",
@@ -2101,6 +2118,7 @@ dependencies = [
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
+ "instruments-organ",
  "instruments-params",
  "instruments-piano",
  "instruments-remote-protocol",

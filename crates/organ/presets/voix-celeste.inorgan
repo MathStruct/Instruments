@@ -1,0 +1,22 @@
+format = "instruments-organ-preset"
+format_version = 1
+
+[preset]
+name = "Voix celeste"
+creator = "Instruments"
+description = "Strings in slow beats behind half-closed shutters."
+
+[model]
+name = "small-organ"
+version = "2026-12-23"
+
+[params]
+"10" = 0.0 # Great Principal 8'
+"11" = 1.0 # Great Gedackt 8'
+"12" = 0.0 # Great Octave 4'
+"17" = 0.0 # Swell Flute 8'
+"18" = 1.0 # Swell Salicional 8'
+"19" = 1.0 # Swell Voix céleste 8'
+"22" = 1.0 # Pedal Subbass 16'
+"30" = 1.0 # Swell to Great
+"40" = 55.0 # Swell expression

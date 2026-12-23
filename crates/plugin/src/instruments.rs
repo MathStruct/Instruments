@@ -4,6 +4,10 @@ use std::{ffi::CStr, sync::Arc};
 
 use clack_plugin::{entry::prelude::*, prelude::PluginError};
 use instruments_gui::{EditorHost, InstrumentEditor};
+use instruments_organ::{
+    Organ,
+    editor::{EditorState as OrganState, OrganEditor},
+};
 use instruments_piano::{
     Piano,
     editor::{EditorState, PianoEditor},
@@ -38,7 +42,10 @@ pub type PianoEntry = InstrumentsEntry;
 
 impl Entry for InstrumentsEntry {
     fn new(_bundle_path: Option<&CStr>) -> Result<Self, EntryLoadError> {
-        Ok(Self(Factories::new([Registration::of::<Piano>()])))
+        Ok(Self(Factories::new([
+            Registration::of::<Piano>(),
+            Registration::of::<Organ>(),
+        ])))
     }
 
     fn declare_factories<'a>(&'a self, builder: &mut EntryFactories<'a>) {
@@ -91,6 +98,32 @@ impl Editor for Piano {
             host,
             zoom,
             testing::editor_scope(),
+        ))
+    }
+}
+
+impl Editor for Organ {
+    const HAS_EDITOR: bool = true;
+
+    type EditorState = OrganState;
+
+    fn editor_state(&self) -> OrganState {
+        OrganState::default()
+    }
+
+    fn publish_editor_state(state: &OrganState, engine: &Self::Engine) {
+        state.publish(engine);
+    }
+
+    fn create_editor(
+        shared: &InstrumentShared<Self>,
+        host: Arc<dyn EditorHost>,
+    ) -> Box<dyn InstrumentEditor> {
+        Box::new(OrganEditor::new(
+            &shared.instrument,
+            Arc::clone(&shared.editor_state),
+            Arc::clone(&shared.editor_notes),
+            host,
         ))
     }
 }

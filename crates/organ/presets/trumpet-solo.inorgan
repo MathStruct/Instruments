@@ -1,0 +1,21 @@
+format = "instruments-organ-preset"
+format_version = 1
+
+[preset]
+name = "Trumpet solo"
+creator = "Instruments"
+description = "A trumpet on the Great, accompanied by the Swell flutes with tremulant."
+
+[model]
+name = "small-organ"
+version = "2026-12-23"
+
+[params]
+"10" = 0.0 # Great Principal 8'
+"12" = 0.0 # Great Octave 4'
+"16" = 1.0 # Great Trumpet 8'
+"17" = 1.0 # Swell Flute 8'
+"20" = 1.0 # Swell Flute 4'
+"22" = 1.0 # Pedal Subbass 16'
+"41" = 1.0 # Tremulant
+"43" = 40.0 # Tremulant depth

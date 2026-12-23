@@ -1,0 +1,188 @@
+flue_fields = ["bore", "loop_pole", "reflection", "jet_travel", "jet_coef", "edge_coef", "jet_gain", "jet_half", "offset", "jet_flow", "drive", "admittance", "vortex", "top_reach", "top_gain", "radiation", "noise", "foot_coef", "wind_flow", "frequency", "pressure", "pan"]
+format = "pipe-organ"
+format_version = 1
+license = "MIT"
+model = "physical"
+model_version = "2026-12-23"
+name = "small-organ"
+rates_hz = [44100, 48000]
+reed_fields = ["bore", "loop_pole", "reflection", "cone", "slit", "stiffness", "rest", "damping", "inverse_mass", "contact", "smoothing", "radiation", "foot_coef", "wind_flow", "frequency", "pressure", "pan"]
+reed_oversampling = 2
+units = "SI"
+
+[fit]
+commit = "d1f9a4edc648a5a30e7f909c44440719ac42660e"
+recordings = false
+tasks = ["O-002", "O-003"]
+worst_tuning_cents = 0.7085329337170222
+
+[golden]
+foot_ramp_s = 0.01
+max_abs_error_rel_peak = 0.002
+max_pitch_error_cents = 0.05
+
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 0
+kind = "flue"
+pipes = 56
+stop = "great_principal_8"
+voice = "principal"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 56
+kind = "flue"
+pipes = 56
+stop = "great_gedackt_8"
+voice = "gedackt"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 112
+kind = "flue"
+pipes = 56
+stop = "great_octave_4"
+voice = "principal"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 168
+kind = "flue"
+pipes = 56
+stop = "great_quint_2_2_3"
+voice = "principal"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 224
+kind = "flue"
+pipes = 56
+stop = "great_superoctave_2"
+voice = "principal"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 280
+kind = "flue"
+pipes = 56
+stop = "great_mixture_3"
+voice = "mixture"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 336
+kind = "flue"
+pipes = 56
+stop = "great_mixture_3"
+voice = "mixture"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 392
+kind = "flue"
+pipes = 56
+stop = "great_mixture_3"
+voice = "mixture"
+[[ranks]]
+division = "great"
+first_key = 36
+first_pipe = 0
+kind = "reed"
+pipes = 56
+stop = "great_trumpet_8"
+voice = "trumpet"
+[[ranks]]
+division = "swell"
+first_key = 36
+first_pipe = 448
+kind = "flue"
+pipes = 56
+stop = "swell_flute_8"
+voice = "flute"
+[[ranks]]
+division = "swell"
+first_key = 36
+first_pipe = 504
+kind = "flue"
+pipes = 56
+stop = "swell_salicional_8"
+voice = "string"
+[[ranks]]
+division = "swell"
+first_key = 36
+first_pipe = 560
+kind = "flue"
+pipes = 56
+stop = "swell_celeste_8"
+voice = "string"
+[[ranks]]
+division = "swell"
+first_key = 36
+first_pipe = 616
+kind = "flue"
+pipes = 56
+stop = "swell_flute_4"
+voice = "flute"
+[[ranks]]
+division = "swell"
+first_key = 36
+first_pipe = 56
+kind = "reed"
+pipes = 56
+stop = "swell_oboe_8"
+voice = "oboe"
+[[ranks]]
+division = "pedal"
+first_key = 36
+first_pipe = 672
+kind = "flue"
+pipes = 30
+stop = "pedal_subbass_16"
+voice = "gedackt"
+[[ranks]]
+division = "pedal"
+first_key = 36
+first_pipe = 702
+kind = "flue"
+pipes = 30
+stop = "pedal_octave_8"
+voice = "principal"
+[[ranks]]
+division = "pedal"
+first_key = 36
+first_pipe = 112
+kind = "reed"
+pipes = 30
+stop = "pedal_posaune_16"
+voice = "trumpet"
+
+[[sources]]
+attribution = "Used for: wall and radiation losses, flue and reed pipes."
+license = "published law or value, cited"
+name = "Fletcher & Rossing, The Physics of Musical Instruments (2nd ed., 1998)"
+[[sources]]
+attribution = "Used for: jet drive and vortex loss."
+license = "published law or value, cited"
+name = "Verge, Hirschberg & Caussé, JASA 101 (1997)"
+[[sources]]
+attribution = "Used for: radiation from an open pipe."
+license = "published law or value, cited"
+name = "Levine & Schwinger, Phys. Rev. 73 (1948)"
+[[sources]]
+attribution = "Used for: normal scale."
+license = "published law or value, cited"
+name = "Töpfer, Lehrbuch der Orgelbaukunst (1855)"
+[[sources]]
+attribution = "Used for: waveguides, conical bores, reed junction."
+license = "published law or value, cited"
+name = "J. O. Smith, Physical Audio Signal Processing (CCRMA)"
+
+[tensors.flue]
+dtype = "F64"
+shape = [2, 732, 22]
+
+[tensors.reed]
+dtype = "F64"
+shape = [2, 142, 17]

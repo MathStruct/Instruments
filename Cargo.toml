@@ -15,6 +15,7 @@ instruments-gui = { path = "crates/gui", default-features = false }
 instruments-remote-protocol = { path = "crates/remote-protocol" }
 instruments-instrument = { path = "crates/instrument" }
 instruments-piano = { path = "crates/piano" }
+instruments-organ = { path = "crates/organ" }
 instruments-dsp = { path = "crates/dsp" }
 instruments-convolution = { path = "crates/convolution" }
 instruments-model-format = { path = "crates/model-format" }
@@ -43,6 +44,10 @@ x11rb = "0.13"
 lto = "thin"
 codegen-units = 1
 strip = "symbols" # lintian rejects a .deb with unstripped binaries (T-113)
+
+# The organ's tests render minutes of sound; unoptimised they take ten times as long.
+[profile.dev.package.instruments-organ]
+opt-level = 2
 
 [profile.wasm-release]
 inherits = "release"

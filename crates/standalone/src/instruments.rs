@@ -1,14 +1,16 @@
 use instruments_instrument::{Instrument, InstrumentInfo};
+use instruments_organ::{Organ, keys::Division};
 use instruments_piano::Piano;
 
 #[derive(Clone, Copy)]
 pub enum InstrumentChoice {
     Piano,
+    Organ,
 }
 
 impl InstrumentChoice {
     pub const DEFAULT: Self = Self::Piano;
-    const KNOWN: &[Self] = &[Self::Piano];
+    const KNOWN: &[Self] = &[Self::Piano, Self::Organ];
 
     pub fn from_id(id: &str) -> Result<Self, String> {
         Self::KNOWN
@@ -28,6 +30,7 @@ impl InstrumentChoice {
     pub const fn info(self) -> InstrumentInfo {
         match self {
             Self::Piano => Piano::INFO,
+            Self::Organ => Organ::INFO,
         }
     }
 }
@@ -38,6 +41,9 @@ use instruments_remote_protocol::{NoteEditWire, PianoInit, StringEditWire};
 use std::sync::atomic::Ordering::Relaxed;
 
 pub trait RemoteInstrument: Instrument {
+    /// Whether the web remote and the window can show this instrument. Both draw the piano's
+    /// editor so far (O-008).
+    const HAS_REMOTE: bool = true;
     fn title(&self) -> String;
     fn piano_init(&self) -> Option<PianoInit>;
     fn physical_values(
@@ -163,5 +169,31 @@ impl RemoteInstrument for Piano {
         t.sustain.store(percent(p.sustain), Relaxed);
         t.soft.store(percent(p.soft), Relaxed);
         t.sostenuto.store(p.sostenuto, Relaxed);
+    }
+}
+
+impl RemoteInstrument for Organ {
+    const HAS_REMOTE: bool = false;
+
+    fn title(&self) -> String {
+        format!("Organ · {}", self.active_model().display_name)
+    }
+    fn piano_init(&self) -> Option<PianoInit> {
+        None
+    }
+    fn apply_note_edits(&self, _edits: &[NoteEditWire]) -> Result<(), String> {
+        Err("The organ has no note edits".into())
+    }
+    fn apply_string_edits(&self, _edits: &[StringEditWire]) -> Result<(), String> {
+        Err("The organ has no strings".into())
+    }
+    /// The remote shows one keyboard: the Great's, in the piano's order (A0 first).
+    fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
+        let first = u32::from(instruments_organ::keys::FIRST_MIDI - 21);
+        let great = u128::from(engine.held_keys(Division::Great)) << first;
+        for (i, word) in [great as u64, (great >> 64) as u64].into_iter().enumerate() {
+            t.held[i].store(word, Relaxed);
+            t.sounding[i].store(word, Relaxed);
+        }
     }
 }
