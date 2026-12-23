@@ -30,6 +30,8 @@ struct Wheel {
     teeth: u32,
     offset: u32,
     level: f32,
+    /// Deviation of this wheel's level, `-1.0..=1.0`.
+    scatter: f32,
     h2: f32,
     h3: f32,
     /// Amplitude and phase modulation by the wheel's own rotation.
@@ -51,6 +53,11 @@ pub struct Generator {
     turns: [[Wave; 2]; 12],
     have_turns: u16,
     leak_gain: f32,
+    /// Factors on second harmonic, third harmonic of the pedal wheels and of the others, and
+    /// wobble.
+    second: f32,
+    third: [f32; 2],
+    wobble: f32,
 }
 
 impl Generator {
@@ -69,7 +76,8 @@ impl Generator {
                 gear,
                 teeth,
                 offset: rng.bits() as u32,
-                level: db(wheel_db(i as u8 + 1) + WHEEL_SCATTER_DB * rng.signed()),
+                level: 1.0, // below
+                scatter: rng.signed(),
                 h2: WHEEL_H2 * vary(&mut rng) * keep(2.0),
                 h3: h3 * vary(&mut rng) * keep(3.0),
                 eccentricity: [ECCENTRICITY.0 * rng.signed(), ECCENTRICITY.1 * rng.signed()],
@@ -86,7 +94,11 @@ impl Generator {
             turns: [[[0.0; CHUNK]; 2]; 12],
             have_turns: 0,
             leak_gain: 0.0,
+            second: 1.0,
+            third: [1.0; 2],
+            wobble: 1.0,
         };
+        s.set_scatter(1.0);
         s.set_speed(1.0);
         s.set_leakage(0.0);
         s
@@ -103,6 +115,29 @@ impl Generator {
     /// Condition from clean (`0.0`) to worn (`1.0`).
     pub fn set_leakage(&mut self, age: f32) {
         self.leak_gain = db(LEAK_DB.0 + (LEAK_DB.1 - LEAK_DB.0) * age.clamp(0.0, 1.0));
+    }
+
+    /// Factor on the differences of the wheels in level.
+    pub fn set_scatter(&mut self, factor: f32) {
+        for (i, w) in self.wheels.iter_mut().enumerate() {
+            w.level = db(wheel_db(i as u8 + 1) + WHEEL_SCATTER_DB * factor * w.scatter);
+        }
+    }
+
+    pub fn set_second(&mut self, factor: f32) {
+        self.second = factor;
+    }
+
+    pub fn set_third(&mut self, factor: f32) {
+        self.third[1] = factor;
+    }
+
+    pub fn set_pedal_third(&mut self, factor: f32) {
+        self.third[0] = factor;
+    }
+
+    pub fn set_wobble(&mut self, factor: f32) {
+        self.wobble = factor;
     }
 
     pub fn reset(&mut self) {
@@ -136,14 +171,16 @@ impl Generator {
                 *c = sine(turn.wrapping_add(1 << 30));
             }
         }
-        let [am, pm] = w.eccentricity;
+        let [am, pm] = w.eccentricity.map(|x| self.wobble * x);
+        let h2 = self.second * w.h2;
+        let h3 = self.third[usize::from(i >= 12)] * w.h3;
         let turns = sin[..n].iter().zip(&cos[..n]);
         for (k, (out, (sin, cos))) in self.clean[i][..n].iter_mut().zip(turns).enumerate() {
             let turn = angle.wrapping_add(step.wrapping_mul(k as u32));
             let phase = turn.wrapping_mul(w.teeth).wrapping_add(w.offset);
             let s = sine(phase);
             let c = sine(phase.wrapping_add(1 << 30));
-            let tone = s * (1.0 + 2.0 * w.h2 * c + w.h3 * (3.0 - 4.0 * s * s));
+            let tone = s * (1.0 + 2.0 * h2 * c + h3 * (3.0 - 4.0 * s * s));
             // sin(φ + ε) ≈ sin φ + ε cos φ, to 0.2 %.
             *out = w.level * (tone * (1.0 + am * sin) + pm * cos * c);
         }

@@ -83,7 +83,7 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(rate: f64, bias: f64, shift: f64, sag: f64) -> Self {
+    fn new(rate: f64, [bias, shift, sag]: [f64; 3]) -> Self {
         Self {
             before: 0.0,
             level: 0.0,
@@ -135,12 +135,19 @@ impl Couple {
     }
 }
 
+/// Bias, shift and sag of the preamplifier's and the Leslie amplifier's stage (estimates).
+const PREAMP: [f64; 3] = [0.25, 0.15, 0.0];
+const POWER: [f64; 3] = [0.1, 0.1, 0.25];
+
 pub struct Amplifiers {
     // Expression: a gain per band, so that closing the pedal takes the middle down first.
     bass: f32,
     bass_coef: f32,
     treble: Section,
     gains: [Smooth; 3],
+    /// Tone control: its darkest sound, and how much of it.
+    dark: Section,
+    darkness: Smooth,
     drive: Smooth,
     up: Half,
     down: [Half; 2],
@@ -159,12 +166,14 @@ impl Amplifiers {
             bass_coef: hz(17.0),
             treble: Section::high_pass(15_000.0, sample_rate),
             gains: [Smooth::new(1.0, 0.015, sample_rate); 3],
+            dark: Section::dark(sample_rate),
+            darkness: Smooth::new(0.0, 0.015, sample_rate),
             drive: Smooth::new(1.0, 0.02, sample_rate),
             up: Half::new(),
             down: [Half::new(), Half::new()],
-            preamp: Stage::new(twice, 0.25, 0.15, 0.0),
+            preamp: Stage::new(twice, PREAMP),
             preamp_out: Couple::new(20.0, twice),
-            power: Stage::new(twice, 0.1, 0.1, 0.25),
+            power: Stage::new(twice, POWER),
             power_out: Couple::new(30.0, twice),
         };
         s.set_drive(0.3);
@@ -187,7 +196,27 @@ impl Amplifiers {
         self.drive.target = crate::db(-9.0 + 33.0 * amount.clamp(0.0, 1.0));
     }
 
+    /// `1.0` bright to `0.0` dark.
+    pub fn set_tone(&mut self, position: f32) {
+        self.darkness.target = 1.0 - position;
+    }
+
+    /// Factor on the bias of both stages and its shift.
+    pub fn set_bias(&mut self, factor: f32) {
+        for (stage, [bias, shift, _]) in [(&mut self.preamp, PREAMP), (&mut self.power, POWER)] {
+            stage.bias = bias * f64::from(factor);
+            stage.shift = shift * f64::from(factor);
+        }
+    }
+
+    /// Factor on the sag of the Leslie amplifier.
+    pub fn set_sag(&mut self, factor: f32) {
+        self.power.sag = POWER[2] * f64::from(factor);
+    }
+
     pub fn reset(&mut self) {
+        self.dark.reset();
+        self.darkness.snap();
         self.bass = 0.0;
         self.treble.reset();
         self.gains.iter_mut().for_each(Smooth::snap);
@@ -209,6 +238,7 @@ impl Amplifiers {
         let x = middle * x
             + (self.gains[0].next() - middle) * low
             + (self.gains[2].next() - middle) * high;
+        let x = x + self.darkness.next() * (self.dark.process(x) - x);
 
         let drive = f64::from(self.drive.next());
         // Level given back when driven, so that the control changes tone more than loudness.

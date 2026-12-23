@@ -42,7 +42,15 @@ pub struct Console {
     level: [Smooth; 2],
     duck: Smooth,
     click: f32,
+    /// Factors on the spread of the contacts, their bounce and the chance of a rebound.
+    spread: f32,
+    bounce: f32,
+    rebound: f32,
+    bus_load: f32,
+    percussion_level: f32,
+    percussion_duck: f32,
     now: u64,
+    sample_rate: f64,
 }
 
 /// What the console sends on, before the vibrato.
@@ -83,8 +91,7 @@ impl Console {
                 };
             }
         }
-        let decay = |tau: f64| (-1.0 / (tau * sample_rate)).exp() as f32;
-        Self {
+        let mut s = Self {
             edge: Edge::new(sample_rate),
             rng: Rng(seed),
             seed,
@@ -98,13 +105,22 @@ impl Console {
                 third: true,
             },
             charge: PERCUSSION_FAST_LEVEL,
-            decay: [decay(PERCUSSION_TAU_SLOW), decay(PERCUSSION_TAU_FAST)],
+            decay: [1.0; 2],
             recharge: one_pole(PERCUSSION_RECHARGE, sample_rate),
             level: [Smooth::new(0.0, 0.004, sample_rate); 2],
             duck: Smooth::new(1.0, 0.004, sample_rate),
             click: 1.0,
+            spread: 1.0,
+            bounce: 1.0,
+            rebound: 1.0,
+            bus_load: BUS_LOAD,
+            percussion_level: 1.0,
+            percussion_duck: PERCUSSION_DUCK,
             now: 0,
-        }
+            sample_rate,
+        };
+        s.set_percussion_length(1.0);
+        s
     }
 
     pub fn reset(&mut self) {
@@ -142,7 +158,7 @@ impl Console {
         }
         let (_, count, _) = keyboard(key);
         let v = key_speed(speed);
-        let spread = CONTACT_RANGE_M / v;
+        let spread = self.spread * CONTACT_RANGE_M / v;
         // The keybed throws the white keys of the manuals back.
         let white = key < 2 * MANUAL_KEYS && !matches!(key % MANUAL_KEYS % 12, 1 | 3 | 6 | 8 | 10);
         let chance = if down && white {
@@ -166,8 +182,8 @@ impl Console {
                 delay: spread * at,
                 click: self.click,
                 // A release was not measured; that it bounces a quarter as long is an estimate.
-                bounce: bounce_s(v) * scatter * if down { 1.0 } else { 0.25 },
-                late: (self.rng.unit() < chance[usize::from(inner)])
+                bounce: self.bounce * bounce_s(v) * scatter * if down { 1.0 } else { 0.25 },
+                late: (self.rng.unit() < self.rebound * chance[usize::from(inner)])
                     .then(|| bed + 0.004 * self.rng.unit()),
             };
             c.throw(self.now, down, stroke, &self.edge, &mut self.rng);
@@ -197,17 +213,51 @@ impl Console {
         self.click = amount.clamp(0.0, 1.0);
     }
 
+    /// Factor on the time between the contacts of a key.
+    pub fn set_spread(&mut self, factor: f32) {
+        self.spread = factor;
+    }
+
+    pub fn set_bounce(&mut self, factor: f32) {
+        self.bounce = factor;
+    }
+
+    pub fn set_rebound(&mut self, factor: f32) {
+        self.rebound = factor;
+    }
+
+    /// In units of one contact's conductance.
+    pub fn set_bus_load(&mut self, load: f32) {
+        self.bus_load = load;
+    }
+
+    pub fn set_percussion_length(&mut self, factor: f32) {
+        self.decay = [PERCUSSION_TAU_SLOW, PERCUSSION_TAU_FAST]
+            .map(|tau| (-1.0 / (f64::from(factor) * tau * self.sample_rate)).exp() as f32);
+    }
+
+    pub fn set_percussion_level(&mut self, factor: f32) {
+        self.percussion_level = factor;
+        self.set_percussion(self.percussion);
+    }
+
+    /// Gain of the drawbars while the percussion is on at normal volume.
+    pub fn set_percussion_duck(&mut self, gain: f32) {
+        self.percussion_duck = gain;
+        self.set_percussion(self.percussion);
+    }
+
     pub fn set_percussion(&mut self, p: Percussion) {
         self.percussion = p;
         let level = match (p.on, p.soft) {
             (false, _) => 0.0,
             (true, false) => PERCUSSION_NORMAL,
             (true, true) => PERCUSSION_SOFT,
-        };
+        } * self.percussion_level;
         self.level[0].target = if p.third { 0.0 } else { level };
         self.level[1].target = if p.third { level } else { 0.0 };
         self.duck.target = if p.on && !p.soft {
-            PERCUSSION_DUCK
+            self.percussion_duck
         } else {
             1.0
         };
@@ -220,7 +270,7 @@ impl Console {
     /// Renders `n` samples and moves on.
     pub fn render(&mut self, generator: &mut Generator, n: usize, out: &mut Signals) {
         let mut current = [[0.0f32; CHUNK]; BUSES];
-        let mut load = [[BUS_LOAD; CHUNK]; BUSES];
+        let mut load = [[self.bus_load; CHUNK]; BUSES];
         let mut used = [false; BUSES];
         let mut wire = [0.0; CHUNK];
         let mut g = [0.0; CHUNK];
@@ -265,7 +315,7 @@ impl Console {
         for bus in 0..BUSES {
             if used[bus] {
                 for (i, l) in current[bus][..n].iter_mut().zip(&load[bus]) {
-                    *i *= (BUS_LOAD + 1.0) / l;
+                    *i *= (self.bus_load + 1.0) / l;
                 }
             }
         }
@@ -287,7 +337,7 @@ impl Console {
             }
             // The 1′ contacts of the upper manual discharge the envelope; it recharges only when
             // all of them are open.
-            if load[TOP][k] > BUS_LOAD + 0.5 {
+            if load[TOP][k] > self.bus_load + 0.5 {
                 self.charge *= decay;
             } else {
                 self.charge += (full - self.charge) * self.recharge;

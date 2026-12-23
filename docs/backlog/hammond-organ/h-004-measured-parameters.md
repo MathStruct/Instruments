@@ -16,6 +16,7 @@ title: "H-004 — Replace the estimates by documented or measured values"
 | percussion decay, recharge, +50 % when fast, coupling, after the vibrato ([[hammond-organ-06-percussion\|06]]) | service manual |
 | preamplifier response, closed expression pedal ([[hammond-organ-08-preamp-expression-and-overdrive\|08]]) | service manual |
 | wheel levels 1–43 and 71–91, scatter ([[hammond-organ-04-drawbars-busbars-and-the-mix\|04]]) | service manual, Table V |
+| tone control ([[hammond-organ-08-preamp-expression-and-overdrive\|08]]) | service manual; checked against two organs |
 | wheels of the manuals and pedals, pedal resistors, pedals with the lower manual's vibrato | service manual |
 | closing order and spread of the contacts, bounce, late bounce ([[hammond-organ-05-key-contacts-and-key-click\|05]]) | Moro, McPherson, Sandler, JASA 2017, read from figures |
 | horn directivity ([[hammond-organ-09-the-leslie-rotors\|09]]) | Smith, Serafin, Abel, Berners, DAFx-02, read from a figure |
@@ -31,7 +32,9 @@ From recordings (list, licences and method: [[hammond-organ-12-fitting-to-record
 
 These rest on one or two wheels of one spinet organ; a console may differ.
 
-**Contradiction to resolve:** the preamplifier of a C-3 was measured brighter than the circuit computed here ([[hammond-organ-08-preamp-expression-and-overdrive|08]]).
+**Contradiction resolved 2026-12-23:** a C-3's preamplifier was measured brighter than the circuit computed here. Other measurements show why: it depends on what feeds the preamplifier and on the tone control ([[hammond-organ-08-preamp-expression-and-overdrive|08]]). The circuit stays; the tone control is new.
+
+**Found on the way:** through keys and drawbars the highest wheels are louder than here; see [[h-009-key-resistances|H-009]].
 
 **Still estimates**, because no source found gives them:
 

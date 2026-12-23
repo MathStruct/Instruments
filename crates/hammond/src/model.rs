@@ -242,7 +242,9 @@ pub const PRE_VIBRATO: (f64, f64, f64) = (12.7e6, 4.7e6, 24e-12);
 pub const PRE_GRID: f64 = 270e3 * 1e6 / (270e3 + 1e6);
 pub const PRE_INPUT_C: f64 = 470e-12;
 /// Resistance of the source, derived: the one with which both channels have the gains printed on
-/// the schematic, 27 and 30 at 130 Hz.
+/// the schematic, 27 and 30 at 130 Hz. From a busbar to the output four consoles fall by 7 to 8 dB
+/// between 0.9 and 5 kHz (levels collected by K. Zissis, published by C. Meyer); with this value it
+/// is 8.4 dB, from a low resistance 1 dB.
 pub const PRE_SOURCE: f64 = 227e3;
 /// Gain of the first valve without feedback (estimate; it matters little).
 pub const PRE_LOOP: f64 = 150.0;
@@ -254,6 +256,11 @@ pub const PRE_FEEDBACK_C: f64 = 51e-12;
 pub const PRE_SECOND_GRID: f64 = 1.8e6;
 pub const PRE_SECOND_GAIN: f64 = 75.0;
 pub const PRE_REFERENCE_HZ: f64 = 130.0;
+/// Tone control (service manual): the potentiometer R40, below it R41 and C25 to ground. The last
+/// valve's grid is at the potentiometer's tap.
+pub const TONE_POT: f64 = 300e3;
+pub const TONE_R: f64 = 100e3;
+pub const TONE_C: f64 = 1e-9;
 
 /// Scanner rotation in hertz at nominal shaft speed (service manual: 412 revolutions per
 /// minute).

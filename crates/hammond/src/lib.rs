@@ -17,12 +17,14 @@ mod leslie;
 pub mod model;
 mod preamp;
 mod scanner;
+mod settings;
 mod valve;
 
 pub use engine::{Event, Hammond};
 pub use leslie::Speed;
 pub use model::{Footage, Manual, wheel_for};
 pub use scanner::Vibrato;
+pub use settings::Setting;
 
 /// Samples computed at once inside the engine. Not audible: every stage is exact per sample.
 pub(crate) const CHUNK: usize = 32;

@@ -71,6 +71,9 @@ struct RotorState {
     line: Vec<[f32; 2]>,
     write: usize,
     paths: &'static [[f32; 5]],
+    /// Factors on the directivity and on what the walls reflect.
+    beaming: f32,
+    walls: f32,
 }
 
 impl RotorState {
@@ -90,6 +93,8 @@ impl RotorState {
             line: vec![[0.0; 2]; len],
             write: 0,
             paths: &PATHS,
+            beaming: 1.0,
+            walls: 1.0,
         }
     }
 
@@ -99,6 +104,12 @@ impl RotorState {
             Speed::Slow => self.model.slow_hz,
             Speed::Fast => self.model.fast_hz,
         };
+    }
+
+    /// `factor` on the time to change speed; 1 is `original`'s.
+    fn set_inertia(&mut self, original: &Rotor, factor: f64) {
+        self.up = f64::from(one_pole(original.accelerate_s * factor, self.sample_rate));
+        self.down = f64::from(one_pole(original.decelerate_s * factor, self.sample_rate));
     }
 
     fn reset(&mut self) {
@@ -140,16 +151,20 @@ impl RotorState {
 
         let per_metre = self.sample_rate as f32 / SOUND_SPEED;
         let r = self.model.radius;
+        let [back_low, back_high] = self
+            .model
+            .back
+            .map(|b| b + (1.0 - b) * (1.0 - self.beaming));
         mics.map(|mic| {
             let mut sum = 0.0;
-            for &[mx, sx, my, sy, gain] in self.paths {
+            for (k, &[mx, sx, my, sy, gain]) in self.paths.iter().enumerate() {
+                let gain = if k > 0 { self.walls * gain } else { gain };
                 // The mirrored source turns the other way round.
                 let (dx, dy) = (mx * cos, my * sin);
                 let (px, py) = (mic[0] - (r * dx + sx), mic[1] - (r * dy + sy));
                 let distance = (px * px + py * py).sqrt();
                 let facing = 0.5 + 0.5 * (px * dx + py * dy) / distance;
                 let [low, high] = self.read(1.0 + ((distance - near) * per_metre).max(0.0));
-                let [back_low, back_high] = self.model.back;
                 // The powers follow the measured horn: 3 dB down at 90° below 1 kHz, at 30° above.
                 let wide = facing * facing;
                 let four = wide * wide;
@@ -234,6 +249,30 @@ impl Leslie {
         self.drum.set_speed(speed);
     }
 
+    /// Factor on how strongly the rotors beam.
+    pub fn set_directivity(&mut self, factor: f32) {
+        self.horn.beaming = factor;
+        self.drum.beaming = factor;
+    }
+
+    /// Factor on the rotors' radii.
+    pub fn set_radius(&mut self, factor: f32) {
+        self.horn.model.radius = factor * HORN.radius;
+        self.drum.model.radius = factor * DRUM.radius;
+    }
+
+    /// Factor on the time to change speed.
+    pub fn set_inertia(&mut self, factor: f32) {
+        self.horn.set_inertia(&HORN, factor.into());
+        self.drum.set_inertia(&DRUM, factor.into());
+    }
+
+    /// Factor on the walls' reflections.
+    pub fn set_walls(&mut self, factor: f32) {
+        self.horn.walls = factor;
+        self.drum.walls = factor;
+    }
+
     /// Current speeds of horn and drum in hertz.
     pub fn speeds(&self) -> [f64; 2] {
         [self.horn.hz, self.drum.hz]
@@ -269,7 +308,7 @@ impl Leslie {
         let (x, y) = (self.mic[0].next(), self.mic[1].next());
         let mics = [[-x, y], [x, y]];
         let near = |r: f32| (distance - r).max(0.0);
-        let (near_horn, near_drum) = (near(HORN.radius), near(DRUM.radius));
+        let (near_horn, near_drum) = (near(self.horn.model.radius), near(self.drum.model.radius));
         let horn = self.horn.process(treble, &mics, near_horn);
         let drum = self.drum.process(bass, &mics, near_drum);
         let (on, h, d) = (

@@ -32,6 +32,7 @@ A tonewheel organ in the *Instruments* plugin and app whose sound comes only fro
 7. **Leslie:** two rotors with their own speeds and ramps, stop, slow and fast; two microphones with adjustable distance and spread.
 8. **Real time:** no allocation, lock or I/O after construction; bit-identical output for any block slicing; 22.05 to 192 kHz.
 9. **Provenance:** every constant is marked documented, measured by others or estimated.
+10. **Open to experiments** (added 2026-12-23): the values that differ between organs or are estimated can be changed by the player; the defaults are the model's ([[h-008-settings-to-experiment|H-008]]).
 
 ## Out of scope for now
 

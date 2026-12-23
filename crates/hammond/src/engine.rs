@@ -6,6 +6,7 @@ use crate::leslie::{Leslie, Speed};
 use crate::model::Manual;
 use crate::preamp::Preamp;
 use crate::scanner::{Scanner, Vibrato};
+use crate::settings::Setting;
 use crate::valve::Amplifiers;
 use crate::{CHUNK, Rng, Smooth};
 use instruments_dsp::DenormalGuard;
@@ -82,6 +83,9 @@ pub enum Event {
     MicSpread(f32),
     /// Linear output gain.
     Gain(f32),
+    /// A value to experiment with. Meant for trying out, not for playing: those that do not glide
+    /// take effect at once and can click under a held chord.
+    Set(Setting, f32),
 }
 
 pub struct Hammond {
@@ -151,6 +155,31 @@ impl Hammond {
         self.generator.set_speed(ratio);
         self.scanner.set_speed(ratio);
         self.hum_step = (60.0 * ratio / self.sample_rate * 4_294_967_296.0) as u32;
+    }
+
+    fn set(&mut self, setting: Setting, x: f32) {
+        match setting {
+            Setting::Tone => self.amplifiers.set_tone(x),
+            Setting::PreampSource => self.preamp.set_source(1e3 * f64::from(x)),
+            Setting::WheelScatter => self.generator.set_scatter(x),
+            Setting::SecondHarmonic => self.generator.set_second(x),
+            Setting::ThirdHarmonic => self.generator.set_third(x),
+            Setting::PedalHarmonic => self.generator.set_pedal_third(x),
+            Setting::Wobble => self.generator.set_wobble(x),
+            Setting::BusLoad => self.console.set_bus_load(x),
+            Setting::ContactSpread => self.console.set_spread(x),
+            Setting::Bounce => self.console.set_bounce(x),
+            Setting::Rebound => self.console.set_rebound(x),
+            Setting::PercussionLevel => self.console.set_percussion_level(x),
+            Setting::PercussionLength => self.console.set_percussion_length(x),
+            Setting::PercussionDuck => self.console.set_percussion_duck(x),
+            Setting::ValveBias => self.amplifiers.set_bias(x),
+            Setting::Sag => self.amplifiers.set_sag(x),
+            Setting::Directivity => self.leslie.set_directivity(x),
+            Setting::RotorRadius => self.leslie.set_radius(x),
+            Setting::RotorInertia => self.leslie.set_inertia(x),
+            Setting::Walls => self.leslie.set_walls(x),
+        }
     }
 
     /// Everything as after [`Hammond::new`] with the present settings. Does not allocate.
@@ -232,6 +261,7 @@ impl Hammond {
             Event::MicDistance(x) => self.leslie.set_distance(x),
             Event::MicSpread(x) => self.leslie.set_spread(x),
             Event::Gain(x) => self.gain.target = x.clamp(0.0, 16.0),
+            Event::Set(setting, x) => self.set(setting, setting.clamp(x)),
         }
     }
 

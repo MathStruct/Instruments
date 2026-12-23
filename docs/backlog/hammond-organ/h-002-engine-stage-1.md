@@ -17,8 +17,9 @@ title: "H-002 — The engine, stage 1: from the wheels to the Leslie's microphon
 | `console.rs` | busbars, drawbars, percussion | Millman's theorem per busbar and sample; the 1′ contacts discharge the percussion |
 | `scanner.rs` | vibrato, chorus | the published B-3 circuit (Werner, Dunkel, Germain 2016) stepped by leapfrog at 88.2 kHz or more, 16 plates read with crossfade |
 | `preamp.rs` | response of the preamplifier | the AO-28 circuit as four second-order sections, a fifth for the percussion |
-| `valve.rs` | expression, two amplifiers | biased tanh with supply sag, 2× oversampling and first-order ADAA |
+| `valve.rs` | expression, tone control, two amplifiers | biased tanh with supply sag, 2× oversampling and first-order ADAA |
 | `leslie.rs` | rotors, microphones | direct path and three wall reflections per microphone, two directed bands |
+| `settings.rs` | names, ranges and defaults of what can be changed | [[h-008-settings-to-experiment\|H-008]] |
 | `engine.rs` | events, chain | `Hammond::{new, event, render}` |
 
 ## Checked

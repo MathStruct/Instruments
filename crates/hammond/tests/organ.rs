@@ -2,8 +2,9 @@
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use instruments_hammond::model::*;
-use instruments_hammond::{Event, Hammond, Speed, Vibrato, wheel_for};
+use instruments_hammond::{Event, Hammond, Setting, Speed, Vibrato, wheel_for};
 use std::f64::consts::TAU;
+use std::ops::Range;
 
 #[global_allocator]
 static ALLOC: AllocDisabler = AllocDisabler;
@@ -374,11 +375,16 @@ fn vibrato_and_chorus() {
 
 /// Plays a dense passage with every control moving; `slices` cuts the blocks.
 fn passage(h: &mut Hammond, sr: f64, slices: &[usize]) -> Vec<f32> {
+    part(h, sr, slices, 0..80)
+}
+
+/// The steps `steps` of the passage.
+fn part(h: &mut Hammond, sr: f64, slices: &[usize], steps: Range<usize>) -> Vec<f32> {
     let step = (sr / 80.0) as usize;
     let (mut l, mut r) = (vec![0.0; step], vec![0.0; step]);
-    let mut out = Vec::with_capacity(160 * step);
+    let mut out = Vec::with_capacity(2 * steps.len() * step);
     let mut cut = slices.iter().cycle();
-    for k in 0..80usize {
+    for k in steps {
         let key = (k * 7 % 61) as u8;
         assert_no_alloc(|| {
             h.event(Event::KeyDown {
@@ -515,4 +521,86 @@ fn unknown_keys_and_wild_values_are_harmless() {
     h.event(Event::Expression(-3.0));
     down(&mut h, 60);
     render(&mut h, 0.2, SR);
+}
+
+#[test]
+fn settings_at_their_defaults_change_nothing() {
+    let slices = &[256][..];
+    let plain = passage(&mut Hammond::new(SR, 7), SR, slices);
+    let mut h = Hammond::new(SR, 7);
+    for &s in Setting::ALL {
+        let (from, to) = s.range();
+        assert!((from..=to).contains(&s.default_value()), "{s:?}");
+        assert_eq!(Setting::from_name(s.name()), Some(s));
+        h.event(Event::Set(s, to));
+        h.event(Event::Set(s, s.default_value()));
+    }
+    h.reset();
+    assert!(plain == passage(&mut h, SR, slices));
+}
+
+#[test]
+fn every_setting_is_heard_and_safe_at_both_ends() {
+    // With percussion from step 35 and the rotors slowing down from 41.
+    let steps = 28..48;
+    let plain = part(&mut Hammond::new(SR, 7), SR, &[256], steps.clone());
+    std::thread::scope(|scope| {
+        for &s in Setting::ALL {
+            let (plain, steps) = (&plain, &steps);
+            scope.spawn(move || {
+                let mut heard = false;
+                for value in [-1e9, 1e9] {
+                    let mut h = Hammond::new(SR, 7);
+                    h.event(Event::Set(s, value));
+                    h.reset();
+                    let out = part(&mut h, SR, &[256], steps.clone());
+                    assert!(
+                        out.iter().all(|x| x.is_finite() && x.abs() < 16.0),
+                        "{s:?} {value}"
+                    );
+                    heard |= out != *plain;
+                }
+                assert!(heard, "{s:?}");
+            });
+        }
+    });
+}
+
+#[test]
+fn all_settings_together_at_every_rate() {
+    for (sr, pick) in [(22_050.0, 0), (44_100.0, 1), (192_000.0, 1), (48_000.0, 2)] {
+        let make = || {
+            let mut h = Hammond::new(sr, 3);
+            for (k, &s) in Setting::ALL.iter().enumerate() {
+                let (from, to) = s.range();
+                let high = pick == 1 || pick == 2 && k % 2 == 0;
+                assert_no_alloc(|| h.event(Event::Set(s, if high { to } else { from })));
+            }
+            h
+        };
+        let out = passage(&mut make(), sr, &[256]);
+        assert!(out.iter().all(|x| x.is_finite() && x.abs() < 32.0), "{sr}");
+        assert!(out == passage(&mut make(), sr, &[7, 32, 33, 129]), "{sr}");
+    }
+}
+
+#[test]
+fn the_tone_control_darkens_the_treble_only() {
+    // Key 36 at 1′ is wheel 85, key 0 at 8′ wheel 13.
+    let level = |bar: usize, key: u8, tone: f32| {
+        let mut h = dry(SR);
+        let mut bars = [0.0; 9];
+        bars[bar] = 8.0;
+        draw(&mut h, bars);
+        h.event(Event::Set(Setting::Tone, tone));
+        h.reset();
+        down(&mut h, key);
+        let x = render(&mut h, 1.0, SR);
+        db(rms(&x[24_000..]))
+    };
+    let treble = level(8, 36, 0.0) - level(8, 36, 1.0);
+    let bass = level(2, 0, 0.0) - level(2, 0, 1.0);
+    // R41 / (R40 + R41) is −12 dB.
+    assert!((treble + 11.5).abs() < 0.8, "{treble}");
+    assert!((-0.4..0.0).contains(&bass), "{bass}");
 }

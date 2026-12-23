@@ -1,12 +1,33 @@
 //! Listening pieces and a speed measurement:
-//! `cargo run --release -p instruments-hammond --example render -- <directory>`.
+//! `cargo run --release -p instruments-hammond --example render -- <directory> [name=value]…`.
+//!
+//! `name=value` changes a setting for all pieces, for example `tone=0.5 bounce=2`; `list` prints
+//! all settings with their ranges.
 //!
 //! The music is written here for this purpose; the output is 24-bit WAV at 48 kHz.
 
-use instruments_hammond::{Event, Hammond, Manual, Speed, Vibrato};
-use std::{env, fs, path::PathBuf, time::Instant};
+use instruments_hammond::{Event, Hammond, Manual, Setting, Speed, Vibrato};
+use std::{env, fs, path::PathBuf, sync::OnceLock, time::Instant};
 
 const SR: u32 = 48_000;
+
+/// What the command line changes.
+static SETTINGS: OnceLock<Vec<(Setting, f32)>> = OnceLock::new();
+
+fn organ(seed: u64) -> Hammond {
+    let mut h = Hammond::new(f64::from(SR), seed);
+    for &(setting, value) in SETTINGS.get().into_iter().flatten() {
+        h.event(Event::Set(setting, value));
+    }
+    h.reset();
+    h
+}
+
+fn parse(arg: &str) -> Option<(Setting, f32)> {
+    let (name, value) = arg.split_once('=')?;
+    let value = value.parse().ok().filter(|x: &f32| x.is_finite())?;
+    Some((Setting::from_name(name)?, value))
+}
 
 /// Events in seconds, kept in the order they are given for equal times.
 #[derive(Default)]
@@ -62,7 +83,7 @@ impl Score {
 
     fn play(&mut self, seconds: f64) -> [Vec<f32>; 2] {
         self.0.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut h = Hammond::new(f64::from(SR), 1955);
+        let mut h = organ(1955);
         let len = (seconds * f64::from(SR)) as usize;
         let mut out = [vec![0.0; len], vec![0.0; len]];
         let mut at = 0;
@@ -247,6 +268,17 @@ fn wav(out: &[Vec<f32>; 2], gain: f32) -> Vec<u8> {
 
 fn main() -> std::io::Result<()> {
     let dir = PathBuf::from(env::args().nth(1).unwrap_or("target/hammond".into()));
+    if dir.as_os_str() == "list" {
+        for s in Setting::ALL {
+            let (from, to) = s.range();
+            println!("{} = {} ({from} to {to})", s.name(), s.default_value());
+        }
+        return Ok(());
+    }
+    let settings = env::args().skip(2).map(|arg| {
+        parse(&arg).unwrap_or_else(|| panic!("{arg}: not name=value; `list` shows the names"))
+    });
+    SETTINGS.set(settings.collect()).expect("set once");
     fs::create_dir_all(&dir)?;
     for (name, piece) in [
         ("stages", stages as fn() -> [Vec<f32>; 2]),
@@ -267,7 +299,7 @@ fn main() -> std::io::Result<()> {
     }
 
     // Worst case: every key of both manuals and the pedals, all drawbars, blocks of 64 samples.
-    let mut h = Hammond::new(f64::from(SR), 1);
+    let mut h = organ(1);
     for manual in [Manual::Upper, Manual::Lower] {
         for index in 0..9 {
             h.event(Event::Drawbar {
