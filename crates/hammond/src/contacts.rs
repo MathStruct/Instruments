@@ -5,7 +5,7 @@
 
 use crate::Rng;
 
-const MAX_SWITCHES: usize = 12;
+const MAX_SWITCHES: usize = 48;
 /// Length of the sharpest edge in seconds. It stands for the wipe of the contact and keeps the
 /// product with a wheel below the Nyquist frequency.
 const SHARP_S: f64 = 16.0 / 48_000.0;
@@ -56,8 +56,6 @@ struct Switch {
     fraction: f32,
     /// +1 closes, −1 opens.
     sign: f32,
-    /// One over the edge's length in samples.
-    rate: f32,
 }
 
 /// How one movement of a contact is played.
@@ -67,14 +65,30 @@ pub struct Stroke {
     pub delay: f32,
     /// `0.0` soft to `1.0` as sharp as the contact is.
     pub click: f32,
-    pub bounces: u8,
+    /// Seconds from the first touch until the contact stays closed or open.
+    pub bounce: f32,
+    /// Seconds from the event to the moment when the key's rebound opens the contact again.
+    pub late: Option<f32>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Contact {
     settled: f32,
-    switches: [Switch; MAX_SWITCHES],
+    /// One over the length of an edge in samples.
+    rate: f32,
     len: usize,
+    switches: [Switch; MAX_SWITCHES],
+}
+
+impl Default for Contact {
+    fn default() -> Self {
+        Self {
+            settled: 0.0,
+            rate: 0.0,
+            len: 0,
+            switches: [Switch::default(); MAX_SWITCHES],
+        }
+    }
 }
 
 impl Contact {
@@ -98,22 +112,49 @@ impl Contact {
         let length = SOFT_S * (SHARP_S / SOFT_S).powf(click);
         // A contact in motion keeps its sharpness: edges of different lengths would not cancel,
         // and the conductance could turn negative.
-        let rate = match self.len {
-            0 => (1.0 / (length * edge.sample_rate)) as f32,
-            len => self.switches[len - 1].rate,
-        };
-        let mut t = f64::from(stroke.delay.max(0.0)) * edge.sample_rate;
-        for k in 0..=2 * u32::from(stroke.bounces.min(3)) {
+        if self.len == 0 {
+            self.rate = (1.0 / (length * edge.sample_rate)) as f32;
+        }
+        let mut flip = |s: &mut Self, seconds: f32| {
             state = !state;
-            self.push(Switch {
+            let t = f64::from(seconds) * edge.sample_rate;
+            s.push(Switch {
                 at: now + t as u64,
                 fraction: t.fract() as f32,
                 sign: if state { 1.0 } else { -1.0 },
-                rate,
             });
-            // Bounces of 0.1 to 0.5 ms, shorter each time (estimate).
-            let gap = f64::from(0.1 + 0.4 * rng.unit()) * 1e-3 / f64::from(k + 1).sqrt();
-            t += gap * edge.sample_rate;
+        };
+        // The pattern of figures 4 and 5 in Moro et al. (see `model`): two dense bursts with a
+        // pause between them. In a burst the contact changes about every 60 µs, and it stays longer
+        // each time before it leaves again. Without click the edges hide all this.
+        let first = stroke.delay.max(0.0);
+        let bounce = stroke.bounce * stroke.click.clamp(0.0, 1.0);
+        let mut t = first;
+        flip(self, t);
+        while bounce > 0.0 && self.len + 8 < MAX_SWITCHES {
+            let part = (t - first) / bounce;
+            let settled = 40e-6 * (1.0 + 4.0 * part * part) * (0.6 + 0.8 * rng.unit());
+            let pause = if (0.28..0.5).contains(&part) {
+                (0.5 - part) * bounce
+            } else {
+                75e-6 * (0.6 + 0.8 * rng.unit())
+            };
+            if t + settled + pause > first + bounce {
+                break;
+            }
+            flip(self, t + settled);
+            t += settled + pause;
+            flip(self, t);
+        }
+        if let Some(late) = stroke.late.filter(|&late| late > t && bounce > 0.0) {
+            // One to three longer gaps.
+            let mut t = late;
+            for _ in 0..1 + rng.bits() % 3 {
+                flip(self, t);
+                t += 1e-4 + 3e-4 * rng.unit();
+                flip(self, t);
+                t += 1e-4 + 5e-4 * rng.unit();
+            }
         }
         debug_assert_eq!(state, close);
     }
@@ -132,20 +173,30 @@ impl Contact {
     /// The conductance for the samples from `now`.
     pub fn render(&mut self, now: u64, edge: &Edge, out: &mut [f32]) {
         out.fill(self.settled);
-        for s in &self.switches[..self.len] {
-            for (k, o) in out.iter_mut().enumerate() {
-                let n = now + k as u64;
-                if n > s.at {
-                    let x = ((n - s.at) as f32 - s.fraction) * s.rate;
-                    *o += s.sign * edge.at(x);
-                }
-            }
-        }
         let end = now + out.len() as u64;
+        // Samples after which an edge is certainly over.
+        let length = if self.len > 0 {
+            (1.0 / self.rate) as u64 + 3
+        } else {
+            0
+        };
+        for s in &self.switches[..self.len] {
+            if s.at >= end {
+                break; // in order of time
+            }
+            let from = (s.at + 1).saturating_sub(now) as usize;
+            let done = (s.at + length).saturating_sub(now).min(out.len() as u64) as usize;
+            let (moving, rest) = out.split_at_mut(done.max(from));
+            for (k, o) in moving.iter_mut().enumerate().skip(from) {
+                let x = ((now + k as u64 - s.at) as f32 - s.fraction) * self.rate;
+                *o += s.sign * edge.at(x);
+            }
+            rest.iter_mut().for_each(|o| *o += s.sign);
+        }
         let mut done = 0;
         while done < self.len {
             let s = self.switches[done];
-            if end <= s.at || ((end - s.at) as f32 - s.fraction) * s.rate < 1.0 {
+            if end <= s.at || ((end - s.at) as f32 - s.fraction) * self.rate < 1.0 {
                 break;
             }
             self.settled += s.sign;
@@ -174,7 +225,8 @@ mod tests {
             let stroke = Stroke {
                 delay: 0.004 * rng.unit(),
                 click: rng.unit(),
-                bounces: (rng.bits() % 4) as u8,
+                bounce: 0.004 * rng.unit(),
+                late: (rng.bits() & 1 == 1).then(|| 0.012 * rng.unit()),
             };
             c.throw(now, close, stroke, &edge, &mut rng);
             let chunks = if round % 10 == 0 {
@@ -195,6 +247,30 @@ mod tests {
         }
     }
 
+    /// The densities of figure 4 and 5: about a dozen closures in 3 ms, closed at the end.
+    #[test]
+    fn a_contact_bounces_as_measured() {
+        let edge = Edge::new(48_000.0);
+        let mut rng = Rng(9);
+        let (mut closures, mut last) = (0.0, 0.0f64);
+        for _ in 0..200 {
+            let mut c = Contact::default();
+            let stroke = Stroke {
+                delay: 0.0,
+                click: 1.0,
+                bounce: 0.003,
+                late: None,
+            };
+            c.throw(0, true, stroke, &edge, &mut rng);
+            let s = &c.switches[..c.len];
+            assert!(s.windows(2).all(|w| w[0].at <= w[1].at));
+            closures += s.iter().filter(|s| s.sign > 0.0).count() as f64 / 200.0;
+            last += s[s.len() - 1].at as f64 / 48.0 / 200.0;
+        }
+        assert!((10.0..18.0).contains(&closures), "{closures}");
+        assert!((2.4..3.0).contains(&last), "{last} ms");
+    }
+
     #[test]
     fn the_instant_is_not_rounded_to_a_sample() {
         // The area under 1 − g is the time of the step, to well below one sample.
@@ -204,7 +280,8 @@ mod tests {
             let stroke = Stroke {
                 delay: delay / 48_000.0,
                 click: 1.0,
-                bounces: 0,
+                bounce: 0.0,
+                late: None,
             };
             c.throw(0, true, stroke, &edge, &mut Rng(0));
             let mut buf = [0.0; 64];

@@ -31,7 +31,7 @@ pub struct Console {
     edge: Edge,
     rng: Rng,
     seed: u64,
-    keys: Box<[Key; KEYS]>,
+    keys: Vec<Key>,
     /// Where each contact touches in the key's travel, `0.0..=1.0`: fixed for one instrument.
     travel: Box<[[f32; DRAWBARS]; KEYS]>,
     drawbars: [Smooth; BUSES],
@@ -66,12 +66,21 @@ fn keyboard(key: usize) -> (usize, usize, usize) {
 impl Console {
     pub fn new(sample_rate: f64, seed: u64) -> Self {
         let mut rng = Rng(seed ^ 0xc0_7ac7);
-        // The busbars' adjustment, common to a manual, plus each spring's own bend.
-        let bars: [f32; DRAWBARS] = core::array::from_fn(|_| rng.unit());
         let mut travel = Box::new([[0.0; DRAWBARS]; KEYS]);
-        for key in travel.iter_mut() {
-            for (t, bar) in key.iter_mut().zip(bars) {
-                *t = 0.6 * bar + 0.4 * rng.unit();
+        for (key, travel) in travel.iter_mut().enumerate() {
+            let mut order = CONTACT_ORDER;
+            if (MANUAL_KEYS..2 * MANUAL_KEYS).contains(&key) {
+                order.swap(LOWER_FIRST, DRAWBARS - 1);
+            }
+            for (t, at) in travel.iter_mut().zip(order) {
+                // The first and the last contact are the same on every key.
+                *t = if key >= 2 * MANUAL_KEYS {
+                    rng.unit() // The pedals were not measured.
+                } else if at > 0.0 && at < 1.0 {
+                    (at + CONTACT_SCATTER * rng.signed()).clamp(0.01, 0.99)
+                } else {
+                    at
+                };
             }
         }
         let decay = |tau: f64| (-1.0 / (tau * sample_rate)).exp() as f32;
@@ -79,7 +88,7 @@ impl Console {
             edge: Edge::new(sample_rate),
             rng: Rng(seed),
             seed,
-            keys: Box::new([Key::default(); KEYS]),
+            keys: vec![Key::default(); KEYS],
             travel,
             drawbars: [Smooth::new(0.0, 0.004, sample_rate); BUSES],
             percussion: Percussion {
@@ -125,31 +134,41 @@ impl Console {
         (usize::from(key) < PEDAL_KEYS).then(|| 2 * MANUAL_KEYS + usize::from(key))
     }
 
-    /// Moves a key. `speed` in `0.0..=1.0` is the key's speed: it sets only how far apart the
-    /// contacts touch, never the level.
+    /// Moves a key. `speed` in `0.0..=1.0` is the key's speed: it sets how far apart the
+    /// contacts touch and how they bounce, never the level.
     pub fn throw(&mut self, key: usize, down: bool, speed: f32) {
         if self.keys[key].down == down {
             return;
         }
         let (_, count, _) = keyboard(key);
-        // 1.5 ms for a fast key to 9 ms for a slow one (estimate).
-        let slow = 1.0 - speed.clamp(0.0, 1.0);
-        let spread = 0.0015 + 0.0075 * slow * slow;
+        let v = key_speed(speed);
+        let spread = CONTACT_RANGE_M / v;
+        // The keybed throws the white keys of the manuals back.
+        let white = key < 2 * MANUAL_KEYS && !matches!(key % MANUAL_KEYS % 12, 1 | 3 | 6 | 8 | 10);
+        let chance = if down && white {
+            late_chance(v)
+        } else {
+            [0.0; 2]
+        };
+        let bed = CONTACT_TO_BED_M / v;
         let k = &mut self.keys[key];
         k.down = down;
         k.live = true;
-        for (c, at) in k.contacts[..count].iter_mut().zip(self.travel[key]) {
+        for (i, (c, at)) in k.contacts[..count]
+            .iter_mut()
+            .zip(self.travel[key])
+            .enumerate()
+        {
             let at = if down { at } else { 1.0 - at };
-            let bounces = if self.click > 0.0 {
-                // A release bounces less.
-                (self.rng.bits() % if down { 4 } else { 2 }) as u8
-            } else {
-                0
-            };
+            let scatter = 1.0 + BOUNCE_SCATTER * self.rng.signed();
+            let inner = (2..DRAWBARS - 2).contains(&i);
             let stroke = Stroke {
-                delay: spread * (0.85 * at + 0.15 * self.rng.unit()),
+                delay: spread * at,
                 click: self.click,
-                bounces,
+                // A release was not measured; that it bounces a quarter as long is an estimate.
+                bounce: bounce_s(v) * scatter * if down { 1.0 } else { 0.25 },
+                late: (self.rng.unit() < chance[usize::from(inner)])
+                    .then(|| bed + 0.004 * self.rng.unit()),
             };
             c.throw(self.now, down, stroke, &self.edge, &mut self.rng);
         }

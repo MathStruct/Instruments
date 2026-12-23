@@ -42,6 +42,8 @@ The service manual ([[hammond-organ-06-percussion|page 06]]) prints the AO-28 wi
 - One source resistance (227 kΩ ± 3 %) explains both printed gains, 27 and 30 at 130 Hz.
 - The manual's Table V lists the output voltage of all 91 wheels, 9.8 V at the bottom and 0.25 V at the top. Divided by this response, wheels 1–43 lie on a nearly level line with 1.1 dB rms around it: much of the organ's soft treble is the preamplifier.
 
+**An open contradiction.** Moro et al. ([[hammond-organ-05-key-contacts-and-key-click|page 05]], figure 3) swept the preamplifier of a C-3: 3 dB down at 40 Hz, flat at 100 Hz, −3 dB at 1 kHz, −5 at 4 kHz, −11 at 10 kHz. That is brighter than the circuit here (−6, −13, −17 dB). The first stage's feedback works against the resistance of its source: the circuit falls about as much as the measurement if driven from 10–30 kΩ (2 dB rms, not the same shape) instead of the 227 kΩ that explains the printed gains. How the sweep was fed in, and the tone control's position, are not stated. Against Table V the circuit fits, and the wheels' levels are derived with it, so the sum of both holds for steady tones; in doubt are the click's brightness and the bass below 60 Hz. A sweep through a real organ, from a drawbar to the line output, would decide.
+
 With the pedal closed only the network R30–R34, C18–C21 passes: −19 dB at 130 Hz, −32 dB at 1 kHz, −13 dB at 8 kHz.
 
 ## What we have now

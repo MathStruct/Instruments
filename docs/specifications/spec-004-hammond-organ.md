@@ -25,9 +25,9 @@ A tonewheel organ in the *Instruments* plugin and app whose sound comes only fro
 
 1. **Wheels, not voices:** 91 oscillators with the gears' exact frequency ratios, running all the time; octaves stay phase-locked. Keys only switch them.
 2. **Busbar network:** a shared wheel does not double, chords give way ([[hammond-organ-04-drawbars-busbars-and-the-mix|page 04]]).
-3. **Click by switching:** no added click sample. The key's speed sets only how far apart the contacts touch, never the level.
+3. **Click by switching:** no added click sample. The key's speed sets how far apart the contacts touch and how they bounce, never the level (bounce added 2026-12-23, after the measurements on [[hammond-organ-05-key-contacts-and-key-click|page 05]]).
 4. **Percussion** with a single trigger, one envelope for the manual, and the 1′ drawbar silent.
-5. **Vibrato** V1–V3 and C1–C3, per manual; pedals dry.
+5. **Vibrato** V1–V3 and C1–C3, per manual; the pedals follow the lower manual (corrected 2026-12-23 from the service manual, [[hammond-organ-11-manuals-pedals-models-and-ageing|page 11]]).
 6. **Overdrive** after the mix, so that chords intermodulate; aliases below −50 dB for the highest wheel driven hard at 48 kHz.
 7. **Leslie:** two rotors with their own speeds and ramps, stop, slow and fast; two microphones with adjustable distance and spread.
 8. **Real time:** no allocation, lock or I/O after construction; bit-identical output for any block slicing; 22.05 to 192 kHz.

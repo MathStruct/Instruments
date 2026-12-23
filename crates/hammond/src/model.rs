@@ -168,6 +168,49 @@ pub const ECCENTRICITY: (f32, f32) = (0.021, 0.049);
 /// published −35 to −60 dB; the CC0 note has a median of −53 dB).
 pub const LEAK_DB: (f32, f32) = (-56.0, -38.0);
 
+/// Key contacts. From Moro, McPherson and Sandler, "Dynamic temporal behaviour of the keyboard
+/// action on the Hammond organ and its perceptual significance", J. Acoust. Soc. Am. 142 (2017),
+/// CC BY 4.0: a C-3 of 1967; values read from their figures 4 to 7.
+///
+/// Where the contacts 16′ to 1′ touch, over the range [`CONTACT_RANGE_M`] of the key's travel:
+/// figure 6, mean of three presses below 0.45 m/s. The first and last are the same on all eight
+/// keys they measured.
+pub const CONTACT_ORDER: [f32; DRAWBARS] = [1.0, 0.90, 0.71, 0.68, 0.37, 0.52, 0.91, 0.69, 0.0];
+/// The contact that closes first on their lower manual, 2′. The rest of its order is an estimate:
+/// that of the upper manual with this one and the 1′ exchanged.
+pub const LOWER_FIRST: usize = 5;
+pub const CONTACT_RANGE_M: f32 = 1.33e-3;
+/// Differences between keys as a part of the range (estimate: "additional variations").
+pub const CONTACT_SCATTER: f32 = 0.08;
+/// Slowest and fastest key in metres per second, for a speed of 0 and 1. Measured presses reach
+/// from 0.03 to 1.75; both touches overlap from 0.17 to 0.67. The scale between is geometric
+/// (estimate).
+pub const KEY_SPEED: (f32, f32) = (0.15, 1.7);
+
+pub fn key_speed(speed: f32) -> f32 {
+    KEY_SPEED.0 * (KEY_SPEED.1 / KEY_SPEED.0).powf(speed.clamp(0.0, 1.0))
+}
+
+/// Median time in seconds for which one contact bounces: figure 7(b), without late bounces.
+pub fn bounce_s(metres_per_second: f32) -> f32 {
+    (1.2e-3 + 4.5e-3 * metres_per_second).min(3e-3)
+}
+/// Spread of single contacts around it, as a factor of 1 ± this (figure 5).
+pub const BOUNCE_SCATTER: f32 = 0.4;
+
+/// Chance that the key's rebound shakes a contact loose again, for the outer contacts (16′, 5⅓′,
+/// 1⅓′ and 1′) and the inner ones. White keys only. An estimate that follows the
+/// text and figure 7(b): it begins near 0.3 m/s, and above 1.2 m/s most contacts do it.
+pub fn late_chance(metres_per_second: f32) -> [f32; 2] {
+    let v = metres_per_second;
+    [
+        ((v - 0.3) / 1.2).clamp(0.0, 0.8),
+        ((v - 1.0) / 0.4).clamp(0.0, 0.7),
+    ]
+}
+/// Key travel from the first contact to the keybed: 10 mm less 4 mm (figures 5 and 6).
+pub const CONTACT_TO_BED_M: f32 = 6e-3;
+
 /// Percussion: C31 discharges through R58, with R57 beside it when fast, to the voltage at which
 /// the control tube is adjusted to go silent (service manual).
 const PERCUSSION_C31: f64 = 0.33e-6;

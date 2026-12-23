@@ -47,7 +47,7 @@ Freesound's files were analysed as its public MP3 previews; the originals need a
 
 Only CC0 values went into the engine, so it stays MIT; the drones, under their own licence, were used to check. Münster and Pfeifle, "Non-linearities of the mechano-electrical tonegenerator of the Hammond organ" (ISMA 2019), saw the same amplitude modulation at the pickup of a 1938 Model A and the wheel's wobble on a high-speed camera.
 
-**Not read yet:** Moro, McPherson and Sandler, "Dynamic temporal behaviour of the keyboard action on the Hammond organ" (JASA 142, 2017) measured the nine contacts of a C-3, the source for contact spread and bounce. Open access, but its sites refuse automated downloads.
+The contacts of a C-3 are measured in Moro, McPherson and Sandler (JASA 142, 2017): [[hammond-organ-05-key-contacts-and-key-click|page 05]].
 
 ## Step 1 — The generator
 

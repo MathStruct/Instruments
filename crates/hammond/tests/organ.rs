@@ -289,6 +289,38 @@ fn the_pedals_follow_the_lower_manuals_vibrato_switch() {
 }
 
 #[test]
+fn the_contacts_close_in_the_measured_order_and_time() {
+    // Moro et al., JASA 2017: on the upper manual the 1′ is always first, the 16′ last, and all
+    // close within about 1.3 mm of travel. On the lower manual the 2′ is first.
+    let first_sound = |manual: Manual, bar: u8, speed: f32| {
+        let mut h = dry(SR);
+        draw(&mut h, [0.0; 9]);
+        h.event(Event::Drawbar {
+            manual,
+            index: bar,
+            position: 8.0,
+        });
+        h.reset();
+        h.event(Event::KeyDown {
+            manual,
+            key: 36,
+            speed,
+        });
+        let x = render(&mut h, 0.05, SR);
+        let level = 0.05 * x[2000..].iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        1e3 * x.iter().position(|x| x.abs() > level).unwrap() as f64 / SR
+    };
+    // From the slowest key, 0.15 m/s, to the fastest, 1.7 m/s: 8.9 and 0.8 ms.
+    for (speed, range) in [(0.0, 7.5..11.0), (1.0, 0.3..2.5)] {
+        let early = first_sound(Manual::Upper, 8, speed);
+        let late = first_sound(Manual::Upper, 0, speed);
+        assert!(range.contains(&(late - early)), "{early} to {late} ms");
+    }
+    let [two, one] = [5, 8].map(|bar| first_sound(Manual::Lower, bar, 0.0));
+    assert!(two + 3.0 < one, "{two} {one} ms");
+}
+
+#[test]
 fn the_click_is_the_switching_itself() {
     // Energy above 5 kHz of a 262 Hz tone at the moment the key goes down.
     let burst = |click: f32| {

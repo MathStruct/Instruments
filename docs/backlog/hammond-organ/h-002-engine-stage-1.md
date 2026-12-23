@@ -13,7 +13,7 @@ title: "H-002 — The engine, stage 1: from the wheels to the Leslie's microphon
 | --- | --- | --- |
 | `model.rs` | constants | each with its provenance |
 | `generator.rs` | wheels, leakage | twelve integer gear angles; a wheel's phase is an integer multiple |
-| `contacts.rs` | key contacts | conductance as band-limited steps at sub-sample instants, with bounce |
+| `contacts.rs` | key contacts | conductance as band-limited steps at sub-sample instants, bouncing as measured on a C-3 |
 | `console.rs` | busbars, drawbars, percussion | Millman's theorem per busbar and sample; the 1′ contacts discharge the percussion |
 | `scanner.rs` | vibrato, chorus | the published B-3 circuit (Werner, Dunkel, Germain 2016) stepped by leapfrog at 88.2 kHz or more, 16 plates read with crossfade |
 | `preamp.rs` | response of the preamplifier | the AO-28 circuit as four second-order sections, a fifth for the percussion |
@@ -34,7 +34,7 @@ These tests show that the code does what the model says. They do **not** show th
 
 ## Speed
 
-Cloud container (x86-64, shared, not target hardware), 48 kHz, one thread: pieces 3–4 % of one core; all 147 keys with all drawbars, 64-sample blocks: median 12 %, 99.9th percentile 17 %, the block in which all keys are struck 33 % of its time. No real-time run, so no count of missed deadlines. **Raspberry Pi 3: not measured** ([[h-006-raspberry-pi-3|H-006]]).
+Cloud container (x86-64, shared, not target hardware), 48 kHz, one thread: pieces 3–4 % of one core; all 147 keys with all drawbars, 64-sample blocks: median 13 %, 99.9th percentile 18–21 %, the block in which all keys are struck 48 % of its time. No real-time run, so no count of missed deadlines. **Raspberry Pi 3: not measured** ([[h-006-raspberry-pi-3|H-006]]).
 
 ## Listen
 

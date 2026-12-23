@@ -7,7 +7,7 @@ title: "H-004 — Replace the estimates by documented or measured values"
 
 **What:** Everything marked *estimate* in the crate gets a documented or measured value.
 
-**Done 2026-12-23**, from the consoles' service manual (HO-495, restored scan, Internet Archive item HSM4952016) and two papers:
+**Done 2026-12-23**, from the consoles' service manual (HO-495, restored scan, Internet Archive item HSM4952016) and three papers:
 
 | Value | Source |
 | --- | --- |
@@ -17,6 +17,7 @@ title: "H-004 — Replace the estimates by documented or measured values"
 | preamplifier response, closed expression pedal ([[hammond-organ-08-preamp-expression-and-overdrive\|08]]) | service manual |
 | wheel levels 1–43 and 71–91, scatter ([[hammond-organ-04-drawbars-busbars-and-the-mix\|04]]) | service manual, Table V |
 | wheels of the manuals and pedals, pedal resistors, pedals with the lower manual's vibrato | service manual |
+| closing order and spread of the contacts, bounce, late bounce ([[hammond-organ-05-key-contacts-and-key-click\|05]]) | Moro, McPherson, Sandler, JASA 2017, read from figures |
 | horn directivity ([[hammond-organ-09-the-leslie-rotors\|09]]) | Smith, Serafin, Abel, Berners, DAFx-02, read from a figure |
 
 From recordings (list, licences and method: [[hammond-organ-12-fitting-to-recordings|12]]):
@@ -30,9 +31,11 @@ From recordings (list, licences and method: [[hammond-organ-12-fitting-to-record
 
 These rest on one or two wheels of one spinet organ; a console may differ.
 
+**Contradiction to resolve:** the preamplifier of a C-3 was measured brighter than the circuit computed here ([[hammond-organ-08-preamp-expression-and-overdrive|08]]).
+
 **Still estimates**, because no source found gives them:
 
-- *Console:* the busbars' load; the level of wheels 44–70 against 1–43; the pedal choke; percussion level, soft level and how far the drawbars go down; contact spread and bounce (measured in Moro et al., JASA 2017, which a person has to download).
+- *Console:* the busbars' load; the level of wheels 44–70 against 1–43; the pedal choke; percussion level, soft level and how far the drawbars go down; the contacts' release and the pedals' contacts.
 - *Generator:* second harmonic, the pedal wheels' profile, how much leakage grows with age, the wobble at the main shaft's rate (measured, not modelled).
 - *Amplifiers and Leslie:* valve bias and sag, the expression pedal between its ends, hum, drum directivity, voicing of horn and woofer, cabinet walls.
 
