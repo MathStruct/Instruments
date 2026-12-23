@@ -7,7 +7,7 @@ title: "Hammond organ 13 — Real-time implementation: a wheel bank, contact eve
 > all pages before, and the piano's engine: [[piano-13-real-time-implementation|Piano 13]] (fixed states, parameter changes through a coefficient worker, the real-time rules). Cost and quality levels: [[hammond-organ-14-computational-cost|Hammond organ 14]]. Code would live in its own engine crate on the shared crates ([[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]]), framework-free ([[adr-0002-dsp-core-independent-of-the-plugin-framework|ADR-0002]]), in the one plugin and app.
 
 > [!warning] Planning material
-> Nothing on this page is built or decided; it lays out the choices the Hammond spec and its first spike have to make.
+> Written before the engine. What was built, and how, is in [[h-002-engine-stage-1|H-002]]; where the two differ, the code holds.
 
 ## The shape of the engine: a fixed pipeline, not voices
 

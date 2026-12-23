@@ -3,7 +3,7 @@ title: "Hammond organ — open tasks"
 ---
 # Hammond organ — open tasks
 
-Starts only when the piano is completely finished ([[roadmap|Roadmap]]). Own spec, explanatory series, analysis and fitting, reference model, engine, plugin. The explanatory series is written ahead ([[t-072-hammond-organ-series|T-072]], done): [[hammond-organ-00-overview|Hammond organ 00]]–14; its page 00 lists the questions for the spec.
+Started 2026-12-23 at the maintainer's request, before the piano is finished, on a branch of its own. Tasks here are numbered **H-nnn**, so that they do not collide with the `T-` numbers given out on other branches; the next free number is **H-008**. They replace T-032. Spec: [[spec-004-hammond-organ|Spec 004]]; the physics: [[hammond-organ-00-overview|Hammond organ 00]]–14.
 
 **Reused from the platform:** [[overview|Overview]], [[model-pipeline|Model pipeline]], [[plugin-formats|Plugin formats]].
 
@@ -11,4 +11,12 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| T-032 | Hammond organ: the piano's steps again (spec, fitting, reference model, engine, plugin; the series is done, T-072). Starts only when the piano is completely finished | organ | all piano tasks | open |
+| [[h-001-hammond-spec\|H-001]] | The spec | spec | T-072 | done |
+| [[h-002-engine-stage-1\|H-002]] | The engine, stage 1: wheels to Leslie | rust, dsp | H-001 | in progress (review pending) |
+| [[h-003-review-and-listening\|H-003]] | Independent review and first listening | review | H-002 | open |
+| [[h-004-measured-parameters\|H-004]] | Replace estimates by documented or measured values; Julia golden vectors | julia, data | H-002 | open |
+| [[h-005-plugin-and-app\|H-005]] | The organ in the plugin and the app | rust | T-122, T-123, H-003 | open |
+| [[h-006-raspberry-pi-3\|H-006]] | Measure on the Raspberry Pi 3 | rust | H-002 | open |
+| [[h-007-the-rest-of-the-console\|H-007]] | Preset keys, motor start, dirty contacts and more | rust, dsp | H-002 | open |
+
+**Next:** H-003.

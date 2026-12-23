@@ -1,0 +1,362 @@
+//! The Leslie (Hammond organ 09–10): crossover, two rotors with their own motors, and two
+//! microphones per rotor, each hearing the source directly and by three reflections.
+
+use crate::model::*;
+use crate::{Smooth, db, one_pole};
+use core::f64::consts::TAU;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speed {
+    Stop,
+    Slow,
+    Fast,
+}
+
+/// Second-order state-variable filter (trapezoidal).
+#[derive(Clone, Default)]
+struct Svf {
+    g: f32,
+    k: f32,
+    a: f32,
+    s: [f32; 2],
+}
+
+impl Svf {
+    fn new(hz: f64, q: f64, sample_rate: f64) -> Self {
+        let g = (core::f64::consts::PI * hz.min(0.45 * sample_rate) / sample_rate).tan();
+        let k = 1.0 / q;
+        Self {
+            g: g as f32,
+            k: k as f32,
+            a: (1.0 / (1.0 + g * (g + k))) as f32,
+            s: [0.0; 2],
+        }
+    }
+
+    /// Low-, band- and high-pass.
+    #[inline]
+    fn process(&mut self, x: f32) -> [f32; 3] {
+        let high = (x - (self.g + self.k) * self.s[0] - self.s[1]) * self.a;
+        let band = self.g * high + self.s[0];
+        let low = self.g * band + self.s[1];
+        self.s = [self.g * high + band, self.g * band + low];
+        [low, band, high]
+    }
+}
+
+/// Walls behind and beside the rotor's axis, in metres, and what they reflect (estimates).
+const WALL_BACK: f32 = 0.27;
+const WALL_SIDE: f32 = 0.34;
+const REFLECTED: f32 = 0.35;
+/// The source as each path sees it: mirror of x, shift of x, mirror of y, shift of y, gain.
+const PATHS: [[f32; 5]; 4] = [
+    [1.0, 0.0, 1.0, 0.0, 1.0],
+    [1.0, 0.0, -1.0, -2.0 * WALL_BACK, REFLECTED],
+    [-1.0, -2.0 * WALL_SIDE, 1.0, 0.0, REFLECTED],
+    [-1.0, 2.0 * WALL_SIDE, 1.0, 0.0, REFLECTED],
+];
+
+struct RotorState {
+    model: Rotor,
+    sample_rate: f64,
+    /// Turns, `0.0..1.0`.
+    angle: f64,
+    hz: f64,
+    target: f64,
+    up: f64,
+    down: f64,
+    split: f32,
+    split_coef: f32,
+    /// The two bands, interleaved.
+    line: Vec<[f32; 2]>,
+    write: usize,
+    paths: &'static [[f32; 5]],
+}
+
+impl RotorState {
+    fn new(model: Rotor, sample_rate: f64) -> Self {
+        // Longest path: a far microphone and a reflection, below 3 m.
+        let len = ((3.0 / f64::from(SOUND_SPEED) * sample_rate) as usize + 8).next_power_of_two();
+        Self {
+            model,
+            sample_rate,
+            angle: 0.0,
+            hz: model.slow_hz,
+            target: model.slow_hz,
+            up: f64::from(one_pole(model.accelerate_s, sample_rate)),
+            down: f64::from(one_pole(model.decelerate_s, sample_rate)),
+            split: 0.0,
+            split_coef: one_pole(1.0 / (TAU * model.beam_hz), sample_rate),
+            line: vec![[0.0; 2]; len],
+            write: 0,
+            paths: &PATHS,
+        }
+    }
+
+    fn set_speed(&mut self, speed: Speed) {
+        self.target = match speed {
+            Speed::Stop => 0.0,
+            Speed::Slow => self.model.slow_hz,
+            Speed::Fast => self.model.fast_hz,
+        };
+    }
+
+    fn reset(&mut self) {
+        self.line.fill([0.0; 2]);
+        self.split = 0.0;
+        self.angle = 0.0;
+        self.hz = self.target;
+    }
+
+    /// Cubic Lagrange interpolation, `delay` samples (at least 1) behind the newest.
+    #[inline]
+    fn read(&self, delay: f32) -> [f32; 2] {
+        let whole = delay as usize;
+        let f = delay - whole as f32;
+        let mask = self.line.len() - 1;
+        let at = |k: usize| self.line[self.write.wrapping_sub(whole + k) & mask];
+        // Points at −1, 0, 1, 2 samples of further delay; `write` is the newest + 1.
+        let (a, b, c, d) = (at(0), at(1), at(2), at(3));
+        let wa = -f * (f - 1.0) * (f - 2.0) / 6.0;
+        let wb = (f + 1.0) * (f - 1.0) * (f - 2.0) / 2.0;
+        let wc = -(f + 1.0) * f * (f - 2.0) / 2.0;
+        let wd = (f + 1.0) * f * (f - 1.0) / 6.0;
+        core::array::from_fn(|i| wa * a[i] + wb * b[i] + wc * c[i] + wd * d[i])
+    }
+
+    /// One sample, heard at the two microphone positions `(x, y)` in metres from the axis.
+    #[inline]
+    fn process(&mut self, x: f32, mics: &[[f32; 2]; 2], near: f32) -> [f32; 2] {
+        self.split += (x - self.split) * self.split_coef;
+        let mask = self.line.len() - 1;
+        self.line[self.write] = [self.split, x - self.split];
+        self.write = (self.write + 1) & mask;
+
+        let gap = self.target - self.hz;
+        self.hz += gap * if gap > 0.0 { self.up } else { self.down };
+        self.angle += self.hz / self.sample_rate;
+        self.angle -= self.angle.floor();
+        let (sin, cos) = ((self.angle * TAU) as f32).sin_cos();
+
+        let per_metre = self.sample_rate as f32 / SOUND_SPEED;
+        let r = self.model.radius;
+        mics.map(|mic| {
+            let mut sum = 0.0;
+            for &[mx, sx, my, sy, gain] in self.paths {
+                // The mirrored source turns the other way round.
+                let (dx, dy) = (mx * cos, my * sin);
+                let (px, py) = (mic[0] - (r * dx + sx), mic[1] - (r * dy + sy));
+                let distance = (px * px + py * py).sqrt();
+                let facing = 0.5 + 0.5 * (px * dx + py * dy) / distance;
+                let [low, high] = self.read(1.0 + ((distance - near) * per_metre).max(0.0));
+                let [back_low, back_high] = self.model.back;
+                let beam = facing * facing;
+                let heard = low * (back_low + (1.0 - back_low) * facing)
+                    + high * (back_high + (1.0 - back_high) * beam);
+                sum += gain * heard / distance;
+            }
+            sum
+        })
+    }
+}
+
+pub struct Leslie {
+    crossover: Svf,
+    horn_top: Svf,
+    horn_ring: Svf,
+    drum_box: Svf,
+    horn: RotorState,
+    drum: RotorState,
+    distance: Smooth,
+    spread: f32,
+    /// Across and in front of the axis, of the right microphone; the left one mirrors it.
+    mic: [Smooth; 2],
+    on: Smooth,
+    balance: [Smooth; 2],
+}
+
+impl Leslie {
+    pub fn new(sample_rate: f64) -> Self {
+        let mut s = Self {
+            crossover: Svf::new(CROSSOVER_HZ, 0.5, sample_rate),
+            // Voicing of horn and woofer (estimates).
+            horn_top: Svf::new(6_000.0, 0.8, sample_rate),
+            horn_ring: Svf::new(2_200.0, 1.5, sample_rate),
+            drum_box: Svf::new(110.0, 1.2, sample_rate),
+            horn: RotorState::new(HORN, sample_rate),
+            drum: RotorState::new(DRUM, sample_rate),
+            distance: Smooth::new(0.45, 0.05, sample_rate),
+            spread: 0.7,
+            mic: [Smooth::new(0.45, 0.05, sample_rate); 2],
+            on: Smooth::new(1.0, 0.01, sample_rate),
+            balance: [Smooth::new(1.0, 0.01, sample_rate); 2],
+        };
+        s.place();
+        s.reset();
+        s
+    }
+
+    fn place(&mut self) {
+        // In front of the cabinet (+y), to the left and right by up to 90°.
+        let angle = self.spread * core::f32::consts::FRAC_PI_2;
+        self.mic[0].target = self.distance.target * angle.sin();
+        self.mic[1].target = self.distance.target * angle.cos();
+    }
+
+    /// Distance of the microphones from the axis in metres, `0.3..=1.5`.
+    pub fn set_distance(&mut self, metres: f32) {
+        self.distance.target = metres.clamp(0.3, 1.5);
+        self.place();
+    }
+
+    /// `0.0` mono to `1.0` on opposite sides.
+    pub fn set_spread(&mut self, spread: f32) {
+        self.spread = spread.clamp(0.0, 1.0);
+        self.place();
+    }
+
+    /// `-1.0` drum only to `1.0` horn only.
+    pub fn set_balance(&mut self, balance: f32) {
+        let b = balance.clamp(-1.0, 1.0);
+        self.balance[0].target = (1.0 + b).min(1.0);
+        self.balance[1].target = (1.0 - b).min(1.0);
+    }
+
+    pub fn set_on(&mut self, on: bool) {
+        self.on.target = f32::from(u8::from(on));
+    }
+
+    pub fn set_speed(&mut self, speed: Speed) {
+        self.horn.set_speed(speed);
+        self.drum.set_speed(speed);
+    }
+
+    /// Current speeds of horn and drum in hertz.
+    pub fn speeds(&self) -> [f64; 2] {
+        [self.horn.hz, self.drum.hz]
+    }
+
+    pub fn reset(&mut self) {
+        for f in [
+            &mut self.crossover,
+            &mut self.horn_top,
+            &mut self.horn_ring,
+            &mut self.drum_box,
+        ] {
+            f.s = [0.0; 2];
+        }
+        self.horn.reset();
+        self.drum.reset();
+        self.on.snap();
+        self.distance.snap();
+        self.mic.iter_mut().for_each(Smooth::snap);
+        self.balance.iter_mut().for_each(Smooth::snap);
+    }
+
+    /// `line` is the console's output, `amplified` the Leslie amplifier's.
+    #[inline]
+    pub fn process(&mut self, line: f32, amplified: f32) -> [f32; 2] {
+        let [low, _, high] = self.crossover.process(amplified);
+        // With Q = 0.5 the inverted high-pass and the low-pass add up to an all-pass.
+        let ring = self.horn_ring.process(-high)[1];
+        let treble = self.horn_top.process(-high + 0.35 * ring)[0];
+        let bass = low + 0.5 * self.drum_box.process(low)[1];
+        // Constant travel time removed: the closest a source comes to a microphone.
+        let distance = self.distance.next();
+        let (x, y) = (self.mic[0].next(), self.mic[1].next());
+        let mics = [[-x, y], [x, y]];
+        let near = |r: f32| (distance - r).max(0.0);
+        let (near_horn, near_drum) = (near(HORN.radius), near(DRUM.radius));
+        let horn = self.horn.process(treble, &mics, near_horn);
+        let drum = self.drum.process(bass, &mics, near_drum);
+        let (on, h, d) = (
+            self.on.next(),
+            self.balance[0].next(),
+            self.balance[1].next(),
+        );
+        let level = distance * db(-1.0);
+        core::array::from_fn(|i| {
+            let wet = level * (h * horn[i] + d * drum[i]);
+            line + on * (wet - line)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotors_reach_the_measured_speeds_in_the_measured_times() {
+        let sr = 48_000.0;
+        let mut l = Leslie::new(sr);
+        l.set_speed(Speed::Fast);
+        let mut reached = [0.0; 2];
+        for n in 0..(8.0 * sr) as usize {
+            l.process(0.0, 0.0);
+            for (t, (hz, m)) in reached.iter_mut().zip(l.speeds().iter().zip([HORN, DRUM])) {
+                if *t == 0.0 && *hz > m.slow_hz + 0.95 * (m.fast_hz - m.slow_hz) {
+                    *t = n as f64 / sr;
+                }
+            }
+        }
+        assert!((reached[0] - 0.9).abs() < 0.05, "{reached:?}");
+        assert!((reached[1] - 5.5).abs() < 0.1, "{reached:?}");
+        l.set_speed(Speed::Stop);
+        for _ in 0..(30.0 * sr) as usize {
+            l.process(0.0, 0.0);
+        }
+        assert!(l.speeds().iter().all(|hz| *hz < 1e-3));
+    }
+
+    /// The pitch of the direct path, from the output's zero crossings, against the closed form
+    /// ±2πΩr/c.
+    #[test]
+    fn doppler_matches_the_closed_form() {
+        let sr = 48_000.0;
+        let mut rotor = RotorState::new(HORN, sr);
+        rotor.paths = &PATHS[..1];
+        rotor.set_speed(Speed::Fast);
+        rotor.reset();
+        let mic = [2.0, 0.0];
+        let hz = 1_000.0;
+        let (mut before, mut crossing) = (0.0f64, None);
+        let (mut most, mut least) = (0.0f64, f64::MAX);
+        for n in 0..sr as usize {
+            let x = (TAU * hz * n as f64 / sr).sin() as f32;
+            let y = f64::from(rotor.process(x, &[mic, mic], 1.85)[0]);
+            if n > 4_800 && before < 0.0 && y >= 0.0 {
+                let at = n as f64 - y / (y - before);
+                if let Some(last) = crossing {
+                    let f = sr / (at - last);
+                    most = most.max(f);
+                    least = least.min(f);
+                }
+                crossing = Some(at);
+            }
+            before = y;
+        }
+        let peak = TAU * HORN.fast_hz * f64::from(HORN.radius / SOUND_SPEED);
+        for (got, want) in [(most, 1.0 + peak), (least, 1.0 - peak)] {
+            assert!(
+                (got / hz - want).abs() < 0.12 * peak,
+                "{got} Hz, want ×{want}"
+            );
+        }
+    }
+
+    #[test]
+    fn interpolation_is_exact_for_a_cubic() {
+        let mut r = RotorState::new(HORN, 48_000.0);
+        let p = |t: f32| 0.5 + 0.1 * t - 0.02 * t * t + 0.003 * t * t * t;
+        for (n, x) in r.line[..32].iter_mut().enumerate() {
+            *x = [p(n as f32 - 20.0); 2];
+        }
+        r.write = 32;
+        for delay in [1.0f32, 1.3, 2.5, 4.99] {
+            // `delay` 1 is the newest but one: 30 − 20 = 10 at delay 1.
+            let want = p(11.0 - delay);
+            assert!((r.read(delay)[0] - want).abs() < 1e-4, "{delay}");
+        }
+    }
+}

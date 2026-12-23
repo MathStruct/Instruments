@@ -18,7 +18,7 @@ Each manual drawbar set has nine drawbars, named by footage like organ stops ([[
 | Wheel offset from the 8′ (semitones) | −12 | +7 | 0 | +12 | +19 | +24 | +28 | +31 | +36 |
 | Drawbar colour on a B-3 | brown | brown | white | white | black | white | black | black | white |
 
-The 8′ of a key with wheel number $n$ uses wheel $n$; the other drawbars use wheels $n + \text{offset}$. A manual of 61 keys (C2–C7 at 8′) thus reaches from wheel 1 (C1, 16′ of the lowest key) up.
+The 8′ of a key with wheel number $n$ uses wheel $n$; the other drawbars use wheels $n + \text{offset}$. A manual of 61 keys (C2–C7 at 8′) therefore starts at wheel 13. Its lowest octave would need wheels 1–12 for the 16′, but on the console those wheels serve only the pedals: the 16′ **folds back** there and repeats the 8′ (the lowest C takes wheel 13 on both, as published from the service manual's table).
 
 ## Tempered harmonics
 

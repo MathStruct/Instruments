@@ -1,0 +1,413 @@
+//! The whole organ, from events to samples.
+
+use assert_no_alloc::{AllocDisabler, assert_no_alloc};
+use instruments_hammond::model::*;
+use instruments_hammond::{Event, Hammond, Speed, Vibrato, wheel_for};
+use std::f64::consts::TAU;
+
+#[global_allocator]
+static ALLOC: AllocDisabler = AllocDisabler;
+
+const SR: f64 = 48_000.0;
+
+/// A plain organ: one drawbar, nothing after the console that colours or moves.
+fn dry(sr: f64) -> Hammond {
+    let mut h = Hammond::new(sr, 1);
+    for event in [
+        Event::Noise(0.0),
+        Event::LeslieOn(false),
+        Event::Drive(0.0),
+        Event::Age(0.0),
+    ] {
+        h.event(event);
+    }
+    draw(&mut h, [0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    h.reset();
+    h
+}
+
+fn draw(h: &mut Hammond, bars: [f32; 9]) {
+    for (index, position) in bars.into_iter().enumerate() {
+        h.event(Event::Drawbar {
+            manual: Manual::Upper,
+            index: index as u8,
+            position,
+        });
+    }
+}
+
+fn down(h: &mut Hammond, key: u8) {
+    h.event(Event::KeyDown {
+        manual: Manual::Upper,
+        key,
+        speed: 0.8,
+    });
+}
+
+fn up(h: &mut Hammond, key: u8) {
+    h.event(Event::KeyUp {
+        manual: Manual::Upper,
+        key,
+    });
+}
+
+fn render(h: &mut Hammond, seconds: f64, sr: f64) -> Vec<f64> {
+    let n = (seconds * sr) as usize;
+    let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+    h.render(&mut l, &mut r);
+    assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() < 8.0));
+    l.into_iter().map(f64::from).collect()
+}
+
+/// Amplitude of the component at `hz`, Hann-windowed.
+fn amplitude(x: &[f64], hz: f64, sr: f64) -> f64 {
+    let (mut re, mut im, mut w) = (0.0, 0.0, 0.0);
+    let len = x.len() as f64;
+    for (n, x) in x.iter().enumerate() {
+        let window = 0.5 - 0.5 * (TAU * n as f64 / len).cos();
+        re += window * x * (TAU * hz * n as f64 / sr).cos();
+        im += window * x * (TAU * hz * n as f64 / sr).sin();
+        w += window;
+    }
+    2.0 * f64::hypot(re, im) / w
+}
+
+fn rms(x: &[f64]) -> f64 {
+    (x.iter().map(|x| x * x).sum::<f64>() / x.len() as f64).sqrt()
+}
+
+fn db(ratio: f64) -> f64 {
+    20.0 * ratio.log10()
+}
+
+fn cents(a: f64, b: f64) -> f64 {
+    1200.0 * (a / b).log2()
+}
+
+#[test]
+fn wheels_follow_the_gears() {
+    assert_eq!(wheel_hz(46), 440.0);
+    // Hammond organ 01: every note within a cent of equal temperament, the 192-tooth wheels one
+    // to two cents sharp.
+    for wheel in 1..=91u8 {
+        let even = 440.0 * 2f64.powf((f64::from(wheel) - 46.0) / 12.0);
+        let gap = cents(wheel_hz(wheel), even);
+        if wheel < 85 {
+            assert!(gap.abs() < 1.0, "wheel {wheel}: {gap}");
+        } else {
+            assert!((0.9..2.2).contains(&gap), "wheel {wheel}: {gap}");
+        }
+    }
+}
+
+#[test]
+fn key_map_folds_back_at_both_ends() {
+    // Published entries of the service manual's table.
+    assert_eq!(wheel_for(0, Footage::F16 as usize), 13);
+    assert_eq!(wheel_for(0, Footage::F8 as usize), 13);
+    assert_eq!(wheel_for(55, Footage::F1 as usize), 80);
+    for key in 0..MANUAL_KEYS {
+        for (bar, offset) in OFFSETS.into_iter().enumerate() {
+            let wheel = wheel_for(key, bar);
+            assert!((13..=91).contains(&wheel));
+            assert_eq!(
+                (i32::from(wheel) - 13 - key as i32 - offset).rem_euclid(12),
+                0
+            );
+        }
+    }
+}
+
+#[test]
+fn a_key_sounds_its_wheel_at_every_rate() {
+    for sr in [22_050.0, 44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+        let mut h = dry(sr);
+        down(&mut h, 33); // A4 at 8′
+        render(&mut h, 0.1, sr);
+        let x = render(&mut h, 0.5, sr);
+        let level = amplitude(&x, 440.0, sr);
+        assert!((0.03..0.05).contains(&level), "{sr}: {level}");
+        // The rest (harmonics, leakage) lies far below.
+        assert!(rms(&x) < level * 0.5f64.sqrt() * 1.01, "{sr}");
+    }
+}
+
+#[test]
+fn tune_moves_the_whole_organ() {
+    let mut h = dry(SR);
+    h.event(Event::Tune(100.0));
+    down(&mut h, 33);
+    render(&mut h, 0.1, SR);
+    let x = render(&mut h, 1.0, SR);
+    assert!(amplitude(&x, 440.0 * 2f64.powf(1.0 / 12.0), SR) > 0.03);
+    assert!(amplitude(&x, 440.0, SR) < 0.001);
+}
+
+#[test]
+fn a_shared_wheel_does_not_double_and_chords_give_way() {
+    // The lowest and the 13th key share wheel 13 on the 16′ busbar.
+    assert_eq!(wheel_for(0, 0), wheel_for(12, 0));
+    let hz = wheel_hz(13);
+    let level = |keys: &[u8]| {
+        let mut h = dry(SR);
+        draw(&mut h, [8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        h.reset();
+        keys.iter().for_each(|&k| down(&mut h, k));
+        render(&mut h, 0.2, SR);
+        amplitude(&render(&mut h, 1.0, SR), hz, SR)
+    };
+    let one = level(&[0]);
+    let load = f64::from(BUS_LOAD);
+    // Two closures of one wheel: 2/(G + 2) against 1/(G + 1), Millman's theorem.
+    let both = level(&[0, 12]) / one;
+    assert!(
+        (both - 2.0 * (load + 1.0) / (load + 2.0)).abs() < 0.03,
+        "{both}"
+    );
+    let chord = level(&[0, 16, 19, 23]) / one;
+    assert!(
+        (chord - (load + 1.0) / (load + 4.0)).abs() < 0.02,
+        "{chord}"
+    );
+}
+
+#[test]
+fn percussion_is_single_triggered_and_mutes_the_top_drawbar() {
+    let third = wheel_hz(wheel_for(24, Footage::F2_2_3 as usize));
+    let mut h = dry(SR);
+    draw(&mut h, [0.0; 9]);
+    h.event(Event::Drawbar {
+        manual: Manual::Upper,
+        index: 8,
+        position: 8.0,
+    });
+    h.event(Event::Percussion {
+        on: true,
+        soft: false,
+        fast: true,
+        third: true,
+    });
+    h.reset();
+    let hit = |h: &mut Hammond, key: u8, hz: f64| {
+        down(h, key);
+        amplitude(&render(h, 0.05, SR), hz, SR)
+    };
+    let first = hit(&mut h, 24, third);
+    assert!(first > 0.02, "{first}");
+    // Decays with its time constant.
+    let early = amplitude(&render(&mut h, 0.05, SR), third, SR);
+    let later = amplitude(&render(&mut h, 0.05, SR), third, SR);
+    let want = (-0.05 / PERCUSSION_TAU_FAST).exp();
+    assert!(
+        (later / early - want).abs() < 0.05,
+        "{} {want}",
+        later / early
+    );
+    render(&mut h, 1.0, SR);
+    // The 1′ is silent although its drawbar is out.
+    assert!(rms(&render(&mut h, 0.2, SR)) < 1e-4);
+    // Legato: nothing. Detached: again.
+    let next = wheel_hz(wheel_for(28, Footage::F2_2_3 as usize));
+    assert!(hit(&mut h, 28, next) < 0.01 * first);
+    up(&mut h, 24);
+    up(&mut h, 28);
+    render(&mut h, 0.2, SR);
+    assert!(hit(&mut h, 24, third) > 0.9 * first);
+}
+
+#[test]
+fn the_click_is_the_switching_itself() {
+    // Energy above 5 kHz of a 262 Hz tone at the moment the key goes down.
+    let burst = |click: f32| {
+        let mut h = dry(SR);
+        h.event(Event::Click(click));
+        h.reset();
+        let mut worst = 0.0f64;
+        for _ in 0..8 {
+            down(&mut h, 24);
+            let x = render(&mut h, 0.0213, SR);
+            let high: f64 = (0..60)
+                .map(|k| amplitude(&x, 5_000.0 + 100.0 * f64::from(k), SR).powi(2))
+                .sum();
+            worst = worst.max(high.sqrt());
+            up(&mut h, 24);
+            render(&mut h, 0.05, SR);
+        }
+        worst
+    };
+    let (sharp, soft) = (burst(1.0), burst(0.0));
+    assert!(db(sharp / soft) > 25.0, "{} dB", db(sharp / soft));
+}
+
+#[test]
+fn vibrato_and_chorus() {
+    let sound = |kind: Option<Vibrato>| {
+        let mut h = dry(SR);
+        if let Some(kind) = kind {
+            h.event(Event::Vibrato(kind));
+            h.event(Event::VibratoOn {
+                manual: Manual::Upper,
+                on: true,
+            });
+        }
+        h.reset();
+        down(&mut h, 45); // A5 at 8′
+        render(&mut h, 0.2, SR);
+        render(&mut h, 2.0, SR)
+    };
+    // The carrier loses to its sidebands the more the deeper the vibrato.
+    let carrier = |kind| amplitude(&sound(kind), 880.0, SR);
+    let still = carrier(None);
+    let depths = [Vibrato::V1, Vibrato::V2, Vibrato::V3].map(|v| carrier(Some(v)) / still);
+    assert!(
+        depths[0] < 0.97 && depths[1] < depths[0] && depths[2] < depths[1],
+        "{depths:?}"
+    );
+    let side = amplitude(&sound(Some(Vibrato::V3)), 880.0 + SCANNER_HZ, SR);
+    assert!(side > 0.2 * still, "{side} {still}");
+}
+
+/// Plays a dense passage with every control moving; `slices` cuts the blocks.
+fn passage(h: &mut Hammond, sr: f64, slices: &[usize]) -> Vec<f32> {
+    let step = (sr / 80.0) as usize;
+    let (mut l, mut r) = (vec![0.0; step], vec![0.0; step]);
+    let mut out = Vec::with_capacity(160 * step);
+    let mut cut = slices.iter().cycle();
+    for k in 0..80usize {
+        let key = (k * 7 % 61) as u8;
+        assert_no_alloc(|| {
+            h.event(Event::KeyDown {
+                manual: Manual::Upper,
+                key,
+                speed: 0.5,
+            });
+            h.event(Event::KeyDown {
+                manual: Manual::Lower,
+                key: 60 - key,
+                speed: 1.0,
+            });
+            h.event(Event::KeyUp {
+                manual: Manual::Upper,
+                key: ((k + 52) * 7 % 61) as u8,
+            });
+            match k % 10 {
+                0 => h.event(Event::PedalDown { key: (k / 4) as u8 }),
+                1 => h.event(Event::LeslieSpeed(if k > 40 {
+                    Speed::Slow
+                } else {
+                    Speed::Fast
+                })),
+                2 => h.event(Event::Expression(k as f32 / 80.0)),
+                3 => h.event(Event::Vibrato(if k > 40 {
+                    Vibrato::V1
+                } else {
+                    Vibrato::C2
+                })),
+                4 => h.event(Event::VibratoOn {
+                    manual: Manual::Lower,
+                    on: k > 20,
+                }),
+                5 => h.event(Event::Percussion {
+                    on: k > 30,
+                    soft: false,
+                    fast: true,
+                    third: false,
+                }),
+                6 => h.event(Event::Drive(k as f32 / 80.0)),
+                7 => h.event(Event::Drawbar {
+                    manual: Manual::Upper,
+                    index: 8,
+                    position: 8.0,
+                }),
+                8 => h.event(Event::Tune(k as f32 - 40.0)),
+                _ => {
+                    h.event(Event::LeslieOn(k < 60));
+                    h.event(Event::MicDistance(0.3 + k as f32 / 80.0));
+                    h.event(Event::MicSpread(k as f32 / 80.0));
+                }
+            }
+            let mut at = 0;
+            while at < step {
+                let end = (at + cut.next().unwrap()).min(step);
+                h.render(&mut l[at..end], &mut r[at..end]);
+                at = end;
+            }
+        });
+        out.extend(l.iter().chain(&r));
+    }
+    out
+}
+
+#[test]
+fn block_size_does_not_matter_and_nothing_allocates() {
+    let mut h = Hammond::new(SR, 7);
+    let whole = passage(&mut h, SR, &[1 << 20]);
+    assert!(whole.iter().all(|x| x.is_finite() && x.abs() < 8.0));
+    for slices in [&[1][..], &[64], &[7, 32, 33, 129]] {
+        let cut = passage(&mut Hammond::new(SR, 7), SR, slices);
+        assert!(whole == cut, "slices {slices:?}");
+    }
+}
+
+#[test]
+fn stays_finite_at_every_rate() {
+    for sr in [22_050.0, 44_100.0, 96_000.0, 192_000.0] {
+        let out = passage(&mut Hammond::new(sr, 3), sr, &[256]);
+        assert!(out.iter().all(|x| x.is_finite() && x.abs() < 8.0), "{sr}");
+    }
+}
+
+#[test]
+fn both_microphones_hear_the_same_level() {
+    let mut h = Hammond::new(SR, 1);
+    h.event(Event::LeslieSpeed(Speed::Fast));
+    h.reset();
+    [12, 24, 31, 40].into_iter().for_each(|k| down(&mut h, k));
+    let n = (3.0 * SR) as usize;
+    let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
+    h.render(&mut l, &mut r);
+    let level = |x: Vec<f32>| rms(&x.into_iter().map(f64::from).collect::<Vec<_>>());
+    let gap = db(level(l) / level(r));
+    assert!(gap.abs() < 0.5, "{gap} dB");
+}
+
+#[test]
+fn releases_to_silence_and_sleeps() {
+    let mut h = Hammond::new(SR, 1);
+    h.event(Event::Noise(0.0));
+    h.reset();
+    assert!(!h.is_active());
+    down(&mut h, 20);
+    h.event(Event::PedalDown { key: 3 });
+    render(&mut h, 0.5, SR);
+    assert!(h.is_active());
+    h.event(Event::AllUp);
+    render(&mut h, 0.4, SR);
+    let tail = render(&mut h, 0.3, SR);
+    assert!(rms(&tail[4_800..]) < 1e-5, "{}", rms(&tail[4_800..]));
+    assert!(!h.is_active());
+}
+
+#[test]
+fn unknown_keys_and_wild_values_are_harmless() {
+    let mut h = Hammond::new(SR, 1);
+    for key in [61, 200, 255] {
+        down(&mut h, key);
+        up(&mut h, key);
+        h.event(Event::PedalDown { key });
+    }
+    h.event(Event::Drawbar {
+        manual: Manual::Lower,
+        index: 99,
+        position: 4.0,
+    });
+    h.event(Event::Drawbar {
+        manual: Manual::Upper,
+        index: 2,
+        position: 1e9,
+    });
+    h.event(Event::Tune(1e9));
+    h.event(Event::Expression(-3.0));
+    down(&mut h, 60);
+    render(&mut h, 0.2, SR);
+}
