@@ -1,4 +1,4 @@
-//! Expression, preamp and Leslie amplifier (Hammond organ 08, 10): behavioural valve stages at
+//! Expression, preamp and speaker amplifier (Hammond organ 08, 10): behavioural valve stages at
 //! twice the sample rate with first-order antiderivative anti-aliasing.
 
 use crate::preamp::Section;
@@ -135,7 +135,7 @@ impl Couple {
     }
 }
 
-/// Bias, shift and sag of the preamplifier's and the Leslie amplifier's stage (estimates).
+/// Bias, shift and sag of the preamplifier's and the speaker amplifier's stage (estimates).
 const PREAMP: [f64; 3] = [0.25, 0.15, 0.0];
 const POWER: [f64; 3] = [0.1, 0.1, 0.25];
 
@@ -209,7 +209,7 @@ impl Amplifiers {
         }
     }
 
-    /// Factor on the sag of the Leslie amplifier.
+    /// Factor on the sag of the speaker amplifier.
     pub fn set_sag(&mut self, factor: f32) {
         self.power.sag = POWER[2] * f64::from(factor);
     }
@@ -229,7 +229,7 @@ impl Amplifiers {
         self.power_out.low = 0.0;
     }
 
-    /// Returns the console's output and the Leslie amplifier's output.
+    /// Returns the console's output and the speaker amplifier's output.
     #[inline]
     pub fn process(&mut self, x: f32) -> [f32; 2] {
         self.bass += (x - self.bass) * self.bass_coef;
@@ -244,15 +244,15 @@ impl Amplifiers {
         // Level given back when driven, so that the control changes tone more than loudness.
         let back = drive.max(1.0).powf(-0.6) * drive.min(1.0).recip();
         let mut line = [0.0f32; 2];
-        let mut leslie = [0.0f32; 2];
+        let mut rotary = [0.0f32; 2];
         for (k, x) in self.up.up(x).into_iter().enumerate() {
             let y = self.preamp.process(f64::from(x) * drive);
             let y = self.preamp_out.process(y);
             line[k] = (y * back) as f32;
             let z = self.power.process(y);
-            leslie[k] = (self.power_out.process(z) * back) as f32;
+            rotary[k] = (self.power_out.process(z) * back) as f32;
         }
-        [self.down[0].down(line), self.down[1].down(leslie)]
+        [self.down[0].down(line), self.down[1].down(rotary)]
     }
 }
 

@@ -80,7 +80,7 @@ hammond/
   scanner.rs      vibrato/chorus (behavioural and circuit forms)
   valve.rs        valve stages (shared by preamp and Leslie amplifier), ADAA / oversampling
   preamp.rs       expression, preamp chain
-  leslie.rs       amplifier, crossover, motors, rotors, paths, mics, bypass
+  rotary.rs       amplifier, crossover, motors, rotors, paths, mics, bypass
   engine.rs       events at sample offsets, block processing
 ```
 

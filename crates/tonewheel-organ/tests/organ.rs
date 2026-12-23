@@ -16,7 +16,7 @@ fn dry(sr: f64) -> TonewheelOrgan {
     let mut h = TonewheelOrgan::new(sr, 1);
     for event in [
         Event::Noise(0.0),
-        Event::LeslieOn(false),
+        Event::RotaryOn(false),
         Event::Drive(0.0),
         Event::Age(0.0),
     ] {
@@ -410,7 +410,7 @@ fn part(h: &mut TonewheelOrgan, sr: f64, slices: &[usize], steps: Range<usize>) 
             });
             match k % 10 {
                 0 => h.event(Event::PedalDown { key: (k / 4) as u8 }),
-                1 => h.event(Event::LeslieSpeed(if k > 40 {
+                1 => h.event(Event::RotarySpeed(if k > 40 {
                     Speed::Slow
                 } else {
                     Speed::Fast
@@ -439,7 +439,7 @@ fn part(h: &mut TonewheelOrgan, sr: f64, slices: &[usize], steps: Range<usize>) 
                 }),
                 8 => h.event(Event::Tune(k as f32 - 40.0)),
                 _ => {
-                    h.event(Event::LeslieOn(k < 60));
+                    h.event(Event::RotaryOn(k < 60));
                     h.event(Event::MicDistance(0.3 + k as f32 / 80.0));
                     h.event(Event::MicSpread(k as f32 / 80.0));
                 }
@@ -478,7 +478,7 @@ fn stays_finite_at_every_rate() {
 #[test]
 fn both_microphones_hear_the_same_level() {
     let mut h = TonewheelOrgan::new(SR, 1);
-    h.event(Event::LeslieSpeed(Speed::Fast));
+    h.event(Event::RotarySpeed(Speed::Fast));
     h.reset();
     [12, 24, 31, 40].into_iter().for_each(|k| down(&mut h, k));
     let n = (3.0 * SR) as usize;

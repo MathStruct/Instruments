@@ -173,7 +173,7 @@ fn jazz() -> [Vec<f32>; 2] {
     s.play(33.0 * beat + 1.0)
 }
 
-/// Full organ, the Leslie from slow to fast and back, and the preamp driven harder.
+/// Full organ, the rotary speaker from slow to fast and back, and the preamp driven harder.
 fn gospel() -> [Vec<f32>; 2] {
     let mut s = Score::default();
     s.bars(Manual::Upper, 0.0, "888888888")
@@ -215,15 +215,15 @@ fn gospel() -> [Vec<f32>; 2] {
         s.pedal(*bass, t, 1.8);
         s.at(t, Event::Expression(0.45 + 0.11 * k as f32));
     }
-    s.at(4.0, Event::LeslieSpeed(Speed::Fast));
-    s.at(10.0, Event::LeslieSpeed(Speed::Slow));
+    s.at(4.0, Event::RotarySpeed(Speed::Fast));
+    s.at(10.0, Event::RotarySpeed(Speed::Slow));
     s.play(14.0)
 }
 
 /// One stage after another on the same chord.
 fn stages() -> [Vec<f32>; 2] {
     let mut s = Score::default();
-    s.at(0.0, Event::LeslieOn(false)).at(0.0, Event::Drive(0.1));
+    s.at(0.0, Event::RotaryOn(false)).at(0.0, Event::Drive(0.1));
     let chord = [55, 60, 64, 67];
     let step = 2.5;
     for k in 0..7 {
@@ -239,8 +239,8 @@ fn stages() -> [Vec<f32>; 2] {
         .at(2.0 * step - 0.2, on(true));
     s.at(3.0 * step - 0.2, Event::Vibrato(Vibrato::C3));
     s.at(4.0 * step - 0.2, on(false))
-        .at(4.0 * step - 0.2, Event::LeslieOn(true));
-    s.at(5.0 * step - 0.2, Event::LeslieSpeed(Speed::Fast));
+        .at(4.0 * step - 0.2, Event::RotaryOn(true));
+    s.at(5.0 * step - 0.2, Event::RotarySpeed(Speed::Fast));
     s.at(6.0 * step - 0.2, Event::Drive(0.8));
     s.play(7.0 * step + 0.5)
 }

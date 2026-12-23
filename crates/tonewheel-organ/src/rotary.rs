@@ -1,4 +1,4 @@
-//! The Leslie (Hammond organ 09–10): crossover, two rotors with their own motors, and two
+//! The rotary speaker (Hammond organ 09–10): crossover, two rotors with their own motors, and two
 //! microphones per rotor, each hearing the source directly and by three reflections.
 
 use crate::model::*;
@@ -178,7 +178,7 @@ impl RotorState {
     }
 }
 
-pub struct Leslie {
+pub struct RotarySpeaker {
     crossover: Svf,
     horn_top: Svf,
     horn_ring: Svf,
@@ -193,7 +193,7 @@ pub struct Leslie {
     balance: [Smooth; 2],
 }
 
-impl Leslie {
+impl RotarySpeaker {
     pub fn new(sample_rate: f64) -> Self {
         let mut s = Self {
             crossover: Svf::new(CROSSOVER_HZ, 0.5, sample_rate),
@@ -295,7 +295,7 @@ impl Leslie {
         self.balance.iter_mut().for_each(Smooth::snap);
     }
 
-    /// `line` is the console's output, `amplified` the Leslie amplifier's.
+    /// `line` is the console's output, `amplified` the speaker amplifier's.
     #[inline]
     pub fn process(&mut self, line: f32, amplified: f32) -> [f32; 2] {
         let [low, _, high] = self.crossover.process(amplified);
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn rotors_reach_the_measured_speeds_in_the_measured_times() {
         let sr = 48_000.0;
-        let mut l = Leslie::new(sr);
+        let mut l = RotarySpeaker::new(sr);
         l.set_speed(Speed::Fast);
         let mut reached = [0.0; 2];
         for n in 0..(8.0 * sr) as usize {

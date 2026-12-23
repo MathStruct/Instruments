@@ -69,7 +69,7 @@ settings! {
     PercussionDuck "percussion-duck" 0.0..=1.0, 0.71;
     /// Asymmetry of the valves (even harmonics), as a factor.
     ValveBias "valve-bias" 0.0..=3.0, 1.0;
-    /// How far the Leslie amplifier's supply sags, as a factor.
+    /// How far the speaker amplifier's supply sags, as a factor.
     Sag "sag" 0.0..=4.0, 1.0;
     /// How strongly horn and drum beam, as a factor: `0.0` sounds alike in all directions.
     Directivity "directivity" 0.0..=1.5, 1.0;

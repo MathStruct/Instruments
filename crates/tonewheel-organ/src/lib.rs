@@ -1,5 +1,5 @@
 //! A console tonewheel organ (Spec 004) as a fixed chain of stages, not as voices: 91 wheels,
-//! key contacts on busbars, percussion, scanner vibrato, preamp, Leslie.
+//! key contacts on busbars, percussion, scanner vibrato, preamp, rotary speaker.
 //!
 //! Like the rest of the DSP code it knows no plugin framework (ADR-0002). [`TonewheelOrgan`] allocates in
 //! [`TonewheelOrgan::new`] only. The caller renders up to an event's sample, applies the event with
@@ -13,16 +13,16 @@ mod console;
 mod contacts;
 mod engine;
 mod generator;
-mod leslie;
 pub mod model;
 mod preamp;
+mod rotary;
 mod scanner;
 mod settings;
 mod valve;
 
 pub use engine::{Event, TonewheelOrgan};
-pub use leslie::Speed;
 pub use model::{Footage, Manual, wheel_for};
+pub use rotary::Speed;
 pub use scanner::Vibrato;
 pub use settings::Setting;
 

@@ -2,9 +2,9 @@
 
 use crate::console::{Console, Percussion, Signals};
 use crate::generator::{Generator, sine};
-use crate::leslie::{Leslie, Speed};
 use crate::model::Manual;
 use crate::preamp::Preamp;
+use crate::rotary::{RotarySpeaker, Speed};
 use crate::scanner::{Scanner, Vibrato};
 use crate::settings::Setting;
 use crate::valve::Amplifiers;
@@ -73,10 +73,10 @@ pub enum Event {
     Noise(f32),
     /// Pitch of the whole organ (the shaft's speed) in cents, ±200.
     Tune(f32),
-    LeslieSpeed(Speed),
-    LeslieOn(bool),
+    RotarySpeed(Speed),
+    RotaryOn(bool),
     /// `-1.0` drum only to `1.0` horn only.
-    LeslieBalance(f32),
+    RotaryBalance(f32),
     /// Microphones to the rotor's axis in metres, `0.3..=1.5`.
     MicDistance(f32),
     /// `0.0` both in front to `1.0` on opposite sides.
@@ -97,7 +97,7 @@ pub struct TonewheelOrgan {
     vibrato: [Smooth; 2],
     preamp: Preamp,
     amplifiers: Amplifiers,
-    leslie: Leslie,
+    rotary: RotarySpeaker,
     noise: Smooth,
     noise_rng: Rng,
     hum: u32,
@@ -127,7 +127,7 @@ impl TonewheelOrgan {
             vibrato: [Smooth::new(0.0, 0.005, sample_rate); 2],
             preamp: Preamp::new(sample_rate),
             amplifiers: Amplifiers::new(sample_rate),
-            leslie: Leslie::new(sample_rate),
+            rotary: RotarySpeaker::new(sample_rate),
             noise: Smooth::new(0.3, 0.02, sample_rate),
             noise_rng: Rng(!seed),
             hum: 0,
@@ -177,10 +177,10 @@ impl TonewheelOrgan {
             Setting::PercussionDuck => self.console.set_percussion_duck(x),
             Setting::ValveBias => self.amplifiers.set_bias(x),
             Setting::Sag => self.amplifiers.set_sag(x),
-            Setting::Directivity => self.leslie.set_directivity(x),
-            Setting::RotorRadius => self.leslie.set_radius(x),
-            Setting::RotorInertia => self.leslie.set_inertia(x),
-            Setting::Walls => self.leslie.set_walls(x),
+            Setting::Directivity => self.rotary.set_directivity(x),
+            Setting::RotorRadius => self.rotary.set_radius(x),
+            Setting::RotorInertia => self.rotary.set_inertia(x),
+            Setting::Walls => self.rotary.set_walls(x),
         }
     }
 
@@ -192,7 +192,7 @@ impl TonewheelOrgan {
         self.vibrato.iter_mut().for_each(Smooth::snap);
         self.preamp.reset();
         self.amplifiers.reset();
-        self.leslie.reset();
+        self.rotary.reset();
         self.noise.snap();
         self.noise_rng = Rng(!self.seed);
         self.hum = 0;
@@ -257,19 +257,19 @@ impl TonewheelOrgan {
             Event::Age(x) => self.generator.set_leakage(x),
             Event::Noise(x) => self.noise.target = x.clamp(0.0, 1.0),
             Event::Tune(cents) => self.set_tune(cents),
-            Event::LeslieSpeed(speed) => self.leslie.set_speed(speed),
-            Event::LeslieOn(on) => self.leslie.set_on(on),
-            Event::LeslieBalance(x) => self.leslie.set_balance(x),
-            Event::MicDistance(x) => self.leslie.set_distance(x),
-            Event::MicSpread(x) => self.leslie.set_spread(x),
+            Event::RotarySpeed(speed) => self.rotary.set_speed(speed),
+            Event::RotaryOn(on) => self.rotary.set_on(on),
+            Event::RotaryBalance(x) => self.rotary.set_balance(x),
+            Event::MicDistance(x) => self.rotary.set_distance(x),
+            Event::MicSpread(x) => self.rotary.set_spread(x),
             Event::Gain(x) => self.gain.target = x.clamp(0.0, 16.0),
             Event::Set(setting, x) => self.set(setting, setting.clamp(x)),
         }
     }
 
     /// Speeds of horn and drum in hertz, for a display.
-    pub fn leslie_speeds(&self) -> [f64; 2] {
-        self.leslie.speeds()
+    pub fn rotary_speeds(&self) -> [f64; 2] {
+        self.rotary.speeds()
     }
 
     /// Whether there is sound now, or within the 0.5 s in which the chain rings out.
@@ -315,7 +315,7 @@ impl TonewheelOrgan {
             let x = WHEEL_LEVEL * self.preamp.mix(still, shaken, s.percussion[k]);
             let [line, amplified] = self.amplifiers.process(x);
             // Added after the expression pedal, which does not turn it down.
-            let y = self.leslie.process(line + dirt, amplified + dirt);
+            let y = self.rotary.process(line + dirt, amplified + dirt);
             let gain = OUTPUT * self.gain.next();
             left[k] = gain * y[0];
             right[k] = gain * y[1];

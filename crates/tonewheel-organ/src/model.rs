@@ -377,7 +377,7 @@ pub const LINE_TAPS: [[u8; 9]; 3] = [
     [0, 1, 3, 6, 9, 12, 15, 17, 18],
 ];
 
-/// One Leslie rotor.
+/// One rotor of the rotary speaker.
 #[derive(Debug, Clone, Copy)]
 pub struct Rotor {
     /// Slow and fast speed in hertz (measured by others on one 147: 48/400 and 40/342 rpm).
@@ -418,7 +418,7 @@ pub const DRUM: Rotor = Rotor {
     back: [0.85, 0.35],
 };
 
-/// Leslie crossover in hertz (documented).
+/// Crossover of the rotary speaker in hertz (documented).
 pub const CROSSOVER_HZ: f64 = 800.0;
 /// Speed of sound in metres per second at 20 °C.
 pub const SOUND_SPEED: f32 = 343.0;
