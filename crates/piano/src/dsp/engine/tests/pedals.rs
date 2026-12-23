@@ -301,31 +301,81 @@ fn level_table_follows_the_exact_level_on_the_model() {
     let set = CoeffSet::build(&model, RATE, &Settings::default(), None, None);
     let build = t.elapsed();
     let t = Instant::now();
-    let _ = set.levels(&model);
+    let (vs, _) = set.levels(&model);
     eprintln!(
-        "build with the level table: {build:?}, the table alone {:?}",
-        t.elapsed()
+        "build with the level table: {build:?}, the table alone {:?} ({} velocity knots)",
+        t.elapsed(),
+        vs.len()
     );
+    // Sweep all 88 keys across a dense fractional velocity grid (including A7's steep fast-mode
+    // knee around velocity 28.6–29.0) and verify both finiteness and < 0.1 dB interpolation error.
     let mut worst: f64 = 0.0;
-    for k in [0, 20, 39, 60, 87] {
-        for vel in [5.0, 25.0, 50.0, 75.0, 110.0] {
-            let (j, w, below) = model.velocity_weights(vel);
-            let b = &set.bank;
-            let power: f64 = set
-                .key_modes(k)
-                .filter(|&i| !set.muted[i])
-                .map(|i| {
-                    let g: f64 = [b.g0r[i], b.g0n[i], b.g1r[i], b.g1n[i]]
-                        .iter()
-                        .map(|&x| f64::from(x).powi(2))
-                        .sum();
-                    g * 10f64.powf(set.excite(j, w, below, i) / 10.0)
-                })
-                .sum();
-            let e = (10.0 * power.log10() - set.level_at(k, vel)).abs();
-            worst = worst.max(e);
+    let mut worst_at = (0usize, 0.0f64);
+    let vels: Vec<f64> = (1..=496)
+        .map(|i| f64::from(i) * 0.25)
+        .chain([28.640625, 28.8])
+        .collect();
+    for k in 0..KEYS {
+        for &vel in &vels {
+            let exact = set.exact_level_db(&model, k, vel);
+            let interp = set.level_at(k, vel);
+            assert!(
+                exact.is_finite() && interp.is_finite(),
+                "non-finite level at key {} vel {vel}: exact={exact}, interp={interp}",
+                k + 21
+            );
+            let e = (exact - interp).abs();
+            if e > worst {
+                worst = e;
+                worst_at = (k + 21, vel);
+            }
         }
     }
-    eprintln!("worst interpolation error: {worst:.3} dB");
-    assert!(worst < 0.1);
+    eprintln!(
+        "worst interpolation error: {worst:.3} dB at MIDI {} vel {}",
+        worst_at.0, worst_at.1
+    );
+    assert!(
+        worst < 0.1,
+        "worst interpolation error {worst:.3} dB at MIDI {} vel {}",
+        worst_at.0,
+        worst_at.1
+    );
+
+    // Independent non-circular check: compare the table's relative velocity drops against live
+    // rendered 0.1 s modal energy on shipped keys (no shared coherent-kernel math).
+    let mut modes_only = model.clone();
+    modes_only.attack = None;
+    modes_only.noises = None;
+    let mut engine = PianoEngine::from_model(modes_only);
+    engine.prepare(RATE, 512);
+    let render_01s_db = |e: &mut PianoEngine, key: u8, vel: f64| {
+        e.reset();
+        e.event(Event::NoteOn {
+            key,
+            velocity: (vel / 127.0) as f32,
+        });
+        let mut power = 0.0;
+        // Exact 0.1 s at RATE = 44_100 Hz (4,410 samples).
+        let (mut l, mut r) = ([0.0f32; 441], [0.0f32; 441]);
+        for _ in 0..10 {
+            e.render(&mut l, &mut r);
+            power += l
+                .iter()
+                .chain(&r)
+                .map(|&x| f64::from(x).powi(2))
+                .sum::<f64>();
+        }
+        10.0 * power.log10()
+    };
+    for midi in [60u8, 84, 96, 105, 108] {
+        let k = usize::from(midi - 21);
+        let rendered_drop =
+            render_01s_db(&mut engine, midi, 110.0) - render_01s_db(&mut engine, midi, 30.0);
+        let table_drop = set.level_at(k, 110.0) - set.level_at(k, 30.0);
+        assert!(
+            (rendered_drop - table_drop).abs() < 0.3,
+            "MIDI {midi}: rendered 110->30 drop {rendered_drop:.2} dB vs table {table_drop:.2} dB"
+        );
+    }
 }

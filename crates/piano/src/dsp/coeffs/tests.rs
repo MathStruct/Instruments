@@ -410,3 +410,318 @@ fn measured_coefficients_ignore_physical_note_edits() {
     assert_eq!(all(&edited), all(&plain));
     assert_eq!(edited.contact, plain.contact);
 }
+
+#[test]
+fn strike_level_sums_partial_components_coherently_over_attack_window() {
+    use crate::dsp::model::Mode;
+
+    let synth = |modes: Vec<Mode>, excite_db: Vec<f32>, partial: Vec<u16>| {
+        let n = modes.len();
+        let mut keys = vec![KeyModel::default(); KEYS];
+        keys[K] = KeyModel {
+            has_damper: true,
+            modes,
+            excite_db,
+            tilt_db_per_velocity: Vec::new(),
+            contact_s: vec![0.0, 0.0],
+            partial,
+            component: (0..n).map(|i| i as u8).collect(),
+            polarisation: vec![0; n],
+            breath_excite_db: Vec::new(),
+        };
+        let model = PianoModel {
+            keys,
+            layers: vec![40.0, 100.0],
+            below_first_db_per_velocity: 0.36,
+            attack: None,
+            noises: None,
+            log10_b: None,
+        };
+        CoeffSet::new(&model, RATE, &Settings::default())
+    };
+
+    let m = |freq, decay, gain| Mode {
+        freq,
+        decay,
+        bridge_decay: 0.0,
+        damped: decay * 2.0,
+        gain,
+    };
+
+    // 1. Constructive interference: two identical in-phase modes on partial 1 add +6.02 dB
+    //    over a single mode (4x power, not 2x / +3.01 dB).
+    let single = synth(
+        vec![m(440.0, 2.0, [1.0, 0.0, 0.0, 0.0])],
+        vec![0.0, 0.0],
+        vec![1],
+    );
+    let in_phase = synth(
+        vec![
+            m(440.0, 2.0, [1.0, 0.0, 0.0, 0.0]),
+            m(440.0, 2.0, [1.0, 0.0, 0.0, 0.0]),
+        ],
+        vec![0.0, 0.0, 0.0, 0.0],
+        vec![1, 1],
+    );
+    let diff = in_phase.level_at(K, 100.0) - single.level_at(K, 100.0);
+    assert!(
+        (diff - 20.0 * 2.0_f64.log10()).abs() < 1e-4,
+        "in-phase coherent gain should be +6.02 dB, got {diff:.4} dB"
+    );
+
+    // 2. Destructive cancellation: two identical opposite-phase modes on partial 1 cancel to -inf.
+    let cancelled = synth(
+        vec![
+            m(440.0, 2.0, [1.0, 0.0, 0.0, 0.0]),
+            m(440.0, 2.0, [-1.0, 0.0, 0.0, 0.0]),
+        ],
+        vec![0.0, 0.0, 0.0, 0.0],
+        vec![1, 1],
+    );
+    assert!(
+        cancelled.level_at(K, 100.0) == f64::NEG_INFINITY,
+        "exact cancellation should yield -inf, got {}",
+        cancelled.level_at(K, 100.0)
+    );
+
+    // 3. Fast decay weighting: a fast mode (sigma=50/s) in phase with prompt (sigma=2/s)
+    //    must weight by its 0.1 s energy integral, not its t=0 power.
+    let fast_in_phase = synth(
+        vec![
+            m(2000.0, 2.0, [1.0, 0.0, 0.0, 0.0]),
+            m(2000.0, 50.0, [1.0, 0.0, 0.0, 0.0]),
+        ],
+        vec![0.0, 0.0, 0.0, 20.0], // fast is 1x at v40, 10x at v100
+        vec![1, 1],
+    );
+    let t = 0.1_f64;
+    let exact_e = |a_fast: f64| {
+        let k_pp = (1.0 - (-4.0 * t).exp()) / 4.0;
+        let k_ff = (1.0 - (-100.0 * t).exp()) / 100.0;
+        let k_pf = (1.0 - (-52.0 * t).exp()) / 52.0;
+        0.5 * (k_pp + 2.0 * a_fast * k_pf + a_fast * a_fast * k_ff)
+    };
+    let want_drop = 10.0 * (exact_e(10.0) / exact_e(1.0)).log10();
+    let got_drop = fast_in_phase.level_at(K, 100.0) - fast_in_phase.level_at(K, 40.0);
+    assert!(
+        (got_drop - want_drop).abs() < 1e-4,
+        "fast-decay 0.1 s ratio: got {got_drop:.4} dB, want {want_drop:.4} dB"
+    );
+
+    // 4. Beating quadrature pair: G_a = 1, G_b = i, df = 2.5 Hz, sigma = 0 (exercises
+    //    imaginary cross-term sign and zero-decay diagonal limit without NaN).
+    let beating = synth(
+        vec![
+            m(1002.5, 0.0, [1.0, 0.0, 0.0, 0.0]),
+            m(1000.0, 0.0, [0.0, 1.0, 0.0, 0.0]),
+        ],
+        vec![0.0, 0.0, 0.0, 0.0],
+        vec![1, 1],
+    );
+    let dw = 2.0 * core::f64::consts::PI * 2.5;
+    // Carrier-averaged energy over [0, T]:
+    // int_0^T (cos((w+dw)t) - sin(wt))^2 dt ≈ T + (1 - cos(dw*T)) / dw
+    let want_beat_e = t + (1.0 - (dw * t).cos()) / dw;
+    let got_beat_db = beating.level_at(K, 100.0);
+    let want_beat_db = 10.0 * want_beat_e.log10();
+    assert!(
+        (got_beat_db - want_beat_db).abs() < 1e-4,
+        "beating quadrature pair: got {got_beat_db:.4} dB, want {want_beat_db:.4} dB"
+    );
+
+    // 5. Distinct partials stay incoherent: same gains on partial 1 and partial 2 add +3.01 dB.
+    let two_partials = synth(
+        vec![
+            m(440.0, 2.0, [1.0, 0.0, 0.0, 0.0]),
+            m(440.0, 2.0, [1.0, 0.0, 0.0, 0.0]),
+        ],
+        vec![0.0, 0.0, 0.0, 0.0],
+        vec![1, 2],
+    );
+    let diff2 = two_partials.level_at(K, 100.0) - single.level_at(K, 100.0);
+    assert!(
+        (diff2 - 10.0 * 2.0_f64.log10()).abs() < 1e-4,
+        "distinct partials should sum incoherently (+3.01 dB), got {diff2:.4} dB"
+    );
+
+    // 6. Detuned pair with non-zero decay on the right channel (exercises right-channel
+    //    cross-term and non-zero (alpha, delta) kernel together).
+    let right_detuned = synth(
+        vec![
+            m(502.0, 3.0, [0.0, 0.0, 1.0, 0.0]),
+            m(500.0, 7.0, [0.0, 0.0, 0.0, 1.0]),
+        ],
+        vec![0.0, 0.0, 0.0, 0.0],
+        vec![1, 1],
+    );
+    let alpha = 10.0_f64;
+    let delta = 2.0 * core::f64::consts::PI * 2.0;
+    let k_aa = (1.0 - (-6.0 * t).exp()) / 6.0;
+    let k_bb = (1.0 - (-14.0 * t).exp()) / 14.0;
+    // G_a * conj(G_b) = 1 * (-i) = -i => Re(-i * K) = Im(K)
+    let e_a = (-alpha * t).exp();
+    let (s_d, c_d) = (delta * t).sin_cos();
+    let nr = 1.0 - e_a * c_d;
+    let ni = -e_a * s_d;
+    let k_im = (ni * alpha + nr * delta) / (alpha * alpha + delta * delta);
+    let want_right_e = 0.5 * (k_aa + k_bb) + k_im;
+    assert!(
+        (right_detuned.level_at(K, 100.0) - 10.0 * want_right_e.log10()).abs() < 1e-4,
+        "right-channel detuned pair mismatch: got {:.5} vs {:.5}",
+        right_detuned.level_at(K, 100.0),
+        10.0 * want_right_e.log10()
+    );
+
+    // 7. Taylor branch continuity across norm2 = 1e-8 and w = 1e-4 switchovers.
+    let (d_lo, d_hi) = (
+        coherent_kernel_diag(0.99e-3, t),
+        coherent_kernel_diag(1.01e-3, t),
+    );
+    assert!(
+        (d_lo - d_hi).abs() < 1e-6,
+        "diag switchover: {d_lo} vs {d_hi}"
+    );
+    let (kr_lo, ki_lo) = coherent_kernel(0.6e-3, 0.79e-3, t);
+    let (kr_hi, ki_hi) = coherent_kernel(0.6e-3, 0.81e-3, t);
+    assert!(
+        (kr_lo - kr_hi).abs() < 1e-6 && (ki_lo - ki_hi).abs() < 1e-6,
+        "complex switchover: ({kr_lo}, {ki_lo}) vs ({kr_hi}, {ki_hi})"
+    );
+}
+
+#[test]
+fn level_at_and_softer_handle_silent_cancellation_endpoints_without_nan() {
+    use crate::dsp::model::Mode;
+
+    // Two opposite-phase modes on partial 1 that cancel exactly at layer 40 (both 0 dB)
+    // and separate at layer 100 (0 dB vs +20 dB): table has -inf at v=40 and finite above.
+    let mut keys = vec![KeyModel::default(); KEYS];
+    keys[K] = KeyModel {
+        has_damper: true,
+        modes: vec![
+            Mode {
+                freq: 440.0,
+                decay: 2.0,
+                bridge_decay: 0.0,
+                damped: 4.0,
+                gain: [1.0, 0.0, 0.0, 0.0],
+            },
+            Mode {
+                freq: 440.0,
+                decay: 2.0,
+                bridge_decay: 0.0,
+                damped: 4.0,
+                gain: [-1.0, 0.0, 0.0, 0.0],
+            },
+        ],
+        excite_db: vec![0.0, 0.0, 0.0, 20.0],
+        tilt_db_per_velocity: Vec::new(),
+        contact_s: vec![0.0, 0.0],
+        partial: vec![1, 1],
+        component: vec![0, 1],
+        polarisation: vec![0, 0],
+        breath_excite_db: Vec::new(),
+    };
+    let model = PianoModel {
+        keys,
+        layers: vec![40.0, 100.0],
+        below_first_db_per_velocity: 0.36,
+        attack: None,
+        noises: None,
+        log10_b: None,
+    };
+    let set = CoeffSet::new(&model, RATE, &Settings::default());
+    assert_eq!(set.level_at(K, 40.0), f64::NEG_INFINITY);
+    // Velocity strictly between the silent knot (40) and the next finite knot must be finite,
+    // accurately track the exact coherent energy (mixed-endpoint refinement), never produce NaN,
+    // and softer() must invert level_at() cleanly without NaN.
+    let k_diag = (1.0 - (-4.0 * 0.1_f64).exp()) / 4.0;
+    for vel in [41.0, 55.0, 80.0, 100.0] {
+        let top = set.level_at(K, vel);
+        assert!(top.is_finite(), "vel {vel}: level_at was {top}");
+        // Independent exact energy: modes have amplitudes 1 and 10^((vel - 40) / 60) with
+        // opposite gains, so coherent energy is 0.5 * k_diag * (a2 - 1)^2.
+        let a2 = 10f64.powf((vel - 40.0) / 60.0);
+        let exact_db = 10.0 * (0.5 * k_diag * (a2 - 1.0).powi(2)).log10();
+        let tol = if vel >= 45.0 { 0.1 } else { 0.6 };
+        assert!(
+            (top - exact_db).abs() < tol,
+            "vel {vel}: level_at {top:.3} dB vs exact {exact_db:.3} dB"
+        );
+        let v_soft = set.softer(K, vel, 3.0);
+        assert!(
+            v_soft.is_finite() && (0.0..=vel).contains(&v_soft),
+            "vel {vel}: softer returned {v_soft}"
+        );
+        let dropped = set.level_at(K, v_soft);
+        assert!(
+            (top - dropped - 3.0).abs() < 1e-6,
+            "vel {vel}: drop was {:.6} dB (v_soft={v_soft})",
+            top - dropped
+        );
+    }
+    // Below v=40 both modes follow the same below_first slope so every knot <= 40 is -inf.
+    assert_eq!(set.level_at(K, 20.0), f64::NEG_INFINITY);
+    assert_eq!(set.softer(K, 20.0, 3.0), 20.0);
+}
+
+#[test]
+fn softer_returns_highest_crossing_on_non_monotonic_table_and_respects_edits() {
+    use crate::dsp::model::Mode;
+
+    // Non-monotonic level table: layer 40 is +6 dB, layer 70 dips to 0 dB, layer 100 rises to +9 dB.
+    let mut keys = vec![KeyModel::default(); KEYS];
+    keys[K] = KeyModel {
+        has_damper: true,
+        modes: vec![Mode {
+            freq: 440.0,
+            decay: 2.0,
+            bridge_decay: 0.0,
+            damped: 4.0,
+            gain: [1.0, 0.0, 1.0, 0.0],
+        }],
+        excite_db: vec![6.0, 0.0, 9.0],
+        tilt_db_per_velocity: Vec::new(),
+        contact_s: vec![0.0, 0.0, 0.0],
+        partial: vec![1],
+        component: vec![0],
+        polarisation: vec![0],
+        breath_excite_db: Vec::new(),
+    };
+    let model = PianoModel {
+        keys,
+        layers: vec![40.0, 70.0, 100.0],
+        below_first_db_per_velocity: 0.36,
+        attack: None,
+        noises: None,
+        log10_b: None,
+    };
+    let set = CoeffSet::new(&model, RATE, &Settings::default());
+    // From vel=100 (+9 dB), a 3 dB drop targets +6 dB: the highest crossing lies at vel=90
+    // (between 70 and 100), not at vel=40.
+    let v = set.softer(K, 100.0, 3.0);
+    assert!(
+        (v - 90.0).abs() < 1e-6,
+        "expected highest crossing 90, got {v}"
+    );
+
+    // Sustain edit lengthens free decay -> raises 0.1 s coherent energy; upward mute drops it to -inf.
+    let longer = CoeffSet::build(
+        &model,
+        RATE,
+        &Settings {
+            sustain: 4.0,
+            ..Settings::default()
+        },
+        None,
+        None,
+    );
+    assert!(longer.level_at(K, 100.0) > set.level_at(K, 100.0));
+    let mut targets = KeyTargets {
+        hz: [0.0; KEYS],
+        follows_a4: false,
+    };
+    targets.hz[K] = 25_000.0;
+    let muted = CoeffSet::build(&model, RATE, &Settings::default(), Some(&targets), None);
+    assert_eq!(muted.level_at(K, 100.0), f64::NEG_INFINITY);
+}
