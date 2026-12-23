@@ -1,9 +1,9 @@
 //! A console tonewheel organ (Spec 004) as a fixed chain of stages, not as voices: 91 wheels,
 //! key contacts on busbars, percussion, scanner vibrato, preamp, Leslie.
 //!
-//! Like the rest of the DSP code it knows no plugin framework (ADR-0002). [`Hammond`] allocates in
-//! [`Hammond::new`] only. The caller renders up to an event's sample, applies the event with
-//! [`Hammond::event`] and continues; the output does not depend on how the blocks are sliced.
+//! Like the rest of the DSP code it knows no plugin framework (ADR-0002). [`TonewheelOrgan`] allocates in
+//! [`TonewheelOrgan::new`] only. The caller renders up to an event's sample, applies the event with
+//! [`TonewheelOrgan::event`] and continues; the output does not depend on how the blocks are sliced.
 //!
 //! The constants are in [`model`], each marked as documented, measured by others or estimated.
 
@@ -20,7 +20,7 @@ mod scanner;
 mod settings;
 mod valve;
 
-pub use engine::{Event, Hammond};
+pub use engine::{Event, TonewheelOrgan};
 pub use leslie::Speed;
 pub use model::{Footage, Manual, wheel_for};
 pub use scanner::Vibrato;

@@ -7,7 +7,7 @@ title: "H-002 — The engine, stage 1: from the wheels to the Leslie's microphon
 
 **Read for that:** [[spec-004-hammond-organ|Spec 004]], [[hammond-organ-13-real-time-implementation|Hammond organ 13]].
 
-**What:** `crates/hammond` (`instruments-hammond`), framework-free, uses only `instruments-dsp`. It changes no other crate and is in neither the plugin nor the app yet ([[h-005-plugin-and-app|H-005]]).
+**What:** `crates/tonewheel-organ` (`instruments-tonewheel-organ`), framework-free, uses only `instruments-dsp`. It changes no other crate and is in neither the plugin nor the app yet ([[h-005-plugin-and-app|H-005]]).
 
 | File | Stage | How |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ title: "H-002 — The engine, stage 1: from the wheels to the Leslie's microphon
 | `valve.rs` | expression, tone control, two amplifiers | biased tanh with supply sag, 2× oversampling and first-order ADAA |
 | `leslie.rs` | rotors, microphones | direct path and three wall reflections per microphone, two directed bands |
 | `settings.rs` | names, ranges and defaults of what can be changed | [[h-008-settings-to-experiment\|H-008]] |
-| `engine.rs` | events, chain | `Hammond::{new, event, render}` |
+| `engine.rs` | events, chain | `TonewheelOrgan::{new, event, render}` |
 
 ## Checked
 
@@ -39,4 +39,4 @@ Cloud container (x86-64, shared, not target hardware), 48 kHz, one thread: piece
 
 ## Listen
 
-`cargo run --release -p instruments-hammond --example render -- target/hammond` writes `stages.wav` (one stage added every 2.5 s), `jazz.wav` and `gospel.wav`.
+`cargo run --release -p instruments-tonewheel-organ --example render -- target/tonewheel-organ` writes `stages.wav` (one stage added every 2.5 s), `jazz.wav` and `gospel.wav`.

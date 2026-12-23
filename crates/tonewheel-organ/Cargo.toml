@@ -1,6 +1,6 @@
 [package]
-name = "instruments-hammond"
-description = "Tonewheel organ engine: generator, contacts, percussion, scanner, valves and Leslie (H-002)"
+name = "instruments-tonewheel-organ"
+description = "Tonewheel organ engine: generator, contacts, percussion, scanner, valves and rotary speaker (H-002)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

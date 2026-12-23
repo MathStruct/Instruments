@@ -1,8 +1,8 @@
 //! The whole organ, from events to samples.
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
-use instruments_hammond::model::*;
-use instruments_hammond::{Event, Hammond, Setting, Speed, Vibrato, wheel_for};
+use instruments_tonewheel_organ::model::*;
+use instruments_tonewheel_organ::{Event, Setting, Speed, TonewheelOrgan, Vibrato, wheel_for};
 use std::f64::consts::TAU;
 use std::ops::Range;
 
@@ -12,8 +12,8 @@ static ALLOC: AllocDisabler = AllocDisabler;
 const SR: f64 = 48_000.0;
 
 /// A plain organ: one drawbar, nothing after the console that colours or moves.
-fn dry(sr: f64) -> Hammond {
-    let mut h = Hammond::new(sr, 1);
+fn dry(sr: f64) -> TonewheelOrgan {
+    let mut h = TonewheelOrgan::new(sr, 1);
     for event in [
         Event::Noise(0.0),
         Event::LeslieOn(false),
@@ -27,7 +27,7 @@ fn dry(sr: f64) -> Hammond {
     h
 }
 
-fn draw(h: &mut Hammond, bars: [f32; 9]) {
+fn draw(h: &mut TonewheelOrgan, bars: [f32; 9]) {
     for (index, position) in bars.into_iter().enumerate() {
         h.event(Event::Drawbar {
             manual: Manual::Upper,
@@ -37,7 +37,7 @@ fn draw(h: &mut Hammond, bars: [f32; 9]) {
     }
 }
 
-fn down(h: &mut Hammond, key: u8) {
+fn down(h: &mut TonewheelOrgan, key: u8) {
     h.event(Event::KeyDown {
         manual: Manual::Upper,
         key,
@@ -45,14 +45,14 @@ fn down(h: &mut Hammond, key: u8) {
     });
 }
 
-fn up(h: &mut Hammond, key: u8) {
+fn up(h: &mut TonewheelOrgan, key: u8) {
     h.event(Event::KeyUp {
         manual: Manual::Upper,
         key,
     });
 }
 
-fn render(h: &mut Hammond, seconds: f64, sr: f64) -> Vec<f64> {
+fn render(h: &mut TonewheelOrgan, seconds: f64, sr: f64) -> Vec<f64> {
     let n = (seconds * sr) as usize;
     let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
     h.render(&mut l, &mut r);
@@ -213,7 +213,7 @@ fn percussion_is_single_triggered_and_mutes_the_top_drawbar() {
         third: true,
     });
     h.reset();
-    let hit = |h: &mut Hammond, key: u8, hz: f64| {
+    let hit = |h: &mut TonewheelOrgan, key: u8, hz: f64| {
         down(h, key);
         amplitude(&render(h, 0.05, SR), hz, SR)
     };
@@ -381,12 +381,12 @@ fn vibrato_and_chorus() {
 }
 
 /// Plays a dense passage with every control moving; `slices` cuts the blocks.
-fn passage(h: &mut Hammond, sr: f64, slices: &[usize]) -> Vec<f32> {
+fn passage(h: &mut TonewheelOrgan, sr: f64, slices: &[usize]) -> Vec<f32> {
     part(h, sr, slices, 0..80)
 }
 
 /// The steps `steps` of the passage.
-fn part(h: &mut Hammond, sr: f64, slices: &[usize], steps: Range<usize>) -> Vec<f32> {
+fn part(h: &mut TonewheelOrgan, sr: f64, slices: &[usize], steps: Range<usize>) -> Vec<f32> {
     let step = (sr / 80.0) as usize;
     let (mut l, mut r) = (vec![0.0; step], vec![0.0; step]);
     let mut out = Vec::with_capacity(2 * steps.len() * step);
@@ -458,11 +458,11 @@ fn part(h: &mut Hammond, sr: f64, slices: &[usize], steps: Range<usize>) -> Vec<
 
 #[test]
 fn block_size_does_not_matter_and_nothing_allocates() {
-    let mut h = Hammond::new(SR, 7);
+    let mut h = TonewheelOrgan::new(SR, 7);
     let whole = passage(&mut h, SR, &[1 << 20]);
     assert!(whole.iter().all(|x| x.is_finite() && x.abs() < 8.0));
     for slices in [&[1][..], &[64], &[7, 32, 33, 129]] {
-        let cut = passage(&mut Hammond::new(SR, 7), SR, slices);
+        let cut = passage(&mut TonewheelOrgan::new(SR, 7), SR, slices);
         assert!(whole == cut, "slices {slices:?}");
     }
 }
@@ -470,14 +470,14 @@ fn block_size_does_not_matter_and_nothing_allocates() {
 #[test]
 fn stays_finite_at_every_rate() {
     for sr in [22_050.0, 44_100.0, 96_000.0, 192_000.0] {
-        let out = passage(&mut Hammond::new(sr, 3), sr, &[256]);
+        let out = passage(&mut TonewheelOrgan::new(sr, 3), sr, &[256]);
         assert!(out.iter().all(|x| x.is_finite() && x.abs() < 8.0), "{sr}");
     }
 }
 
 #[test]
 fn both_microphones_hear_the_same_level() {
-    let mut h = Hammond::new(SR, 1);
+    let mut h = TonewheelOrgan::new(SR, 1);
     h.event(Event::LeslieSpeed(Speed::Fast));
     h.reset();
     [12, 24, 31, 40].into_iter().for_each(|k| down(&mut h, k));
@@ -491,7 +491,7 @@ fn both_microphones_hear_the_same_level() {
 
 #[test]
 fn releases_to_silence_and_sleeps() {
-    let mut h = Hammond::new(SR, 1);
+    let mut h = TonewheelOrgan::new(SR, 1);
     h.event(Event::Noise(0.0));
     h.reset();
     assert!(!h.is_active());
@@ -508,7 +508,7 @@ fn releases_to_silence_and_sleeps() {
 
 #[test]
 fn unknown_keys_and_wild_values_are_harmless() {
-    let mut h = Hammond::new(SR, 1);
+    let mut h = TonewheelOrgan::new(SR, 1);
     for key in [61, 200, 255] {
         down(&mut h, key);
         up(&mut h, key);
@@ -533,8 +533,8 @@ fn unknown_keys_and_wild_values_are_harmless() {
 #[test]
 fn settings_at_their_defaults_change_nothing() {
     let slices = &[256][..];
-    let plain = passage(&mut Hammond::new(SR, 7), SR, slices);
-    let mut h = Hammond::new(SR, 7);
+    let plain = passage(&mut TonewheelOrgan::new(SR, 7), SR, slices);
+    let mut h = TonewheelOrgan::new(SR, 7);
     for &s in Setting::ALL {
         let (from, to) = s.range();
         assert!((from..=to).contains(&s.default_value()), "{s:?}");
@@ -550,14 +550,14 @@ fn settings_at_their_defaults_change_nothing() {
 fn every_setting_is_heard_and_safe_at_both_ends() {
     // With percussion from step 35 and the rotors slowing down from 41.
     let steps = 28..48;
-    let plain = part(&mut Hammond::new(SR, 7), SR, &[256], steps.clone());
+    let plain = part(&mut TonewheelOrgan::new(SR, 7), SR, &[256], steps.clone());
     std::thread::scope(|scope| {
         for &s in Setting::ALL {
             let (plain, steps) = (&plain, &steps);
             scope.spawn(move || {
                 let mut heard = false;
                 for value in [-1e9, 1e9] {
-                    let mut h = Hammond::new(SR, 7);
+                    let mut h = TonewheelOrgan::new(SR, 7);
                     h.event(Event::Set(s, value));
                     h.reset();
                     let out = part(&mut h, SR, &[256], steps.clone());
@@ -577,7 +577,7 @@ fn every_setting_is_heard_and_safe_at_both_ends() {
 fn all_settings_together_at_every_rate() {
     for (sr, pick) in [(22_050.0, 0), (44_100.0, 1), (192_000.0, 1), (48_000.0, 2)] {
         let make = || {
-            let mut h = Hammond::new(sr, 3);
+            let mut h = TonewheelOrgan::new(sr, 3);
             for (k, &s) in Setting::ALL.iter().enumerate() {
                 let (from, to) = s.range();
                 let high = pick == 1 || pick == 2 && k % 2 == 0;

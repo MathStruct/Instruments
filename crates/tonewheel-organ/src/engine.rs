@@ -88,7 +88,7 @@ pub enum Event {
     Set(Setting, f32),
 }
 
-pub struct Hammond {
+pub struct TonewheelOrgan {
     seed: u64,
     generator: Generator,
     console: Console,
@@ -108,7 +108,7 @@ pub struct Hammond {
     quiet: u64,
 }
 
-impl Hammond {
+impl TonewheelOrgan {
     /// `sample_rate` in hertz, at least 22 050. `seed` picks one instrument: its wheels, leaks and
     /// contacts. The same seed gives the same render.
     pub fn new(sample_rate: f64, seed: u64) -> Self {
@@ -184,7 +184,7 @@ impl Hammond {
         }
     }
 
-    /// Everything as after [`Hammond::new`] with the present settings. Does not allocate.
+    /// Everything as after [`TonewheelOrgan::new`] with the present settings. Does not allocate.
     pub fn reset(&mut self) {
         self.generator.reset();
         self.console.reset();

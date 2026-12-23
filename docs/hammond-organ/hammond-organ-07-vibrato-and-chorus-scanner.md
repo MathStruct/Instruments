@@ -33,7 +33,7 @@ The engine uses the second from the start: stepped by leapfrog, the lossless lad
 
 ## The published circuit
 
-K. J. Werner, W. R. Dunkel, F. G. Germain, "A computational model of the Hammond organ vibrato/chorus using wave digital filters", Proc. DAFx-16 (2016), open copy at Queen's University Belfast, gives the values of a late B-3 from the service manual: 18 sections of 500 mH and 4 nF (the last capacitor 1 nF), 15 kΩ at the end, voltage dividers of −2.9 to −0.6 dB at the first six taps, and the taps of each depth. The line's edge lies near 7.1 kHz. `crates/hammond/src/model.rs` holds the values. The paper names a rotation of "about 6 Hz"; this series says about 7: open until measured.
+K. J. Werner, W. R. Dunkel, F. G. Germain, "A computational model of the Hammond organ vibrato/chorus using wave digital filters", Proc. DAFx-16 (2016), open copy at Queen's University Belfast, gives the values of a late B-3 from the service manual: 18 sections of 500 mH and 4 nF (the last capacitor 1 nF), 15 kΩ at the end, voltage dividers of −2.9 to −0.6 dB at the first six taps, and the taps of each depth. The line's edge lies near 7.1 kHz. `crates/tonewheel-organ/src/model.rs` holds the values. The paper names a rotation of "about 6 Hz"; this series says about 7: open until measured.
 
 ## What we have now
 

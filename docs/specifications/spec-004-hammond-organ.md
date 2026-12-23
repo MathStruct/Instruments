@@ -8,7 +8,7 @@ title: "Spec 004 — A console tonewheel organ with its Leslie, modelled stage b
 
 ## Goal
 
-A tonewheel organ in the *Instruments* plugin and app whose sound comes only from a model of its mechanism and circuits, as explained in the [[hammond-organ-00-overview|Hammond organ series]]. No samples.
+The **Tonewheel Organ**, an instrument in the *Instruments* plugin and app whose sound comes only from a model of its mechanism and circuits, as explained in the [[hammond-organ-00-overview|Hammond organ series]]. No samples.
 
 ## Answers to the series' questions
 

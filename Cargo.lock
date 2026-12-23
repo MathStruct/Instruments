@@ -1979,14 +1979,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "instruments-hammond"
-version = "20261216.2.0"
-dependencies = [
- "assert_no_alloc",
- "instruments-dsp",
-]
-
-[[package]]
 name = "instruments-instrument"
 version = "20261216.2.0"
 dependencies = [
@@ -2124,6 +2116,14 @@ dependencies = [
  "toml_edit",
  "winresource",
  "zbus",
+]
+
+[[package]]
+name = "instruments-tonewheel-organ"
+version = "20261216.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "instruments-dsp",
 ]
 
 [[package]]

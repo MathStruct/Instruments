@@ -1,12 +1,12 @@
 //! Listening pieces and a speed measurement:
-//! `cargo run --release -p instruments-hammond --example render -- <directory> [name=value]…`.
+//! `cargo run --release -p instruments-tonewheel-organ --example render -- <directory> [name=value]…`.
 //!
 //! `name=value` changes a setting for all pieces, for example `tone=0.5 bounce=2`; `list` prints
 //! all settings with their ranges.
 //!
 //! The music is written here for this purpose; the output is 24-bit WAV at 48 kHz.
 
-use instruments_hammond::{Event, Hammond, Manual, Setting, Speed, Vibrato};
+use instruments_tonewheel_organ::{Event, Manual, Setting, Speed, TonewheelOrgan, Vibrato};
 use std::{env, fs, path::PathBuf, sync::OnceLock, time::Instant};
 
 const SR: u32 = 48_000;
@@ -14,8 +14,8 @@ const SR: u32 = 48_000;
 /// What the command line changes.
 static SETTINGS: OnceLock<Vec<(Setting, f32)>> = OnceLock::new();
 
-fn organ(seed: u64) -> Hammond {
-    let mut h = Hammond::new(f64::from(SR), seed);
+fn organ(seed: u64) -> TonewheelOrgan {
+    let mut h = TonewheelOrgan::new(f64::from(SR), seed);
     for &(setting, value) in SETTINGS.get().into_iter().flatten() {
         h.event(Event::Set(setting, value));
     }
@@ -267,7 +267,11 @@ fn wav(out: &[Vec<f32>; 2], gain: f32) -> Vec<u8> {
 }
 
 fn main() -> std::io::Result<()> {
-    let dir = PathBuf::from(env::args().nth(1).unwrap_or("target/hammond".into()));
+    let dir = PathBuf::from(
+        env::args()
+            .nth(1)
+            .unwrap_or("target/tonewheel-organ".into()),
+    );
     if dir.as_os_str() == "list" {
         for s in Setting::ALL {
             let (from, to) = s.range();
