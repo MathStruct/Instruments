@@ -27,7 +27,7 @@ One decision per ADR, following [[adr-nnnn|ADR template]], with a row in [[decis
 
 ## Tasks
 
-One task per page in `backlog/<category>/` (`core-engine`, `piano`, `electric-piano`, `hammond-organ`, `organ-pipes`, `synthesizer`), following [[t-nnn|Task template]]. An open task has a row on its category page (`backlog-<category>.md`) and a line on the [[backlog|Backlog]]; a done task has its row in [[done|Done]] instead. Area: `spec`, `rust`, `julia`, `docs`, `nix`, … Status `open`, `in progress` or `done`, kept the same on the page and in the row.
+One task per page in `backlog/<category>/` (`core-engine`, `piano`, `electric-piano`, `hammond-organ`, `organ-pipes`, `synthesizer`), following [[t-nnn|Task template]]. Tasks are numbered T-nnn, those of the electric piano E-nnn (`e-nnn-<slug>.md`). An open task has a row on its category page (`backlog-<category>.md`) and a line on the [[backlog|Backlog]]; a done task has its row in [[done|Done]] instead. Area: `spec`, `rust`, `julia`, `docs`, `nix`, … Status `open`, `in progress` or `done`, kept the same on the page and in the row.
 
 ## P-entries
 

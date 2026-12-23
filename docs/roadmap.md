@@ -18,7 +18,7 @@ A piano made purely by physical modelling, explained step by step in the [[piano
 
 ## After the piano — more physical instruments
 
-Only once the piano is **completely finished**, the same steps (own spec, explanatory series, analysis and fitting, reference model, real-time engine, plugin) for, in this order: an **electric piano** (T-031), a **Hammond organ** (T-032), a **pipe organ** (T-033). All of them come before Project 2.
+Only once the piano is **completely finished**, the same steps (own spec, explanatory series, analysis and fitting, reference model, real-time engine, plugin) for, in this order: an **electric piano** (T-031: Rhodes, Wurlitzer and Clavinet, tasks [[backlog-electric-piano|E-001 to E-028]]), a **Hammond organ** (T-032), a **pipe organ** (T-033). All of them come before Project 2.
 
 ## Project 2 — the synthesizer ([[spec-002-synthesizer|Spec 002]], last priority)
 

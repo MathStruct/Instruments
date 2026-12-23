@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-133**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-133**; electric-piano tasks have their own numbers, next free **E-029**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -45,7 +45,42 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-electric-piano|Electric piano]]
 
-- **T-031** Electric piano: spec, fitting, model, engine, plugin (series done: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
+- **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
+- *Groundwork*
+  - [[e-002-clavinet-explanatory-pages|E-002]] Clavinet pages for the explanatory series (proposed)
+  - [[e-003-data-survey-and-licences|E-003]] Survey recordings of the three instruments and their licences (proposed)
+  - [[e-004-electric-piano-spec|E-004]] Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet) (proposed)
+  - [[e-005-record-and-measure-instruments|E-005]] Record and measure real instruments (proposed)
+- *Spikes and tools*
+  - [[e-006-spike-pickup-map|E-006]] Spike: the pickup map per key — aliasing and cost (proposed)
+  - [[e-007-spike-clavinet-string|E-007]] Spike: a string with a moving termination for the Clavinet (proposed)
+  - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)
+- *Reference models*
+  - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (proposed)
+  - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (proposed)
+- *Engine and product*
+  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Rhodes and Wurlitzer through a DI (proposed)
+  - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Clavinet (proposed)
+  - [[e-013-choose-the-instrument|E-013]] Choose the instrument in the plugin, the standalone app and the web remote (proposed)
+  - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)
+- *Fitting*
+  - [[e-015-note-analysis-bars-and-pickups|E-015]] Note analysis that tells bar modes from pickup harmonics (proposed)
+  - [[e-016-fit-the-rhodes|E-016]] Fit the Rhodes (proposed)
+  - [[e-017-fit-the-wurlitzer|E-017]] Fit the Wurlitzer (proposed)
+  - [[e-018-fit-the-clavinet|E-018]] Fit the Clavinet (proposed)
+- *Amplifiers and effects*
+  - [[e-019-circuit-stages-and-wurlitzer-amplifier|E-019]] Shared circuit stages, and the Wurlitzer's preamp, tremolo, amplifier and speakers (proposed)
+  - [[e-020-rhodes-suitcase-chain|E-020]] The Rhodes Suitcase: preamp, stereo vibrato, amplifier and cabinet (proposed)
+  - [[e-021-external-valve-amplifier|E-021]] An external valve amplifier for the Rhodes and the Clavinet: decide, then build (proposed)
+  - [[e-022-clavinet-preamp|E-022]] The Clavinet's preamp and tone switches (proposed)
+- *Details*
+  - [[e-023-releases-and-mechanical-noises|E-023]] Releases and mechanical noises (proposed)
+  - [[e-024-voicing-setup-and-age|E-024]] Voicing, setup and age as controls (proposed)
+  - [[e-025-coupled-hammer|E-025]] A coupled hammer for repeated notes (proposed)
+  - [[e-026-quality-levels-and-cost|E-026]] Quality levels and measured cost (proposed)
+- *Validate and ship*
+  - [[e-027-evaluation-and-listening|E-027]] Evaluation against recordings, and listening tests (proposed)
+  - [[e-028-ship-the-electric-pianos|E-028]] Ship: default models, demos, documentation, release (proposed)
 
 ## [[backlog-hammond-organ|Hammond organ]]
 
