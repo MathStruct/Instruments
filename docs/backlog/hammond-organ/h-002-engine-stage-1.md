@@ -15,7 +15,7 @@ title: "H-002 — The engine, stage 1: from the wheels to the Leslie's microphon
 | `generator.rs` | wheels, leakage | twelve integer gear angles; a wheel's phase is an integer multiple |
 | `contacts.rs` | key contacts | conductance as band-limited steps at sub-sample instants, with bounce |
 | `console.rs` | busbars, drawbars, percussion | Millman's theorem per busbar and sample; the 1′ contacts discharge the percussion |
-| `scanner.rs` | vibrato, chorus | the LC ladder stepped by leapfrog, 16 plates read with crossfade |
+| `scanner.rs` | vibrato, chorus | the published B-3 circuit (Werner, Dunkel, Germain 2016) stepped by leapfrog at 88.2 kHz or more, 16 plates read with crossfade |
 | `valve.rs` | expression, two amplifiers | biased tanh with supply sag, 2× oversampling and first-order ADAA |
 | `leslie.rs` | rotors, microphones | direct path and three wall reflections per microphone, two directed bands |
 | `engine.rs` | events, chain | `Hammond::{new, event, render}` |
@@ -23,7 +23,7 @@ title: "H-002 — The engine, stage 1: from the wheels to the Leslie's microphon
 ## Checked
 
 - Wheel frequencies against [[hammond-organ-01-the-tonewheel-generator|page 01]]; key map against two published entries; shared wheels and chords against Millman's theorem.
-- Vibrato line against the circuit solved in the frequency domain, at 44.1–192 kHz up to 3 kHz: level within 0.25 dB, phase within the time step's calculated dispersion.
+- Vibrato line, for vibrato and chorus, against the circuit solved in the frequency domain at 44.1–192 kHz: every tap within 0.04 of the input up to 5 kHz, once the time step's calculated frequency shift (below 0.6 % there) is allowed for; also the paper's divider gains and the edge near 7075 Hz.
 - Doppler shift from the output's zero crossings against ±2πΩr/c; rotor ramps against the published times.
 - Percussion trigger and decay, aliases of the highest wheel below −50 dB, both microphones equal within 0.5 dB.
 - No allocation; bit-identical for blocks of 1, 64, mixed and unlimited length; finite at 22.05–192 kHz.

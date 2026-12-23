@@ -130,17 +130,35 @@ pub const PERCUSSION_SOFT: f32 = 0.7;
 /// Drawbars while percussion is on at normal volume.
 pub const PERCUSSION_DUCK: f32 = 0.71;
 
-/// Scanner rotation in hertz at nominal shaft speed (documented as "about 7 Hz").
+/// Scanner rotation in hertz at nominal shaft speed (estimate: published as "about 7 Hz" and, in
+/// the paper cited below, "about 6 Hz").
 pub const SCANNER_HZ: f64 = 6.87;
-/// Delay of one section of the vibrato line, √(LC), in seconds, and number of sections. Estimate:
-/// 0.5 H and 4 nF, a total of 0.8 ms; no accessible source confirmed the values.
-pub const LINE_SECTION_S: f64 = 44.7e-6;
+
+/// The vibrato line of a late B-3 (documented: Werner, Dunkel and Germain, "A computational model
+/// of the Hammond organ vibrato/chorus using wave digital filters", DAFx-16, tables 1 and 2, from
+/// the service manual). Ohms, henries and farads.
 pub const LINE_SECTIONS: usize = 18;
-/// Line nodes at the nine scanner terminals for depths 1 to 3 (estimate).
+pub const LINE_L: f64 = 0.5;
+pub const LINE_C: f64 = 4e-9;
+/// The last capacitor and the termination.
+pub const LINE_C_END: f64 = 1e-9;
+pub const LINE_R_END: f64 = 15e3;
+/// Upper and lower resistor of the voltage dividers at the first six taps.
+pub const LINE_DIVIDERS: [(f64, f64); 6] = [
+    (27e3, 68e3),
+    (56e3, 150e3),
+    (39e3, 150e3),
+    (33e3, 180e3),
+    (18e3, 180e3),
+    (12e3, 180e3),
+];
+/// In the line's return to ground; shorted for vibrato, open for chorus.
+pub const LINE_R_CHORUS: f64 = 22e3;
+/// Taps (from 0) at the nine scanner terminals for depths 1 to 3.
 pub const LINE_TAPS: [[u8; 9]; 3] = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8],
-    [0, 1, 3, 4, 6, 7, 9, 10, 12],
-    [0, 2, 4, 6, 9, 11, 13, 16, 18],
+    [0, 1, 2, 4, 6, 8, 10, 11, 12],
+    [0, 1, 3, 6, 9, 12, 15, 17, 18],
 ];
 
 /// One Leslie rotor.

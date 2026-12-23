@@ -11,5 +11,5 @@ title: "H-003 — Independent review and first listening"
 
 ## Listening
 
-- 2026-12-23, maintainer, `stages.wav`, `jazz.wav`, `gospel.wav` of commit `970532f`: "sounds so far good"; the last part of `stages.wav` sounds distorted. That part is the overdrive stage (*Drive* 0.8, while `jazz` uses 0.35 and `gospel` 0.45). Open: whether the upper range of *Drive* is too strong. Not judged one by one yet: click, percussion, vibrato depth, horn.
+- 2026-12-23, maintainer, `stages.wav`, `jazz.wav`, `gospel.wav` of commit `970532f`: "sounds so far good"; the last part of `stages.wav` sounds distorted. That part is the overdrive stage (*Drive* 0.8, while `jazz` uses 0.35 and `gospel` 0.45). The maintainer keeps the range of *Drive* as it is: who wants less sets it lower. Not judged one by one yet: click, percussion, vibrato depth, horn.
 - Independent review: still open.
