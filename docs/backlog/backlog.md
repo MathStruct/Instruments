@@ -69,7 +69,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## Left over from done tasks
 
-- Maintainer: listen to the pipe organ and note what sounds wrong per stop ([[o-007-compare-with-real-pipes|O-007]]): `cargo run --release -p instruments-organ --example listen -- organ.wav` renders a tour of the registrations. Then play it in a DAW with a MIDI keyboard on channels 1 to 3 ([[o-006-organ-in-plugin-and-standalone|O-006]]).
+- Maintainer: listen to the pipe organ and note what sounds wrong per stop ([[o-007-compare-with-real-pipes|O-007]]): `cargo run --release -p instruments-pipe-organ --example listen -- organ.wav` renders a tour of the registrations. Then play it in a DAW with a MIDI keyboard on channels 1 to 3 ([[o-006-organ-in-plugin-and-standalone|O-006]]).
 
 - Maintainer: perform the first AUR upload of `mathstruct-instruments-bin`, and start the app from an installed package on a real desktop (the package checks in `release.yml` pass) ([[t-113-distribution-packages|T-113]]).
 - Maintainer: inspect the physical units, read-only *Physical values* groups, and absolute physical Note controls (*Hammer mass*, *Felt stiffness*, *Felt exponent*, *Strike position*, *Hammer width*) across a physical, measured, T-096, and v11 pulse model in the editor and standalone window ([[t-095-physical-units-in-editor-and-model|T-095]]).

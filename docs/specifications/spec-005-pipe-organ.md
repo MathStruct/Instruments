@@ -1,7 +1,7 @@
 ---
-title: "Spec 004 — A small pipe organ whose pipes sound by themselves"
+title: "Spec 005 — A small pipe organ whose pipes sound by themselves"
 ---
-# Spec 004 — A small pipe organ whose pipes sound by themselves
+# Spec 005 — A small pipe organ whose pipes sound by themselves
 
 > [!info] Status
 > Written from the maintainer's decisions (2026-12-23). First version built (O-002 to O-006); it has not been compared with recordings of real pipes, and its independent review is pending.
@@ -24,7 +24,7 @@ These answer the questions of [[pipe-organ-00-overview|Pipe organ 00]].
 | Swell (enclosed) | 2 | C2–G6, 56 keys | Flute 8′, Salicional 8′, Voix céleste 8′, Flute 4′, Oboe 8′ |
 | Pedal | 3 | C2–F4 as written, 30 keys | Subbass 16′, Octave bass 8′, Posaune 16′ |
 
-Couplers: Swell to Great, Great to Pedal, Swell to Pedal. 15 stops, 17 ranks, 874 pipes. The controls are in `crates/organ/src/params.rs`.
+Couplers: Swell to Great, Great to Pedal, Swell to Pedal. 15 stops, 17 ranks, 874 pipes. The controls are in `crates/pipe-organ/src/params.rs`.
 
 ## Where the numbers come from
 

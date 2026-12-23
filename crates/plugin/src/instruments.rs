@@ -4,14 +4,14 @@ use std::{ffi::CStr, sync::Arc};
 
 use clack_plugin::{entry::prelude::*, prelude::PluginError};
 use instruments_gui::{EditorHost, InstrumentEditor};
-use instruments_organ::{
-    Organ,
-    editor::{EditorState as OrganState, OrganEditor},
-};
 use instruments_piano::{
     Piano,
     editor::{EditorState, PianoEditor},
     params::SharedParams,
+};
+use instruments_pipe_organ::{
+    PipeOrgan,
+    editor::{EditorState as OrganState, PipeOrganEditor},
 };
 
 use crate::{
@@ -44,7 +44,7 @@ impl Entry for InstrumentsEntry {
     fn new(_bundle_path: Option<&CStr>) -> Result<Self, EntryLoadError> {
         Ok(Self(Factories::new([
             Registration::of::<Piano>(),
-            Registration::of::<Organ>(),
+            Registration::of::<PipeOrgan>(),
         ])))
     }
 
@@ -102,7 +102,7 @@ impl Editor for Piano {
     }
 }
 
-impl Editor for Organ {
+impl Editor for PipeOrgan {
     const HAS_EDITOR: bool = true;
 
     type EditorState = OrganState;
@@ -119,7 +119,7 @@ impl Editor for Organ {
         shared: &InstrumentShared<Self>,
         host: Arc<dyn EditorHost>,
     ) -> Box<dyn InstrumentEditor> {
-        Box::new(OrganEditor::new(
+        Box::new(PipeOrganEditor::new(
             &shared.instrument,
             Arc::clone(&shared.editor_state),
             Arc::clone(&shared.editor_notes),

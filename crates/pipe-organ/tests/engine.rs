@@ -1,12 +1,12 @@
-//! The organ engine as a front end drives it (Spec 004).
+//! The organ engine as a front end drives it (Spec 005).
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use instruments_dsp::{Event, Processor};
-use instruments_organ::OrganEngine;
-use instruments_organ::dsp::Settings;
-use instruments_organ::keys::Division::{self, Great, Pedal, Swell};
-use instruments_organ::model::model;
-use instruments_organ::params::STOPS;
+use instruments_pipe_organ::PipeOrganEngine;
+use instruments_pipe_organ::dsp::Settings;
+use instruments_pipe_organ::keys::Division::{self, Great, Pedal, Swell};
+use instruments_pipe_organ::model::model;
+use instruments_pipe_organ::params::STOPS;
 
 #[global_allocator]
 static ALLOCATOR: AllocDisabler = AllocDisabler;
@@ -26,8 +26,8 @@ fn dry(stops: &[&str]) -> Settings {
     }
 }
 
-fn engine(settings: Settings, rate: f64) -> OrganEngine {
-    let mut engine = OrganEngine::new(model().unwrap(), settings);
+fn engine(settings: Settings, rate: f64) -> PipeOrganEngine {
+    let mut engine = PipeOrganEngine::new(model().unwrap(), settings);
     engine.activate(rate).unwrap();
     engine
 }
@@ -36,17 +36,17 @@ fn code(division: Division, midi: u8) -> u8 {
     division.code_of_midi(midi).unwrap()
 }
 
-fn on(engine: &mut OrganEngine, division: Division, midi: u8) {
+fn on(engine: &mut PipeOrganEngine, division: Division, midi: u8) {
     let key = code(division, midi);
     engine.event(Event::NoteOn { key, velocity: 0.7 });
 }
 
-fn off(engine: &mut OrganEngine, division: Division, midi: u8) {
+fn off(engine: &mut PipeOrganEngine, division: Division, midi: u8) {
     let key = code(division, midi);
     engine.event(Event::NoteOff { key });
 }
 
-fn render(engine: &mut OrganEngine, frames: usize) -> [Vec<f32>; 2] {
+fn render(engine: &mut PipeOrganEngine, frames: usize) -> [Vec<f32>; 2] {
     let mut out = [vec![0.0; frames], vec![0.0; frames]];
     let [l, r] = &mut out;
     engine.render(l, r);
@@ -54,7 +54,7 @@ fn render(engine: &mut OrganEngine, frames: usize) -> [Vec<f32>; 2] {
     out
 }
 
-fn mono(engine: &mut OrganEngine, frames: usize) -> Vec<f32> {
+fn mono(engine: &mut PipeOrganEngine, frames: usize) -> Vec<f32> {
     let [l, r] = render(engine, frames);
     l.iter().zip(&r).map(|(l, r)| l + r).collect()
 }
@@ -431,7 +431,7 @@ fn every_stop_is_as_loud_at_every_rate() {
 
 #[test]
 fn impossible_rates_are_refused() {
-    let mut e = OrganEngine::new(model().unwrap(), Settings::default());
+    let mut e = PipeOrganEngine::new(model().unwrap(), Settings::default());
     for rate in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(e.activate(rate).is_err());
     }

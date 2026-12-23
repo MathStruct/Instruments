@@ -1,4 +1,4 @@
-//! The organ's parameters (Spec 004): stops, couplers, wind, tuning and room.
+//! The organ's parameters (Spec 005): stops, couplers, wind, tuning and room.
 
 use instruments_params::{Class, ParamCell, ParamDesc, ParamTable, Scale};
 
@@ -155,7 +155,7 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 1,
         name: "Gain",
-        key: "organ_gain",
+        key: "pipe_organ_gain",
         short: "Gain",
         description: "Sets the output level from -60 to +6 dB.",
         group: "Output",
@@ -614,7 +614,7 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 2,
         name: "A4",
-        key: "organ_a4",
+        key: "pipe_organ_a4",
         short: "A4",
         description: "Sets the reference pitch of A above middle C from 415 to 466 Hz.",
         group: "Tuning",
@@ -631,7 +631,7 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 3,
         name: "Temperament",
-        key: "organ_temperament",
+        key: "pipe_organ_temperament",
         short: "Temperament",
         description: "Selects how the octave is divided. The historical temperaments make common keys purer and remote keys harsher.",
         group: "Tuning",
@@ -648,7 +648,7 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 4,
         name: "Temperament root",
-        key: "organ_root",
+        key: "pipe_organ_root",
         short: "Root",
         description: "Selects the key the historical temperaments start from.",
         group: "Tuning",
@@ -665,7 +665,7 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 60,
         name: "Room",
-        key: "organ_room",
+        key: "pipe_organ_room",
         short: "Room",
         description: "Places the organ in a small church. Off, it sounds without any reverberation, for a reverberation of your own.",
         group: "Room",
@@ -682,7 +682,7 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
     ParamDesc {
         id: 61,
         name: "Room level",
-        key: "organ_room_level",
+        key: "pipe_organ_room_level",
         short: "Room level",
         description: "Sets the level of the reverberation.",
         group: "Room",

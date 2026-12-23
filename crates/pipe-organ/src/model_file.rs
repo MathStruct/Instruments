@@ -1,4 +1,4 @@
-//! Reads the pipe organ's model file (Spec 004): one row of coefficients per pipe and rate.
+//! Reads the pipe organ's model file (Spec 005): one row of coefficients per pipe and rate.
 
 use instruments_model_format::{Array, Error, Result, TensorFile, decode_manifest};
 use serde::Deserialize;

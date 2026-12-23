@@ -5,8 +5,8 @@ use instruments_instrument::{
     Instrument,
     presets::{factory_key, read_factory_preset, read_preset_file},
 };
-use instruments_organ::Organ;
 use instruments_piano::Piano;
+use instruments_pipe_organ::PipeOrgan;
 #[cfg(target_os = "linux")]
 use instruments_standalone::ble_bluez;
 use instruments_standalone::{
@@ -24,7 +24,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str =
-    "Usage: instruments-standalone [--instrument piano|organ] [--config FILE]
+    "Usage: instruments-standalone [--instrument piano|pipe-organ] [--config FILE]
        [--audio-system auto|pipewire|pulseaudio|jack|alsa] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
        [--gui auto|on|off] [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
@@ -81,7 +81,7 @@ fn run(cli: &Cli) -> Result<()> {
     };
     match InstrumentChoice::from_id(&settings.instrument)? {
         InstrumentChoice::Piano => play::<Piano>(&settings, cli.stats, saved),
-        InstrumentChoice::Organ => play::<Organ>(&settings, cli.stats, saved),
+        InstrumentChoice::PipeOrgan => play::<PipeOrgan>(&settings, cli.stats, saved),
     }
 }
 

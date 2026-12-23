@@ -8,13 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**Pipe organ, first version** ([[spec-004-pipe-organ|Spec 004]], O-001 to O-006, 2026-12-23), on branch `claude/confident-hawking-ylervj`, not merged. Two manuals and pedal, 15 stops, 874 self-oscillating pipes from published physics (no recordings), wind, tremulant, swell box, room. It is the second plugin of the bundle, with its own editor, and plays in the standalone from MIDI. New shared behaviour: `Instrument::route_key` (MIDI channel to keyboard), `Instrument::EXPRESSION` (controller 11), key tables of 256 codes. The piano's tests are unchanged and pass.
+**Pipe organ, first version** ([[spec-005-pipe-organ|Spec 005]], O-001 to O-006, 2026-12-23), on branch `claude/confident-hawking-ylervj`, not merged. Two manuals and pedal, 15 stops, 874 self-oscillating pipes from published physics (no recordings), wind, tremulant, swell box, room. It is the second plugin of the bundle, with its own editor, and plays in the standalone from MIDI. New shared behaviour: `Instrument::route_key` (MIDI channel to keyboard), `Instrument::EXPRESSION` (controller 11), key tables of 256 codes. The piano's tests are unchanged and pass.
 
 **Not done:** the independent review by two model families that AGENTS.md requires for numerical and real-time code; listening; any comparison with real pipes; Pi 3, DAW and hardware checks.
 
 ## Next task
 
-**Organ:** independent review of the branch (O-002 to O-006), then the maintainer's listening ([[o-007-compare-with-real-pipes|O-007]]) and [[o-008-organ-in-the-window-and-web-remote|O-008]]. **Read for that** — [[spec-004-pipe-organ|Spec 004]] and the task's page.
+**Organ:** independent review of the branch (O-002 to O-006), then the maintainer's listening ([[o-007-compare-with-real-pipes|O-007]]) and [[o-008-organ-in-the-window-and-web-remote|O-008]]. **Read for that** — [[spec-005-pipe-organ|Spec 005]] and the task's page.
 
 **Maintainer:**
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).

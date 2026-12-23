@@ -5,7 +5,7 @@ use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyR
 use instruments_params::{EditLimits, ModelId, ParamStore, ParamTable, Snapshot};
 
 use crate::{
-    OrganEngine,
+    PipeOrganEngine,
     keys::{Division, decode},
     model,
     model_file::OrganModel,
@@ -13,12 +13,12 @@ use crate::{
 };
 
 /// One organ: its model and parameters.
-pub struct Organ {
+pub struct PipeOrgan {
     model: Arc<OrganModel>,
     store: ParamStore,
 }
 
-impl Organ {
+impl PipeOrgan {
     pub fn model(&self) -> &Arc<OrganModel> {
         &self.model
     }
@@ -31,12 +31,12 @@ impl Organ {
     }
 }
 
-impl Instrument for Organ {
+impl Instrument for PipeOrgan {
     const INFO: InstrumentInfo = InstrumentInfo {
-        id: "organ",
-        name: "Organ",
+        id: "pipe-organ",
+        name: "Pipe Organ",
         description: "Small pipe organ of modelled flue and reed pipes (work in progress)",
-        preset_extension: "inorgan",
+        preset_extension: "inpipeorgan",
         factory_presets: presets::FACTORY_PRESETS,
     };
     const GAIN: usize = params::GAIN;
@@ -51,12 +51,12 @@ impl Instrument for Organ {
     const ROOM: Option<usize> = Some(params::ROOM);
     const EXPRESSION: Option<usize> = Some(params::EXPRESSION);
 
-    type Engine = OrganEngine;
+    type Engine = PipeOrganEngine;
     type LoadedModel = ();
 
     fn set_loaded_model(&self, (): ()) {}
 
-    fn engine_for_model(&self, (): &()) -> Result<OrganEngine, String> {
+    fn engine_for_model(&self, (): &()) -> Result<PipeOrganEngine, String> {
         self.engine()
     }
 
@@ -131,20 +131,20 @@ impl Instrument for Organ {
         velocity
     }
 
-    fn engine(&self) -> Result<OrganEngine, String> {
-        Ok(OrganEngine::new(
+    fn engine(&self) -> Result<PipeOrganEngine, String> {
+        Ok(PipeOrganEngine::new(
             &self.model,
             params::settings(self.store.cells()),
         ))
     }
 }
 
-impl Engine for OrganEngine {
-    type Instrument = Organ;
+impl Engine for PipeOrganEngine {
+    type Instrument = PipeOrgan;
 
-    fn activate(&mut self, organ: &Organ, rate: f64, _max_block: usize) -> Result<(), String> {
+    fn activate(&mut self, organ: &PipeOrgan, rate: f64, _max_block: usize) -> Result<(), String> {
         self.set(&params::settings(organ.store.cells()));
-        OrganEngine::activate(self, rate)
+        PipeOrganEngine::activate(self, rate)
     }
 
     fn active_voices(&self) -> u32 {
@@ -155,11 +155,11 @@ impl Engine for OrganEngine {
     fn end_block(&mut self) {}
 
     fn choke(&mut self, key: u8) {
-        OrganEngine::choke(self, key);
+        PipeOrganEngine::choke(self, key);
     }
 
     fn set_gain(&mut self, gain: f32) {
-        OrganEngine::set_gain(self, gain);
+        PipeOrganEngine::set_gain(self, gain);
     }
 
     fn set_sustain(&mut self, _travel: f32, _engaged: bool) {}
@@ -199,15 +199,15 @@ impl Engine for OrganEngine {
         self.render(left, right);
     }
 
-    fn initialize_params(&mut self, organ: &Organ) {
+    fn initialize_params(&mut self, organ: &PipeOrgan) {
         self.apply_params(organ);
     }
 
-    fn apply_params(&mut self, organ: &Organ) {
+    fn apply_params(&mut self, organ: &PipeOrgan) {
         self.set(&params::settings(organ.store.cells()));
     }
 
-    fn param_changed(&mut self, organ: &Organ, _index: usize) {
+    fn param_changed(&mut self, organ: &PipeOrgan, _index: usize) {
         self.apply_params(organ);
     }
 }

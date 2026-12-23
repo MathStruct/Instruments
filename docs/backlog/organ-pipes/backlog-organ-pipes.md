@@ -4,9 +4,18 @@ aliases: ["backlog/pipe-organ/backlog-pipe-organ"]
 ---
 # Organ pipes (pipe organ) — open tasks
 
-What is built: [[spec-004-pipe-organ|Spec 004]], a small two-manual organ with pedal whose pipes are computed from published physics. Started before the piano was finished by the maintainer's decision (2026-12-23). The physics is explained in [[pipe-organ-00-overview|Pipe organ 00]]–14.
+What is built: [[spec-005-pipe-organ|Spec 005]], a small two-manual organ with pedal whose pipes are computed from published physics. Started before the piano was finished by the maintainer's decision (2026-12-23). The physics is explained in [[pipe-organ-00-overview|Pipe organ 00]]–14.
 
 **Numbering:** organ tasks are **O-nnn**. The next free number is **O-012**. The former T-033 is now O-001 to O-011.
+
+## Handover
+
+- **Done:** first version, O-001 to O-006 (2026-12-23), on branch `claude/confident-hawking-ylervj`. The crate, plugin ID, presets and `--instrument` value are called `pipe-organ`, because other organs exist (the maintainer's decision).
+- **Next:** independent review by two model families, the maintainer's listening ([[o-007-compare-with-real-pipes|O-007]]), then [[o-008-organ-in-the-window-and-web-remote|O-008]].
+- **Hint:** after a change to `training/src/organ/PipeOrgan.jl`, `o002_pipe_organ.jl report` shows tuning, speech and spectrum and `export VERSION` writes the model file. Commit the Julia code first: the manifest records the commit.
+- **Shared code:** the Piano Remote session merges the instrument branches. Changes to shared crates, [[status|Status]] and [[backlog|Backlog]] go to it as requests.
+
+## Tasks
 
 **Reused from the platform:** [[overview|Overview]], [[model-pipeline|Model pipeline]], [[plugin-formats|Plugin formats]].
 

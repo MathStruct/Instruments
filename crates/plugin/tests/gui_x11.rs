@@ -451,8 +451,11 @@ fn organ_editor_draws_and_its_keyboard_sounds() {
     conn.flush().unwrap();
     let edit = std::env::var("GUI_SMOKE_TAB").as_deref() == Ok("edit");
     instruments_plugin::testing::open_editor_on(edit, 0);
-    let (_entry, mut plugin) =
-        common::load_at(1, "org.mathstruct.instruments.organ", "Instruments Organ");
+    let (_entry, mut plugin) = common::load_at(
+        1,
+        "org.mathstruct.instruments.pipe-organ",
+        "Instruments Pipe Organ",
+    );
     let handle = plugin.plugin_handle();
     let gui = handle.get_extension::<PluginGui>().expect("gui extension");
     let config = GuiConfiguration {

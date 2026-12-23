@@ -7,4 +7,4 @@ title: "O-001 — Specification of the pipe organ"
 
 **What:** the maintainer's decisions on method, disposition, order and room, and what the first version must do.
 
-**Outcome:** [[spec-004-pipe-organ|Spec 004]].
+**Outcome:** [[spec-005-pipe-organ|Spec 005]].

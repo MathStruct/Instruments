@@ -1,4 +1,4 @@
-//! Instruments Organ (Spec 004): a small organ of self-oscillating flue and reed pipes on two
+//! Instruments Pipe Organ (Spec 005): a small organ of self-oscillating flue and reed pipes on two
 //! manuals and a pedal. The pipes come from `models/pipe-organ/`, designed in Julia
 //! (`training/src/organ/PipeOrgan.jl`) from published physics.
 
@@ -12,8 +12,8 @@ pub mod params;
 pub mod presets;
 
 mod instrument;
-pub use dsp::OrganEngine;
-pub use instrument::Organ;
+pub use dsp::PipeOrganEngine;
+pub use instrument::PipeOrgan;
 
 #[cfg(feature = "editor")]
 pub mod editor;

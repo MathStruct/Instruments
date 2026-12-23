@@ -223,8 +223,8 @@ fn instrument_can_be_selected_in_settings_or_on_the_command_line() {
     assert_eq!(config.load(&cli(&[])).unwrap().instrument, "piano");
     config.write("instrument = 'piano'");
     assert_eq!(config.load(&cli(&[])).unwrap().instrument, "piano");
-    config.write("instrument = 'organ'");
-    assert_eq!(config.load(&cli(&[])).unwrap().instrument, "organ");
+    config.write("instrument = 'pipe-organ'");
+    assert_eq!(config.load(&cli(&[])).unwrap().instrument, "pipe-organ");
     config.write("instrument = 'harpsichord'");
     let error = config.load(&cli(&[])).unwrap_err();
     assert!(error.contains("harpsichord") && error.contains("piano"));

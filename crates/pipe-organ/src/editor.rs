@@ -14,18 +14,18 @@ use instruments_gui::{
 };
 use instruments_instrument::editor_notes::EditorNotes;
 
-use crate::OrganEngine;
+use crate::PipeOrganEngine;
 use crate::keys::{Division, FIRST_MIDI};
 use crate::params::{COUPLERS, FIRST_COUPLER, FIRST_STOP, STOPS};
 
 mod texts {
-    instruments_gui::ui_texts! { "organ";
+    instruments_gui::ui_texts! { "pipe_organ";
         KEYBOARDS, "keyboards", "Keyboards", "Press and glide over the keys to play notes. From top to bottom: Swell, Great and Pedal. MIDI channel 1 plays the Great, 2 the Swell and 3 the Pedal.";
     }
 }
 
 mod words {
-    instruments_gui::ui_strings! { "organ";
+    instruments_gui::ui_strings! { "pipe_organ";
         GREAT, "great", "Great";
         SWELL, "swell", "Swell";
         PEDAL, "pedal", "Pedal";
@@ -84,7 +84,7 @@ pub struct EditorState {
 
 impl EditorState {
     /// Called on the audio thread once per block.
-    pub fn publish(&self, engine: &OrganEngine) {
+    pub fn publish(&self, engine: &PipeOrganEngine) {
         for division in Division::ALL {
             self.held[division as usize].store(engine.held_keys(division), Relaxed);
         }
@@ -92,7 +92,7 @@ impl EditorState {
     }
 }
 
-pub struct OrganEditor {
+pub struct PipeOrganEditor {
     title: String,
     details: String,
     state: Arc<EditorState>,
@@ -130,16 +130,16 @@ fn key_at(origin: Pos2, white: f32, division: Division, pos: Pos2) -> Option<usi
     hit(true).or_else(|| hit(false))
 }
 
-impl OrganEditor {
+impl PipeOrganEditor {
     pub fn new(
-        organ: &crate::Organ,
+        organ: &crate::PipeOrgan,
         state: Arc<EditorState>,
         notes: Arc<EditorNotes>,
         host: Arc<dyn EditorHost>,
     ) -> Self {
         let manifest = &organ.model().manifest;
         Self {
-            title: format!("Organ · {} {}", manifest.name, manifest.model_version),
+            title: format!("Pipe Organ · {} {}", manifest.name, manifest.model_version),
             details: crate::model::attribution(organ.model()),
             state,
             notes,
@@ -234,7 +234,7 @@ fn columns(
     });
 }
 
-impl InstrumentEditor for OrganEditor {
+impl InstrumentEditor for PipeOrganEditor {
     fn title(&self) -> &str {
         &self.title
     }

@@ -5,7 +5,7 @@ title: "O-002 — Flue pipes that sound by themselves"
 
 **Status:** in progress (built 2026-12-23; independent review by two model families pending) · **Scope:** julia, rust, dsp · **Depends on:** O-001
 
-**Read for that:** [[spec-004-pipe-organ|Spec 004]], [[pipe-organ-04-the-flue-jet-and-labium|Pipe organ 04]], [[pipe-organ-05-speech-attack-noise-voicing|05]].
+**Read for that:** [[spec-005-pipe-organ|Spec 005]], [[pipe-organ-04-the-flue-jet-and-labium|Pipe organ 04]], [[pipe-organ-05-speech-attack-noise-voicing|05]].
 
 **What:** principal, flute, string and stopped pipes as a waveguide bore driven by an air jet.
 

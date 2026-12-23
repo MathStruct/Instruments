@@ -1,16 +1,16 @@
 use instruments_instrument::{Instrument, InstrumentInfo};
-use instruments_organ::{Organ, keys::Division};
 use instruments_piano::Piano;
+use instruments_pipe_organ::{PipeOrgan, keys::Division};
 
 #[derive(Clone, Copy)]
 pub enum InstrumentChoice {
     Piano,
-    Organ,
+    PipeOrgan,
 }
 
 impl InstrumentChoice {
     pub const DEFAULT: Self = Self::Piano;
-    const KNOWN: &[Self] = &[Self::Piano, Self::Organ];
+    const KNOWN: &[Self] = &[Self::Piano, Self::PipeOrgan];
 
     pub fn from_id(id: &str) -> Result<Self, String> {
         Self::KNOWN
@@ -30,7 +30,7 @@ impl InstrumentChoice {
     pub const fn info(self) -> InstrumentInfo {
         match self {
             Self::Piano => Piano::INFO,
-            Self::Organ => Organ::INFO,
+            Self::PipeOrgan => PipeOrgan::INFO,
         }
     }
 }
@@ -172,11 +172,11 @@ impl RemoteInstrument for Piano {
     }
 }
 
-impl RemoteInstrument for Organ {
+impl RemoteInstrument for PipeOrgan {
     const HAS_REMOTE: bool = false;
 
     fn title(&self) -> String {
-        format!("Organ · {}", self.active_model().display_name)
+        format!("Pipe Organ · {}", self.active_model().display_name)
     }
     fn piano_init(&self) -> Option<PianoInit> {
         None
@@ -189,7 +189,7 @@ impl RemoteInstrument for Organ {
     }
     /// The remote shows one keyboard: the Great's, in the piano's order (A0 first).
     fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
-        let first = u32::from(instruments_organ::keys::FIRST_MIDI - 21);
+        let first = u32::from(instruments_pipe_organ::keys::FIRST_MIDI - 21);
         let great = u128::from(engine.held_keys(Division::Great)) << first;
         for (i, word) in [great as u64, (great >> 64) as u64].into_iter().enumerate() {
             t.held[i].store(word, Relaxed);

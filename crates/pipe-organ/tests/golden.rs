@@ -1,8 +1,8 @@
 //! The f32 pipes against the f64 reference in Julia (O-002, O-003), at both calibrated rates.
 
 use instruments_model_format::{Array, TensorFile};
-use instruments_organ::dsp::{Bus, FlueGroup, LANES, ReedGroup};
-use instruments_organ::model::model;
+use instruments_pipe_organ::dsp::{Bus, FlueGroup, LANES, ReedGroup};
+use instruments_pipe_organ::model::model;
 
 const GOLDEN: &[u8] =
     include_bytes!("../../../models/pipe-organ/small-organ/2026-12-23/golden.safetensors");

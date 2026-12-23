@@ -600,8 +600,8 @@ mod tuning_tests {
 mod organ_tests {
     use crate::Player;
     use instruments_instrument::Instrument;
-    use instruments_organ::{Organ, keys::Division, params::EXPRESSION};
     use instruments_params::midi_map::{Mapping, MidiMap, Source};
+    use instruments_pipe_organ::{PipeOrgan, keys::Division, params::EXPRESSION};
 
     /// O-005: the channel chooses the keyboard, and controller 11 is the swell pedal unless the
     /// MIDI map gives it another task.
@@ -611,9 +611,9 @@ mod organ_tests {
         mapped.insert(1, Mapping::new(Source::Cc(11), 0));
         for (map, moves) in [(MidiMap::new(), true), (mapped, false)] {
             let (mut player, mut ports) =
-                Player::with_midi_map(Organ::new().unwrap(), 48_000, 64, 1, 0, &map).unwrap();
+                Player::with_midi_map(PipeOrgan::new().unwrap(), 48_000, 64, 1, 0, &map).unwrap();
             let mut port = ports.add().unwrap();
-            let held = |player: &Player<Organ>| {
+            let held = |player: &Player<PipeOrgan>| {
                 Division::ALL.map(|division| player.slot.engine().held_keys(division))
             };
             let mut out = vec![0.0; 256];

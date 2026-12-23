@@ -20,7 +20,7 @@ A piano made purely by physical modelling, explained step by step in the [[piano
 
 Only once the piano is **completely finished**, the same steps (own spec, explanatory series, analysis and fitting, reference model, real-time engine, plugin) for, in this order: an **electric piano** (T-031), a **Hammond organ** (T-032), a **pipe organ**. All of them come before Project 2.
 
-**Exception:** the maintainer moved the pipe organ forward (2026-12-23). A first version is built from published physics, without recordings ([[spec-004-pipe-organ|Spec 004]]); its open tasks are on [[backlog-organ-pipes|Organ pipes]].
+**Exception:** the maintainer moved the pipe organ forward (2026-12-23). A first version is built from published physics, without recordings ([[spec-005-pipe-organ|Spec 005]]); its open tasks are on [[backlog-organ-pipes|Organ pipes]].
 
 ## Project 2 — the synthesizer ([[spec-002-synthesizer|Spec 002]], last priority)
 

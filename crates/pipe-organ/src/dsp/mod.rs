@@ -11,7 +11,7 @@ mod room;
 mod swell;
 mod wind;
 
-pub use engine::{OrganEngine, Settings};
+pub use engine::{PipeOrganEngine, Settings};
 #[doc(hidden)]
 pub use flue::FlueGroup;
 #[doc(hidden)]

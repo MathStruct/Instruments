@@ -15,7 +15,7 @@ instruments-remote-protocol = { workspace = true, features = ["native"] }
 instruments-instrument.workspace = true
 instruments-gui = { workspace = true, default-features = true }
 instruments-piano = { workspace = true, features = ["editor"] }
-instruments-organ = { workspace = true, features = ["editor"] }
+instruments-pipe-organ = { workspace = true, features = ["editor"] }
 instruments-dsp = { workspace = true }
 instruments-params = { workspace = true }
 instruments-tuning = { workspace = true }

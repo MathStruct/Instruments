@@ -5,7 +5,7 @@ title: "O-003 — Reed pipes with a beating tongue"
 
 **Status:** in progress (built 2026-12-23; independent review by two model families pending) · **Scope:** julia, rust, dsp · **Depends on:** O-001
 
-**Read for that:** [[spec-004-pipe-organ|Spec 004]], [[pipe-organ-06-the-reed-pipe|Pipe organ 06]].
+**Read for that:** [[spec-005-pipe-organ|Spec 005]], [[pipe-organ-06-the-reed-pipe|Pipe organ 06]].
 
 **What:** Trumpet, Oboe and Posaune: a tongue that closes against its shallot, on a conical resonator.
 

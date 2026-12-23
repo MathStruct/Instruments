@@ -1,7 +1,7 @@
 """
     PipeOrgan
 
-The reference model of the pipe organ (Spec 004, tasks O-002 and O-003): self-oscillating flue
+The reference model of the pipe organ (Spec 005, tasks O-002 and O-003): self-oscillating flue
 and reed pipes, the scaling of every rank, and the export of `models/pipe-organ/`.
 
 No recording enters this file. Three kinds of numbers appear, and the comments keep them apart:
@@ -10,7 +10,7 @@ No recording enters this file. Three kinds of numbers appear, and the comments k
 - **estimate**: a plausible value of the right order, not measured on this organ's pipes;
 - **voicing**: chosen from the spectrum and the speech time, not measured; nobody has judged it by ear yet.
 
-Every pipe runs at one of the calibrated rates [`RATES`](@ref). `crates/organ/src/dsp/` is the
+Every pipe runs at one of the calibrated rates [`RATES`](@ref). `crates/pipe-organ/src/dsp/` is the
 real-time counterpart of [`flue`](@ref) and [`reed`](@ref); the golden vectors keep both equal.
 """
 module PipeOrgan
@@ -38,7 +38,7 @@ const F = index(FLUE_FIELDS)
 const R = index(REED_FIELDS)
 
 # ---------------------------------------------------------------------------------------------
-# Kernels. State and arithmetic are those of crates/organ/src/dsp/{flue,reed}.rs.
+# Kernels. State and arithmetic are those of crates/pipe-organ/src/dsp/{flue,reed}.rs.
 
 "Third-order Lagrange read `d ≥ 1` samples before the sample about to be written at `n`."
 function lagrange(buffer, n, d)

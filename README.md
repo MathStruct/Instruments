@@ -4,7 +4,7 @@ Physically modelled software instruments as **Rust audio plugins**: a CLAP plugi
 
 The first instrument is a **modal piano** fitted to the Salamander Grand Piano: modal strings, hammer, dampers, pedals, sympathetic resonance and a soundboard, with presets, microtuning (Scala files, MTS-ESP) and an editor in English, German and Simplified Chinese.
 
-The second is a small **pipe organ** ([Spec 004](docs/specifications/spec-004-pipe-organ.md)): two manuals and pedal, 15 stops, every pipe computed from published physics without recordings. MIDI channel 1 plays the Great, 2 the Swell, 3 the Pedal. It is a first version and has not been compared with real pipes.
+The second is a small **pipe organ** ([Spec 005](docs/specifications/spec-005-pipe-organ.md)): two manuals and pedal, 15 stops, every pipe computed from published physics without recordings. MIDI channel 1 plays the Great, 2 the Swell, 3 the Pedal. It is a first version and has not been compared with real pipes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-editor-dark.png">

@@ -5,9 +5,9 @@ title: "O-004 — The organ engine: wind, swell box, room"
 
 **Status:** in progress (built 2026-12-23; independent review by two model families pending) · **Scope:** rust, dsp · **Depends on:** O-002, O-003
 
-**Read for that:** [[spec-004-pipe-organ|Spec 004]], [[pipe-organ-13-real-time-implementation|Pipe organ 13]], [[pipe-organ-08-the-wind-system|08]].
+**Read for that:** [[spec-005-pipe-organ|Spec 005]], [[pipe-organ-13-real-time-implementation|Pipe organ 13]], [[pipe-organ-08-the-wind-system|08]].
 
-**What:** `crates/organ`: all 874 pipes as fixed states, stops, couplers, wind, tremulant, swell box, room, and an implementation of `Instrument` and `Engine`.
+**What:** `crates/pipe-organ`: all 874 pipes as fixed states, stops, couplers, wind, tremulant, swell box, room, and an implementation of `Instrument` and `Engine`.
 
 **How:**
 

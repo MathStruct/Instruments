@@ -4,10 +4,10 @@ title: "Pipe organ 00 — How a pipe organ makes sound, and the order in which w
 # Pipe organ 00 — How a pipe organ makes sound, and the order in which we model it
 
 > [!important] What this series is for
-> The fourth physical instrument ([[roadmap|Roadmap]], [[spec-004-pipe-organ|Spec 004]]) is a **pipe organ made by physical modelling**, explained the way the [[piano-00-overview|piano series]] explains the piano: each page one mechanism, its physics, what it does to the sound, and how to compute it, starting with the simplest model that makes a tone. The pages build on each other; read them in order. Where the piano series already explains something (delay lines, fractional delays, fitting, the real-time rules), these pages link to it instead of repeating it.
+> The fourth physical instrument ([[roadmap|Roadmap]], [[spec-005-pipe-organ|Spec 005]]) is a **pipe organ made by physical modelling**, explained the way the [[piano-00-overview|piano series]] explains the piano: each page one mechanism, its physics, what it does to the sound, and how to compute it, starting with the simplest model that makes a tone. The pages build on each other; read them in order. Where the piano series already explains something (delay lines, fractional delays, fitting, the real-time rules), these pages link to it instead of repeating it.
 
 > [!info] What is decided and built
-> The pages were written before the organ and weigh options. The decisions are in [[spec-004-pipe-organ|Spec 004]]; where a page and the spec differ, the spec holds.
+> The pages were written before the organ and weigh options. The decisions are in [[spec-005-pipe-organ|Spec 005]]; where a page and the spec differ, the spec holds.
 
 ## How the organ differs from the piano
 
@@ -80,7 +80,7 @@ key ──▶ action ──▶ pallet (valve) opens the note's channel
 
 ## Questions for the organ spec
 
-Answered in [[spec-004-pipe-organ|Spec 004]]: a generic organ, no recordings, physical from the start, a room that can be switched off. Question 5 is [[o-010-timing-on-the-raspberry-pi-3|O-010]].
+Answered in [[spec-005-pipe-organ|Spec 005]]: a generic organ, no recordings, physical from the start, a room that can be switched off. Question 5 is [[o-010-timing-on-the-raspberry-pi-3|O-010]].
 
 1. **Which organ?** One historical style (north German baroque, French symphonic, English romantic) or a generic two-manual-and-pedal disposition. It decides the stop list, the wind pressure, the temperament and the action ([[pipe-organ-07-ranks-stops-and-scaling|07]], [[pipe-organ-10-action-swell-and-noises|10]]).
 2. **Which data?** Organ recordings with a licence that allows fitting and redistributing parameters ([[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]); see [[pipe-organ-12-fitting-to-recordings|page 12]].

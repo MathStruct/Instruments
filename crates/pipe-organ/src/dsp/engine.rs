@@ -115,7 +115,7 @@ impl Roster {
     }
 }
 
-pub struct OrganEngine {
+pub struct PipeOrganEngine {
     model: Arc<OrganModel>,
     arch: pulp::Arch,
     settings: Settings,
@@ -200,7 +200,7 @@ impl pulp::NullaryFnOnce for Render<'_> {
     }
 }
 
-impl OrganEngine {
+impl PipeOrganEngine {
     /// Allocates every pipe. Call off the audio thread.
     pub fn new(model: &Arc<OrganModel>, settings: Settings) -> Self {
         let mut pipes = Vec::new();
@@ -751,7 +751,7 @@ impl OrganEngine {
     }
 }
 
-impl Processor for OrganEngine {
+impl Processor for PipeOrganEngine {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
         // The trait has no error; an impossible rate leaves the engine as it was.
         let _ = self.activate(sample_rate);

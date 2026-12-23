@@ -1,11 +1,13 @@
 //! Measures the organ engine's CPU load on this machine: single thread, stated workloads.
 //!
-//!     cargo run --release -p instruments-organ --example load
+//!     cargo run --release -p instruments-pipe-organ --example load
 
 use std::time::Instant;
 
 use instruments_dsp::{Event, Processor};
-use instruments_organ::{OrganEngine, dsp::Settings, keys::Division, model::model, params::STOPS};
+use instruments_pipe_organ::{
+    PipeOrganEngine, dsp::Settings, keys::Division, model::model, params::STOPS,
+};
 
 const RATE: f64 = 48_000.0;
 const BUFFER: usize = 128;
@@ -29,7 +31,7 @@ fn main() {
         ("tutti, 10 + 2 keys", tutti, 10, 2),
         ("tutti, 10 + 2 keys, dry", dry(tutti), 10, 2),
     ] {
-        let mut engine = OrganEngine::new(model().unwrap(), settings);
+        let mut engine = PipeOrganEngine::new(model().unwrap(), settings);
         engine.activate(RATE).unwrap();
         for i in 0..manual {
             let key = Division::Great.code(8 + 4 * i).unwrap();

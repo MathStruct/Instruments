@@ -1,11 +1,13 @@
 //! Renders a tour of the registrations as 16-bit WAV at 48 kHz, to listen to:
 //!
-//!     cargo run --release -p instruments-organ --example listen -- OUT.wav
+//!     cargo run --release -p instruments-pipe-organ --example listen -- OUT.wav
 //!
 //! The music is a plain chorale phrase written for this file.
 
 use instruments_dsp::{Event, Processor, db_to_gain};
-use instruments_organ::{OrganEngine, dsp::Settings, keys::Division, model::model, params::STOPS};
+use instruments_pipe_organ::{
+    PipeOrganEngine, dsp::Settings, keys::Division, model::model, params::STOPS,
+};
 
 const RATE: f64 = 48_000.0;
 
@@ -100,12 +102,12 @@ fn main() {
             0.65,
         ),
     ];
-    let mut engine = OrganEngine::new(model().unwrap(), sections[0].2);
+    let mut engine = PipeOrganEngine::new(model().unwrap(), sections[0].2);
     engine.activate(RATE).unwrap();
     engine.event(Event::Gain(db_to_gain(-6.0)));
     engine.reset();
     let (mut left, mut right) = (Vec::new(), Vec::new());
-    let mut play = |engine: &mut OrganEngine, seconds: f64| {
+    let mut play = |engine: &mut PipeOrganEngine, seconds: f64| {
         let start = left.len();
         let frames = start + (seconds * RATE) as usize;
         left.resize(frames, 0.0f32);

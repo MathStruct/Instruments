@@ -1,4 +1,4 @@
-//! The three keyboards and how one byte names a key of any of them (Spec 004).
+//! The three keyboards and how one byte names a key of any of them (Spec 005).
 //!
 //! The front ends hand an instrument one opaque "sounding key" byte. The Great uses plain MIDI
 //! key numbers, so a single keyboard on channel 1 plays it; the Swell and the Pedal use the

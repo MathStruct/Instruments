@@ -1,6 +1,6 @@
 [package]
-name = "instruments-organ"
-description = "Instruments Organ: pipe organ engine, parameters, model and presets"
+name = "instruments-pipe-organ"
+description = "Instruments Pipe Organ: pipe organ engine, parameters, model and presets"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -6,8 +6,8 @@ use clack_extensions::params::PluginParams;
 use clack_extensions::state::PluginState;
 use clack_host::events::event_types::{MidiEvent, ParamValueEvent};
 use clack_host::prelude::*;
-use instruments_organ::params::{EXPRESSION, FIRST_STOP, PARAMETERS, ROOM, STOPS};
 use instruments_params::midi_map::{Mapping, Source};
+use instruments_pipe_organ::params::{EXPRESSION, FIRST_STOP, PARAMETERS, ROOM, STOPS};
 use instruments_plugin::testing::MidiControls;
 
 mod common;
@@ -21,7 +21,11 @@ const BLOCK: usize = 128;
 const RATE: f64 = 48_000.0;
 
 fn load() -> (PluginEntry, PluginInstance<Host>) {
-    load_at(1, "org.mathstruct.instruments.organ", "Instruments Organ")
+    load_at(
+        1,
+        "org.mathstruct.instruments.pipe-organ",
+        "Instruments Pipe Organ",
+    )
 }
 
 fn id(index: usize) -> ClapId {
