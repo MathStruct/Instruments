@@ -35,4 +35,4 @@ Dual-family review of Claude Opus 5.6's implementation by **Gemini Neon** and **
 - **L4 (Both, fixed):** Tightened Julia `manifest_differences` to apply approximate equality only when both values are `AbstractFloat`, rejecting `Int`/`Float64` and `Bool`/`Int` mismatches and using `isequal` in the fallback (`missing`-safe).
 - **M3 (Codex, accepted/deferred):** Removal of the wall-clock worker latency assertion is accepted for deterministic CI; deterministic worker performance coverage belongs in [[t-125-sound-and-speed-regression-check|T-125]].
 
-**Closed:** CI was green on three pushes to `main` in a row (`5f1c26c`, `57cedf6`, `6176fa5`). The random failure found after that is fixed in [pull request 32](https://github.com/MathStruct/Instruments/pull/32), whose CI passed too.
+**Closed:** CI was green on three pushes to `main` in a row after the review fixes (`6176fa5`, `c669cb5`, `dc62db9`). The second of them brought the fix for the random failure found after the review ([pull request 32](https://github.com/MathStruct/Instruments/pull/32)).

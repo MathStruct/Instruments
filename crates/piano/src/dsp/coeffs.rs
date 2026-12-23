@@ -136,6 +136,15 @@ fn packed_modes(
     });
     (symp, rest)
 }
+/// Per-mode metadata needed to compute the coherent 0.1 s strike-level table.
+#[derive(Debug, Clone, Copy)]
+struct LevelMode {
+    bank: usize,
+    partial: u16,
+    free: f64,
+    omega: f64,
+}
+
 /// Everything rate-dependent the engine needs.
 #[derive(Debug)]
 pub struct CoeffSet {
@@ -190,6 +199,10 @@ pub struct CoeffSet {
     #[cfg(test)]
     ratios: Vec<f64>,
     #[cfg(test)]
+    level_modes: Vec<LevelMode>,
+    #[cfg(test)]
+    level_ranges: Vec<Range<usize>>,
+    #[cfg(test)]
     pub drop_probe: Option<super::exchange::DropProbe>,
 }
 
@@ -225,6 +238,10 @@ impl Default for CoeffSet {
             settings: Settings::default(),
             #[cfg(test)]
             ratios: Vec::new(),
+            #[cfg(test)]
+            level_modes: Vec::new(),
+            #[cfg(test)]
+            level_ranges: Vec::new(),
             #[cfg(test)]
             drop_probe: None,
         }
@@ -263,6 +280,10 @@ impl Clone for CoeffSet {
             settings: self.settings,
             #[cfg(test)]
             ratios: self.ratios.clone(),
+            #[cfg(test)]
+            level_modes: self.level_modes.clone(),
+            #[cfg(test)]
+            level_ranges: self.level_ranges.clone(),
             #[cfg(test)]
             drop_probe: None,
         }
@@ -375,7 +396,11 @@ impl CoeffSet {
         let mut alpha_base = vec![0.0; symp_total];
         let mut contact = Vec::with_capacity(kept.len());
         let mut levels = Vec::with_capacity(kept.len());
+        let real_mode_count = symp_count + kept.iter().map(|(_, r)| r.len()).sum::<usize>();
+        let mut level_modes = Vec::with_capacity(real_mode_count);
+        let mut level_ranges = Vec::with_capacity(kept.len());
         for (k, (key, (symp, rest))) in model.keys.iter().zip(&kept).enumerate() {
+            let level_start = level_modes.len();
             let tuning = ratios[k];
             let sustain = sustain * f64::from(edit(k, NoteField::Sustain));
             let release = f64::from(
@@ -482,7 +507,15 @@ impl CoeffSet {
                     .get(i)
                     .map_or(0.0, |&t| f64::from(t));
                 below_db[b] = (model.below_first_db_per_velocity + tilt) as f32;
+                level_modes.push(LevelMode {
+                    bank: b,
+                    partial: key.partial.get(i).copied().unwrap_or(1),
+                    free,
+                    omega: 2.0 * core::f64::consts::PI * freq,
+                });
             }
+            level_modes[level_start..].sort_unstable_by_key(|m| m.partial);
+            level_ranges.push(level_start..level_modes.len());
         }
         let mut set = Self {
             quality,
@@ -493,7 +526,7 @@ impl CoeffSet {
                 .map(Box::new),
             offline: false,
             symp_rate_div,
-            real_mode_count: symp_count + kept.iter().map(|(_, r)| r.len()).sum::<usize>(),
+            real_mode_count,
             bank,
             symp_total,
             symp_ranges,
@@ -509,16 +542,27 @@ impl CoeffSet {
             breath_rest_len,
             contact,
             level: levels,
-            level_v: level_velocities(&model.layers),
+            level_v: Vec::new(),
             level_db: Vec::new(),
             #[cfg(test)]
             settings: *settings,
             #[cfg(test)]
             ratios,
             #[cfg(test)]
+            level_modes: Vec::new(),
+            #[cfg(test)]
+            level_ranges: Vec::new(),
+            #[cfg(test)]
             drop_probe: None,
         };
-        set.level_db = set.levels(model);
+        let (level_v, level_db) = set.compute_levels(model, &level_modes, &level_ranges);
+        set.level_v = level_v;
+        set.level_db = level_db;
+        #[cfg(test)]
+        {
+            set.level_modes = level_modes;
+            set.level_ranges = level_ranges;
+        }
         set
     }
 
@@ -569,35 +613,227 @@ impl CoeffSet {
         }
     }
 
-    /// Each key's strike level at [`Self::level_v`]: $10\log_{10}\sum_b \lvert G_b\rvert^2
-    /// 10^{E_b/10}$ over its sounding modes, both mics ($-\infty$ for a key without modes).
-    pub(crate) fn levels(&self, model: &PianoModel) -> Vec<f32> {
-        let points = self.level_v.len();
-        let weights: Vec<_> = self
-            .level_v
-            .iter()
-            .map(|&v| model.velocity_weights(v))
-            .collect();
-        let mut out = Vec::with_capacity(self.rest_spans.len() * points);
-        let mut power = vec![0.0f64; points];
+    /// Precomputes velocity-independent coherent kernel weights (`diag_w`, `off_w`) for all
+    /// keys' sorted partial groups, matching the iteration order of [`Self::eval_column`].
+    fn precompute_level_kernels(
+        &self,
+        level_modes: &[LevelMode],
+        level_ranges: &[Range<usize>],
+    ) -> (Vec<f64>, Vec<f64>) {
         let b = &self.bank;
-        for k in 0..self.rest_spans.len() {
-            power.fill(0.0);
-            for i in self.key_modes(k) {
-                if self.muted[i] {
-                    continue;
-                }
-                let gain = f64::from(b.g0r[i]).powi(2)
-                    + f64::from(b.g0n[i]).powi(2)
-                    + f64::from(b.g1r[i]).powi(2)
-                    + f64::from(b.g1n[i]).powi(2);
-                for (p, &(j, w, below)) in power.iter_mut().zip(&weights) {
-                    *p += gain * (self.excite(j, w, below, i) * DB_POWER).exp();
+        let mut diag_w = Vec::with_capacity(level_modes.len());
+        let mut off_w = Vec::new();
+        for range in level_ranges {
+            for group in level_modes[range.clone()].chunk_by(|a, b| a.partial == b.partial) {
+                let n = group.len();
+                for a_idx in 0..n {
+                    let ma = group[a_idx];
+                    let ia = ma.bank;
+                    let g0r_a = f64::from(b.g0r[ia]);
+                    let g0n_a = f64::from(b.g0n[ia]);
+                    let g1r_a = f64::from(b.g1r[ia]);
+                    let g1n_a = f64::from(b.g1n[ia]);
+                    let g_aa = g0r_a * g0r_a + g0n_a * g0n_a + g1r_a * g1r_a + g1n_a * g1n_a;
+                    diag_w.push(
+                        0.5 * g_aa * coherent_kernel_diag(2.0 * ma.free, STRIKE_LEVEL_WINDOW_S),
+                    );
+                    for mb in &group[a_idx + 1..n] {
+                        let ib = mb.bank;
+                        let g0r_b = f64::from(b.g0r[ib]);
+                        let g0n_b = f64::from(b.g0n[ib]);
+                        let g1r_b = f64::from(b.g1r[ib]);
+                        let g1n_b = f64::from(b.g1n[ib]);
+                        // G_c = g_r - i g_n, so G_a * conj(G_b) has
+                        //   re = g_r_a*g_r_b + g_n_a*g_n_b
+                        //   im = g_r_a*g_n_b - g_n_a*g_r_b
+                        let g_re = g0r_a * g0r_b + g0n_a * g0n_b + g1r_a * g1r_b + g1n_a * g1n_b;
+                        let g_im =
+                            (g0r_a * g0n_b - g0n_a * g0r_b) + (g1r_a * g1n_b - g1n_a * g1r_b);
+                        let (k_re, k_im) = coherent_kernel(
+                            ma.free + mb.free,
+                            ma.omega - mb.omega,
+                            STRIKE_LEVEL_WINDOW_S,
+                        );
+                        // Both (a, b) and (b, a) contribute identically, cancelling the 1/2 factor.
+                        off_w.push(g_re * k_re - g_im * k_im);
+                    }
                 }
             }
-            out.extend(power.iter().map(|&p| (10.0 * p.log10()) as f32));
         }
-        out
+        (diag_w, off_w)
+    }
+
+    /// Evaluates the coherent 0.1 s strike level (dB) of every key at one velocity weight
+    /// `(j, w, below)` using precomputed `(diag_w, off_w)`.
+    fn eval_column(
+        &self,
+        level_modes: &[LevelMode],
+        level_ranges: &[Range<usize>],
+        diag_w: &[f64],
+        off_w: &[f64],
+        weight: (usize, f64, f64),
+        amps: &mut Vec<f64>,
+    ) -> Vec<f32> {
+        let (j, w, below) = weight;
+        let mut col = Vec::with_capacity(level_ranges.len());
+        let mut di = 0usize;
+        let mut oi = 0usize;
+        for range in level_ranges {
+            let mut key_power = 0.0f64;
+            for group in level_modes[range.clone()].chunk_by(|a, b| a.partial == b.partial) {
+                let n = group.len();
+                amps.clear();
+                for m in group {
+                    let e = self.excite(j, w, below, m.bank);
+                    let a = if e.is_finite() {
+                        (e * DB_AMP).exp()
+                    } else {
+                        0.0
+                    };
+                    amps.push(if a.is_finite() { a } else { 0.0 });
+                }
+                let mut pe = 0.0f64;
+                for a_idx in 0..n {
+                    let aa = amps[a_idx];
+                    pe += diag_w[di] * aa * aa;
+                    di += 1;
+                    for &ab in &amps[a_idx + 1..n] {
+                        pe += off_w[oi] * aa * ab;
+                        oi += 1;
+                    }
+                }
+                if pe > 0.0 {
+                    key_power += pe;
+                }
+            }
+            col.push(if key_power > 0.0 {
+                (10.0 * key_power.log10()) as f32
+            } else {
+                f32::NEG_INFINITY
+            });
+        }
+        col
+    }
+
+    /// Builds the adaptive velocity grid `level_v` and flat strike-level table `level_db`
+    /// (`[key][point]`): coherent modal energy over the first [`STRIKE_LEVEL_WINDOW_S`] s across
+    /// both mics in dB ($-\infty$ for a key without energy), refined by bisection until every
+    /// interval's midpoint error across all keys is within [`LEVEL_INTERP_TOL_DB`] (subject to
+    /// [`LEVEL_MAX_REFINE_ROUNDS`] and [`LEVEL_MIN_SPAN`]).
+    fn compute_levels(
+        &self,
+        model: &PianoModel,
+        level_modes: &[LevelMode],
+        level_ranges: &[Range<usize>],
+    ) -> (Vec<f64>, Vec<f32>) {
+        let (diag_w, off_w) = self.precompute_level_kernels(level_modes, level_ranges);
+        let mut vs = initial_level_velocities(&model.layers);
+        let mut amps = Vec::new();
+        let mut cols: Vec<Vec<f32>> = vs
+            .iter()
+            .map(|&v| {
+                self.eval_column(
+                    level_modes,
+                    level_ranges,
+                    &diag_w,
+                    &off_w,
+                    model.velocity_weights(v),
+                    &mut amps,
+                )
+            })
+            .collect();
+        let mut dirty = vec![true; vs.len().saturating_sub(1)];
+        for _ in 0..LEVEL_MAX_REFINE_ROUNDS {
+            let mut next_vs = Vec::with_capacity(vs.len() * 2);
+            let mut next_cols = Vec::with_capacity(cols.len() * 2);
+            let mut next_dirty = Vec::with_capacity(dirty.len() * 2);
+            let mut refined = false;
+            for g in 0..dirty.len() {
+                let v_lo = vs[g];
+                let v_hi = vs[g + 1];
+                next_vs.push(v_lo);
+                next_cols.push(core::mem::take(&mut cols[g]));
+                if !dirty[g] || v_hi - v_lo <= LEVEL_MIN_SPAN {
+                    next_dirty.push(false);
+                    continue;
+                }
+                let v_mid = 0.5 * (v_lo + v_hi);
+                let mid_col = self.eval_column(
+                    level_modes,
+                    level_ranges,
+                    &diag_w,
+                    &off_w,
+                    model.velocity_weights(v_mid),
+                    &mut amps,
+                );
+                let lo_col = next_cols.last().unwrap();
+                let hi_col = &cols[g + 1];
+                let needs_split = lo_col.iter().zip(hi_col.iter()).zip(mid_col.iter()).any(
+                    |((&lo, &hi), &mid)| {
+                        let interp = match (lo.is_finite(), hi.is_finite()) {
+                            (true, true) => 0.5 * (f64::from(lo) + f64::from(hi)),
+                            (false, false) => return mid.is_finite(),
+                            // Matches the linear-power midpoint of `level_at`: 10 log10(0.5).
+                            (false, true) => f64::from(hi) + 10.0 * 0.5_f64.log10(),
+                            (true, false) => f64::from(lo) + 10.0 * 0.5_f64.log10(),
+                        };
+                        !mid.is_finite() || (f64::from(mid) - interp).abs() > LEVEL_INTERP_TOL_DB
+                    },
+                );
+                if needs_split {
+                    next_vs.push(v_mid);
+                    next_cols.push(mid_col);
+                    next_dirty.push(true);
+                    next_dirty.push(true);
+                    refined = true;
+                } else {
+                    next_dirty.push(false);
+                }
+            }
+            if let Some(&last_v) = vs.last() {
+                next_vs.push(last_v);
+                next_cols.push(core::mem::take(cols.last_mut().unwrap()));
+            }
+            vs = next_vs;
+            cols = next_cols;
+            dirty = next_dirty;
+            if !refined {
+                break;
+            }
+        }
+        let points = vs.len();
+        let keys = level_ranges.len();
+        let mut out = Vec::with_capacity(keys * points);
+        for k in 0..keys {
+            for col in &cols {
+                out.push(col[k]);
+            }
+        }
+        (vs, out)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn levels(&self, model: &PianoModel) -> (Vec<f64>, Vec<f32>) {
+        self.compute_levels(model, &self.level_modes, &self.level_ranges)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn exact_level_db(&self, model: &PianoModel, k: usize, vel: f64) -> f64 {
+        let range = self.level_ranges[k].clone();
+        let one = 0..range.len();
+        let ranges = core::slice::from_ref(&one);
+        let (diag_w, off_w) =
+            self.precompute_level_kernels(&self.level_modes[range.clone()], ranges);
+        let mut amps = Vec::new();
+        let col = self.eval_column(
+            &self.level_modes[range],
+            ranges,
+            &diag_w,
+            &off_w,
+            model.velocity_weights(vel),
+            &mut amps,
+        );
+        f64::from(col[0])
     }
 
     /// Key `k`'s level table.
@@ -606,8 +842,8 @@ impl CoeffSet {
         &self.level_db[k * n..(k + 1) * n]
     }
 
-    /// Key `k`'s strike level in dB at MIDI velocity `vel`, linear between the table's points
-    /// and held above the last.
+    /// Key `k`'s strike level in dB at MIDI velocity `vel`, linear in dB between finite table
+    /// points, linear in power next to a silent ($-\infty$) endpoint, and held above the last.
     pub fn level_at(&self, k: usize, vel: f64) -> f64 {
         let (v, table) = (&self.level_v, self.level_table(k));
         let g = v.partition_point(|&x| x <= vel);
@@ -619,13 +855,25 @@ impl CoeffSet {
         }
         let (lo, hi) = (f64::from(table[g - 1]), f64::from(table[g]));
         let t = (vel - v[g - 1]) / (v[g] - v[g - 1]);
-        if t == 0.0 { lo } else { lo + t * (hi - lo) }
+        if t == 0.0 {
+            return lo;
+        }
+        match (lo.is_finite(), hi.is_finite()) {
+            (true, true) => lo + t * (hi - lo),
+            (false, false) => f64::NEG_INFINITY,
+            (false, true) => hi + 10.0 * t.log10(),
+            (true, false) => lo + 10.0 * (1.0 - t).log10(),
+        }
     }
 
     /// The highest velocity at or below `vel` whose strike level is `drop` dB below that of
-    /// `vel` on key `k` (T-010 D4), linear between the table's points; 0 if even velocity 0 is
-    /// louder, `vel` itself for a key without modes. Never allocates.
+    /// `vel` on key `k` (T-010 D4), matching [`Self::level_at`] across both finite and silent
+    /// endpoints; 0 if even velocity 0 is louder, `vel` itself for a key without energy. Never
+    /// allocates.
     pub fn softer(&self, k: usize, vel: f64, drop: f64) -> f64 {
+        if !vel.is_finite() || drop.is_nan() || drop <= 0.0 {
+            return vel;
+        }
         let vel = vel.clamp(0.0, 127.0);
         let top = self.level_at(k, vel);
         if !top.is_finite() {
@@ -637,7 +885,17 @@ impl CoeffSet {
         for g in (0..v.partition_point(|&x| x <= vel)).rev() {
             let l = f64::from(table[g]);
             if v[g] < hi_v && l <= target {
-                return v[g] + (target - l) / (hi_l - l) * (hi_v - v[g]);
+                if !l.is_finite() {
+                    // Exact inverse of the linear-power branch in `level_at`:
+                    // level(v) = hi_l + 10 log10((v - v[g]) / (hi_v - v[g])).
+                    let ratio = 10f64.powf((target - hi_l) / 10.0).clamp(0.0, 1.0);
+                    return v[g] + ratio * (hi_v - v[g]);
+                }
+                if hi_l <= l {
+                    return v[g];
+                }
+                let frac = ((target - l) / (hi_l - l)).clamp(0.0, 1.0);
+                return v[g] + frac * (hi_v - v[g]);
             }
             (hi_v, hi_l) = (v[g], l);
         }
@@ -648,13 +906,80 @@ impl CoeffSet {
 /// `ln(10) / 10`: a power ratio is `exp(dB · DB_POWER)`.
 const DB_POWER: f64 = core::f64::consts::LN_10 / 10.0;
 
+/// `ln(10) / 20`: an amplitude ratio is `exp(dB · DB_AMP)`.
+const DB_AMP: f64 = core::f64::consts::LN_10 / 20.0;
+
+/// Attack-window duration (s) over which strike energy is integrated for the soft-pedal level
+/// table (T-010 D4, T-109).
+const STRIKE_LEVEL_WINDOW_S: f64 = 0.1;
+
+/// $\int_0^t e^{-\alpha \tau}\,d\tau = (1 - e^{-\alpha t}) / \alpha$, smooth at $\alpha = 0$.
+#[inline]
+fn coherent_kernel_diag(alpha: f64, t: f64) -> f64 {
+    if !alpha.is_finite() {
+        return 0.0;
+    }
+    let a = alpha.max(0.0);
+    let w = a * t;
+    if w < 1e-4 {
+        t * (1.0 - w * (0.5 - w * (1.0 / 6.0 - w / 24.0)))
+    } else {
+        -(-w).exp_m1() / a
+    }
+}
+
+/// $\int_0^t e^{(-\alpha + i\delta)\tau}\,d\tau = (1 - e^{-(\alpha - i\delta)t}) / (\alpha - i\delta)$,
+/// returning `(re, im)`, smooth at $\alpha = \delta = 0$.
+#[inline]
+fn coherent_kernel(alpha: f64, delta: f64, t: f64) -> (f64, f64) {
+    if !alpha.is_finite() || !delta.is_finite() {
+        return (0.0, 0.0);
+    }
+    if delta == 0.0 {
+        return (coherent_kernel_diag(alpha, t), 0.0);
+    }
+    let a = alpha.max(0.0);
+    let wr = a * t;
+    let wi = -delta * t;
+    let norm2 = wr * wr + wi * wi;
+    if norm2 < 1e-8 {
+        let w2r = wr * wr - wi * wi;
+        let w2i = 2.0 * wr * wi;
+        let w3r = w2r * wr - w2i * wi;
+        let w3i = w2r * wi + w2i * wr;
+        let re = 1.0 - 0.5 * wr + w2r / 6.0 - w3r / 24.0;
+        let im = -0.5 * wi + w2i / 6.0 - w3i / 24.0;
+        return (t * re, t * im);
+    }
+    let e = (-wr).exp();
+    let (sin_dt, cos_dt) = (delta * t).sin_cos();
+    let nr = 1.0 - e * cos_dt;
+    let ni = -e * sin_dt;
+    let scale = t / norm2;
+    ((nr * wr + ni * wi) * scale, (ni * wr - nr * wi) * scale)
+}
+
 /// Points of the strike-level table below the model's first layer (T-010 D4).
 const LEVEL_BELOW: usize = 4;
 
-/// The velocities of the strike-level table: [`LEVEL_BELOW`] evenly from 0 to the first layer,
-/// then the layers and the midpoint between each two (on the shipped model the table is then
-/// within 0.1 dB of the exact level).
-fn level_velocities(layers: &[f64]) -> Vec<f64> {
+/// Initial subdivisions between adjacent velocity layers before adaptive bisection.
+const LEVEL_INIT_SUBSTEPS: usize = 2;
+
+/// Maximum midpoint interpolation error (dB) allowed on any finite interval of the strike-level
+/// table during adaptive refinement.
+const LEVEL_INTERP_TOL_DB: f64 = 0.03;
+
+/// Maximum bisection rounds during strike-level table refinement (caps table growth on
+/// adversarial inputs while resolving sharp fast-component knees like A7 v1–v2).
+const LEVEL_MAX_REFINE_ROUNDS: usize = 6;
+
+/// Smallest velocity interval worth bisecting during strike-level refinement.
+const LEVEL_MIN_SPAN: f64 = 1e-2;
+
+/// Initial velocity grid for the strike-level table before adaptive refinement: [`LEVEL_BELOW`]
+/// points below the first layer, then the layers with [`LEVEL_INIT_SUBSTEPS`] equal sub-intervals
+/// between each pair.
+fn initial_level_velocities(layers: &[f64]) -> Vec<f64> {
     let first = layers[0].max(0.0);
     let mut v: Vec<f64> = (0..LEVEL_BELOW)
         .map(|i| first * i as f64 / LEVEL_BELOW as f64)
@@ -662,7 +987,10 @@ fn level_velocities(layers: &[f64]) -> Vec<f64> {
         .collect();
     for (i, &l) in layers.iter().enumerate() {
         if i > 0 {
-            v.push(0.5 * (layers[i - 1] + l));
+            let prev = layers[i - 1];
+            for s in 1..LEVEL_INIT_SUBSTEPS {
+                v.push(prev + (l - prev) * s as f64 / LEVEL_INIT_SUBSTEPS as f64);
+            }
         }
         v.push(l);
     }
