@@ -131,4 +131,5 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
+| [[o-001-pipe-organ-spec\|O-001]] | Specification of the pipe organ: [[spec-004-pipe-organ\|Spec 004]] | spec | T-069 | done (2026-12-23) |
 | [[t-069-pipe-organ-series\|T-069]] | The pipe organ's explanatory series, pages 00–14 in `docs/pipe-organ/` (air column to quality levels), written ahead of T-033; planning material, questions for the organ spec on page 00 | docs, organ | — | done |
