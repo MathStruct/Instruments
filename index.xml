@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0">
+    <channel>
+      <title>Instruments</title>
+      <link>https://mathstruct.github.io/Instruments</link>
+      <description>Last 10 notes on Instruments</description>
+      <generator>Quartz -- quartz.jzhao.xyz</generator>
+      <item>
+    <title>Backlog — the open tasks, and the flow per task</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/backlog</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/backlog</guid>
+    <description><![CDATA[ Backlog — the open tasks, and the flow per task The tasks still to do, by category. ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>Done — finished tasks</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/done</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/done</guid>
+    <description><![CDATA[ Done — finished tasks History only; nothing here needs reading to start a task. Open tasks: Backlog. ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>Piano — open tasks</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/piano/backlog-piano</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/piano/backlog-piano</guid>
+    <description><![CDATA[ Piano — open tasks The physical-model piano. ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>Piano notes — working hints for piano tasks</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/piano/piano-notes</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/piano/piano-notes</guid>
+    <description><![CDATA[ Piano notes — working hints for piano tasks Keep current; read only for piano tasks. ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>T-010 — Pedals: continuous sustain, sostenuto, soft pedal; and the split of stage 2 into tasks</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/piano/t-010-pedals</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/piano/t-010-pedals</guid>
+    <description><![CDATA[ T-010 — Pedals: continuous sustain, sostenuto, soft pedal; and the split of stage 2 into tasks Status: done (D0–D6 accepted by the maintainer, 2026-12-06; the maintainer’s listening pending) · Area: rust, piano · Depends on: T-009 (done) Read for that: Piano 09, Spec 001 (requirement 1), Spec 003 (P... ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>T-062 — A fast fourth component for partials 1–2 (P-007)</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/piano/t-062-fast-fourth-component</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/piano/t-062-fast-fourth-component</guid>
+    <description><![CDATA[ T-062 — A fast fourth component for partials 1–2 (P-007) Status: done (2026-12-07) · Area: julia, piano · Depends on: T-012 (done) Read for that: T-012 (What 5, Decision), T-007 (H10), Piano model file (v4), Piano notes (the paths a new model touches), P-007 in the Problem log. ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>T-109 — String energy the measured model lacks: above partial 60 in the low bass, and the top keys&#039; attack</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/piano/t-109-missing-string-energy</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/piano/t-109-missing-string-energy</guid>
+    <description><![CDATA[ T-109 — String energy the measured model lacks: above partial 60 in the low bass, and the top keys’ attack Status: done (2026-12-23; A0–C2 fixed 2026-12-17, top keys’ first 100 ms fixed 2026-12-18 as default 2026-12-18, soft-pedal strike level &amp; independent review closed 2026-12-23; listening pe... ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>Status — handover: what was last done and what comes next</title>
+    <link>https://mathstruct.github.io/Instruments/status</link>
+    <guid>https://mathstruct.github.io/Instruments/status</guid>
+    <description><![CDATA[ Status — handover: what was last done and what comes next What this page is for The handover from one session to the next. ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:31:49 GMT</pubDate>
+  </item><item>
+    <title>Core engine (shared by all instruments) — open tasks</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/core-engine/backlog-core-engine</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/core-engine/backlog-core-engine</guid>
+    <description><![CDATA[ Core engine (shared by all instruments) — open tasks Workspace, crates/params, model-file tooling, CI, packaging, standalone app. ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:24:50 GMT</pubDate>
+  </item><item>
+    <title>T-113 — Distribution packages: a .deb, an AUR PKGBUILD and the flake, installed like any other program</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/core-engine/t-113-distribution-packages</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/core-engine/t-113-distribution-packages</guid>
+    <description><![CDATA[ T-113 — Distribution packages: a .deb, an AUR PKGBUILD and the flake, installed like any other program Status: done (2026-12-21; release-test run passed 2026-12-22; first AUR upload pending with maintainer) · Area: ci, rust, nix, docs · Depends on: T-023 (done), T-112 (done) Read for that: Releases,... ]]></description>
+    <pubDate>Wed, 23 Dec 2026 00:24:50 GMT</pubDate>
+  </item>
+    </channel>
+  </rss>
