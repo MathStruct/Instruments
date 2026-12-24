@@ -97,6 +97,36 @@ using FFTW: rfft
         end
     end
 
+    @testset "the resting system's own modes" begin
+        firm = Tip(press = 4.0 / 3e3)                           # 4 N
+        for held in (true, false)
+            r = resting_modes(s, firm, 18_000; held)
+            @test all(l -> real(l) < 0, r.λ)
+        end
+        # Held at rest: the springs carry what bends the string down to where they meet.
+        r = resting_modes(s, firm, 18_000; held = true)
+        @test r.y0 ≈ -(3e3 * (1e-3 + firm.press) + 3e5 * 1e-3) / (3e3 + 3e5 + 1 / static_give(s)) rtol = 1e-9
+        k = [Strike(release = 0.1), Strike(at = 0.15, release = 0.25)]
+        a = play(s, firm, k, fs, 0.35; pickups = [0.21L], over = 4)
+        b = play(s, firm, k, fs, 0.35; pickups = [0.21L], over = 4, settle = 0.005)
+        @test a.own == 0
+        @test b.own == count(isnan, b.energy) > 0.8 * length(b.energy)
+        @test sum(abs2, a.out .- b.out) < 0.05^2 * sum(abs2, a.out)
+        # A finger too weak to hold the string down: the contact keeps being needed.
+        k = [Strike()]
+        for over in (1, 4)
+            a = play(s, Tip(press = 0.5 / 3e3), k, fs, 0.1; pickups = [0.21L], over)
+            b = play(s, Tip(press = 0.5 / 3e3), k, fs, 0.1; pickups = [0.21L], over, settle = 0.005)
+            @test 0 < b.own < 0.8 * length(b.energy)
+            @test sum(abs2, a.out .- b.out) < 0.1^2 * sum(abs2, a.out)
+        end
+        # The next strike may lie beyond the end; a string may have no yarn.
+        k = [Strike(release = 0.02), Strike(at = 0.2)]
+        @test size(play(s, firm, k, fs, 0.05; pickups = [0.1], settle = 0.002).out) == (2400, 1)
+        @test all(isfinite, play(string_(yarn = 0.0), firm, k, fs, 0.05; pickups = [0.1], settle = 0.002).out)
+        @test all(isfinite, play(string_(yarn_points = 0), firm, k, fs, 0.05; pickups = [0.1], settle = 0.002).out)
+    end
+
     @testset "pitch" begin
         r = play(s, tip, [Strike(release = 1.0)], fs, 1.2; pickups = [0.21L], over = 4, fmax = 18_000)
         held = r.out[round(Int, 0.1fs):round(Int, 0.9fs), 1]

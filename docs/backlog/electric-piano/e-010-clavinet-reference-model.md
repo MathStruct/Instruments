@@ -41,6 +41,35 @@ The held partials of D3 lie 0.3–0.7 cents below the law for a string pinned ha
 > [!warning] Assumed, not measured
 > The same as in E-007: lengths, masses, tip, anvil, travel, losses and yarn. The comparison shows that the method follows the physics put in, not that it sounds like a Clavinet.
 
-**Open:** the cost in Rust (more modes than the held string has, a contact at every sample, and the yarn's eight sums over all modes, probably the largest part); the model file, all keys from published values, the mute slider, pickup combinations, tone network, knock, golden vectors, and clips. The energy a moving key puts in was not checked on its own.
+**Cost in Rust** (`cargo run --release -p clavinet-string`; Ryzen 7 7800X3D, one core, 48 kHz, 64-sample blocks, AVX-512 through `pulp`; ns per sample, median, slowest batch in brackets). The port (`spikes/clavinet-string/src/contact.rs`) follows the Julia model to a relative error of $2\cdot10^{-5}$ with single-precision sums (velocity at one pickup, one strike and release per string, every 97th sample), so single precision looks sufficient.
 
-**Review.** Codex (gpt-6.2-sol), two passes. Six findings in the first, all fixed: energy gained when a contact ended, the compliance above, overlapping strokes (now refused), an unfair comparison, a sign error the tests would have missed, rounding at the anvil's edge. The second confirmed the fixes and corrected the comparison's window and several statements here. **Gap:** a second independent family (Gemini's allowance is used up until 2026-12-27).
+| String | Modes to 18 kHz | Held, 8 yarn points | Free, 8 | Held, 2 | Held, none | E-007's released modes to 16 kHz, no hand-over |
+| --- | --- | --- | --- | --- | --- | --- |
+| F1 | 157 | 387 (399) | 340 (347) | 176 (184) | 135 (144) | 37 (43) |
+| D3 | 109 | 266 (277) | 220 (224) | 144 (148) | 141 (157) | 26 (33) |
+| F5 | 29 | 146 (154) | 95 (104) | 98 (102) | 81 (87) | 6.9 (8.6) |
+
+A held F1 takes 1.9 % of this core, and the free string costs 9 to 14 times E-007's released modes, whose code is simpler and whose hand-over is not in that time. E-007's held modes were not timed. Fewer yarn points do not save the bass: 50 to 150 ms after the string has left, the F1 error is 9 dB with one point, 4–5 dB with two, 1.0–2.7 dB with four and 0.3–0.7 dB with eight; sixteen change nothing. At F5 two are enough. The code was not tuned. No deadlines were counted, and **the Raspberry Pi 3 was not measured** (no access from the session).
+
+**Hand-over to cheap modes** (`play(...; settle)`, `resting_modes`). While the key rests, there are two states in which everything is linear: the string presses on tip and anvil, or it is free. In each, string, springs, compliance and yarn together have modes of their own, found numerically once per key. They need no contact and no yarn sums, only one decaying oscillator each, as many as the string has modes (157 at F1). Taking the string's state over is a change of basis, unlike E-007's projection between a shortened and a whole string.
+
+The rule: 5 ms after the key has stopped these modes take over, if the string is in one of the two states. When it would leave that state, which its position at the anvil shows, the contact takes over again for at least 5 ms. Error against the contact at every sample (48 kHz, strikes of 1 and 4 m/s, fingers of 0.3 to 8 N), third-octave RMS in dB:
+
+| String | Its static pull | Attack | Held | After key-up, 50 ms | Struck again 50 ms after key-up |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 0.17 N | 0.0–0.1 | 0.0–0.1 | 0.0–0.9 | 0.0–0.1 |
+| D3 | 0.40 N | 0.0–0.1 | 0.1–0.7 | 0.0–0.8 | 0.0–0.2 |
+| F5, without the 2 N finger | 1.83 N | 0.0 | 0.0–0.1 | 0.0–1.5 | 0.0–1.8 |
+| F5, 2 N | 1.83 N | 0.3–1.0 | 2.2–3.9 | 1.1–2.9 | 1.2–1.9 |
+
+1. **What is left at F5 comes from the contact's step**, not from the hand-over: with the contact at 192 kHz it is at most 0.14 dB, at 768 kHz at most 0.01 dB (fingers of 3.7 and 8 N).
+2. **A finger that presses hardly more than the string pulls** (2 N at F5) makes the string slap in a way that depends on the smallest detail. With a strike of 4 m/s two computations drift apart at any step tried; only the character can be compared there.
+3. **How often the contact is needed depends on the finger.** From about 1–2 N at F1 and D3 and 4 N at F5 the cheap modes compute 98–100 % of the held note. With the force E-007 assumed they compute 35–72 % at F1 and 24–54 % at D3: the string lifts off tip or anvil again and again. A finger weaker than the string's pull (F5, 0.5 and 1 N) does not hold it on the anvil at all.
+
+So how hard a key really presses its string decides the sound of a loosely held note, and the cost. It has to be measured ([[e-005-record-and-measure-instruments|E-005]]). The owner's manual asks for a firm touch; whether this is the reason is a guess.
+
+**Proposal for the engine:** this rule. Not timed yet: the change of basis (two full matrices per key and state) and the peak when many keys move at once or are held loosely. The matrices are badly scaled in SI units (condition about $10^5$) and need scaling before single precision.
+
+**Open:** the hand-over in Rust; the finger's force; the model file, all keys from published values, the mute slider, pickup combinations, tone network, knock, golden vectors, and clips. The energy a moving key puts in was not checked on its own.
+
+**Review.** Codex (gpt-6.2-sol), two passes. Six findings in the first, all fixed: energy gained when a contact ended, the compliance above, overlapping strokes (now refused), an unfair comparison, a sign error the tests would have missed, rounding at the anvil's edge. The second confirmed the fixes and corrected the comparison's window and several statements here. The port to Rust and the hand-over were reviewed separately; after the latter the rule above replaced a hand-over that had only counted when it was wrong. **Gap:** a second independent family (Gemini's allowance is used up until 2026-12-27).

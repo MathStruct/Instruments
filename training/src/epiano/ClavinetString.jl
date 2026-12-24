@@ -19,9 +19,9 @@ compliance. SI units.
 """
 module ClavinetString
 
-using LinearAlgebra: I
+using LinearAlgebra: Diagonal, I, eigen
 
-export StiffString, Tip, Strike, play, string_modes, pickup_weights
+export StiffString, Tip, Strike, play, string_modes, pickup_weights, resting_modes
 
 "The whole string between its pinned ends; `anvil` is where the key meets it, from the pin."
 Base.@kwdef struct StiffString
@@ -127,15 +127,66 @@ function contact(tip::Tip, free, before, give, face)
     force(y)
 end
 
+"Last sample up to which the key rests, if it has for `settle` seconds at time `t`; else 0."
+function quiet(tip::Tip, strikes, t, settle, fs, N)
+    isfinite(settle) || return 0
+    way = tip.depth + tip.press
+    stop = 0.0
+    for (i, s) in enumerate(strikes)
+        t < s.at && return i == 1 || t < stop + settle ? 0 : floor(Int, min(N, s.at * fs))
+        stop = s.at + (i == 1 ? way : way + tip.rest) / s.speed
+        t < s.release && return t < stop + settle ? 0 : floor(Int, min(N, s.release * fs))
+        stop = s.release + (way + tip.rest) / s.lift
+    end
+    t < stop + settle ? 0 : N
+end
+
 """
-    play(s, tip, strikes, fs, dur; pickups, fmax = 0.45fs, over = 1) -> (; out, force, energy, mismatch)
+    resting_modes(s, tip, fmax; held) -> (; λ, V, Vi, q0, y, y0, rest)
+
+While the key rests, string, springs and yarn are one linear system: tip and anvil both pressed
+(`held`) or the string free. These are its own modes, over the string's modes up to `fmax`:
+`(q - q0, q') = V c` with `c' = λ c` and `c = Vi (q - q0, q')`; the contact's position is
+`y0 + real(y ⋅ c)`. Taking over `q` and `q'` is a change of basis and loses nothing; what the
+compliance holds is set anew.
+"""
+function resting_modes(s::StiffString, tip::Tip, fmax; held)
+    m = string_modes(s, fmax)
+    n = length(m.k)
+    M = s.mass * s.length / 2
+    φ = sin.(m.k .* s.anvil)
+    stiff = M .* m.ω .^ 2
+    rest = max(0.0, static_give(s) - sum(φ .^ 2 ./ stiff))
+    # F = (load - K φ⋅q) / (1 + K rest), from both springs and y = φ⋅q + rest F.
+    K = held ? tip.tip + tip.anvil : 0.0
+    load = held ? -tip.tip * (tip.depth + tip.press) - tip.anvil * tip.depth : 0.0
+    soft = 1 + K * rest
+    points = s.yarn > 0 ? s.yarn_points : 0
+    width = (s.yarn_to - s.yarn_from) / max(points, 1)
+    ψ = [sin(q * (s.yarn_from + (i - 0.5) * width)) for q in m.k, i in 1:points]
+    A = [zeros(n, n) I
+         (-Diagonal(m.ω .^ 2) - φ * φ' .* (K / soft / M)) (-Diagonal(2 .* m.σ) - ψ * ψ' .* (2 * s.yarn * s.mass * width / M))]
+    q0 = (Diagonal(stiff) + φ * φ' .* (K / soft)) \ (φ .* (load / soft))
+    λ, V = eigen(A)
+    y = transpose(V[1:n, :]) * φ ./ soft
+    (; λ, V, Vi = inv(V), q0, y, y0 = (φ' * q0 + rest * load) / soft, K, load, rest)
+end
+
+"""
+    play(s, tip, strikes, fs, dur; pickups, fmax = 0.45fs, over = 1, settle = Inf)
+        -> (; out, force, energy, mismatch, own)
 
 `out` has the string's velocity at each of `pickups` (distances from the tailpiece) as columns,
 at rate `fs`; the contact is computed `over` times as often. `force` is that of the key on the
 string, `energy` that of string and springs, both per output sample. `mismatch`
 is the largest difference (m) between the contact's position and that of the modes.
+
+With a finite `settle`, the resting system's own modes ([`resting_modes`]) take over that many
+seconds after the key has come to rest, if the string then presses on both springs or on none.
+They need no contact. As soon as the string would leave that state the contact takes over again,
+for at least `settle` seconds. `own` counts the samples these modes computed; `energy` is `NaN` there.
 """
-function play(s::StiffString, tip::Tip, strikes, fs, dur; pickups, fmax = 0.45fs, over = 1)
+function play(s::StiffString, tip::Tip, strikes, fs, dur; pickups, fmax = 0.45fs, over = 1, settle = Inf)
     all(i -> strikes[i].release <= strikes[i+1].at, 1:length(strikes)-1) ||
         throw(ArgumentError("a key must be released before it is struck again"))
     all(k -> k.at <= k.release && k.speed > 0 && k.lift > 0, strikes) ||
@@ -180,7 +231,45 @@ function play(s::StiffString, tip::Tip, strikes, fs, dur; pickups, fmax = 0.45fs
     # step, so that it too returns what it takes. A step that
     # ends without force is done again with the spring taken at its end, which can only lose energy.
     F, y, w, mismatch = 0.0, 0.0, 0.0, 0.0
-    for i in 1:N
+    rests = Dict{Bool,Any}()
+    own, i, wait = 0, 0, 0
+    while i < N
+        i += 1
+        last_ = i > wait ? quiet(tip, strikes, (i - 1) / fs, settle, fs, N) : 0
+        if last_ > i
+            h = face(tip, strikes, i / fs)
+            held = h < -tip.depth
+            fits(y) = held ? h < y < -tip.depth : -tip.depth < y < h
+            r = get!(() -> resting_modes(s, tip, fmax; held), rests, held)
+            c = r.Vi * [q .- r.q0; p]
+            turn = exp.(r.λ .* dt)
+            read = transpose(r.V[n+1:end, :]) * weights
+            l = i - 1
+            while fits(y) && l < last_
+                next, there = c, y
+                for _ in 1:over                               # as often as the contact would look
+                    next = next .* turn
+                    there = r.y0 + real(sum(r.y .* next))
+                    fits(there) || break
+                end
+                fits(there) || break
+                l, c, y = l + 1, next, there
+                out[l, :] .= real.(vec(transpose(c) * read))
+                forces[l] = held ? -tip.tip * (y - h) - tip.anvil * (y + tip.depth) : 0.0
+                energies[l] = NaN
+            end
+            wait = l < last_ ? l + ceil(Int, settle * fs) : 0
+            if l >= i
+                own += l - i + 1
+                x = real.(r.V * c)
+                q .= x[1:n] .+ r.q0
+                p .= x[n+1:end]
+                F = forces[l]
+                w = rest * F
+                i = l
+                continue
+            end
+        end
         for j in 1:over
             t = ((i - 1) * over + j) * dt
             fy = 0.0
@@ -227,7 +316,7 @@ function play(s::StiffString, tip::Tip, strikes, fs, dur; pickups, fmax = 0.45fs
         forces[i] = F
         energies[i] += sum(M / 2 * p[r]^2 + stiff[r] / 2 * q[r]^2 for r in 1:n)
     end
-    (; out, force = forces, energy = energies, mismatch)
+    (; out, force = forces, energy = energies, mismatch, own)
 end
 
 end

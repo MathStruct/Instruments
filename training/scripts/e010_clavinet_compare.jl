@@ -42,4 +42,27 @@ function compare()
     end)
 end
 
-abspath(PROGRAM_FILE) == @__FILE__() && compare()
+"""
+The resting system's own modes from 5 ms after the key has stopped, against the contact at every
+sample, for several forces of the finger. They stop as soon as the string would lift off. The string is struck again while it still moves.
+"""
+function handover(; settle = 0.005)
+    println("\nhand-over to the resting system's modes: third-octave RMS error in dB (relative waveform")
+    println("error); share of the samples these modes computed while held (0.01-0.3 s) and in all")
+    println("| String | v | string's pull, N | finger, N | attack | held | free | again | own, held | own, all |\n|", " --- |"^10)
+    cases = [(s, v, N) for s in (LOW, MID, HIGH) for v in (1.0, 4.0) for N in (0.0, 0.5, 1.0, 2.0, 4.0, 8.0)]
+    foreach(print, inparallel(cases) do (s, v, N)
+        k = Key(; v)
+        str, tip, _ = same(s, k)
+        N > 0 && (tip = Tip(depth = tip.depth, press = N / tip.tip, tip = tip.tip, anvil = tip.anvil))
+        strikes = [Strike(speed = v, release = 0.3), Strike(at = 0.35, speed = v, release = 0.55)]
+        go(; kw...) = play(str, tip, strikes, float(FS), 0.6; pickups = [0.21 * s.L], fmax = 18_000, kw...)
+        a, b = go(), go(; settle)
+        e(t0, t1) = @sprintf("%.2f (%.2f)", distance(b.out[:, 1], a.out[:, 1], t0, t1), waveform(b.out[:, 1], a.out[:, 1], t0, t1))
+        own(t0, t1) = @sprintf("%.0f %%", 100 * mean(isnan, b.energy[round(Int, t0 * FS)+1:round(Int, t1 * FS)]))
+        "| $(s.name) | $v | $(@sprintf("%.2f | %.2f", stiffness(s) * k.d, tip.press * tip.tip)) | " *
+        "$(e(0.0, 0.05)) | $(e(0.1, 0.3)) | $(e(0.3, 0.35)) | $(e(0.35, 0.4)) | $(own(0.01, 0.3)) | $(own(0.0, 0.6)) |\n"
+    end)
+end
+
+abspath(PROGRAM_FILE) == @__FILE__() && (compare(); handover())
