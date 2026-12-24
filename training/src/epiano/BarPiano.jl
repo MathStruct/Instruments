@@ -79,7 +79,12 @@ Base.@kwdef struct BarKey
 end
 
 "Integral of `sin(a s) e^(-p s)` from 0 to `t`."
-pulse_integral(a, p, t) = (a - exp(-p * t) * (p * sin(a * t) + a * cos(a * t))) / (p^2 + a^2)
+function pulse_integral(a, p, t)
+    d = p^2 + a^2
+    # A bar that swings with the pulse (p = ±ia): the quotient becomes 0/0, its limit is finite.
+    abs(d) < 1e-7a^2 && return complex(sin(a * t)^2 / 2a, -sign(imag(p)) * (t / 2 - sin(2a * t) / 4a))
+    return (a - exp(-p * t) * (p * sin(a * t) + a * cos(a * t))) / d
+end
 
 """
     bar_motion(key, impulse, t; damper = nothing) -> (x, ẋ)

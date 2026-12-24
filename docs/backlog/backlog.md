@@ -60,7 +60,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - *Spikes and tools*
   - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)
 - *Reference models*
-  - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (proposed)
+  - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (in progress)
   - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (proposed)
 - *Engine and product*
   - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (proposed)

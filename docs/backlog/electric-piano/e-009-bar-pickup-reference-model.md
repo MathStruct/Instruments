@@ -3,7 +3,7 @@ title: "E-009 — Julia reference model of the Rhodes and the Wurlitzer, with mo
 ---
 # E-009 — Julia reference model of the Rhodes and the Wurlitzer, with models from published values
 
-**Status:** in progress: one key without a model file (2026-12-24) · **Scope:** julia, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-008-model-file-formats|E-008]]
+**Status:** in progress: both models play; listening, model file and golden vectors open (2026-12-24) · **Scope:** julia, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-008-model-file-formats|E-008]]
 
 **Read for that:** [[electric-piano-01-the-clamped-bar|Electric piano 01]]–[[electric-piano-07-dampers-pedal-and-noises|Electric piano 07]], [[electric-piano-13-real-time-implementation|Electric piano 13]] (*Stages*), [[t-007-modal-reference-piano|T-007]], [[t-096-piano-from-published-physical-measurements|T-096]].
 
@@ -17,4 +17,37 @@ Generate a first model of each instrument from the table on [[electric-piano-15-
 
 `training/src/epiano/BarPiano.jl`, the part that does not depend on the model file ([[e-008-model-file-formats|E-008]]) or on the spec: a clamped bar's modes with an optional tip mass, a half-sine hammer pulse, the bar's motion in closed form, a damper, the pickup's bell with one width per side, and a band-limited render of one key (8× and 16× agree to $10^{-3}$ for swings of 5 widths at 65 Hz, 2 at 1 kHz and 0.5 at 2.6 kHz). Tests (`training/test/bar_analysis.jl`): bar ratios against the textbook, orthogonal shapes, the mode's equation during and after the contact, a damper that leaves position and speed continuous, harmonics that decay $k$ times as fast at small swing, voicing.
 
-**Open:** model file and golden vectors, chords and the whole keyboard, pedal, passive network, the two models from published values, clips. Hammer mass, contact time and the pickup's width are unknown ([[electric-piano-15-parameters-and-sources|Electric piano 15]]) and will have to be marked estimates.
+## Both instruments from published values (2026-12-24)
+
+`training/src/epiano/PublishedPianos.jl`: `tine_piano()` (73 keys) and `reed_piano()` (64 keys), and `render_notes` for notes, chords, repeated notes and the sustain pedal. No recording enters them. `values` lists every figure as sourced, derived or estimate with its source:
+
+| | Tine Piano | Reed Piano |
+| --- | --- | --- |
+| Sourced or derived | range, strike point, decay of the fundamental, the bell's form, passive network (2.27 kHz) | range, passive network (1.05 kHz) |
+| Estimated | tip mass, upper modes' decay, contact time, tip swing (25 to 0.5 mm, from a range in [SW11]), bell width (5 to 2 mm), rest position, damper, velocity law, tuning without stretch | everything else |
+
+How strongly the upper modes sound follows from beam theory and the contact time. Only the ratio of swing to bell width counts, so that one estimate decides most of the timbre.
+
+The hammer does not feel the bar, so a repeated note adds its pulse to the motion that is left. Striking a held key again ends the earlier note.
+
+**Checked** (`training/test/published_pianos.jl`): the motion in segments against the closed form; keys add up without modulating each other; 8× and 16× computing rate agree to $10^{-3}$ at the hardest strike; louder is brighter; dampers and pedal. Reviewed by one other model family (Codex): no error in the physics; six findings (overlapping notes, a pedal pressed at the moment of its lift, an empty score, a bar in step with the pulse, a missing rate check, two values labelled *derived* that are estimates), all fixed.
+
+**Beside free recordings**, for information; nothing is tuned to them. Harmonics 2 and 3 in dB over the first, 0.2–0.6 s after the strike, hardest strike against the loudest layer (`training/scripts/e009_clips.jl` prints the rest). Both recordings have an unknown chain.
+
+| Tine Piano | F1 | E2 | D3 | B3 | F4 | E5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| model | 24, 15 | 19, 12 | 13, 8 | 7, 2 | 3, −2 | −5, −12 |
+| jRhodes3d | 11, 9 | 14, 10 | 12, 6 | 2, 2 | −10, −9 | −19, −25 |
+
+| Reed Piano | A1 | E3 | G♯3 | C♯4 | C♯5 | C♯6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| model | 12, 7 | 0, −7 | −2, −11 | −5, −15 | −13, −29 | −23, −47 |
+| Sullivan's EP200 | 16, 16 | 6, 4 | −3, −2 | −8, −3 | −13, −26 | −24, −51 |
+
+- The Tine Piano has too much of the upper harmonics in the lowest octave and from F4 up: a smaller swing or a wider bell there, or a chain that darkens the recording.
+- The Reed Piano's second harmonic is within 6 dB at every note of the table. The recording has more of the third up to C♯4, which would fit a curve with harder edges ([[electric-piano-06-the-wurlitzer-pickup|page 06]]) or an amplifier in its chain.
+- Soft notes lack the high harmonics (4 and 5) that the recordings have; noise, the chain or a rougher curve may be the reason.
+
+**Clips:** `julia -t4 --project=training training/scripts/e009_clips.jl` writes six WAV files to `data/e009/`: keyboard, loudness and chords for each instrument. The maintainer has them; the verdict is open.
+
+**Open:** listening; model file and golden vectors ([[e-008-model-file-formats|E-008]]); a hammer that feels the bar (repeated notes, treble); a second reviewing family.
