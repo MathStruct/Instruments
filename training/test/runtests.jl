@@ -130,4 +130,5 @@ end
     include("modalteacher_spec.jl")
     include("pipeorgan_spec.jl")
     include("bar_analysis.jl")
+    include("tonewheelorgan_spec.jl")
 end

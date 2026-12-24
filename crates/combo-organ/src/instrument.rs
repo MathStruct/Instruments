@@ -3,7 +3,7 @@
 
 use std::{ffi::CStr, io, marker::PhantomData, path::Path, time::Duration};
 
-use instruments_dsp::{Event as KeyEvent, Processor, parallel::ExternalPoolHandle};
+use instruments_dsp::{Event as KeyEvent, Processor, low_rate, parallel::ExternalPoolHandle};
 use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyReport};
 use instruments_params::{EditLimits, ParamStore, ParamTable, Snapshot};
 
@@ -13,9 +13,11 @@ use crate::{ComboOrgan, Event, Model, params, presets};
 /// Which organ of the series: its tuning and contacts. Fixed, so that a project always sounds the
 /// same.
 const SEED: u64 = 1;
-/// Sample rates in hertz that the engine is made for.
-const MIN_RATE: f64 = 22_050.0;
-const MAX_RATE: f64 = 384_000.0;
+/// Sample rates in hertz that the instrument takes. Below `ENGINE_RATE` the engine runs at a
+/// multiple of the rate, see [`low_rate`].
+const MIN_RATE: f64 = 1_000.0;
+const ENGINE_RATE: f64 = 22_050.0;
+const MAX_RATE: f64 = 1_536_000.0;
 /// Lowest key of the manual as a MIDI number, at 8′.
 pub const FIRST_MIDI: u8 = 48;
 /// Lowest key of the tab organ's bass section. It lies directly below the manual, so that one
@@ -161,6 +163,7 @@ impl<K: Kind> Instrument for Combo<K> {
     fn engine(&self) -> Result<ComboEngine<K>, String> {
         Ok(ComboEngine {
             organ: None,
+            factor: 1,
             gain: 1.0,
             sent: vec![f32::NAN; K::PARAMETERS.entries().len()],
             held: 0,
@@ -172,6 +175,8 @@ impl<K: Kind> Instrument for Combo<K> {
 /// The organ behind the interface that all instruments share. Silent until activated.
 pub struct ComboEngine<K: Kind> {
     organ: Option<Box<ComboOrgan>>,
+    /// Samples of the engine for each of the host's.
+    factor: usize,
     gain: f32,
     /// The value of each parameter that the organ has.
     sent: Vec<f32>,
@@ -225,7 +230,12 @@ impl<K: Kind> ComboEngine<K> {
 
 impl<K: Kind> Processor for ComboEngine<K> {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
-        let mut organ = Box::new(ComboOrgan::new(K::MODEL, sample_rate, SEED));
+        self.factor = low_rate::factor(sample_rate, ENGINE_RATE);
+        let mut organ = Box::new(ComboOrgan::new(
+            K::MODEL,
+            sample_rate * self.factor as f64,
+            SEED,
+        ));
         organ.event(Event::Gain(self.gain));
         self.organ = Some(organ);
         self.sent.fill(f32::NAN);
@@ -255,7 +265,9 @@ impl<K: Kind> Processor for ComboEngine<K> {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         match &mut self.organ {
-            Some(organ) => organ.render(left, right),
+            Some(organ) => {
+                low_rate::render(self.factor, left, right, |l, r| organ.render(l, r));
+            }
             None => {
                 left.fill(0.0);
                 right.fill(0.0);

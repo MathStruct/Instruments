@@ -315,3 +315,32 @@ fn pedal_and_wheel_move_their_parameters() {
     }
     assert_eq!(ask(7, 100), None);
 }
+
+/// Hosts and validators try odd rates. The sound may be poor there, but it is the right note at
+/// the right level.
+#[test]
+fn odd_rates_play_in_bounds() {
+    for rate in [
+        1_000.0,
+        1_234.567_8,
+        8_000.0,
+        12_345.678,
+        45_678.901,
+        768_000.0,
+    ] {
+        let instrument = Tonewheel::new().unwrap();
+        let mut engine = instrument.engine().unwrap();
+        engine.activate(&instrument, rate, 512).unwrap();
+        engine.initialize_params(&instrument);
+        note(&mut engine, 48);
+        run(&mut engine, (0.2 * rate) as usize);
+        let x = run(&mut engine, (0.2 * rate) as usize);
+        let level = rms(&x);
+        let peak = x.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        assert!(level > 1e-3 && peak < 1.0, "{rate}: {level} {peak}");
+    }
+    let instrument = Tonewheel::new().unwrap();
+    let mut engine = instrument.engine().unwrap();
+    assert!(engine.activate(&instrument, 0.0, 512).is_err());
+    assert!(engine.activate(&instrument, f64::NAN, 512).is_err());
+}

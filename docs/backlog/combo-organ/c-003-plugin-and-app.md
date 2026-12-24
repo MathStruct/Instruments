@@ -19,6 +19,10 @@ title: "C-003 — The combo organs in the plugin and the app"
 
 The modulation wheel switches the vibrato on in its upper half; the originals have no wheel.
 
+**Sample rates:** 1 kHz to 1.5 MHz, because the validators try 1 kHz to 1.23 MHz. Below 22.05 kHz the engine runs at a multiple and the mean goes out (`instruments_dsp::low_rate`).
+
+**Validators:** with the uncommitted registration of the three organs, `clap-validator` passed 162 checks and skipped 30, `vst3-validator` passed 235; none failed (2026-12-24). Of the tests of plugin and app only `factory_preset_loads_through_clap_and_matches_state_load` failed: it expects two plugins in the bundle, there are five.
+
 **To register them:** `EditorState::default()`, `EditorState::publish(engine)` and `ComboEditor::<Drawbars>::new(state, notes, host)`, likewise with `Tabs`; the instruments are `DrawbarCombo` and `TabCombo`.
 
 **Open:** the registration in plugin and app ([[t-133-assemble-the-instruments|T-133]]), the plugin gates, the review.

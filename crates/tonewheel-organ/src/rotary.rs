@@ -48,6 +48,12 @@ impl Svf {
 const WALL_BACK: f32 = 0.27;
 const WALL_SIDE: f32 = 0.34;
 const REFLECTED: f32 = 0.35;
+/// A side wall reflects only to a microphone in front of it. Within this distance before the wall
+/// its reflection fades out, so that a moving microphone does not click (estimate).
+const WALL_FADE: f32 = 0.05;
+/// A source is never louder than at this distance in metres: it is an opening, not a point
+/// (estimate; only an enlarged radius brings one so near).
+const NEAREST: f32 = 0.1;
 /// The source as each path sees it: mirror of x, shift of x, mirror of y, shift of y, gain.
 const PATHS: [[f32; 5]; 4] = [
     [1.0, 0.0, 1.0, 0.0, 1.0],
@@ -159,6 +165,12 @@ impl RotorState {
             let mut sum = 0.0;
             for (k, &[mx, sx, my, sy, gain]) in self.paths.iter().enumerate() {
                 let gain = if k > 0 { self.walls * gain } else { gain };
+                let before_wall = WALL_SIDE - mic[0] * sx.signum();
+                let gain = if sx != 0.0 {
+                    gain * (before_wall / WALL_FADE).clamp(0.0, 1.0)
+                } else {
+                    gain
+                };
                 // The mirrored source turns the other way round.
                 let (dx, dy) = (mx * cos, my * sin);
                 let (px, py) = (mic[0] - (r * dx + sx), mic[1] - (r * dy + sy));
@@ -171,7 +183,7 @@ impl RotorState {
                 let beam = four * four * four;
                 let heard = low * (back_low + (1.0 - back_low) * wide)
                     + high * (back_high + (1.0 - back_high) * beam);
-                sum += gain * heard / distance;
+                sum += gain * heard / distance.max(NEAREST);
             }
             sum
         })
@@ -316,7 +328,8 @@ impl RotarySpeaker {
             self.balance[0].next(),
             self.balance[1].next(),
         );
-        let level = distance * db(-1.0);
+        // About as loud as the organ without the speaker (matched on a chord, not physical).
+        let level = distance * db(2.0);
         core::array::from_fn(|i| {
             let wet = level * (h * horn[i] + d * drum[i]);
             line + on * (wet - line)
@@ -327,6 +340,7 @@ impl RotarySpeaker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::golden::{gap, golden};
 
     #[test]
     fn rotors_reach_the_measured_speeds_in_the_measured_times() {
@@ -349,6 +363,70 @@ mod tests {
             l.process(0.0, 0.0);
         }
         assert!(l.speeds().iter().all(|hz| *hz < 1e-3));
+    }
+
+    /// Wherever the microphones stand, turning them or the rotors never makes a spike: the loudest
+    /// moment stays near that of the default place.
+    #[test]
+    fn no_place_of_the_microphones_makes_a_spike() {
+        let sr = 48_000.0;
+        let peak = |radius: f32, distance: f32, spread: f32| {
+            let mut r = RotarySpeaker::new(sr);
+            r.set_distance(distance);
+            r.set_spread(spread);
+            r.set_radius(radius);
+            r.set_speed(Speed::Fast);
+            r.reset();
+            (0..14_400)
+                .map(|n| {
+                    let x = (TAU * 1_000.0 * n as f64 / sr).sin() as f32;
+                    let [a, b] = r.process(x, x);
+                    a.abs().max(b.abs())
+                })
+                .fold(0.0, f32::max)
+        };
+        let usual = peak(1.0, 0.45, 0.7);
+        for (radius, bound) in [(1.0, 2.0), (2.0, 4.0)] {
+            for (distance, spread) in (0..=24).flat_map(|d| (0..=4).map(move |s| (d, s))) {
+                let (d, s) = (0.3 + 0.05 * distance as f32, 0.25 * spread as f32);
+                let loud = peak(radius, d, s) / usual;
+                assert!(loud < bound, "radius × {radius}, {d} m, spread {s}: {loud}");
+            }
+        }
+    }
+
+    /// All paths of both rotors at full speed, against Julia, which solves for the moment at which
+    /// each sound was sent out. The engine takes the rotor's present place instead, so the error
+    /// grows with the pitch.
+    #[test]
+    fn rotors_match_the_reference() {
+        let sr = 48_000.0;
+        let (hz, _) = golden("rotor.hz", 1);
+        let (times, _) = golden("rotor.times", 1);
+        let (mics, _) = golden("rotor.mics", 2);
+        let (waves, _) = golden("rotor.wave", 2);
+        let mut waves = waves.chunks(times.len());
+        let mics: Vec<_> = mics.chunks(2).map(|m| [m[0] as f32, m[1] as f32]).collect();
+        let places = mics
+            .iter()
+            .flat_map(|mic| hz.iter().map(move |hz| (*mic, *hz)));
+        for model in [HORN, DRUM] {
+            for (mic, hz) in places.clone() {
+                let mut rotor = RotorState::new(model, sr);
+                rotor.set_speed(Speed::Fast);
+                rotor.reset();
+                let near = mic[0].hypot(mic[1]) - model.radius;
+                let out: Vec<f64> = (0..=times[times.len() - 1] as usize)
+                    .map(|n| {
+                        let x = (TAU * hz * n as f64 / sr).sin() as f32;
+                        rotor.process(x, &[mic, mic], near)[0].into()
+                    })
+                    .collect();
+                let got: Vec<f64> = times.iter().map(|&n| out[n as usize]).collect();
+                let gap = gap(&got, waves.next().unwrap());
+                assert!(gap < 0.05, "{} m, {mic:?}, {hz} Hz: {gap}", model.radius);
+            }
+        }
     }
 
     /// The pitch of the direct path, from the output's zero crossings, against the closed form

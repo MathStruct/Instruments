@@ -22,6 +22,10 @@ The [[h-008-settings-to-experiment|settings]] become parameters too, most of the
 - **Editor** (cargo feature `editor`): drawbars that are pulled down with the pointer, the switches and the speaker on *Play*, the settings on *Edit*, three keyboards below. English and German; Chinese shows English until [[o-009-chinese-texts|O-009]]. The drawbars, the keyboards and the page layout are shared widgets in `crates/gui` (`drawbars`, `keyboards`, `panels`); the pipe organ could use the last two, too.
 - **Checked in a window** with a registration that is not committed: both pages draw in the plugin's editor under X11.
 
+**Sample rates:** 1 kHz to 1.5 MHz, because the validators try 1 kHz to 1.23 MHz. Below 22.05 kHz the engine runs at a multiple and the mean goes out (`instruments_dsp::low_rate`).
+
+**Validators:** with the uncommitted registration of the three organs, `clap-validator` passed 162 checks and skipped 30, `vst3-validator` passed 235; none failed (2026-12-24). Of the tests of plugin and app only `factory_preset_loads_through_clap_and_matches_state_load` failed: it expects two plugins in the bundle, there are five.
+
 **To register it:** `EditorState::default()`, `EditorState::publish(engine)` and `TonewheelEditor::new(state, notes, host)`. The plugin crate has the two organ crates as dev-dependencies already, because its catalogue test checks their texts; they become dependencies. The X11 test for the pipe organ expects silence before the first key, which this organ only gives with *Noise* at 0.
 
 **Open:** the registration in plugin and app ([[t-133-assemble-the-instruments|T-133]]), the plugin gates, the review.

@@ -798,3 +798,25 @@ fn preset_keys_take_the_place_of_the_drawbars() {
     let (unknown, _) = play(mine, Preset::Fixed(200), true);
     assert!(rms(&unknown) < 1e-6);
 }
+
+/// The lowest and the highest rate, every setting at its default and at both ends.
+#[test]
+fn stays_in_bounds_at_the_extreme_rates() {
+    for sr in [22_050.0, 1_536_000.0] {
+        for pick in 0..3 {
+            let mut h = TonewheelOrgan::new(sr, 3);
+            h.event(Event::Drive(1.0));
+            for &s in Setting::ALL {
+                let (from, to) = s.range();
+                h.event(Event::Set(s, [s.default_value(), from, to][pick]));
+            }
+            h.reset();
+            let out = part(&mut h, sr, &[256], 0..20);
+            let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+            assert!(
+                out.iter().all(|x| x.is_finite()) && peak < 32.0,
+                "{sr} {pick}: {peak}"
+            );
+        }
+    }
+}
