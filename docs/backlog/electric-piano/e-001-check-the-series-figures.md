@@ -11,7 +11,7 @@ title: "E-001 — Check the series' figures and references against primary sourc
 
 - Rhodes: tip hardness, strike points, tine and tonebar data, pickup geometry, coil and harp wiring, tone network, Suitcase preamp and vibrato.
 - Wurlitzer 200A: reed data, plate voltage and bias network, preamp, tremolo rate and optocoupler, power amplifier, speakers.
-- Each figure ends as *sourced* (with the source), *varies* (with the range) or *unknown* (then listed for [[e-005-record-and-measure-instruments|E-005]] to measure).
+- Each figure ends as *sourced* (with the source), *varies* (with the range) or *unknown* (then listed for [[e-005-values-from-published-sources|E-005]] to find).
 - Collect the values the reference models need in one table with units and sources. Copy no third-party table verbatim ([[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]).
 
 **Done when:** No unsourced *about* is left without a verdict; the literature list is verified; the parameter table exists and names its gaps.
@@ -25,6 +25,6 @@ The parameter table with verdicts, sources and gaps is [[electric-piano-15-param
 - **Found:** tine dimensions, hammer tip zones, gaps, wiring, one harp's inductance, decay times of one instrument, overtone ratios of one key, the 200A's and the Suitcases' schematics, plate voltages, tremolo rates.
 - **Still unknown:** pickup curves, hammer mass and stiffness, contact times, reed decays and tip masses, tremolo gain curves.
 
-**Literature:** every electric-piano entry was checked against its publisher's or Crossref's record; one title was corrected, page numbers and two entries added (Gabrielli et al. 2020; Shear & Wright 2011). **Not read:** Gabrielli et al. 2020, Pfeifle & Münster 2017 (only its short DAGA version), the journal version of Falaize & Hélie (only its DAFx-15 version) and the DAFx-17 paper, whose server did not answer. The first two probably fill several gaps; have them before planning [[e-005-record-and-measure-instruments|E-005]] if possible.
+**Literature:** every electric-piano entry was checked against its publisher's or Crossref's record; one title was corrected, page numbers and two entries added (Gabrielli et al. 2020; Shear & Wright 2011). **Not read:** Gabrielli et al. 2020, Pfeifle & Münster 2017 (only its short DAGA version), the journal version of Falaize & Hélie (only its DAFx-15 version) and the DAFx-17 paper, whose server did not answer. The first two probably fill several gaps; have them before planning [[e-005-values-from-published-sources|E-005]] if possible.
 
 **Review:** independently reviewed by GPT (`gpt-6.2-sol`, read-only) on 2026-12-23: 11 findings, 9 in the recheck and 6 on wording in a last look, all accepted; the last 6 corrections were not looked at again. They corrected overclaims (input corner, harp resonance, tip mass, tine motion, two-mode decay), named the open DAGA paper and the Suitcase schematics, and fixed dependencies in E-008, E-013, E-015 and E-017.

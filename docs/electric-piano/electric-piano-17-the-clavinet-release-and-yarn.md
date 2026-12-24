@@ -36,7 +36,7 @@ A slider on the right of the keyboard presses a damper onto the strings. The own
 
 ## What is not there
 
-- **No sustain pedal.** A pedal message has nothing to act on; the spec has to say whether it is ignored or offered as an extra.
+- **No sustain pedal.** A pedal message has nothing to act on; [[spec-006-electric-pianos|Spec 006]] ignores it by default and offers an option *Hold*.
 - **No sympathetic resonance to speak of.** Strings that are not held rest in the yarn.
 - **No fast repetition from the pedal or an escapement.** Each strike needs the key up far enough to free the string.
 

@@ -4,7 +4,7 @@ title: "Electric piano 15 — Parameters and their sources: what is published, w
 # Electric piano 15 — Parameters and their sources: what is published, what varies, what must be measured
 
 > [!important] What this page is for
-> The figures of pages 00–14 checked against service manuals, schematics and papers ([[e-001-check-the-series-figures|E-001]], 2026-12-23), as the starting values of the first models ([[e-009-bar-pickup-reference-model|E-009]]) and the list of gaps for the measurements ([[e-005-record-and-measure-instruments|E-005]]).
+> The figures of pages 00–14 checked against service manuals, schematics and papers ([[e-001-check-the-series-figures|E-001]], 2026-12-23), as the starting values of the first models ([[e-009-bar-pickup-reference-model|E-009]]) and the list of gaps to fill from other sources ([[e-005-values-from-published-sources|E-005]]).
 
 **Verdicts.** *Sourced*: a primary source gives it (manual, schematic, or a paper that measured it). *Varies*: sources or instruments differ, or only secondary sources give it; the range is stated. *Derived*: calculated here from sourced values, with the assumptions named. *Unknown*: no usable source found. A value used in somebody's simulation is not a measurement and is marked as such. Sources are the keys in square brackets, listed at the end.
 
@@ -94,7 +94,7 @@ From the 1977 Mark I of [[electric-piano-12-fitting-to-recordings|page 12]] (jRh
 4. **The Rhodes' low-pass comes from inductance against load, not mainly from a resonance.** For the one measured harp, 0.85 H and 2.1 kΩ into a 10 kΩ volume pot give a corner near 2 kHz, and with that load there is no resonant peak. Into a very high impedance instead, a cable of 300–1000 pF would resonate at 5–10 kHz. Both are ideal calculations; the tone control shifts them.
 5. **The Wurlitzer's input is a high-pass over much of the keyboard**, not a detail of the low end. For small changes of capacitance, the input voltage follows the derivative of the capacitance well below the corner, and the capacitance itself well above it ([[electric-piano-06-the-wurlitzer-pickup|page 06]]).
 
-## To be measured (for E-005)
+## Missing values (for E-005)
 
 In order of what the first models miss most:
 
@@ -121,6 +121,6 @@ Read for this page:
 
 Secondary, for single values: **[VV-P]**, **[VV-R]**, **[VV-T]** Vintage Vibe's pickup guide (2020), reed survey and reed tuning guide; **[MOR]** D. Morrin's repair notes; **[GDIY]** groupdiy.com, thread "Wurlitzer 200A preamp"; **[FR]** fenderrhodes.com, amplifier pages (seen as search extracts).
 
-Exist and look essential, but **not read**: **[G20]** Gabrielli et al. 2020 and **[PM17]** Pfeifle & Münster 2017 (no free copy found), and Pfeifle's DAFx-17 paper (open, but the server did not answer). All are on [[electric-piano-00-overview|page 00]]'s list. Read [G20] and [PM17] before planning measurements if they can be had: they cover overtones over the whole Rhodes keyboard, and tine and reed motion.
+Exist and look essential, but **not read**: **[G20]** Gabrielli et al. 2020 and **[PM17]** Pfeifle & Münster 2017 (no free copy found), and Pfeifle's DAFx-17 paper (open, but the server did not answer). All are on [[electric-piano-00-overview|page 00]]'s list. They come first in [[e-005-values-from-published-sources|E-005]] if they can be had: they cover overtones over the whole Rhodes keyboard, and tine and reed motion.
 
 As for the piano, values are cited one by one; no third-party table is copied ([[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]).

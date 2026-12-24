@@ -9,24 +9,23 @@ Starts only when the piano is completely finished ([[roadmap|Roadmap]]). Own spe
 
 Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
-The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, the Wurlitzer and the Clavinet. In the product they are called **Tine Piano**, **Reed Piano** and **Electric Clavichord** ([[spec-006-electric-pianos|Spec 006]], *Names*); the tasks keep the real names for the real instruments. **T-031** is the whole of them; it is done when the last one is. All are proposals until Spec 006 ([[e-004-electric-piano-spec|E-004]]) is accepted. An engine needs [[t-122-engine-structure-before-new-kinds|T-122]] first.
+The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, the Wurlitzer and the Clavinet. In the product they are called **Tine Piano**, **Reed Piano** and **Electric Clavichord** ([[spec-006-electric-pianos|Spec 006]], *Names*); the tasks keep the real names for the real instruments. **T-031** is the whole of them; it is done when the last one is. [[spec-006-electric-pianos|Spec 006]] is accepted; each task still starts only when the maintainer says so. An engine needs [[t-122-engine-structure-before-new-kinds|T-122]] first.
 
-**Shortest way to something playable:** E-004, E-008, E-009, E-011 and E-013: a Rhodes and a Wurlitzer from published values through a DI, without any recordings. E-010 and E-012 add the Clavinet.
+**Shortest way to something playable:** E-008, E-009, E-011 and E-013: a Rhodes and a Wurlitzer from published values through a DI, without any recordings. E-010 and E-012 add the Clavinet.
 
 ## Handover (2026-12-24)
 
-- **Last done** on branch `claude/electric-piano`: E-002, E-003, E-006, E-007; Spec 006 drafted (E-004); parts of E-009, E-010 (one key of the Clavinet: contact, cheap modes at rest, cost in Rust) and E-015 (Rhodes analysis, and where its error comes from).
-- **Next:** the maintainer reads [[spec-006-electric-pianos|Spec 006]] and decides its open questions. Then [[e-008-model-file-formats|E-008]], for which E-006 and E-007 now say what has to be stored; then the rest of E-009.
-- **Waiting for the maintainer:** a run of `cargo run --release -p pickup-map --bin cost` and `cargo run --release -p clavinet-string` on the Raspberry Pi 3; recordings of a Wurlitzer and a Clavinet (E-005).
+- **Last done** on branch `claude/electric-piano`: E-002, E-003, E-006, E-007; [[spec-006-electric-pianos|Spec 006]] accepted (E-004, 2026-12-24); parts of E-009, E-010 (one key of the Clavinet: contact, cheap modes at rest, cost in Rust) and E-015 (Rhodes analysis, and where its error comes from).
+- **Next:** [[e-008-model-file-formats|E-008]], for which E-006, E-007 and E-010 say what has to be stored (it builds on step 4 of T-122, which the piano session works on); then the rest of E-009 with the first Tine Piano and Reed Piano from published values.
+- **Waiting for the maintainer:** a run of `cargo run --release -p pickup-map --bin cost` and `cargo run --release -p clavinet-string` on the Raspberry Pi 3. No recordings are expected: the maintainer cannot make any (2026-12-24), so everything comes from freely available sources (E-005).
 - **Review gap:** the numerical work of E-006, E-007, E-009, E-010 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`.
-- **Hints:** a pickup width is only ever known relative to the swing; quote both in widths. The Clavinet as one set of modes of the whole string follows the reference best in most cases (E-010); in the spikes it costs 9 to 14 times E-007's released modes. The contact is needed only while the key moves or the string lifts off under a weak finger; how hard a key presses has to be measured (E-005).
+- **Hints:** a pickup width is only ever known relative to the swing; quote both in widths. The Clavinet as one set of modes of the whole string follows the reference best in most cases (E-010); in the spikes it costs 9 to 14 times E-007's released modes. The contact is needed only while the key moves or the string lifts off under a weak finger; how hard a key presses is unknown (E-005).
 
 ## Groundwork
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [[e-004-electric-piano-spec\|E-004]] | Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord) | spec, epiano | E-001, E-002, E-003 | in progress: draft waits for the maintainer |
-| [[e-005-record-and-measure-instruments\|E-005]] | Record and measure real instruments | data, epiano | E-003, E-004 | open (proposed) |
+| [[e-005-values-from-published-sources\|E-005]] | Missing values from published sources, instead of own measurements | data, docs, epiano | E-001, E-003 | open (proposed) |
 
 ## Spikes and tools
 
@@ -55,9 +54,9 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [[e-015-note-analysis-bars-and-pickups\|E-015]] | Note analysis that tells bar modes from pickup harmonics | julia, epiano | E-003; to finish E-009, E-010 | in progress: Rhodes part built |
-| [[e-016-fit-the-rhodes\|E-016]] | Fit the Rhodes | julia, data, epiano | E-009, E-015, and data from E-003 or E-005 | open (proposed) |
-| [[e-017-fit-the-wurlitzer\|E-017]] | Fit the Wurlitzer | julia, data, epiano | E-009, E-015, and data from E-003 or E-005 | open (proposed) |
-| [[e-018-fit-the-clavinet\|E-018]] | Fit the Clavinet | julia, data, epiano | E-010, E-015, and data from E-003 or E-005 | open (proposed) |
+| [[e-016-fit-the-rhodes\|E-016]] | Fit the Rhodes | julia, data, epiano | E-009, E-015; jRhodes3d | open (proposed) |
+| [[e-017-fit-the-wurlitzer\|E-017]] | Fit the Wurlitzer | julia, data, epiano | E-005, E-009, E-015; Sullivan's EP200 | open (proposed) |
+| [[e-018-fit-the-clavinet\|E-018]] | Fit the Clavinet | julia, data, epiano | E-010, E-015; data that does not exist yet | on hold |
 
 ## Amplifiers and effects
 

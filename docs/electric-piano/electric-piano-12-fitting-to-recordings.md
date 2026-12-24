@@ -16,24 +16,24 @@ Free recordings were surveyed in December 2026 ([[e-003-data-survey-and-licences
 | --- | --- | --- | --- | --- |
 | **jRhodes3d** (Learman) | Rhodes Mark I Stage 73, 1977, from the harp connector | 15 keys (F1–C7), 3–5 layers, held notes of 1.4–25 s, 16 bit | CC BY 4.0 since 2026-11-22 (before: CC BY-NC) | **fit**, with limits (below) |
 | Freesound pack 3957 (tim.kahn) | Rhodes Mark II 73, from the harp through a valve preamp | single notes, apparently one layer, 16 bit | CC BY 4.0 on the sound checked | validation; needs a Freesound login, not downloaded |
-| **Greg Sullivan's E-Pianos** | Wurlitzer EP200, chain not documented | 42 notes at 20 pitches, up to 4 layers, cut off after 0.4–5.6 s while still 9–30 dB below full scale | CC BY 3.0 | validation of the attack only |
+| **Greg Sullivan's E-Pianos** | Wurlitzer EP203W (EP200 series), the author's own, chain not documented | 42 notes at 20 pitches, up to 4 layers, cut off after 0.4–5.6 s while still 9–30 dB below full scale | CC BY 3.0 | validation of the attack; a partial fit is to be tried ([[e-017-fit-the-wurlitzer\|E-017]]) |
 | Midnight Wurli | Wurlitzer 200A, line out and contact microphone | 18 note-on and 18 release samples per key, 24 bit | samples are a paid product; the repository's GPL covers code | unusable; the best content found, so worth asking its author |
 | musical-artifacts 645 and 646, stevie-clavinet | Wurlitzer; Clavinet D6 | multisamples | source unknown ("gray") | unusable |
 | Pianobook packs (Worlitzer, BaltiWurli) | Wurlitzer | various | for making music; no redistribution, provenance not guaranteed | unusable without the author's consent |
 | Freeky Free Clavinet, Fracture Sounds | Clavinet D6, Rhodes | Kontakt libraries | proprietary | unusable |
 | Wikimedia Commons *Hohner Clavinet D6* (M. Ruffing) | Clavinet D6 in different pickup settings | 101 s of playing, lossy | free use, copyright kept | listening reference only |
 
-The two sets in bold are fetched and checked by `training/scripts/download.jl` (`jrhodes3d`, `sullivan_ep200`).
+The two sets in bold are fetched and checked by `training/scripts/download.jl` (`jrhodes3d`, `sullivan_ep200`). The same author's CP80 (`sullivan_cp80`) serves the electric grand ([[t-135-electric-grand-data-and-measurements|T-135]]).
 
 **What jRhodes3d can and cannot give.** The author applied an equaliser and noise removal, and every file is normalised. If the equaliser was the same linear filter for all layers and the noise removal left the tone alone, as is likely but not documented, frequencies, decays and how each harmonic *evolves* within a note survive. A pickup curve fitted to it is conditional on that and on the motion assumed for the tine. The absolute spectrum, the level between layers, the noise floor and the release do not. No silence is left before the strike and there are no release samples. What it shows already is on [[electric-piano-15-parameters-and-sources|page 15]].
 
-The best data would be our own, from a real instrument, as for the Hammond ([[hammond-organ-12-fitting-to-recordings|Hammond organ 12]]):
+**No own recordings are possible** (maintainer, 2026-12-24). The list below describes the best data one could have, as a yardstick for sets that may still appear, as for the Hammond ([[hammond-organ-12-fitting-to-recordings|Hammond organ 12]]):
 
 1. **DI per key and velocity.** Every key at 8–12 velocities, long enough to decay fully, with release, plus key-up-only and pedal events for dampers and noises. Record a velocity reference alongside: a hammer-speed sensor if one can be fitted, or a microphone near the action that times the key's travel. An acoustic electric piano sends no MIDI, so velocity has to be measured.
 2. **The chain separately.** Inject test signals at the harp or plate output and record each stage's output (preamp, tremolo, amplifier, speaker with microphone), so that every circuit is identified with its input known. The Hammond does the same, and it removes most of the ambiguity of fitting a chain end to end.
 3. **Optionally, the bar directly.** A laser vibrometer or a high-speed camera on a few tines measures $x(t)$ itself, which pins the amplitude scale. Moving a tine statically across its pickup and recording the flux change (or the capacitance, for a reed) measures $\Phi(x)$ or $C(x)$ directly.
 
-Without an instrument, jRhodes3d alone has to carry the Rhodes, with the identifiability limits below, and the Wurlitzer and the Clavinet stay on published values ([[e-005-record-and-measure-instruments|E-005]]).
+So jRhodes3d alone has to carry the Rhodes, with the identifiability limits below. The Wurlitzer stands on published values, corrected by the EP200 set where that is reliable ([[e-017-fit-the-wurlitzer|E-017]]); the Clavinet on published values alone ([[e-005-values-from-published-sources|E-005]]).
 
 ## Step 1 — Analyse single notes
 
