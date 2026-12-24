@@ -74,6 +74,18 @@ title: "Electric piano 15 — Parameters and their sources: what is published, w
 | Capacitance curve | falls on both sides of the plate, unequally; the reed's section is not symmetric | sourced (finite-element model) | [PM17b] fig. 9, without a scale |
 | Reed decay, tip displacement, overtone ratios | — | unknown | [PM17] may give some; not read (below) |
 
+## Measured on jRhodes3d
+
+From the 1977 Mark I of [[electric-piano-12-fitting-to-recordings|page 12]] (jRhodes3d by Jeff Learman, CC BY 4.0), own measurement in [[e-003-data-survey-and-licences|E-003]]: averages over successive 0.1 s at each harmonic, straight-line fit in dB, softest layer (nearly linear), from 0.3 to 3 s after the strike or until −70 dB of full scale (C7: 1.35 s). One instrument, after an equaliser and noise removal.
+
+| Key | F1 | B1 | E2 | A2 | D3 | G3 | B3 | D4 | F4 | B4 | E5 | A5 | D6 | G6 | C7 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| $T_{60}$ of the fundamental (s) | 33 | 33 | 42 | 33 | 24 | 25 | 18 | 19 | 17 | 14 | 6 | 10 | 9 | 4 | 1.6 |
+
+- **The decay is close to a single exponential** in the soft layers from A2 to D6 (standard deviation at most 0.1 dB over 0.3–3 s). No tine–tonebar beat is visible there. G6 and C7 deviate more, up to 1.3 dB.
+- **Loud bass notes grow before they decay.** At forte the fundamental of F1 to A2 *rises* for the first seconds (2–4 dB per second on E2) while its harmonics fall from above it. The saturating pickup of [[electric-piano-04-the-rhodes-pickup|page 04]] predicts exactly this: the tine swings past the curve, and the fundamental recovers as the swing shrinks. It is the likely cause, not a proven one. A raw DI would rule out the recording chain; only the tine's motion measured alongside separates the pickup from a decay of the tine that depends on its swing.
+- **Pitch depends on amplitude in the bass.** F1 rests at 43.23 Hz; in the loud layers it runs at 43.7–43.95 Hz for the first seconds, up to 28 cents sharp, and not monotonically. B1 reaches +10 cents, G3 +1; E2 and A2 start a few cents flat and pass above their resting pitch. From F4 up the sign turns and stays below 1 cent. The second harmonic drifts with it, which points to the tine's motion rather than the pickup. The linear bar cannot do this. Candidates: the magnet's pull on the tine, a negative spring that a wide swing averages out, and geometric stiffening ([[electric-piano-01-the-clamped-bar|page 01]]).
+
 ## What this changes in the model
 
 1. **The bass tine may move by centimetres, not a millimetre or two.** If [SW11] holds, the longest tines swing by a sizeable part of their own length. The linear bar of [[electric-piano-01-the-clamped-bar|page 01]] is then doubtful for the lowest keys at forte, and the tine may leave the pickup's field for part of each cycle, giving a pulse per pass. The pickup map must behave far outside its centre ([[e-006-spike-pickup-map|E-006]]).

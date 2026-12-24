@@ -1,0 +1,11 @@
+[package]
+name = "clavinet-string"
+description = "Spike E-007: cost of the Clavinet string's candidates (not shipped)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pulp = { workspace = true }

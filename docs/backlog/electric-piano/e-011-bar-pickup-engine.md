@@ -1,7 +1,7 @@
 ---
-title: "E-011 — Rust engine stage 1: a playable Rhodes and Wurlitzer through a DI"
+title: "E-011 — Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI"
 ---
-# E-011 — Rust engine stage 1: a playable Rhodes and Wurlitzer through a DI
+# E-011 — Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI
 
 **Status:** open (proposed) · **Scope:** rust, dsp, epiano · **Depends on:** [[e-006-spike-pickup-map|E-006]], [[e-009-bar-pickup-reference-model|E-009]], T-122
 

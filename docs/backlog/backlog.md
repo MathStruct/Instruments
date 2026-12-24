@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-134**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-142**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -37,30 +37,35 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
 - [[t-115-literature-pianos-listening-and-scores|T-115]] Literature pianos (T-096): listening acceptance per design and the hybrid's T-022/T-066 scores (clips and scores in place after T-116; awaiting maintainer listening verdict)
 - [[t-126-bridge-and-radiation-per-key|T-126]] The bridge and the radiation of each key: a place on the soundboard (proposed)
-- [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (proposed)
+- [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (measured in part)
 - [[t-128-lid-and-microphone-position|T-128]] Lid and microphone position (Spec 001's missing controls) (proposed)
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
 - [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, review pending)
-- [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
+- [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (measured, review pending)
+- *Electric grand (Yamaha CP-70/80), a variant of the piano*
+  - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
+  - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: recordings, licences and what to measure (proposed)
+  - [[t-136-electric-grand-reference-model|T-136]] Electric grand: reference model in Julia (proposed)
+  - [[t-137-pickup-output-in-the-piano-engine|T-137]] A pickup output in the physical piano engine and its model file (proposed)
+  - [[t-138-electric-grand-preamp-and-tremolo|T-138]] Electric grand: preamp, tone controls, tremolo and stereo output (proposed)
+  - [[t-139-electric-grand-in-the-plugin|T-139]] The electric grand in the plugin: model choice, controls and editor (proposed)
+  - [[t-140-fit-the-electric-grand|T-140]] Fit the electric grand to recordings (proposed)
+  - [[t-141-ship-the-electric-grand|T-141]] Electric grand: validate, listen and ship (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 
 - **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
 - *Groundwork*
-  - [[e-002-clavinet-explanatory-pages|E-002]] Clavinet pages for the explanatory series (proposed)
-  - [[e-003-data-survey-and-licences|E-003]] Survey recordings of the three instruments and their licences (proposed)
-  - [[e-004-electric-piano-spec|E-004]] Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet) (proposed)
+  - [[e-004-electric-piano-spec|E-004]] Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord) (proposed)
   - [[e-005-record-and-measure-instruments|E-005]] Record and measure real instruments (proposed)
 - *Spikes and tools*
-  - [[e-006-spike-pickup-map|E-006]] Spike: the pickup map per key — aliasing and cost (proposed)
-  - [[e-007-spike-clavinet-string|E-007]] Spike: a string with a moving termination for the Clavinet (proposed)
   - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)
 - *Reference models*
   - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (proposed)
   - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (proposed)
 - *Engine and product*
-  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Rhodes and Wurlitzer through a DI (proposed)
-  - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Clavinet (proposed)
+  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (proposed)
+  - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Electric Clavichord (proposed)
   - [[e-013-choose-the-instrument|E-013]] Choose the instrument in the plugin, the standalone app and the web remote (proposed)
   - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)
 - *Fitting*
@@ -98,10 +103,11 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[o-005-keyboards-by-midi-channel|O-005]] Three keyboards on three MIDI channels (built, independent review pending)
 - [[o-006-organ-in-plugin-and-standalone|O-006]] The organ in the plugin and the standalone app (built, independent review pending)
 - [[o-007-compare-with-real-pipes|O-007]] Compare the pipes with recordings of real ones (open)
-- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (open)
-- [[o-009-chinese-texts|O-009]] Chinese texts for the organ (open)
+- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (built, independent review pending)
+- [[o-009-chinese-texts|O-009]] Chinese texts for the organ (built, needs a reader of Chinese who knows organs)
 - [[o-010-timing-on-the-raspberry-pi-3|O-010]] Timing on the Raspberry Pi 3 (open)
 - [[o-011-microtuning|O-011]] Scala and MTS-ESP tuning for the organ (open)
+- [[o-012-even-out-the-room|O-012]] Spread the room's work over the buffers (waits for a measurement on the Pi 3)
 
 ## [[backlog-synthesizer|Synthesizer]]
 

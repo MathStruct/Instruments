@@ -126,6 +126,11 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// Apply a snapshot on the main thread. An error leaves the instrument unchanged.
     fn apply(&self, snapshot: &Snapshot) -> Result<(presets::ApplyReport, Vec<String>), String>;
     fn set_offline(&self, offline: bool, wait: Duration);
+    /// Whether the thread that prepares changed settings for an active engine has died: they
+    /// arrive only after the next activation. For the control thread.
+    fn worker_failed(&self) -> bool {
+        false
+    }
     /// Select the convolution room's tail for the next activation.
     fn set_room_tail(&self, _tail: RoomTail) -> Result<(), String> {
         Err(format!("{} has no room", Self::INFO.name))
@@ -151,6 +156,11 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// opaque to the front ends (O-005).
     fn route_key(&self, _channel: u8, played: u8, transpose: i8) -> Option<u8> {
         self.sounding_key(played, transpose)
+    }
+    /// The MIDI channel (0-based) and key that play the key code `code`, the inverse of
+    /// [`Self::route_key`] without transposition. A remote's on-screen keys go this way.
+    fn midi_address(&self, code: u8) -> Option<(u8, u8)> {
+        (code < 128).then_some((0, code))
     }
     /// Called on the audio thread, without allocation or locking.
     fn shape_velocity(&self, velocity: f32) -> f32;

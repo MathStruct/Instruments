@@ -40,13 +40,13 @@ Measured on 2026-12-24 by the electric piano's session, which has MAPS: `ISOL/RE
 
 | Band | Common: ambient mics | Common: close mics | Own: ambient | Own: close |
 | --- | --- | --- | --- | --- |
-| **60 Hz–9 kHz** | **0.54** (0.40–0.65) | **0.77** (0.60–0.92) | **0.68** (0.56–0.79) | **0.57** (0.42–0.76) |
-| below 1 kHz | 0.70 (0.59–0.81) | 0.88 (0.44–1.13) | 0.74 (0.54–0.90) | 0.53 (0.13–0.80) |
-| 1–2 kHz | 0.43 (0.17–0.58) | 1.28 (1.05–1.53) | 0.67 (0.39–0.84) | 0.03 (0.0–0.57) |
-| 2–4 kHz | 0.71 (0.29–0.92) | 0.70 (0.44–0.89) | 0.57 (0.40–0.80) | 0.34 (0.0–0.55) |
-| 4–9 kHz | 0.54 (0.32–0.63) | 0.54 (0.47–0.61) | 0.34 (0.0–0.76) | 0.34 (0.0–0.53) |
+| **60 Hz–9 kHz** | **0.55** (0.44–0.66) | **0.83** (0.50–0.99) | **0.72** (0.59–0.81) | **0.69** (0.55–0.86) |
+| below 1 kHz | 0.70 (0.59–0.79) | 1.08 (0.72–1.37) | 0.74 (0.48–0.91) | 0.58 (0.22–0.76) |
+| 1–2 kHz | 0.43 (0.26–0.62) | 1.33 (0.77–1.65) | 0.73 (0.47–0.95) | 0.41 (0.00–0.81) |
+| 2–4 kHz | 0.70 (0.31–0.92) | 0.65 (0.43–0.79) | 0.62 (0.27–0.80) | 0.56 (0.21–0.73) |
+| 4–9 kHz | 0.63 (0.51–0.67) | 0.53 (0.44–0.60) | 0.46 (0.17–0.64) | 0.52 (0.29–0.63) |
 
-dB; 145 strikes in 25 files and 162 strikes in 31 files. **It supports the sizes from MAESTRO (0.78 and 0.50 dB).** There is no control render here, so noise, onset detection and the room are still in the values: upper bounds. *Common* may therefore be somewhat smaller than built, *own* is the same within the bounds. Fast repeats (0.1 to 0.3 s) vary more, which the engine does not do. The script ran once and is not reviewed. The sizes were not changed after this.
+dB; 142 strikes in 25 files and 161 strikes in 30 files; script `t130_maps.jl` and table `t130_maps.csv` on the electric piano's branch, corrected there after a review by another model family. **The sizes from MAESTRO (0.78 and 0.50 dB) are of this order:** *common* lies between the two microphone sets, *own* is about 0.2 dB smaller than here. This is one more piano, not two. There is no control with identical strikes, and the effect of the shrinking interval between strikes is still inside, so these numbers are neither bounds nor a calibration. Fast repeats (0.1 to 0.3 s) vary more, which the engine does not do. The sizes in the engine were not changed after this.
 
 ## Built
 
@@ -88,3 +88,32 @@ Whole-piece renders at amount 0 are identical in every byte to those of the vers
 - Refresh of the demo renders on the `listening` branch with a line in `demos/CHANGES.md`: they now play with 100 %.
 - Review by two other model families (numerical change, `AGENTS.md`).
 - **Listening (maintainer):** `julia --project=training training/scripts/t130_strikes.jl listen data/t130/listening`, then `python3 scripts/listening-test.py data/t130/listening`: 8 ABX items (0 against 100 %) and 8 rating items (0, 100, 200 %), trills and repeated notes in four registers.
+
+## Review 1 of 2 (2026-12-24, by another model family, static)
+
+| Finding | Checked | Result |
+| --- | --- | --- |
+| One velocity slope for all partials can turn a difference between slopes into *own* | `t130_strikes.jl check`: each partial's own slope taken out | no effect: target 0.79 / 0.48 dB (common / own) instead of 0.79 / 0.50 |
+| Target and engine were compared with two estimators | one estimator and one set of pairs for both, table below | right; the engine's *common* is 0.65 dB, a little low, the bounds overlap. Sizes kept |
+| Shared ringing counts as *common* | partials with nothing ringing under them (below −17 dB) | right: the target there is 0.57 / 0.63 dB, and the engine gives 0.58 / 0.57 |
+| A strike repeated after a quality change draws again | code | true and kept: the old strike fades out within 20 ms, and a bounce has no such fade |
+| Clipping at velocities 1 and 127 makes the strongest strike softer on average | code, new test | fixed: the jitter shrinks evenly towards both ends, 127 stays 127 |
+| The physical model's position spread was not measured on the performances | the same pieces rendered with the physical model, table below | closed: 0.68 / 0.56 dB against a target of 0.77 / 0.45 dB; the target's own part is poorly known there. Sizes kept |
+
+| Pairs | Number | Target common | Target own | Engine common | Engine own |
+| --- | --- | --- | --- | --- | --- |
+| within 4 velocity steps | 1081 | 0.79 (0.69–0.93) | 0.50 (0.19–0.59) | 0.65 (0.56–0.68) | 0.58 (0.53–0.65) |
+| each partial's own slope | 1081 | 0.79 (0.71–0.92) | 0.48 (0.20–0.56) | 0.65 (0.56–0.68) | 0.58 (0.53–0.65) |
+| equal velocity | 119 | 0.81 (0.66–0.97) | 0.63 (0.41–0.84) | 0.39 (0.33–0.43) | 0.55 (0.39–0.64) |
+| nothing ringing under them | 529 | 0.57 (0.43–0.69) | 0.63 (0.43–0.70) | 0.58 (0.50–0.64) | 0.57 (0.48–0.66) |
+
+The slopes are taken out of the engine's strikes too (they were not at first; the numbers did not move by more than 0.01 dB). The physical model:
+
+| Pairs | Number | Target common | Target own | Engine common | Engine own |
+| --- | --- | --- | --- | --- | --- |
+| within 4 velocity steps | 968 | 0.77 (0.64–0.91) | 0.45 (−0.11–0.63) | 0.68 (0.63–0.74) | 0.56 (0.51–0.61) |
+| each partial's own slope | 968 | 0.76 (0.61–0.90) | 0.44 (−0.18–0.59) | 0.68 (0.63–0.74) | 0.56 (0.51–0.61) |
+| equal velocity | 109 | 0.88 (0.72–1.05) | 0.47 (−0.11–0.67) | 0.53 (0.44–0.64) | 0.56 (0.37–0.66) |
+| nothing ringing under them | 468 | 0.37 (−0.38–0.66) | 0.69 (0.49–0.80) | 0.56 (0.48–0.61) | 0.45 (0.35–0.51) |
+
+A negative number means that the control's variance is the larger one. Both tables: dB, 16–84 % from drawing keys of a piece; target is the recordings' variance minus the control's. With equal velocities only 119 pairs are left, too few to decide anything. So the sizes are right to about 0.2 dB, not better.

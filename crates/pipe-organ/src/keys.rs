@@ -50,14 +50,47 @@ impl Division {
         }
     }
 
+    /// The first MIDI channel (0-based) that plays this keyboard.
+    pub const fn channel(self) -> u8 {
+        self as u8
+    }
+
+    /// The set of key codes (a bit per code) of the keys `held` gives for each keyboard, bit 0
+    /// being its lowest key. Real-time safe.
+    pub fn codes(held: impl Fn(Self) -> u64) -> [u64; 4] {
+        let mut codes = [0; 4];
+        for division in Self::ALL {
+            let first = division.first_code();
+            let keys = u128::from(held(division)) << (first % 64);
+            codes[usize::from(first / 64)] |= keys as u64;
+            if let Some(next) = codes.get_mut(usize::from(first / 64) + 1) {
+                *next |= (keys >> 64) as u64;
+            }
+        }
+        codes
+    }
+
+    /// This keyboard's keys in a set of key codes (a bit per code): bit 0 is its lowest key.
+    pub fn held_in(self, codes: &[u64; 4]) -> u64 {
+        (0..self.keys())
+            .filter(|&key| {
+                self.code(key)
+                    .is_some_and(|code| codes[usize::from(code / 64)] >> (code % 64) & 1 != 0)
+            })
+            .fold(0, |keys, key| keys | 1 << key)
+    }
+
     /// The code of this keyboard's `key` (0-based from its lowest key).
     pub fn code(self, key: usize) -> Option<u8> {
-        let first = match self {
+        (key < self.keys()).then(|| self.first_code() + key as u8)
+    }
+
+    const fn first_code(self) -> u8 {
+        match self {
             Self::Great => FIRST_MIDI,
             Self::Swell => SWELL_CODE,
             Self::Pedal => PEDAL_CODE,
-        };
-        (key < self.keys()).then(|| first + key as u8)
+        }
     }
 
     /// The code of the MIDI key `midi` on this keyboard.
@@ -94,6 +127,18 @@ mod tests {
         }
         for code in 0..=255u8 {
             assert_eq!(decode(code).is_some(), seen[usize::from(code)], "{code}");
+        }
+        for division in Division::ALL {
+            assert_eq!(Division::of_channel(division.channel()), division);
+            let key = division.keys() - 1;
+            let code = division.code(key).unwrap();
+            let mut codes = [0; 4];
+            codes[usize::from(code / 64)] = 1 << (code % 64);
+            for other in Division::ALL {
+                let expected = if other == division { 1 << key } else { 0 };
+                assert_eq!(other.held_in(&codes), expected);
+            }
+            assert_eq!(Division::codes(|other| other.held_in(&codes)), codes);
         }
         assert!(!seen[255], "255 stays free: front ends use it for no key");
         assert_eq!(Division::Great.code_of_midi(60), Some(60));

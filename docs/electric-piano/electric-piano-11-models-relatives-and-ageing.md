@@ -52,7 +52,7 @@ Since this is a piano engine with a different output stage, it fits more natural
 | **Hohner Pianet** | reeds **plucked** by adhesive pads that stick and release; capacitive pickups (later models magnetic) | the bar and pickup of this series with a different excitation |
 | **Hohner Electra-Piano, RMI Electra-piano** | strings with pickups, or electronic | not covered |
 
-Of these, the Clavinet is in T-031 (its pages: [[e-002-clavinet-explanatory-pages|E-002]]); the others are not. The Pianet needs least: a new excitation (stick and release) on the bars and pickups of pages 01–06. The Clavinet needs more: a string with a moving termination.
+Of these, the Clavinet is in T-031 (its pages: [[electric-piano-16-the-clavinet-string-tangent-and-anvil|16]]–[[electric-piano-19-the-clavinet-fitting-real-time-and-cost|19]]); the others are not. The Pianet needs least: a new excitation (stick and release) on the bars and pickups of pages 01–06. The Clavinet needs more: a string with a moving termination.
 
 ## Ageing and setup
 

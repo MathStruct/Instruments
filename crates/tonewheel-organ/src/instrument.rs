@@ -7,7 +7,7 @@ use instruments_dsp::{Event as KeyEvent, Processor, low_rate, parallel::External
 use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyReport};
 use instruments_params::{EditLimits, ParamStore, ParamTable, Snapshot};
 
-use crate::keys::{Keyboard, decode};
+use crate::keys::{FIRST_MIDI, Keyboard, decode};
 use crate::{Event, Speed, TonewheelOrgan, params, presets};
 
 /// Which organ of the series: its wheels, leaks and contacts. Fixed, so that a project always
@@ -99,6 +99,11 @@ impl Instrument for Tonewheel {
 
     fn route_key(&self, channel: u8, played: u8, transpose: i8) -> Option<u8> {
         Keyboard::of_channel(channel).code_of_midi(played.checked_add_signed(transpose)?)
+    }
+
+    fn midi_address(&self, code: u8) -> Option<(u8, u8)> {
+        let (keyboard, key) = decode(code)?;
+        Some((keyboard.channel(), FIRST_MIDI + key))
     }
 
     fn shape_velocity(&self, velocity: f32) -> f32 {

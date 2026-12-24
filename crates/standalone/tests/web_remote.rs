@@ -47,18 +47,20 @@ enum Transport {
     Tcp(web::WebServer),
     Memory(mpsc::Sender<DuplexStream>),
 }
-struct Rig {
-    player: Player<Piano>,
+struct Rig<I: RemoteInstrument = Piano> {
+    player: Player<I>,
     ports: Arc<Mutex<Ports>>,
     transport: Transport,
 }
 impl Rig {
     fn new(dir: Option<PathBuf>) -> Self {
-        Self::with_piano(dir, Piano::new().unwrap())
+        Self::with_instrument(dir, Piano::new().unwrap())
     }
-    fn with_piano(dir: Option<PathBuf>, piano: Piano) -> Self {
+}
+impl<I: RemoteInstrument> Rig<I> {
+    fn with_instrument(dir: Option<PathBuf>, instrument: I) -> Self {
         let map = MidiMap::from([(GAIN_ID, Mapping::new(Source::Cc(11), 2))]);
-        let (player, ports) = Player::with_midi_map(piano, 48000, 64, 1, 0, &map).unwrap();
+        let (player, ports) = Player::with_midi_map(instrument, 48000, 64, 1, 0, &map).unwrap();
         let ports = Arc::new(Mutex::new(ports));
         let web = Web {
             bind: "127.0.0.1:0".into(),
@@ -365,7 +367,7 @@ async fn remote_note_on_sounds_and_disconnect_releases_note() {
     .await;
     assert!(pair(&mut ws, "123456").await);
     assert!(r.render());
-    let mask = 1 << (60 - FIRST_KEY);
+    let mask = 1 << 60;
     timeout(Duration::from_secs(3), async {
         loop {
             if matches!(read(&mut ws).await,S::Telemetry{held,..} if held[0]&mask!=0) {
@@ -388,7 +390,92 @@ async fn remote_note_on_sounds_and_disconnect_releases_note() {
     .await
     .unwrap();
 }
-const FIRST_KEY: u8 = instruments_piano::model_file::FIRST_MIDI;
+/// O-008: a paired client plays all three keyboards of the organ by key code, and sees their
+/// held keys. Codes no key has are refused.
+#[tokio::test]
+async fn organ_plays_three_keyboards_by_key_code() {
+    use instruments_pipe_organ::{PipeOrgan, keys::Division};
+    let mut r = Rig::with_instrument(None, PipeOrgan::new().unwrap());
+    let (mut ws, hello) = r.connect().await;
+    let S::Hello {
+        instrument_id,
+        title,
+        params,
+        piano,
+        ..
+    } = hello
+    else {
+        panic!()
+    };
+    assert_eq!(instrument_id, "pipe-organ");
+    assert!(title.starts_with("Pipe Organ · "), "{title}");
+    assert_eq!(params.len(), PipeOrgan::PARAMETERS.entries().len());
+    assert!(piano.is_none());
+    let codes = Division::ALL.map(|division| division.code(division.keys() - 1).unwrap());
+    send(
+        &mut ws,
+        C::NoteOn {
+            key: codes[1],
+            velocity: 90,
+        },
+    )
+    .await;
+    assert!(matches!(reply(&mut ws).await, S::Error { code, .. } if code == "unauthorized"));
+    assert!(pair(&mut ws, "123456").await);
+    let mut expected = [0u64; 4];
+    for key in codes {
+        send(&mut ws, C::NoteOn { key, velocity: 90 }).await;
+        expected[usize::from(key / 64)] |= 1 << (key % 64);
+    }
+    for key in [35, 127, 191, 255] {
+        send(&mut ws, C::NoteOn { key, velocity: 90 }).await;
+        assert!(matches!(reply(&mut ws).await, S::Error { code, .. } if code == "invalid"));
+    }
+    assert!(r.render());
+    let voices = timeout(Duration::from_secs(3), async {
+        loop {
+            if let S::Telemetry {
+                held,
+                active_voices,
+                ..
+            } = read(&mut ws).await
+                && held == expected
+            {
+                break active_voices;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(voices > 0, "the pipes that sound are counted");
+    send(&mut ws, C::NoteOff { key: codes[2] }).await;
+    // A reply shows the release has been handled.
+    assert!(pair(&mut ws, "123456").await);
+    r.render();
+    let held = |r: &Rig<PipeOrgan>, key: u8| {
+        r.player.telemetry().held[usize::from(key / 64)].load(Relaxed) >> (key % 64) & 1 != 0
+    };
+    assert_eq!(codes.map(|key| held(&r, key)), [true, true, false]);
+    drop(ws);
+    timeout(Duration::from_secs(3), async {
+        while codes.iter().any(|&key| held(&r, key)) {
+            sleep(Duration::from_millis(5)).await;
+            r.render();
+        }
+    })
+    .await
+    .unwrap();
+}
+/// Whatever the standalone can play, the remote has an editor for.
+#[test]
+#[cfg(feature = "window")]
+fn every_instrument_has_a_view() {
+    use instruments_standalone::InstrumentChoice;
+    for choice in InstrumentChoice::KNOWN {
+        let id = choice.info().id;
+        assert!(instruments_remote_ui::has_editor(id), "{id}");
+    }
+}
 #[tokio::test]
 async fn security_guards_and_asset_caching() {
     for ip in [
@@ -504,7 +591,7 @@ async fn paired_edits_are_validated_atomically_and_broadcast_clamped() {
         .unwrap()
     });
     assert_eq!(string_counts(model).unwrap()[0], 1);
-    let r = Rig::with_piano(None, Piano::from_model(model, Default::default()));
+    let r = Rig::with_instrument(None, Piano::from_model(model, Default::default()));
     let (mut ws, _) = r.connect().await;
     assert!(pair(&mut ws, "123456").await);
     let desc = &NOTE_FIELDS.entries()[0];
@@ -632,7 +719,7 @@ async fn zero_velocity_releases_key() {
         assert!(pair(&mut ws, "123456").await);
         r.render();
         assert_eq!(
-            r.player.telemetry().held[0].load(Relaxed) & (1 << (60 - FIRST_KEY)) != 0,
+            r.player.telemetry().held[0].load(Relaxed) & (1 << 60) != 0,
             velocity != 0
         );
     }
