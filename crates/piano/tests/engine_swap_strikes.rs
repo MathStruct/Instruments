@@ -7,7 +7,7 @@ use instruments_piano::{
     Piano, PianoEngine,
     dsp::{QualityLevel, QualityProfile, SettingsRequests},
     model_file::PianoModelV8,
-    params::GAIN,
+    params::{GAIN, STRIKE_VARIATION},
 };
 use std::{
     path::PathBuf,
@@ -150,6 +150,8 @@ fn a_note_released_inside_a_quality_fade_rings_on_as_its_pedal_says() {
 fn across_a_switch(target: &str, gain_db: f32, before: &[Event], events: &[Event]) -> (f64, f64) {
     let piano = Arc::new(Piano::new().unwrap());
     piano.store().cells()[GAIN].set_from_host(gain_db);
+    // The two engines have played different numbers of strikes, so their draws would differ (T-130).
+    piano.store().cells()[STRIKE_VARIATION].set_from_host(0.0);
     let manager = ModelManager::new(piano.clone(), ModelCatalog::scan::<Piano>(&[root()], &[]));
     let gain = Event::Gain(db_to_gain(gain_db));
     let mut engine = piano.engine().unwrap();

@@ -61,6 +61,8 @@
 "param.room_level.description" = "Stellt den Pegel des modellierten Raumanteils von -24 bis +12 dB ein."
 "param.room_engine.short" = "Raumtyp"
 "param.room_engine.description" = "Legt fest, wie der Raum berechnet wird. Faltung gibt die modellierte Raumantwort in allen Einzelheiten wieder. SSM nähert sie mit einem Netz aus Verzögerungen an, verteilt die Rechenlast gleichmäßig und hat etwas weniger Bass."
+"param.strike_variation.short" = "Variation"
+"param.strike_variation.description" = "Regelt, wie stark sich gleiche Anschläge in Stärke und Klangfarbe unterscheiden. 100 Prozent entsprechen dem an echten Klavieren gemessenen Unterschied, bei null sind sie identisch."
 "param.root.short" = "Grundton"
 "param.root.description" = "Wählt den Grundton der Temperatur aus den zwölf chromatischen Tönen."
 "param.second_polarisation.short" = "2. Polarisation"

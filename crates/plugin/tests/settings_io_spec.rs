@@ -41,7 +41,7 @@ const A4: u32 = 3;
 const TUNING: u32 = 5;
 const SYMPATHETIC: u32 = 17;
 const RELEASE_NOISE: u32 = 18;
-const PARAM_COUNT: u32 = 33;
+const PARAM_COUNT: u32 = 34;
 /// `Tuning = Scala`.
 const TUNING_SCALA: f32 = 2.0;
 

@@ -8,7 +8,8 @@
 //! * `instruments-demos compose` — writes the pieces written in the repository to `demos/midi/`.
 //! * `instruments-demos measure IN.mid OUT_DIR [--curve C] [--hardest H] [--model DIR] [--variant TEXT] [--quality LEVEL]` — one MIDI
 //!   file, whole, through the engine with the plugin's *Velocity curve* `C` (%) and *Hardest
-//!   touch* `H` applied to every strike (T-066: MAESTRO performances against their
+//!   touch* `H` applied to every strike, and *Strike variation* with `--strike-variation A` (1 is
+//!   100 %, default 0; T-130) (T-066: MAESTRO performances against their
 //!   recordings). Writes `OUT_DIR/render.wav` (peak at −1 dBFS; the gain is printed) and
 //!   `OUT_DIR/events.csv`, the engine events as played (`sample,event,key,value`; a strike's
 //!   value is the shaped velocity). Its output is CC BY-NC-SA 4.0 when the MIDI is MAESTRO's:
@@ -139,6 +140,8 @@ fn render_all(args: &[String]) -> Result<(), String> {
     let mut engine =
         PianoEngine::with_variant(&model, &variant).map_err(|e| format!("engine: {e}"))?;
     engine.prepare_with_settings(f64::from(SAMPLE_RATE), quality_settings(quality));
+    // the plugin's default (T-130); `measure` and `eval-notes` compare models and stay without
+    engine.set_strike_variation(1.0);
     let room = room::DemoRoom::selected()?;
 
     let wav_dir = out.join("wav");
@@ -313,6 +316,7 @@ fn measure(args: &[String]) -> Result<(), String> {
     let mut variant = "fitted";
     let mut quality = QualityLevel::Ultra;
     let (mut curve, mut hardest) = (0.0f32, 127.0f32);
+    let mut variation = 0.0f32;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |name: &str| -> Result<f32, String> {
@@ -323,6 +327,7 @@ fn measure(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--curve" => curve = value("--curve")?,
             "--hardest" => hardest = value("--hardest")?,
+            "--strike-variation" => variation = value("--strike-variation")?,
             "--variant" => variant = it.next().ok_or("--variant needs a value")?,
             "--quality" => quality = parse_quality(it.next().ok_or("--quality needs a value")?)?,
             "--model" => {
@@ -349,6 +354,7 @@ fn measure(args: &[String]) -> Result<(), String> {
     let mut engine =
         PianoEngine::with_variant(&model, &variant).map_err(|e| format!("engine: {e}"))?;
     engine.prepare_with_settings(rate, quality_settings(quality));
+    engine.set_strike_variation(variation);
     let latency = engine.latency_samples();
     let (mut l, mut r) = render_score_unfaded_with_latency(&mut engine, &score, None, latency);
     render::fade_out(&mut l, &mut r, fade_samples());

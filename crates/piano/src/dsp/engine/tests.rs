@@ -403,7 +403,7 @@ fn note_on_excites_each_mode_with_the_tilted_law() {
     let last = [0.0, -2.0, -4.0, -6.0];
     for vel in [0.0, 5.5, 13.5, 30.5, 39.9, 40.0, 70.0, 100.0, 127.0] {
         let mut engine = tilted(tilt);
-        engine.note_on(39, vel);
+        engine.note_on(39, vel, StrikeDraw::default());
         let start = engine.set.rest_spans[39].start;
         for i in 0..4 {
             let want = if vel <= 40.0 {
@@ -431,7 +431,7 @@ fn note_on_excites_each_mode_with_the_tilted_law() {
 fn an_infinite_tilt_leaves_notes_from_the_first_layer_up_finite() {
     for vel in [40.0, 70.0, 127.0] {
         let mut engine = tilted([f32::INFINITY; 4]);
-        engine.note_on(39, vel);
+        engine.note_on(39, vel, StrikeDraw::default());
         let start = engine.set.rest_spans[39].start;
         assert!(
             (0..4).all(|i| engine.state.ur[start + i].is_finite()),

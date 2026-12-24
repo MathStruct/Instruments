@@ -467,6 +467,7 @@ impl Engine for PianoEngine {
         piano.params.apply_pedal_settings(self);
         piano.params.apply_sympathetic(self);
         piano.params.apply_noises(self);
+        piano.params.apply_strike_variation(self);
         piano.params.apply_room(self);
     }
     fn param_changed(&mut self, piano: &Piano, index: usize) {
@@ -478,6 +479,9 @@ impl Engine for PianoEngine {
         }
         if matches!(index, RELEASE_NOISE | PEDAL_NOISE) {
             piano.params.apply_noises(self);
+        }
+        if index == STRIKE_VARIATION {
+            piano.params.apply_strike_variation(self);
         }
         if matches!(index, ROOM | ROOM_LEVEL | ROOM_ENGINE) {
             piano.params.apply_room(self);

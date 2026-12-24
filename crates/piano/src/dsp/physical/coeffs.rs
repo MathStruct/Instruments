@@ -94,6 +94,8 @@ pub struct PhysicalCoeffSet {
     pub sigma_damped: Vec<f64>,
     /// The strike shape `g` at una corda weights 1 (before the string weights; `f64`).
     pub base_g: Vec<f64>,
+    /// The change of [`Self::base_g`] per shift of the strike position (as a part of the string).
+    pub base_dg: Vec<f64>,
     /// The mode's string index (una corda weight's index).
     pub string_idx: Vec<u8>,
     /// How many strings' modes a resonator stands for: 1 for a separate string, `n` for the
@@ -314,16 +316,21 @@ fn sinc_norm(x: f64) -> f64 {
 }
 
 /// The strike shape of a mode at una corda weights 1 (`PhysicalPiano.StringBank`'s `g`):
-/// `sin(π n x_0) sinc(n w) cos/sin(φ) / √m`.
-fn base_g(mode: &PhysicalMode, hammer: &super::model::HammerParams, modal_mass_kg: f64) -> f64 {
+/// `sin(π n x_0) sinc(n w) cos/sin(φ) / √m`, and its derivative with respect to `x_0`.
+fn base_g(
+    mode: &PhysicalMode,
+    hammer: &super::model::HammerParams,
+    modal_mass_kg: f64,
+) -> (f64, f64) {
     let n = f64::from(mode.partial);
     let pol = if mode.pol_idx == 0 {
         hammer.pol_angle.cos()
     } else {
         hammer.pol_angle.sin()
     };
-    (PI * n * hammer.strike_pos).sin() * sinc_norm(n * hammer.width_ratio) * pol
-        / modal_mass_kg.sqrt()
+    let shape = |sine: f64| sine * sinc_norm(n * hammer.width_ratio) * pol / modal_mass_kg.sqrt();
+    let angle = PI * n * hammer.strike_pos;
+    (shape(angle.sin()), PI * n * shape(angle.cos()))
 }
 
 impl Default for PhysicalCoeffSet {
@@ -362,6 +369,7 @@ impl Default for PhysicalCoeffSet {
             sigma_int: Vec::new(),
             sigma_damped: Vec::new(),
             base_g: Vec::new(),
+            base_dg: Vec::new(),
             string_idx: Vec::new(),
             merged_count: Vec::new(),
             muted: Vec::new(),
@@ -584,6 +592,7 @@ impl PhysicalCoeffSet {
             sigma_int: vec![0.0; total],
             sigma_damped: vec![0.0; total],
             base_g: vec![0.0; total],
+            base_dg: vec![0.0; total],
             string_idx: vec![0; total],
             merged_count: vec![1; total],
             muted: vec![true; total],
@@ -777,7 +786,7 @@ impl PhysicalCoeffSet {
                 set.muted[i] = muted;
                 set.string_idx[i] = mode.string_idx;
                 set.merged_count[i] = n_merged.min(usize::from(u8::MAX)) as u8;
-                set.base_g[i] = base_g(
+                let (g, dg) = base_g(
                     mode,
                     &if !quality.both_polarisations(mode.partial) {
                         super::model::HammerParams {
@@ -788,7 +797,9 @@ impl PhysicalCoeffSet {
                         hammer
                     },
                     key.modal_mass_kg,
-                ) * count.sqrt();
+                );
+                set.base_g[i] = g * count.sqrt();
+                set.base_dg[i] = dg * count.sqrt();
                 if muted {
                     i += 1;
                     continue;
@@ -1198,6 +1209,7 @@ mod tests {
             sigma_int,
             sigma_damped,
             base_g,
+            base_dg,
             gs_free,
             gs_damped,
             hammer_mass,
@@ -1245,7 +1257,8 @@ mod tests {
                 NoteField::StrikePosition | NoteField::HammerWidth => {
                     let span = plain.spans[k].clone();
                     assert_ne!(changed.base_g[span.clone()], plain.base_g[span.clone()]);
-                    changed.base_g[span.clone()].copy_from_slice(&plain.base_g[span]);
+                    changed.base_g[span.clone()].copy_from_slice(&plain.base_g[span.clone()]);
+                    changed.base_dg[span.clone()].copy_from_slice(&plain.base_dg[span]);
                 }
                 _ => unreachable!(),
             }
