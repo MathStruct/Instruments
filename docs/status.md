@@ -8,7 +8,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**Five instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`: piano, pipe organ, tonewheel organ, drawbar and tab combo organ, each with its editor in the plugin, the window and the web remote. The electric piano has an accepted spec and no engine yet. Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
+**Five instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`: piano, pipe organ, tonewheel organ, drawbar and tab combo organ, each with its editor in the plugin, the window and the web remote, in English, German and Chinese, and fitting a phone. The electric piano has an accepted spec and no engine yet. Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
 
 **Engine structure:** one core per kind of piano behind one engine (step 1); the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], steps 1, 2 and 4: also one reader per kind of piano model).
 
@@ -18,7 +18,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Next task
 
-**Assembly:** the first slider and the right level meter run past the edge at phone width (`control_with_detail` in `crates/gui`), Chinese texts for the electric organs. **Piano:** the damper decision below, then T-122 step 3 with [[t-121-reverb-crate|T-121]]. **Read for that** — T-133, T-127 (*What follows*), T-122.
+**Assembly:** merge what the instrument sessions push next, and wire in the electric piano when it has an engine. **Piano:** the damper decision below, then T-122 step 3 with [[t-121-reverb-crate|T-121]]. **Read for that** — T-133, T-127 (*What follows*), T-122.
 
 **Maintainer:**
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
