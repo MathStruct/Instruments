@@ -15,7 +15,7 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 
 ## Handover (2026-12-24)
 
-- **Last done** on branch `claude/electric-piano`: E-002, E-003, E-006, E-007; Spec 006 drafted (E-004); parts of E-009, E-010 (one key of the Clavinet: contact, cheap modes at rest, cost in Rust) and E-015.
+- **Last done** on branch `claude/electric-piano`: E-002, E-003, E-006, E-007; Spec 006 drafted (E-004); parts of E-009, E-010 (one key of the Clavinet: contact, cheap modes at rest, cost in Rust) and E-015 (Rhodes analysis, and where its error comes from).
 - **Next:** the maintainer reads [[spec-006-electric-pianos|Spec 006]] and decides its open questions. Then [[e-008-model-file-formats|E-008]], for which E-006 and E-007 now say what has to be stored; then the rest of E-009.
 - **Waiting for the maintainer:** a run of `cargo run --release -p pickup-map --bin cost` and `cargo run --release -p clavinet-string` on the Raspberry Pi 3; recordings of a Wurlitzer and a Clavinet (E-005).
 - **Review gap:** the numerical work of E-006, E-007, E-009, E-010 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`.
