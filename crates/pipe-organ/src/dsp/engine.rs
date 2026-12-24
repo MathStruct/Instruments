@@ -34,6 +34,9 @@ const REED_LIMIT: f64 = 0.1;
 const QUIET_CHUNKS: u8 = 110;
 /// A retuning by up to this many semitones moves the key's own pipe: A4 from 415 to 466 Hz.
 const OWN_PIPE: f64 = 1.3;
+/// Farthest a pipe is stretched from its design, in semitones. Pipes up to 3 kHz stay within 12
+/// cents and about 6 dB there (measured, O-011); beyond, the highest ones leave their filters' range.
+const STRETCH: f64 = 5.0;
 /// A sounding pipe is voiced again when its frequency moves by more than this share (0.01 cent).
 const RETUNE: f64 = 6e-6;
 const VALVE_S: f64 = 0.008;
@@ -313,7 +316,8 @@ impl PipeOrganEngine {
         (self.rate_index, self.calibrated) = self.model.nearest_rate(self.rate);
         resample::init();
         let rate = self.rate as f32;
-        let scale = ((self.rate / 66_000.0).ceil() as usize).next_power_of_two();
+        // room for the longest pipes tuned down by a fourth
+        let scale = ((self.rate / 50_000.0).ceil() as usize).next_power_of_two();
         for flue in &mut self.flues {
             flue.set_length(scale);
         }
@@ -446,9 +450,8 @@ impl PipeOrganEngine {
                 }
             }
             self.pipes[i].lane = Some((g, l));
-            self.build(i);
             self.sounding += 1;
-            if !self.voice(i) {
+            if !self.build(i) || !self.voice(i) {
                 self.free(i);
                 return;
             }
@@ -493,7 +496,8 @@ impl PipeOrganEngine {
 
     /// Chooses the pipe of the rank that sounds for a key: its own, or under a distant tuning
     /// the one nearest in pitch, so that no pipe is stretched far while the rank has a better one.
-    fn build(&mut self, i: usize) {
+    /// False if the rank has none near enough.
+    fn build(&mut self, i: usize) -> bool {
         let pipe = &self.pipes[i];
         let semitones = 12.0 * self.ratio(pipe).log2();
         let built = if semitones.abs() <= OWN_PIPE {
@@ -519,6 +523,7 @@ impl PipeOrganEngine {
         pipe.built = built;
         pipe.pressure = pressure as f32;
         pipe.flow = flow as f32;
+        (pipe.key as f64 + semitones - built as f64).abs() <= STRETCH
     }
 
     /// Tunes and voices a pipe's lane. False if the pipe is too short or too long.
@@ -530,7 +535,9 @@ impl PipeOrganEngine {
             return false;
         };
         let row = pipe.first + pipe.built;
-        let ratio = wanted * ((pipe.key as f64 - pipe.built as f64) / 12.0).exp2();
+        let semitones = pipe.key as f64 - pipe.built as f64 + 12.0 * wanted.log2();
+        // a pipe held while its tuning moves far away stops at the limit until its next strike
+        let ratio = (semitones.clamp(-STRETCH, STRETCH) / 12.0).exp2();
         match pipe.kind {
             PipeKind::Flue => {
                 let p = self.model.flue(self.rate_index)[row];
@@ -541,7 +548,7 @@ impl PipeOrganEngine {
                     self.model.rate(other),
                 );
                 let p = p.tuned(ratio).at_rate(self.calibrated, self.rate, excess);
-                if p.bore < 4.0 || p.bore > self.flues[g].longest() {
+                if !(4.0..=self.flues[g].longest()).contains(&p.bore) {
                     return false;
                 }
                 self.flues[g].set(l, &p, self.settings.breath, pipe.mix);
@@ -550,7 +557,9 @@ impl PipeOrganEngine {
                 let p = self.model.reed(self.rate_index)[row]
                     .tuned(ratio)
                     .at_rate(self.calibrated, self.rate);
-                if p.frequency > REED_LIMIT * self.rate || p.bore > self.reeds[g].longest() {
+                if !(4.0..=self.reeds[g].longest()).contains(&p.bore)
+                    || p.frequency > REED_LIMIT * self.rate
+                {
                     return false;
                 }
                 self.reeds[g].set(l, &p, pipe.mix);

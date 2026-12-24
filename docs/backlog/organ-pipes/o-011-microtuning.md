@@ -18,6 +18,11 @@ title: "O-011 — Scala and MTS-ESP tuning for the organ"
 
 **Checked:** within 3 cents from 9.4 semitones below to 5 above on a principal, a flute, a trumpet and the Subbass (F3, 48 kHz); a semitone's glide on a held principal without a click and without an allocation; precedence, left-out notes and save and restore through the instrument. 140 pipes retuned in every buffer cost 0.9 % of it on average, 3.6 % at worst (`--example retune`, 2.1 GHz Xeon, 48 kHz, 128 samples). MTS-ESP was checked with a stand-in master, not with ODDSound's library.
 
-**Limits:** a mutation or mixture stop is transposed with its key, so its ranks do not take their notes from the scale. Keys whose pitch lies outside the rank stretch its last pipe, and are silent where that does not fit.
+**Limits:** a mutation or mixture stop is transposed with its key, so its ranks do not take their notes from the scale. No pipe is stretched by more than a fourth: keys whose pitch lies farther outside the rank are silent, and a held pipe whose tuning moves farther stops there until its next strike. At that limit pipes up to 3 kHz are within 12 cents and about 6 dB of their design; higher ones are off by up to about 30 cents.
 
 **Missing:** the editor cannot load a file yet. The piano's list of tuning files (`crates/piano/src/editor/tunings.rs`, `crates/piano/src/tuning.rs`) should move to a shared crate first; that is a request to the integrating session.
+
+**Found while attacking it with absurd tunings (2026-12-24), fixed and tested:**
+
+- A filter coefficient above 1 in pipes tuned far up put numbers that are not finite into the sound at rates off 44.1 and 48 kHz.
+- At 64 kHz, where the delay lines had no room to spare, the lowest pipes could not be tuned down, not even to A = 415 Hz. The lines are now longer above 50 kHz.

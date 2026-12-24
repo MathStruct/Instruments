@@ -29,7 +29,7 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[o-004-organ-engine\|O-004]] | The organ engine: wind, swell box, room | rust, dsp | O-002, O-003 | built, review pending |
 | [[o-005-keyboards-by-midi-channel\|O-005]] | Three keyboards on three MIDI channels | rust, plugin, standalone | O-004 | built, review pending |
 | [[o-006-organ-in-plugin-and-standalone\|O-006]] | The organ in the plugin and the standalone app | rust, plugin, standalone, gui | O-004, O-005 | built, review pending |
-| [[o-007-compare-with-real-pipes\|O-007]] | Compare the pipes with recordings of real ones | julia, evaluation | O-002, O-003 | open |
+| [[o-007-compare-with-real-pipes\|O-007]] | Compare the pipes with recordings of real ones | julia, evaluation | O-002, O-003 | in progress |
 | [[o-008-organ-in-the-window-and-web-remote\|O-008]] | The organ in the standalone's window and the web remote | rust, standalone, remote | O-006 | open |
 | [[o-009-chinese-texts\|O-009]] | Chinese texts for the organ | gui, docs | O-006 | open |
 | [[o-010-timing-on-the-raspberry-pi-3\|O-010]] | Timing on the Raspberry Pi 3 | rust, ops | O-004 | open |

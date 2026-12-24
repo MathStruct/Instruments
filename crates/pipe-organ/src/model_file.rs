@@ -78,9 +78,10 @@ fn loop_at_step(bore: f64, pole: f64, step: f64) -> (f64, f64) {
     ((bore + lag(pole)) / step - lag(new), new)
 }
 
-/// A one-pole filter's coefficient at samples `step` times as long.
+/// A one-pole filter's coefficient at samples `step` times as long. A pipe tuned far up can ask
+/// for more than 1, a filter faster than the samples: it then passes everything.
 fn follow_at_step(coef: f64, step: f64) -> f64 {
-    1.0 - (1.0 - coef).powf(step)
+    1.0 - (1.0 - coef).max(0.0).powf(step)
 }
 
 impl FluePipe {
