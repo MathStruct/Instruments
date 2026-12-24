@@ -15,11 +15,11 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 
 ## Handover (2026-12-24)
 
-- **Last done** on branch `claude/electric-piano`: E-002, E-003, E-006, E-007; Spec 006 drafted (E-004); parts of E-009 and E-015.
+- **Last done** on branch `claude/electric-piano`: E-002, E-003, E-006, E-007; Spec 006 drafted (E-004); parts of E-009, E-010 (one key of the Clavinet: contact, cheap modes at rest, cost in Rust) and E-015 (Rhodes analysis, and where its error comes from).
 - **Next:** the maintainer reads [[spec-006-electric-pianos|Spec 006]] and decides its open questions. Then [[e-008-model-file-formats|E-008]], for which E-006 and E-007 now say what has to be stored; then the rest of E-009.
 - **Waiting for the maintainer:** a run of `cargo run --release -p pickup-map --bin cost` and `cargo run --release -p clavinet-string` on the Raspberry Pi 3; recordings of a Wurlitzer and a Clavinet (E-005).
-- **Review gap:** the numerical work of E-006, E-007, E-009 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`.
-- **Hints:** a pickup width is only ever known relative to the swing; quote both in widths. The Clavinet's tip needs its own contact model.
+- **Review gap:** the numerical work of E-006, E-007, E-009, E-010 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`.
+- **Hints:** a pickup width is only ever known relative to the swing; quote both in widths. The Clavinet as one set of modes of the whole string follows the reference best in most cases (E-010); in the spikes it costs 9 to 14 times E-007's released modes. The contact is needed only while the key moves or the string lifts off under a weak finger; how hard a key presses has to be measured (E-005).
 
 ## Groundwork
 
@@ -39,7 +39,7 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [[e-009-bar-pickup-reference-model\|E-009]] | Julia reference model of the Rhodes and the Wurlitzer, with models from published values | julia, epiano | E-001, E-008 | in progress: one key, without a model file |
-| [[e-010-clavinet-reference-model\|E-010]] | Julia reference model of the Clavinet, with a model from published values | julia, epiano | E-002, E-007, E-008 | open (proposed) |
+| [[e-010-clavinet-reference-model\|E-010]] | Julia reference model of the Clavinet, with a model from published values | julia, epiano | E-002, E-007, E-008 | in progress: one key, without a model file |
 
 ## Engine and product
 

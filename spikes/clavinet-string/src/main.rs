@@ -3,6 +3,9 @@
 //!
 //! `cargo run --release -p clavinet-string`
 
+mod contact;
+
+use contact::{WIRES, Whole};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -145,6 +148,31 @@ fn waveguide<const M: usize>(delay: usize) -> (f64, f64) {
     )
 }
 
+/// E-010's string over blocks: held (in contact) and 20 ms after the key went up.
+fn whole<const K: usize>(arch: pulp::Arch, wire: &contact::Wire, release: f64) -> (f64, f64) {
+    let mut start = Whole::<K>::new(wire, 48_000.0, 18_000.0);
+    let from = 5_760; // 0.12 s
+    for i in 1..=from {
+        let face = start.face(f64::from(i) / 48_000.0, release);
+        start.step(face);
+    }
+    let face = start.face(0.12, release);
+    time(
+        || (start.clone(), [0.0f32; BLOCK]),
+        |(s, out)| {
+            arch.dispatch(
+                #[inline(always)]
+                || {
+                    for o in out.iter_mut() {
+                        *o = s.step(black_box(face));
+                    }
+                },
+            );
+            black_box(out);
+        },
+    )
+}
+
 fn main() {
     let arch = pulp::Arch::new();
     println!("48 kHz, {BLOCK}-sample blocks; ns per sample (or per release), median (slowest)\n");
@@ -189,6 +217,21 @@ fn main() {
             "| {name} | {} | {} | {a:.0} ({b:.0}) |",
             per(modes),
             per(guide)
+        );
+    }
+    println!(
+        "\nE-010, one set of modes to 18 kHz with the tip's contact; yarn as 8, 2 or no dashpots"
+    );
+    println!("| String | Modes | held, 8 | free, 8 | held, 2 | held, 0 |");
+    println!("| --- | --- | --- | --- | --- | --- |");
+    for (name, wire) in &WIRES {
+        println!(
+            "| {name} | {} | {} | {} | {} | {} |",
+            Whole::<0>::new(wire, 48_000.0, 18_000.0).modes,
+            per(whole::<8>(arch, wire, 1.0)),
+            per(whole::<8>(arch, wire, 0.1)),
+            per(whole::<2>(arch, wire, 1.0)),
+            per(whole::<0>(arch, wire, 1.0)),
         );
     }
 }

@@ -9,7 +9,7 @@ title: "E-005 — Record and measure real instruments"
 
 **What:** **Needs the maintainer and access to instruments**; [[e-003-data-survey-and-licences|E-003]] found free data for a first Rhodes fit only, so the **Clavinet and the Wurlitzer come first**. Write the protocol first, then record:
 
-1. DI of every key at 8–12 velocities, full decay and release, with a velocity reference (the instruments send no MIDI); key-up and pedal events alone; chords and repeated notes for validation. For the Clavinet: every pickup combination on some keys, tone switches, mute slider.
+1. DI of every key at 8–12 velocities, full decay and release, with a velocity reference (the instruments send no MIDI); key-up and pedal events alone; chords and repeated notes for validation. For the Clavinet: every pickup combination on some keys, tone switches, mute slider. Also from the instrument itself, since nothing is published: **how hard a held key presses its string**, the tip's travel, and the strings' lengths, tensions and masses on some keys ([[e-010-clavinet-reference-model|E-010]]).
 2. The electronics stage by stage, with test signals at the harp, plate or pickup output.
 3. If possible: bar motion on a few keys (vibrometer or high-speed camera) and the static pickup curve, which fix the amplitude scale the recordings leave open.
 
