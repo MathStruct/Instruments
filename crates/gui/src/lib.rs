@@ -20,6 +20,7 @@ pub mod size;
 pub mod slider;
 #[doc(hidden)]
 pub mod testing;
+pub mod tunings;
 pub mod wordmark;
 
 use std::time::Duration;

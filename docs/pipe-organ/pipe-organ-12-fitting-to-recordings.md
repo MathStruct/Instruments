@@ -18,7 +18,7 @@ The piano's pipeline carries over: analyse single notes, smooth the results into
 | **Virtual-organ sample sets** (for GrandOrgue, Hauptwerk and similar) | every pipe of every rank, sustained, often with releases and several microphone positions; the closest thing to Salamander for organs | the licence: many are free to download but forbid redistribution or derived works; a set with a CC licence would be the primary source |
 | **Recordings of organ music** under free licences (archive.org, Wikimedia Commons) | real playing: chords, wind, registration, the room | no isolated pipes, no MIDI; useful for validation by ear and for wind effects at most |
 | **Acoustics research** on flue and reed pipes | pipes with known geometry and wind pressure, sometimes dry, with jet or pressure measurements | availability and terms; few pipes |
-| **Own recordings** | exactly what the model needs: close and dry microphones, the wind pressure, every pipe, releases, chords for wind sag | access to an organ, time; the cleanest licence |
+| **Own recordings** | exactly what the model needs: close and dry microphones, the wind pressure, every pipe, releases, chords for wind sag | access to an organ, time; the cleanest licence. **Not planned:** the small organ is built from literature, so published values and free recordings have to do |
 
 What the model needs from the data, in order of importance: the **steady spectrum** of every pipe (or every few pipes per rank), the **attack**, the **noise**, the **release** (needs dry or close recordings, [[pipe-organ-11-placement-radiation-and-room|page 11]]), and for the wind system **chords** with many stops.
 

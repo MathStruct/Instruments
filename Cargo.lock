@@ -1990,6 +1990,7 @@ name = "instruments-gui"
 version = "20261216.2.0"
 dependencies = [
  "egui",
+ "instruments-instrument",
  "instruments-params",
  "instruments-remote-protocol",
  "skrifa",

@@ -3,13 +3,14 @@
 use super::{Context, Keys, View, midi_from_a0};
 use crate::mirror::Queue;
 use instruments_gui::InstrumentEditor;
+use instruments_gui::tunings::{MtsStatus, TuningBackend};
+use instruments_instrument::tunings::ScalaView;
 use instruments_params::{NoteRecord, StringRecord, TuningFiles};
 use instruments_piano::{
     dsp::{NoteEdits, StringEdits},
-    editor::{EditorState, MtsStatus, PianoBackend, PianoEditor},
+    editor::{EditorState, PianoBackend, PianoEditor},
     model_file::KEYS,
     params::*,
-    tuning::ScalaView,
 };
 use instruments_remote_protocol::{
     ClientMessage as C, NoteEditWire, PianoInit, ServerMessage as S, StringEditWire,
@@ -246,12 +247,6 @@ impl PianoBackend for RemotePianoBackend {
             .cloned()
     }
 
-    fn supports_local_scala_files(&self) -> bool {
-        false
-    }
-    fn install_scala(&self, _: Option<TuningFiles>) -> Result<(), String> {
-        Err("Local Scala files are unavailable on the remote".into())
-    }
     fn note_edits(&self) -> NoteEdits {
         let records: Vec<_> = self
             .state
@@ -325,6 +320,15 @@ impl PianoBackend for RemotePianoBackend {
         self.outgoing.lock().unwrap().push(C::SetStringEdits {
             edits: s.init.string_edits.clone(),
         });
+    }
+}
+
+impl TuningBackend for RemotePianoBackend {
+    fn supports_local_scala_files(&self) -> bool {
+        false
+    }
+    fn install_scala(&self, _: Option<TuningFiles>) -> Result<(), String> {
+        Err("Local Scala files are unavailable on the remote".into())
     }
     fn mts_status(&self) -> MtsStatus {
         let init = &self.state.lock().unwrap().init;

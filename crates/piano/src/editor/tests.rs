@@ -791,7 +791,7 @@ fn panel_editor(
     let params = Arc::<SharedParams>::default();
     let mut editor =
         PianoEditor::with_params(model, params.clone(), state, notes, host.clone(), 0, 1);
-    editor.tunings = tunings::TuningsPanel::scan(None);
+    editor.tunings = TuningsPanel::scan(None);
     PanelHarness {
         params,
         editor,
@@ -1941,6 +1941,8 @@ fn phone_uses_remote_parameters_and_piano_state() {
         fn set_string_edits(&self, _: &StringEdits) {
             unreachable!()
         }
+    }
+    impl TuningBackend for Mirror {
         fn mts_status(&self) -> MtsStatus {
             Default::default()
         }
@@ -2043,7 +2045,7 @@ fn phone_uses_remote_parameters_and_piano_state() {
         editor.tunings.show(
             ui,
             mirror.as_ref(),
-            mirror.as_ref(),
+            instruments_gui::ParamAccess::value(mirror.as_ref(), MTS) >= 0.5,
             host.as_ref(),
             Palette::LIGHT,
         );
@@ -2058,9 +2060,9 @@ fn phone_uses_remote_parameters_and_piano_state() {
         })
         .collect();
     assert!(labels.contains(&"Remote.scl") && labels.contains(&"Remote scale"));
-    assert!(labels.contains(&texts::MTS_NO_MASTER.text()));
-    assert!(!labels.contains(&texts::RESCAN.short()));
-    assert!(!labels.contains(&texts::SCALA_NO_DIRECTORY.text()));
+    assert!(labels.contains(&instruments_gui::tunings::MTS_NO_MASTER.text()));
+    assert!(!labels.contains(&instruments_gui::tunings::RESCAN.short()));
+    assert!(!labels.contains(&instruments_gui::tunings::SCALA_NO_DIRECTORY.text()));
 }
 
 #[test]

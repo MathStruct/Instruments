@@ -153,6 +153,7 @@ pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
     controls::text_pairs()
         .chain(crate::midi::text_pairs())
         .chain(crate::models::text_pairs())
+        .chain(crate::tunings::text_pairs())
         .chain(UNITS.into_iter().map(|(key, text)| (key.to_owned(), text)))
 }
 
