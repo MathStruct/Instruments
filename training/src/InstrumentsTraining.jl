@@ -171,5 +171,7 @@ export RoomModel
 include("piano/Piano.jl")
 include("organ/PipeOrgan.jl")
 export PipeOrgan
+include("epiano/BarPiano.jl")
+include("epiano/BarAnalysis.jl")
 
 end # module

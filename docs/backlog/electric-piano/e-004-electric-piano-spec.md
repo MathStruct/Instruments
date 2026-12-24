@@ -3,7 +3,7 @@ title: "E-004 — Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet)"
 ---
 # E-004 — Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet)
 
-**Status:** open (proposed) · **Scope:** spec, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-002-clavinet-explanatory-pages|E-002]], [[e-003-data-survey-and-licences|E-003]]
+**Status:** in progress: drafted (2026-12-24), waiting for the maintainer · **Scope:** spec, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-002-clavinet-explanatory-pages|E-002]], [[e-003-data-survey-and-licences|E-003]]
 
 **Read for that:** [[electric-piano-00-overview|Electric piano 00]] (*Questions for the electric piano spec*), the Clavinet pages of [[e-002-clavinet-explanatory-pages|E-002]], [[spec-001-physical-piano|Spec 001]] (as a model), [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]], [[adr-0010-interchangeable-model-kinds|ADR-0010]].
 
@@ -21,3 +21,5 @@ title: "E-004 — Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet)"
 | D8 | Raspberry Pi 3 | all three playable on it; level set after the spikes |
 
 **Done when:** The maintainer has accepted the spec and D1–D8; the pages of the tasks below are corrected to match.
+
+**Draft:** [[spec-006-electric-pianos|Spec 006]] (2026-12-24), status *proposed*. Its open questions are at the top: D1 and D3–D8 from above, and D9–D13, which came up in E-002, E-003 and E-007.

@@ -39,7 +39,7 @@ The upper tine modes (the ping) pass through the same curve. Mixed with the fund
 ## Choosing a form for $\Phi$
 
 1. **A field model** from the magnet's geometry (Falaize & Hélie 2017 derive one, and use it in an energy-consistent model of hammer, tine and pickup). It is physical, but its parameters, such as pole size, gap and magnetisation, are hard to measure on an instrument.
-2. **A fitted smooth function per key**, from a family with few parameters, for example a Lorentzian bell $\Phi(x) = \Phi_0/(1 + ((x - x_0)/w)^2)$ with width $w$ and voicing $x_0$, or a low-order rational function. It is differentiable for fitting and cheap to evaluate, and it can be chosen so that its **antiderivative is cheap too**, for anti-aliasing (below).
+2. **A fitted smooth function per key**, from a family with few parameters, for example a Lorentzian bell $\Phi(x) = \Phi_0/(1 + ((x - x_0)/w)^2)$ with width $w$ and voicing $x_0$, or a low-order rational function. It is differentiable for fitting and cheap to evaluate. A close relative, $(1 + u^2)^{-3/2}$ with $u = (x - x_0)/w$, is the field of a small loop along its axis; it costs the same and has the cheaper antiderivative ([[e-006-spike-pickup-map|E-006]]).
 3. **A table or spline per key**: the most flexible, and the most data-hungry.
 
 The likely start is (2), checked against (1) for plausibility.
@@ -54,7 +54,7 @@ $$
 v(t) = -N\,\frac{d}{dt}\sum_k \Phi_k\big(x_k(t)\big) .
 $$
 
-Per key, then, the cost is one static nonlinear function of one signal. Static maps are exactly what **antiderivative anti-aliasing** (ADAA) handles well ([[hammond-organ-08-preamp-expression-and-overdrive|Hammond organ 08]]), and this matters: a treble note at 2.6 kHz barking up to its ninth harmonic reaches 23 kHz and would alias at 48 kHz. The options, first-order ADAA on $\Phi_k$ or 2× oversampling for the keys that need it, are weighed on [[electric-piano-13-real-time-implementation|page 13]].
+Per key, then, the cost is one static nonlinear function of one signal. Harmonics above Nyquist alias, but a smooth bell makes few strong ones; [[electric-piano-13-real-time-implementation|page 13]] has the measured levels and the remedy.
 
 The pickup also attracts the tine a little: the magnet's force acts as a small extra spring, which shifts the pitch slightly and depends on voicing. It is expected to be small, but measuring a tine with and without its pickup would show it.
 

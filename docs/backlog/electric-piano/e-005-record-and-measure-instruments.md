@@ -7,7 +7,7 @@ title: "E-005 — Record and measure real instruments"
 
 **Read for that:** [[electric-piano-12-fitting-to-recordings|Electric piano 12]] (*Data*), [[electric-piano-10-di-microphones-and-the-acoustic-sound|Electric piano 10]], [[electric-piano-15-parameters-and-sources|Electric piano 15]] (*To be measured*), [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]].
 
-**What:** **Needs the maintainer and access to instruments**; skip an instrument if free data suffices ([[e-003-data-survey-and-licences|E-003]]). Write the protocol first, then record:
+**What:** **Needs the maintainer and access to instruments**; [[e-003-data-survey-and-licences|E-003]] found free data for a first Rhodes fit only, so the **Clavinet and the Wurlitzer come first**. Write the protocol first, then record:
 
 1. DI of every key at 8–12 velocities, full decay and release, with a velocity reference (the instruments send no MIDI); key-up and pedal events alone; chords and repeated notes for validation. For the Clavinet: every pickup combination on some keys, tone switches, mute slider.
 2. The electronics stage by stage, with test signals at the harp, plate or pickup output.

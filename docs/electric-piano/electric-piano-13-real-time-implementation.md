@@ -28,13 +28,11 @@ A repeated note strikes a **moving** tine and continues from its state. That mat
 
 Per sample and active key, the engine computes $x_k$ from the modes and evaluates the static map $P_k(x_k)$ (flux $\Phi_k$ or capacitance $C_k$). The maps are **summed**, and one **differentiator** after the sum turns flux or charge into voltage or current ([[electric-piano-04-the-rhodes-pickup|page 04]]). The map cannot move after the sum, because it is nonlinear per key: summing first would make chords intermodulate in the pickup, which a real Rhodes does not do.
 
-**Aliasing.** A barking treble key has harmonics far above Nyquist. The options, cheapest first:
+**Aliasing** is a smaller problem than it looks, as the spike [[e-006-spike-pickup-map|E-006]] measured. The bell is a smooth function, so the harmonics of a swing not much wider than the bell fall off fast. At 48 kHz with plain evaluation, a pure fundamental stays below −70 dB of aliases up to the top key (2.6 kHz) at a swing of one bell width. What does alias is a loud **upper mode** (the ping) in the top octave: it lies near Nyquist, and its products with the fundamental fold back. In order of preference:
 
-1. **First-order ADAA** on $P_k$: evaluate the antiderivative $\mathcal P_k$ and output $(\mathcal P_k(x[n]) - \mathcal P_k(x[n-1]))/(x[n]-x[n-1])$, falling back to $P_k$ at the midpoint when the difference is tiny. Choose the map family so that $\mathcal P_k$ is cheap. A Lorentzian bell's antiderivative is an arctangent; a rational map's is a logarithm or arctangent; a polynomial bell's is a polynomial.
-2. **Oversampling only where needed.** Only keys whose harmonics reach Nyquist at their current amplitude, typically treble keys at forte, run their map at 2×. Their $x_k$ is cheap to produce at 2× by running the few resonators at the higher rate.
-3. **Oversampling everything** 2× is the reference for tests, not the engine's default.
-
-Which is audibly enough is a listening question for the spike ([[electric-piano-14-computational-cost|page 14]]).
+1. **2× oversampling of every active key, plain evaluation, one half-band decimator after the sum.** The sum over keys is linear, so the decimator runs once, whatever is played. Below −70 dB in the worst case measured at a swing of one bell width; a strong upper mode in the top octave at two widths needs 4×, or has to be left out.
+2. **Plain evaluation at 1×** at host rates of 88.2 kHz and more: with a strong upper mode in the top octave clean up to one bell width (2× there: four). At 48 kHz only as a trade-off for weak machines, without upper modes above about 12 kHz: −46 dB was measured in a bad case.
+3. **First-order ADAA** helps at 1× in the hard cases for little more than the plain curve (how much was not measured on a common scale), but does not reach 2×, dulls the treble (−2 dB at 10 kHz for 48 kHz) and delays by half a sample. It is the fallback if 2× proves too dear on the Raspberry Pi. E-006 has forms for two bell families that need no small-difference fallback.
 
 **Vectorising.** Every key uses the same map family with different parameters, so the maps vectorise across keys (SIMD lanes = keys) exactly as the resonators do in the piano's `pulp` kernel ([[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]).
 
