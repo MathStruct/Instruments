@@ -1290,6 +1290,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
     for (key, text) in instruments_gui::texts::text_pairs()
         .chain(instruments_piano::editor::text_pairs())
         .chain(texts::text_pairs())
+        .chain(instruments_pipe_organ::editor::text_pairs())
     {
         assert!(catalogue.insert(key.clone(), text).is_none(), "{key}");
         let parts: Vec<_> = key.split('.').collect();
@@ -1305,7 +1306,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
         let field = match parts.as_slice() {
             [
                 "ui",
-                "gui" | "piano" | "plugin",
+                "gui" | "piano" | "plugin" | "pipe_organ",
                 _,
                 field @ ("short" | "description"),
             ]
@@ -1314,7 +1315,10 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
                 _,
                 field @ ("short" | "description"),
             ] => *field,
-            ["reason", _] | ["ui", "gui", _] | ["ui", "piano" | "plugin", ..] | ["unit", _] => {
+            ["reason", _]
+            | ["ui", "gui", _]
+            | ["ui", "piano" | "plugin" | "pipe_organ", ..]
+            | ["unit", _] => {
                 continue;
             }
             ["param" | "note" | "string", _, "value", index] => {
@@ -1351,7 +1355,14 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
 
     for language in [Language::German, Language::SimplifiedChinese] {
         let translated = i18n::catalogue(language).unwrap();
-        check_catalogue(&catalogue, translated).unwrap_or_else(|error| {
+        let mut expected = catalogue.clone();
+        if language == Language::SimplifiedChinese {
+            // The organ shows English here until the font subset has its characters (O-009).
+            for (key, _) in instruments_pipe_organ::editor::text_pairs() {
+                expected.remove(&key);
+            }
+        }
+        check_catalogue(&expected, translated).unwrap_or_else(|error| {
             panic!("{}: {error}", language.tag());
         });
         if language == Language::German {

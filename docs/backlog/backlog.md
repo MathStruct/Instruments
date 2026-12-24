@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-134**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-134**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -53,13 +53,24 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-organ-pipes|Organ pipes (pipe organ)]]
 
-- **T-033** Pipe organ: spec, fitting, model, engine, plugin (series done: [[pipe-organ-00-overview|Pipe organ 00]]–14, T-069) — after all piano tasks
+- [[o-002-flue-pipes|O-002]] Flue pipes that sound by themselves (built, independent review pending)
+- [[o-003-reed-pipes|O-003]] Reed pipes with a beating tongue (built, independent review pending)
+- [[o-004-organ-engine|O-004]] The organ engine: wind, swell box, room (built, independent review pending)
+- [[o-005-keyboards-by-midi-channel|O-005]] Three keyboards on three MIDI channels (built, independent review pending)
+- [[o-006-organ-in-plugin-and-standalone|O-006]] The organ in the plugin and the standalone app (built, independent review pending)
+- [[o-007-compare-with-real-pipes|O-007]] Compare the pipes with recordings of real ones (open)
+- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (open)
+- [[o-009-chinese-texts|O-009]] Chinese texts for the organ (open)
+- [[o-010-timing-on-the-raspberry-pi-3|O-010]] Timing on the Raspberry Pi 3 (open)
+- [[o-011-microtuning|O-011]] Scala and MTS-ESP tuning for the organ (open)
 
 ## [[backlog-synthesizer|Synthesizer]]
 
-- **T-034** Synthesizer variant of each instrument (Spec 002) — after T-031, T-032, T-033
+- **T-034** Synthesizer variant of each instrument (Spec 002) — after T-031, T-032 and the organ (O-001 to O-011)
 
 ## Left over from done tasks
+
+- Maintainer: listen to the pipe organ and note what sounds wrong per stop ([[o-007-compare-with-real-pipes|O-007]]): `cargo run --release -p instruments-pipe-organ --example listen -- organ.wav` renders a tour of the registrations. Then play it in a DAW with a MIDI keyboard on channels 1 to 3 ([[o-006-organ-in-plugin-and-standalone|O-006]]).
 
 - Maintainer: perform the first AUR upload of `mathstruct-instruments-bin`, and start the app from an installed package on a real desktop (the package checks in `release.yml` pass) ([[t-113-distribution-packages|T-113]]).
 - Maintainer: inspect the physical units, read-only *Physical values* groups, and absolute physical Note controls (*Hammer mass*, *Felt stiffness*, *Felt exponent*, *Strike position*, *Hammer width*) across a physical, measured, T-096, and v11 pulse model in the editor and standalone window ([[t-095-physical-units-in-editor-and-model|T-095]]).

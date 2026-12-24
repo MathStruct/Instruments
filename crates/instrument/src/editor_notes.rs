@@ -8,8 +8,9 @@ const HELD: u32 = 1;
 
 /// The editor's held keys, written by the editor, read by the audio thread.
 pub struct EditorNotes {
-    keys: [AtomicU32; 128],
-    dirty: [AtomicU64; 2],
+    /// By sounding key code: MIDI keys, and the codes above 127 of further keyboards (O-005).
+    keys: [AtomicU32; 256],
+    dirty: [AtomicU64; 4],
 }
 
 impl Default for EditorNotes {
@@ -33,20 +34,19 @@ pub struct EditorChange {
 
 /// The audio thread's view of the last strike counts it applied.
 pub struct EditorCursor {
-    counts: [u16; 128],
+    counts: [u16; 256],
 }
 
 impl Default for EditorCursor {
     fn default() -> Self {
-        Self { counts: [0; 128] }
+        Self { counts: [0; 256] }
     }
 }
 
 impl EditorNotes {
-    /// Strikes `key` (MIDI) with a MIDI velocity, also when the editor already holds it.
+    /// Strikes `key` with a MIDI velocity, also when the editor already holds it.
     /// Not called on the audio thread (it may retry).
     pub fn press(&self, key: u8, velocity: u8) {
-        let key = key & 127;
         let velocity = u32::from(velocity.clamp(1, 127)) << 8;
         let _ =
             self.keys[usize::from(key)].try_update(Ordering::Release, Ordering::Relaxed, |state| {
@@ -59,15 +59,14 @@ impl EditorNotes {
     /// Lets go of every key the editor holds; true if it held any.
     pub fn release_all(&self) -> bool {
         let mut any = false;
-        for key in 0..128 {
+        for key in 0..=255 {
             any |= self.release(key);
         }
         any
     }
 
-    /// Lets go of `key` (MIDI); true if the editor held it.
+    /// Lets go of `key`; true if the editor held it.
     pub fn release(&self, key: u8) -> bool {
-        let key = key & 127;
         let held = self.keys[usize::from(key)].fetch_and(!HELD, Ordering::Release) & HELD != 0;
         if held {
             self.mark(key);

@@ -57,7 +57,8 @@ pub fn render_control(
          \x20instruments-standalone desktop and headless application.\n\
          \x20.\n\
          \x20The first instrument is a modal grand piano fitted to the Salamander\n\
-         \x20Grand Piano with presets, microtuning and an interactive editor.\n"
+         \x20Grand Piano with presets, microtuning and an interactive editor. The\n\
+         \x20second is a small pipe organ of physically modelled pipes.\n"
     )
 }
 

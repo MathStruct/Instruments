@@ -858,7 +858,7 @@ fn factory_preset_loads_through_clap_and_matches_state_load() {
             .get_factory::<PresetDiscoveryFactory>()
             .unwrap()
             .provider_count(),
-        1
+        2 // the piano's and the organ's
     );
     let handle = plugin.plugin_handle();
     let presets = handle.get_extension::<PluginPresetLoad>().unwrap();

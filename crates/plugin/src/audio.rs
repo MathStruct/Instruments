@@ -263,7 +263,15 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
     }
 
     fn strike(&mut self, key: u8, velocity: f32, address: Pckn) {
-        let next = self.shared.instrument.sounding_key(key, self.transpose);
+        // A note without a channel plays the first keyboard.
+        let channel = match address.channel {
+            Match::Specific(channel) => channel as u8 & 15,
+            Match::All => 0,
+        };
+        let next = self
+            .shared
+            .instrument
+            .route_key(channel, key, self.transpose);
         self.notes
             .release_moved(address, next, |key| self.slot.event(Event::NoteOff { key }));
         if let Some(key) = next
@@ -329,7 +337,9 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
             changes.learned = true;
         }
         let mut targets = self.midi.targets(message);
+        let mut mapped = false;
         while let Some(index) = self.midi.next_target(&mut targets) {
+            mapped = true;
             let cell = &self.shared.instrument.store().cells()[index];
             let current = if index == I::GAIN {
                 self.gain_db
@@ -347,6 +357,13 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                 .with_flags(EventFlags::IS_LIVE);
                 let _ = output.try_push(event);
             }
+        }
+        if !mapped && let Some((index, value)) = instruments_instrument::expression::<I>(message) {
+            self.apply_param(index, value, changes);
+            let id = ClapId::new(I::PARAMETERS.entries()[index].id);
+            let event = ParamValueEvent::new(time, id, Pckn::match_all(), f64::from(value))
+                .with_flags(EventFlags::IS_LIVE);
+            let _ = output.try_push(event);
         }
     }
 
