@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-133**; electric-piano tasks have their own numbers, next free **E-029**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-142** (T-133 is taken on another branch); electric-piano tasks have their own numbers, next free **E-029**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -42,6 +42,15 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
 - [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (proposed)
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
+- *Electric grand (Yamaha CP-70/80), a variant of the piano*
+  - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
+  - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: recordings, licences and what to measure (proposed)
+  - [[t-136-electric-grand-reference-model|T-136]] Electric grand: reference model in Julia (proposed)
+  - [[t-137-pickup-output-in-the-piano-engine|T-137]] A pickup output in the physical piano engine and its model file (proposed)
+  - [[t-138-electric-grand-preamp-and-tremolo|T-138]] Electric grand: preamp, tone controls, tremolo and stereo output (proposed)
+  - [[t-139-electric-grand-in-the-plugin|T-139]] The electric grand in the plugin: model choice, controls and editor (proposed)
+  - [[t-140-fit-the-electric-grand|T-140]] Fit the electric grand to recordings (proposed)
+  - [[t-141-ship-the-electric-grand|T-141]] Electric grand: validate, listen and ship (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 

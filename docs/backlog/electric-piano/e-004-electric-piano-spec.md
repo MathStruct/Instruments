@@ -13,7 +13,7 @@ title: "E-004 — Spec 006: the electric pianos (Tine Piano, Reed Piano, Electri
 | --- | --- | --- |
 | D1 | Reference instruments | Rhodes Mark I Stage 73, Wurlitzer 200A, Clavinet D6 |
 | D2 | One instrument or several | **Accepted (2026-12-23):** *Electric piano* with the Rhodes and the Wurlitzer as models, *Clavinet* as an instrument of its own: it has other controls and no sustain pedal, and ADR-0010 gives an instrument's kinds one parameter list. Both share the pickup and circuit code |
-| D3 | CP-70/80 | not here; a later piano variant |
+| D3 | CP-70/80 | **Decided (2026-12-24):** not here; a variant of the piano, tasks from [[t-134-electric-grand-sources-and-decisions\|T-134]] |
 | D4 | Amplifiers | DI always; built-in chains that can be bypassed; external valve amplifier decided in [[e-021-external-valve-amplifier\|E-021]] |
 | D5 | Circuit depth | behavioural first, circuit-level only where a comparison shows a difference |
 | D6 | Voicing, setup and age as controls | yes, after the first fits ([[e-024-voicing-setup-and-age\|E-024]]) |

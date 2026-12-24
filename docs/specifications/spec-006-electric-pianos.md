@@ -13,7 +13,7 @@ Each has a recommendation, which the text below assumes.
 | | Question | Recommendation |
 | --- | --- | --- |
 | D1 | Which instruments are the references? | Rhodes Mark I Stage 73, Wurlitzer 200A, Clavinet D6 |
-| D3 | CP-70/80 here? | No: a later variant of the piano |
+| D3 | CP-70/80 here? | No: a variant of the piano (maintainer, 2026-12-24), tasks from [[t-134-electric-grand-sources-and-decisions\|T-134]] |
 | D4 | Amplifiers? | The direct signal always; built-in chains that can be bypassed; an external valve amplifier is decided in [[e-021-external-valve-amplifier\|E-021]] |
 | D5 | How deep do the circuits go? | Behaviour first; circuit level only where a comparison shows a difference |
 | D6 | Voicing, setup and age as controls? | Yes, after the first fits ([[e-024-voicing-setup-and-age\|E-024]]) |
