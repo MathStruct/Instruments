@@ -34,6 +34,20 @@ dB, with 16 and 84 % bootstrap bounds over keys; `training/results/maestro/t130_
 
 Excess of the recordings over the control, all bands: **common 0.78 dB** ($\sqrt{1.03^2 - 0.67^2}$), **own 0.50 dB** ($\sqrt{0.63^2 - 0.38^2}$, plausible from about 0.3 to 0.6). Pianos: competition Disklaviers, not the Salamander's Yamaha C5. MAESTRO's whole-number velocities are part of the common value (0.29 steps), so it is rather an upper bound.
 
+## Checked on another dataset: MAPS
+
+Measured on 2026-12-24 by the electric piano's session, which has MAPS: `ISOL/RE` (one key struck 15 times at one velocity, nothing else sounding), strikes more than 0.3 s after the one before whose remainder is below −20 dB, the same split into common and own.
+
+| Band | Common: ambient mics | Common: close mics | Own: ambient | Own: close |
+| --- | --- | --- | --- | --- |
+| **60 Hz–9 kHz** | **0.54** (0.40–0.65) | **0.77** (0.60–0.92) | **0.68** (0.56–0.79) | **0.57** (0.42–0.76) |
+| below 1 kHz | 0.70 (0.59–0.81) | 0.88 (0.44–1.13) | 0.74 (0.54–0.90) | 0.53 (0.13–0.80) |
+| 1–2 kHz | 0.43 (0.17–0.58) | 1.28 (1.05–1.53) | 0.67 (0.39–0.84) | 0.03 (0.0–0.57) |
+| 2–4 kHz | 0.71 (0.29–0.92) | 0.70 (0.44–0.89) | 0.57 (0.40–0.80) | 0.34 (0.0–0.55) |
+| 4–9 kHz | 0.54 (0.32–0.63) | 0.54 (0.47–0.61) | 0.34 (0.0–0.76) | 0.34 (0.0–0.53) |
+
+dB; 145 strikes in 25 files and 162 strikes in 31 files. **It supports the sizes from MAESTRO (0.78 and 0.50 dB).** There is no control render here, so noise, onset detection and the room are still in the values: upper bounds. *Common* may therefore be somewhat smaller than built, *own* is the same within the bounds. Fast repeats (0.1 to 0.3 s) vary more, which the engine does not do. The script ran once and is not reviewed. The sizes were not changed after this.
+
 ## Built
 
 `crates/piano/src/dsp/variation.rs`, for both engines:
@@ -60,7 +74,7 @@ The same 50 pieces rendered with 100 % (`render varied 1`), then the same partia
 | 2–4 kHz | 276 | 1.01 | 0.32 |
 | 4–9 kHz | 319 | 0.74 | 0.32 |
 
-- **All bands together: met.** The two sizes were set on these pieces, so this checks the calculation, not the prediction for another piano.
+- **All bands together: met.** The two sizes were set on these pieces, so this checks the calculation, not the prediction for another piano; for that see MAPS above.
 - **Per octave band: not met, and not decidable with this data.** Below 1 kHz the engine varies less than the recordings suggest, from 1 to 2 kHz more. There are only 90 to 490 pairs per band, and the bounds above are as wide as the values. No size was tuned per band.
 - The result depends on the set: over all strikes of the renders, with more treble, the common part is 1.08 dB.
 
@@ -74,4 +88,3 @@ Whole-piece renders at amount 0 are identical in every byte to those of the vers
 - Refresh of the demo renders on the `listening` branch with a line in `demos/CHANGES.md`: they now play with 100 %.
 - Review by two other model families (numerical change, `AGENTS.md`).
 - **Listening (maintainer):** `julia --project=training training/scripts/t130_strikes.jl listen data/t130/listening`, then `python3 scripts/listening-test.py data/t130/listening`: 8 ABX items (0 against 100 %) and 8 rating items (0, 100, 200 %), trills and repeated notes in four registers.
-- **MAPS would measure this without the detour:** its `ISOL` repeated notes are one key, one velocity, nothing else sounding, on a Disklavier. It needs a manual download ([[t-014-dataset-download-scripts|T-014]]) and was not at hand.

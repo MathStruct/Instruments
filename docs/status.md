@@ -8,25 +8,25 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**Pipe organ, first version** ([[spec-005-pipe-organ|Spec 005]], O-001 to O-006, 2026-12-23), on branch `claude/confident-hawking-ylervj`, not merged. Two manuals and pedal, 15 stops, 874 self-oscillating pipes from published physics (no recordings), wind, tremulant, swell box, room. It is the second plugin of the bundle, with its own editor, and plays in the standalone from MIDI. New shared behaviour: `Instrument::route_key` (MIDI channel to keyboard), `Instrument::EXPRESSION` (controller 11), key tables of 256 codes. The piano's tests are unchanged and pass.
+**The instruments come together** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`. Merged: the pipe organ (plugin, editor, MIDI in the standalone app), the engines of the tonewheel and combo organs (not wired yet), the electric piano's checked figures and tasks. Channels choose keyboards (`Instrument::route_key`), controllers 11 and 1 move a parameter the instrument names (`EXPRESSION`, `MODULATION`): [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
 
-**Not done:** the independent review by two model families that AGENTS.md requires for numerical and real-time code; listening; any comparison with real pipes; Pi 3, DAW and hardware checks.
-[[e-001-check-the-series-figures|E-001]] (2026-12-23): the electric piano series checked against service manuals, the 200A schematic and papers; results on [[electric-piano-15-parameters-and-sources|Electric piano 15]], series pages corrected. Before it, the electric piano's tasks E-001 to E-028 were written ([[backlog-electric-piano|Electric piano tasks]]); the split into *Electric piano* (Rhodes, Wurlitzer) and *Clavinet* is accepted, the rest of [[e-004-electric-piano-spec|E-004]] is a proposal. Documentation only. Last code task: [[t-109-missing-string-energy|T-109]].
+**Piano:** [[t-130-strike-to-strike-variation|T-130]] built: equal strikes differ a little, sized by MAESTRO recordings; parameter *Strike variation*, default 100 %.
+
+**Not done:** the review by two other model families for T-130 and every organ engine; all listening; Pi 3 and DAW checks.
 
 ## Next task
 
-**Organ:** independent review of the branch (O-002 to O-006), then the maintainer's listening ([[o-007-compare-with-real-pipes|O-007]]) and [[o-008-organ-in-the-window-and-web-remote|O-008]]. **Read for that** — [[spec-005-pipe-organ|Spec 005]] and the task's page.
+**Assembly:** wire the tonewheel and combo organs once their session has pushed `Instrument` and `Engine` (H-005, C-003), then [[t-122-engine-structure-before-new-kinds|T-122]], which the electric piano waits for. **Read for that** — T-133, ADR-0011, T-122.
 
 **Maintainer:**
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]) and choose the next open proposed task from [[backlog|Backlog]] (e.g. [[t-120-standalone-midi-timing|T-120]], [[t-122-engine-structure-before-new-kinds|T-122]]/[[t-121-reverb-crate|T-121]], or [[t-129-exact-block-wise-bridge|T-129]]).
 4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
-5. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
+5. Accept or change ADR-0011. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
+6. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
 
-**Next electric-piano task:** [[e-002-clavinet-explanatory-pages|E-002]] (Clavinet pages), or [[e-003-data-survey-and-licences|E-003]]; [[e-006-spike-pickup-map|E-006]] is the first one with code. *Read for that:* the task's page and what it names.
-
-**Read for that** (piano) — [[t-109-missing-string-energy|T-109]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
+**Read for that** (piano) — [[t-130-strike-to-strike-variation|T-130]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 
 ## Hints for the next session
 
@@ -39,3 +39,4 @@ title: "Status — handover: what was last done and what comes next"
 - `cargo xtask bundle --release` builds both `target/bundled/Instruments.clap` and `target/bundled/Instruments.vst3`; validate with `clap-validator` and `vst3-validator`.
 - Pre-existing T-029 note surfaced during T-109 review: in `Medium` quality (`symp_rate_div = 4`), `QuarterRateUpsampler` adds a 31.5-sample delay to the sympathetic prefix relative to undelayed `slow`/`fast` rest modes.
 - Live hardware/CI/DAW checks pending with the maintainer: T-118/T-119 DAW listen/bounce; T-113 installed package on a desktop & first AUR upload; T-115 (`2026-12-21-r2` MIT + `2026-12-21` hybrid); T-095 physical units editor; T-112 window + *Setup*; T-111 live MIDI re-record; T-079 *Room engine*; T-107 Models/A-B/telemetry; T-110 VST3 DAW; T-109/T-108 bass listening; T-027 phone + Pi web remote; listening packs T-094, T-091, T-092, T-070; DAW checks T-090, T-082, T-080/081, T-046/047, T-030, T-029.
+- Faster full test run with the same checks (debug assertions stay on): `CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo nextest run`, 4 instead of 31 minutes on four cores.

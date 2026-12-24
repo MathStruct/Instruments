@@ -9,12 +9,12 @@ title: "T-133 — Assemble the instruments built on separate branches into one p
 
 **What:** The maintainer has four instruments built in parallel sessions (2026-12-23) and asked the piano session to pass information between them and to put the plugin and app together.
 
-| Instrument | Branch | State when last looked at | Spec |
+| Instrument | Branch | State on 2026-12-24 | Spec |
 | --- | --- | --- | --- |
-| Piano | `claude/pensive-pascal-1ow2lu` | shipped; T-130 in review | 001, 003 |
-| Tonewheel organ, combo organs | `claude/eager-shannon-lc7fgc` | engines pushed, no `Instrument` implementation (H-005, C-003) | 004 |
-| Pipe organ | `claude/confident-hawking-ylervj` | engine, editor, plugin wiring and MIDI in the standalone app pushed | 004, asked to take 005 (its session waits for the maintainer's yes) |
-| Electric piano | none; works in a checkout of `main` | reading and planning, not pushed | asked to take 006 |
+| Piano | `claude/pensive-pascal-1ow2lu` | shipped; T-130 in review; the others are merged here | 001, 003 |
+| Tonewheel organ, combo organs | `claude/eager-shannon-lc7fgc` | engines merged; `Instrument` and `Engine` in work (H-005, C-003), three instruments in two crates | 004 |
+| Pipe organ | `claude/confident-hawking-ylervj` | merged: engine, editor, plugin, MIDI in the standalone app, microtuning; window and web remote open (O-008) | 005 |
+| Electric piano, Clavinet (two instruments) | `claude/electric-piano` | figures and tasks merged, no code yet; needs T-122 and release velocity (T-127) | 006 |
 
 ## Rules the sessions were asked to follow
 
