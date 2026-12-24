@@ -6,7 +6,7 @@ aliases: ["backlog/pipe-organ/backlog-pipe-organ"]
 
 What is built: [[spec-005-pipe-organ|Spec 005]], a small two-manual organ with pedal whose pipes are computed from published physics. Started before the piano was finished by the maintainer's decision (2026-12-23). The physics is explained in [[pipe-organ-00-overview|Pipe organ 00]]–14.
 
-**Numbering:** organ tasks are **O-nnn**. The next free number is **O-012**. The former T-033 is now O-001 to O-011.
+**Numbering:** organ tasks are **O-nnn**. The next free number is **O-013**. The former T-033 is now O-001 to O-011.
 
 ## Handover
 
@@ -34,3 +34,4 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[o-009-chinese-texts\|O-009]] | Chinese texts for the organ | gui, docs | O-006 | built, review pending |
 | [[o-010-timing-on-the-raspberry-pi-3\|O-010]] | Timing on the Raspberry Pi 3 | rust, ops | O-004 | open |
 | [[o-011-microtuning\|O-011]] | Scala and MTS-ESP tuning for the organ | rust | O-006 | built, review pending; no file list in the editor |
+| [[o-012-even-out-the-room\|O-012]] | Even out the room's work | rust, dsp | O-004 | open, waits for O-010 |
