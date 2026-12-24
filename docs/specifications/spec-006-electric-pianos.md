@@ -3,14 +3,12 @@ title: "Spec 006 — The electric pianos (Tine Piano, Reed Piano, Electric Clavi
 ---
 # Spec 006 — The electric pianos (Tine Piano, Reed Piano, Electric Clavichord)
 
-> [!warning] Status: proposed
-> Drafted on 2026-12-24 for [[e-004-electric-piano-spec|E-004]]. D2 (the split into two instruments) is accepted; that the product has names of its own is the maintainer's wish (2026-12-24), the names chosen are a proposal. Nothing is built on the rest before the maintainer accepts it. Orientation for a first running version, not a complete design.
+> [!info] Status: accepted
+> Accepted by the maintainer on 2026-12-24 with all recommendations and the names below ([[e-004-electric-piano-spec|E-004]]). It is orientation for a first running version, not a complete design. Thresholds and budgets marked *to be confirmed* stay open until they are measured.
 
-## Open questions for the maintainer
+## Decisions
 
-Each has a recommendation, which the text below assumes.
-
-| | Question | Recommendation |
+| | Question | Decision |
 | --- | --- | --- |
 | D1 | Which instruments are the references? | Rhodes Mark I Stage 73, Wurlitzer 200A, Clavinet D6 |
 | D3 | CP-70/80 here? | No: a variant of the piano (maintainer, 2026-12-24), tasks from [[t-134-electric-grand-sources-and-decisions\|T-134]] |

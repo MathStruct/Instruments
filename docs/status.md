@@ -19,7 +19,7 @@ title: "Status — handover: what was last done and what comes next"
 4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
 5. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
 
-**Next electric-piano task:** [[e-002-clavinet-explanatory-pages|E-002]] (Clavinet pages), or [[e-003-data-survey-and-licences|E-003]]; [[e-006-spike-pickup-map|E-006]] is the first one with code. *Read for that:* the task's page and what it names.
+**Electric piano:** [[spec-006-electric-pianos|Spec 006]] is accepted (2026-12-24); next is [[e-008-model-file-formats|E-008]]. The handover is on [[backlog-electric-piano|its category page]].
 
 **Read for that** — [[t-109-missing-string-energy|T-109]], [[t-132-green-gates-on-every-machine|T-132]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 

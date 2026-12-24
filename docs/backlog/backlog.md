@@ -56,7 +56,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
 - *Groundwork*
-  - [[e-004-electric-piano-spec|E-004]] Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord) (proposed)
   - [[e-005-record-and-measure-instruments|E-005]] Record and measure real instruments (proposed)
 - *Spikes and tools*
   - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)

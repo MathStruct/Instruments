@@ -100,6 +100,9 @@ dampers and the sustain pedal act on the bars
 
 ## Questions for the electric piano spec
 
+> [!info] Answered
+> By [[spec-006-electric-pianos|Spec 006]], accepted on 2026-12-24. The questions stay here for their reasons.
+
 1. **Which instruments?** A Rhodes Mark I Stage 73 and a Wurlitzer 200A are the references most players mean. They share one structure (modal bar, hammer, nonlinear pickup per key, circuits), so **one engine with two models** is natural. Suitcase, Mark II, 88-key and 140B are variants ([[electric-piano-11-models-relatives-and-ageing|page 11]]).
 2. **Where does the CP-70/80 belong?** As argued above: probably a **piano variant** (Spec 001's engine with a pickup output), not this spec.
 3. **Is the amplifier part of the instrument?** The Wurlitzer has its own, and a Rhodes Stage has none: its players choose an amplifier, a DI, or both. The likely answer is: the DI signal always, and built-in amplifier and speaker models that can be bypassed ([[electric-piano-08-preamp-amplifier-and-speaker|page 08]]).

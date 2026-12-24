@@ -3,11 +3,11 @@ title: "E-004 — Spec 006: the electric pianos (Tine Piano, Reed Piano, Electri
 ---
 # E-004 — Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord)
 
-**Status:** in progress: drafted (2026-12-24), waiting for the maintainer · **Scope:** spec, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-002-clavinet-explanatory-pages|E-002]], [[e-003-data-survey-and-licences|E-003]]
+**Status:** done (2026-12-24) · **Scope:** spec, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-002-clavinet-explanatory-pages|E-002]], [[e-003-data-survey-and-licences|E-003]]
 
 **Read for that:** [[electric-piano-00-overview|Electric piano 00]] (*Questions for the electric piano spec*), the Clavinet pages of [[e-002-clavinet-explanatory-pages|E-002]], [[spec-001-physical-piano|Spec 001]] (as a model), [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]], [[adr-0010-interchangeable-model-kinds|ADR-0010]].
 
-**What:** Write `specifications/spec-006-electric-pianos.md`: goal, requirements, controls, budget, acceptance, out of scope. It is orientation for a first running version, not a complete design. The maintainer decides these; D2 is **accepted** (2026-12-23), the other recommendations are proposals:
+**What:** Write `specifications/spec-006-electric-pianos.md`: goal, requirements, controls, budget, acceptance, out of scope. It is orientation for a first running version, not a complete design. The maintainer decides these; D2 was accepted on 2026-12-23, everything else on 2026-12-24:
 
 | | Question | Recommendation |
 | --- | --- | --- |
@@ -24,4 +24,4 @@ title: "E-004 — Spec 006: the electric pianos (Tine Piano, Reed Piano, Electri
 
 **Names (2026-12-24):** the maintainer wants names without trademarks. In the product the Rhodes is the **Tine Piano**, the Wurlitzer the **Reed Piano**, the Clavinet the **Electric Clavichord**; see *Names* in the spec. The table above keeps the real names, for the instruments meant.
 
-**Draft:** [[spec-006-electric-pianos|Spec 006]] (2026-12-24), status *proposed*. Its open questions are at the top: D1 and D3–D8 from above, and D9–D13, which came up in E-002, E-003 and E-007.
+**Outcome:** [[spec-006-electric-pianos|Spec 006]], **accepted on 2026-12-24** with all recommendations and the names: D1 and D3–D8 from above, and D9–D13, which came up in E-002, E-003 and E-007.
