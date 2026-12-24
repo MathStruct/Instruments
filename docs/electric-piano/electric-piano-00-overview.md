@@ -7,7 +7,7 @@ title: "Electric piano 00 — How a Rhodes and a Wurlitzer make sound, and the o
 > The second physical instrument, after the piano ([[roadmap|Roadmap]], T-031), is an **electromechanical piano of the Rhodes and Wurlitzer kind**, explained the way the [[piano-00-overview|piano series]] explains the piano: each page one mechanism, its physics, what it does to the sound, and how to compute it, starting with the simplest model that makes a tone. Read the pages in order. The electric piano shares much with the piano — keys, hammers, dampers, modal resonators, 88 key states instead of voices — and these pages link to the piano pages for all of that instead of repeating it. Circuits and amplifiers are shared with the [[hammond-organ-00-overview|Hammond series]].
 
 > [!warning] Planning material, not decisions
-> The electric piano has **no spec yet** (T-031 starts when the piano is finished). Where a page weighs options (which instruments, amplifiers, data), it names the choice the spec has to make; nothing here is decided. Figures were checked against service manuals and papers in [[e-001-check-the-series-figures|E-001]]; [[electric-piano-15-parameters-and-sources|page 15]] lists each with its source, its range or the note that it is unknown. The open questions are collected at the end of this page.
+> What is to be built is decided in [[spec-006-electric-pianos|Spec 006]] (accepted 2026-12-24). These pages came before it: where one weighs options, the spec has the answer. Figures were checked against service manuals and papers in [[e-001-check-the-series-figures|E-001]]; [[electric-piano-15-parameters-and-sources|page 15]] lists each with its source, its range or the note that it is unknown. The open questions are collected at the end of this page.
 
 ## How the electric piano differs from the piano
 
@@ -83,6 +83,8 @@ dampers and the sustain pedal act on the bars
 | [[electric-piano-17-the-clavinet-release-and-yarn\|17 The Clavinet: release and yarn]] | the string grows at key-up, the mute | the drop and snap at the end of each note |
 | [[electric-piano-18-the-clavinet-pickups-and-preamp\|18 The Clavinet: pickups and preamp]] | two combs, four settings, four tone tabs, sources | most of its range of tone |
 | [[electric-piano-19-the-clavinet-fitting-real-time-and-cost\|19 The Clavinet: fitting, real time, cost]] | what differs from pages 12–14 | choices for its spec |
+| [[electric-piano-20-circuits-and-component-values\|20 Circuits and component values]] | every part of the preamps, tremolos and amplifiers | building them without the scans |
+| [[electric-piano-21-what-the-sources-contain\|21 The sources in short]] | what each paper and manual holds, tine lengths, tuning, Clavinet figures, what is unread | not reading them again |
 
 ## Units and symbols used throughout
 

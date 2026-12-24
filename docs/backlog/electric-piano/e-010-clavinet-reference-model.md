@@ -5,7 +5,7 @@ title: "E-010 — Julia reference model of the Clavinet, with a model from publi
 
 **Status:** in progress (one key, without a model file) · **Scope:** julia, epiano · **Depends on:** [[e-002-clavinet-explanatory-pages|E-002]], [[e-007-spike-clavinet-string|E-007]], [[e-008-model-file-formats|E-008]]
 
-**Read for that:** the Clavinet pages of [[e-002-clavinet-explanatory-pages|E-002]], [[e-007-spike-clavinet-string|E-007]] (outcome), [[t-096-piano-from-published-physical-measurements|T-096]].
+**Read for that:** [[electric-piano-21-what-the-sources-contain|Electric piano 21]] (Clavinet), [[electric-piano-model-file|Electric piano model file]], the Clavinet pages of [[e-002-clavinet-explanatory-pages|E-002]], [[e-007-spike-clavinet-string|E-007]] (outcome), [[t-096-piano-from-published-physical-measurements|T-096]].
 
 **What:** The string method chosen in [[e-007-spike-clavinet-string|E-007]], tip strike and hold, release with yarn damping, mute slider, two pickups with their switch combinations, linear tone network. A first model from published values, under the same rules as [[e-009-bar-pickup-reference-model|E-009]].
 

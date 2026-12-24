@@ -57,8 +57,6 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
 - *Groundwork*
   - [[e-005-values-from-published-sources|E-005]] Missing values from published sources, instead of own measurements (proposed)
-- *Spikes and tools*
-  - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)
 - *Reference models*
   - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (in progress)
   - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (proposed)

@@ -28,7 +28,7 @@ title: "Status — handover: what was last done and what comes next"
 5. Decide on the dampers: listen to `data/t127/listening/` (`t127_dampers.jl listen`), choose an option in T-127. Accept or change ADR-0011. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
 6. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
 
-**Electric piano:** [[spec-006-electric-pianos|Spec 006]] is accepted (2026-12-24); next is [[e-008-model-file-formats|E-008]]. The handover is on [[backlog-electric-piano|its category page]].
+**Electric piano** (branch `claude/electric-piano`, which contains the piano branch): [[e-008-model-file-formats|E-008]] is done, next is the engine, [[e-011-bar-pickup-engine|E-011]]. The handover is on [[backlog-electric-piano|its category page]]; the sources need not be read again.
 
 **Read for that** (piano) — [[t-130-strike-to-strike-variation|T-130]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 

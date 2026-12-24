@@ -315,3 +315,22 @@ fn golden_events_that_no_electric_piano_has_are_refused() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_published_pianos_load_with_their_golden_vectors() {
+    let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/electric-piano");
+    for (name, first, count) in [("tine-piano", 28, 73), ("reed-piano", 33, 64)] {
+        let dir = models.join(format!("{name}-published/2026-12-24"));
+        let (model, golden) = BarModel::load(&dir).unwrap();
+        let keys = model.manifest.keys;
+        assert_eq!((keys.first_midi, keys.count), (first, count));
+        assert_eq!(model.manifest.license, "MIT");
+        let a4 = &model.bars[keys.index(69).unwrap()];
+        assert!((a4.modes[0].freq_hz - 440.0).abs() < 1e-9);
+        let golden = golden.unwrap();
+        assert_eq!(golden.output().shape(), [144_000, 1]);
+        assert!(golden.output().data().iter().any(|x| x.abs() > 0.0));
+        // Nine notes and one use of the pedal.
+        assert_eq!(golden.events().len(), 20);
+    }
+}

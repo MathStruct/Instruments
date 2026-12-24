@@ -5,7 +5,7 @@ title: "E-005 — Missing values from published sources, instead of own measurem
 
 **Status:** open (proposed) · **Scope:** data, docs, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-003-data-survey-and-licences|E-003]] (done)
 
-**Read for that:** [[electric-piano-15-parameters-and-sources|Electric piano 15]] (*Missing values*), [[electric-piano-12-fitting-to-recordings|Electric piano 12]] (*Data*), [[electric-piano-18-the-clavinet-pickups-and-preamp|Electric piano 18]], [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]].
+**Read for that:** [[electric-piano-21-what-the-sources-contain|Electric piano 21]] (what has been read and what not), [[electric-piano-15-parameters-and-sources|Electric piano 15]] (*Missing values*), [[electric-piano-12-fitting-to-recordings|Electric piano 12]] (*Data*), [[electric-piano-18-the-clavinet-pickups-and-preamp|Electric piano 18]], [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]].
 
 **What:** The maintainer cannot record or measure real instruments (2026-12-24). Everything has to come from what is freely available. Until then this task was a recording plan. Now it goes through the list of missing values and finds, for each, a published figure, a derivation from published figures, or a marked estimate with a range.
 

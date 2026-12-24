@@ -11,14 +11,18 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, the Wurlitzer and the Clavinet. In the product they are called **Tine Piano**, **Reed Piano** and **Electric Clavichord** ([[spec-006-electric-pianos|Spec 006]], *Names*); the tasks keep the real names for the real instruments. **T-031** is the whole of them; it is done when the last one is. [[spec-006-electric-pianos|Spec 006]] is accepted; each task still starts only when the maintainer says so. An engine needs [[t-122-engine-structure-before-new-kinds|T-122]] first.
 
-**Shortest way to something playable:** E-008, E-009, E-011 and E-013: a Rhodes and a Wurlitzer from published values through a DI, without any recordings. E-010 and E-012 add the Clavinet.
+**Shortest way to something playable:** E-011 and E-013: a Rhodes and a Wurlitzer from published values through a DI, without any recordings. E-010 and E-012 add the Clavinet.
 
 ## Handover (2026-12-24)
 
-- **Last done** on branch `claude/electric-piano`: E-002, E-003, E-006, E-007; [[spec-006-electric-pianos|Spec 006]] accepted (E-004, 2026-12-24); parts of E-009, E-010 (one key of the Clavinet: contact, cheap modes at rest, cost in Rust) and E-015 (Rhodes analysis, and where its error comes from).
-- **Next:** [[e-008-model-file-formats|E-008]], for which E-006, E-007, E-009 and E-010 say what has to be stored. It builds on step 4 of T-122, done on `claude/pensive-pascal-1ow2lu` (6fdcc09, review pending): merge that branch first. Then golden vectors for E-009 and the engine ([[e-011-bar-pickup-engine|E-011]]).
-- **Waiting for the maintainer:** listening to the first Tine Piano and Reed Piano ([[e-009-bar-pickup-reference-model|E-009]]); a run of `cargo run --release -p pickup-map --bin cost` and `cargo run --release -p clavinet-string` on the Raspberry Pi 3. No recordings are expected: the maintainer cannot make any (2026-12-24), so everything comes from freely available sources (E-005).
-- **Review gap:** the numerical work of E-006, E-007, E-009, E-010 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`.
+**Start here; the papers and manuals need not be read again.** Everything taken from them is in the vault: every figure with its verdict on [[electric-piano-15-parameters-and-sources|page 15]], every component value on [[electric-piano-20-circuits-and-component-values|page 20]], and on [[electric-piano-21-what-the-sources-contain|page 21]] what each source holds, the tine lengths, the Clavinet's figures and what is still unread.
+
+- **Last done** on branch `claude/electric-piano`, which now contains the piano branch (6fdcc09): [[e-008-model-file-formats|E-008]], the model files ([[electric-piano-model-file|format]]), with the Tine Piano and the Reed Piano in `models/electric-piano/`.
+- **Next:** [[e-011-bar-pickup-engine|E-011]], the first engine, in `crates/electric-piano` beside the readers. It is tested against the golden vectors and sets their tolerance. The reference is `PublishedPianos.jl` (`render_notes`); how to evaluate the pickup cheaply is the outcome of [[e-006-spike-pickup-map|E-006]]. In parallel: [[e-010-clavinet-reference-model|E-010]], a whole keyboard of the Clavinet from page 21 and estimates.
+- **A better first model:** the tip mass per key from page 21 instead of 0.21 everywhere ([[e-009-bar-pickup-reference-model|E-009]]); written as a new version, the committed one stays.
+- **Data on disk** is not in the repository: `julia --project=training training/scripts/download.jl` fetches the free sets (`jrhodes3d`, `sullivan_ep200`, `sullivan_cp80`).
+- **Waiting for the maintainer:** listening to the first Tine Piano and Reed Piano (clips: `e009_clips.jl`); a run of `cargo run --release -p pickup-map --bin cost` and `cargo run --release -p clavinet-string` on the Raspberry Pi 3. The maintainer cannot record instruments, so everything comes from freely available sources (E-005).
+- **Review gap:** the numerical work of E-006 to E-010 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`. The merged piano branch has reviews of its own open. The plugin gates (bundle, `clap-validator`, `vst3-validator`, GUI smoke test) were not repeated after the merge.
 - **Hints:** a pickup width is only ever known relative to the swing; quote both in widths. The Clavinet as one set of modes of the whole string follows the reference best in most cases (E-010); in the spikes it costs 9 to 14 times E-007's released modes. The contact is needed only while the key moves or the string lifts off under a weak finger; how hard a key presses is unknown (E-005).
 
 ## Groundwork
@@ -27,17 +31,11 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 | --- | --- | --- | --- | --- |
 | [[e-005-values-from-published-sources\|E-005]] | Missing values from published sources, instead of own measurements | data, docs, epiano | E-001, E-003 | open (proposed) |
 
-## Spikes and tools
-
-| Task | What | Area | Depends on | Status |
-| --- | --- | --- | --- | --- |
-| [[e-008-model-file-formats\|E-008]] | Model files for bars with pickups and for the Clavinet | julia, rust, architecture, epiano | E-004, E-006, E-007, T-122 (step 4) | open (proposed) |
-
 ## Reference models
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [[e-009-bar-pickup-reference-model\|E-009]] | Julia reference model of the Rhodes and the Wurlitzer, with models from published values | julia, epiano | E-001, E-008 | in progress: both models play; listening and model file open |
+| [[e-009-bar-pickup-reference-model\|E-009]] | Julia reference model of the Rhodes and the Wurlitzer, with models from published values | julia, epiano | E-001, E-008 | in progress: both models play and are written; listening open |
 | [[e-010-clavinet-reference-model\|E-010]] | Julia reference model of the Clavinet, with a model from published values | julia, epiano | E-002, E-007, E-008 | in progress: one key, without a model file |
 
 ## Engine and product

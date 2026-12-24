@@ -13,9 +13,10 @@ title: "Electric piano 15 — Parameters and their sources: what is published, w
 | Quantity | Value | Verdict | Source and remarks |
 | --- | --- | --- | --- |
 | Keys and range | 73: E1–E7, 41 Hz–2.6 kHz; 88: A0–C8. The 73 are tone bars 8–80 of the 88 | sourced | [RSM ch. 6], [SW11] |
-| Tine length | 157 mm (longest) to 18 mm (shortest), 88 keys | sourced | [SH11], [SW11]. [RSM fig. 6-2] draws every key's length: its seven lowest are equal, and its shortest-to-longest ratio agrees (0.12 against 0.115). Our copy has no reliable scale, so only ratios can be read from it |
+| Tine length | 157 mm (longest) to 18 mm (shortest), 88 keys | sourced | [SH11], [SW11]. [RSM fig. 6-2] draws every key's length: its seven lowest are equal, and its shortest-to-longest ratio agrees (0.12 against 0.115). Our copy has no reliable scale, so only ratios can be read from it: all lengths on [[electric-piano-21-what-the-sources-contain\|page 21]] |
 | Tine diameter | 1.5 mm, wider at the base (1974 instrument); 1.905 mm (0.075″) piano wire in the original design | varies | [SH11]; [RSM ch. 7]. The base was first ground to a taper, later swaged |
-| Tuning spring range | up to 1½ steps either way | sourced | [RSM ch. 5]. Its mass: unknown |
+| Tuning spring range | up to 1½ steps either way | sourced | [RSM ch. 5]. Its mass: not given; the tine lengths imply about 0.18 bar masses in the bass, falling to none in the treble (derived, [[electric-piano-21-what-the-sources-contain\|page 21]]) |
+| Tuning | equal temperament at the factory, not stretched | sourced | [RSM ch. 5], which also gives an optional stretch |
 | Tonebar pitch | same as the tine's; the tine may be tuned up to two semitones off "without any appreciable loss of support" | varies | [RSM ch. 1]. [SH11] calls the two matched, [SW11] calls them different |
 | Tonebar mass and dimensions | — | unknown | drawings only, without dimensions |
 | Overtone ratios $f_2/f_1$, $f_3/f_1$, key F1 | 7.11 and 20.25 | varies (second hand) | Measured by [G20], read as quoted in [AAU]. No single tip mass on a uniform bar gives both: $\mu = 0.23$ fits the first, $0.19$ the second ([[electric-piano-01-the-clamped-bar\|page 01]]). One key only |
@@ -62,7 +63,7 @@ title: "Electric piano 15 — Parameters and their sources: what is published, w
 | Plate voltage | 200: 160–170 V; 200A: 150 V | sourced | [WSM p. 4]; [WSM 200A schematic] |
 | Bias network, 200A | 150 V through 1 MΩ; the plate through 22 kΩ and 22 nF to the preamp's input (470 kΩ, 220 pF) | sourced | [WSM 200A schematic] |
 | Plate capacitance, all reeds | 240 pF | varies | one forum measurement [GDIY]. Per reed, and its change with position: unknown |
-| Input high-pass | roughly 1–2 kHz, illustrative | derived | one pole: 240 pF, with or without 220 pF added, into 1 MΩ ∥ 490 kΩ. In the circuit the 220 pF sits behind 22 kΩ and returns to the emitter, and the transistor loads the input; simulate the circuit before using a number |
+| Input high-pass | roughly 1–2 kHz, illustrative | derived | one pole: 240 pF, with or without 220 pF added, into 1 MΩ ∥ 490 kΩ. In the circuit the 220 pF sits behind 22 kΩ, and the transistor loads the input; simulate the circuit before using a number |
 | Preamp, 200A | two transistors on the reed bar, 15 V supply, direct coupled with feedback | sourced | [WSM 200A schematic], all component values |
 | Tremolo rate | 200: 5.75 Hz, preset; 200A: about 5 Hz | sourced; derived | [WSM p. 4]; for the 200A, the frequency where its oscillator's RC network turns the phase by 180°, loading neglected |
 | Tremolo element | 200: a diode shunting the feedback; 200A: an LED with a light-dependent resistor (LG-1) | sourced | [WSM p. 4]; [WSM 200A schematic]. The LDR's time constants: unknown |
@@ -108,6 +109,8 @@ In order of what the first models miss most:
 8. Harp inductance and capacitance; frequency responses of the Stage network, preamps and amplifiers; speaker responses.
 
 ## Sources
+
+What each contains, and what is still unread: [[electric-piano-21-what-the-sources-contain|page 21]]. All component values: [[electric-piano-20-circuits-and-component-values|page 20]].
 
 Read for this page:
 
