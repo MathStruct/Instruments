@@ -11,16 +11,27 @@
 
 mod console;
 mod contacts;
+#[cfg(feature = "editor")]
+pub mod editor;
 mod engine;
 mod generator;
+#[cfg(test)]
+mod golden;
+mod instrument;
+pub mod keys;
 pub mod model;
+pub mod params;
 mod preamp;
+pub mod presets;
 mod rotary;
 mod scanner;
 mod settings;
 mod valve;
 
+pub use console::Preset;
 pub use engine::{Event, TonewheelOrgan};
+pub use instrument::{Tonewheel, TonewheelEngine};
+pub use keys::Keyboard;
 pub use model::{Footage, Manual, wheel_for};
 pub use rotary::Speed;
 pub use scanner::Vibrato;

@@ -764,6 +764,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "clavinet-string"
+version = "20261216.2.0"
+dependencies = [
+ "pulp",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1943,7 +1950,11 @@ name = "instruments-combo-organ"
 version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
+ "egui",
  "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-params",
 ]
 
 [[package]]
@@ -2067,6 +2078,7 @@ dependencies = [
  "dark-light",
  "egui",
  "egui-baseview",
+ "instruments-combo-organ",
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
@@ -2074,6 +2086,7 @@ dependencies = [
  "instruments-piano",
  "instruments-pipe-organ",
  "instruments-remote-protocol",
+ "instruments-tonewheel-organ",
  "instruments-tuning",
  "rtrb",
  "sys-locale",
@@ -2098,12 +2111,14 @@ version = "20261216.2.0"
 dependencies = [
  "eframe",
  "egui",
+ "instruments-combo-organ",
  "instruments-gui",
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
  "instruments-pipe-organ",
  "instruments-remote-protocol",
+ "instruments-tonewheel-organ",
  "js-sys",
  "serde_json",
  "wasm-bindgen",
@@ -2125,6 +2140,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "getrandom 0.4.3",
+ "instruments-combo-organ",
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
@@ -2133,6 +2149,7 @@ dependencies = [
  "instruments-pipe-organ",
  "instruments-remote-protocol",
  "instruments-remote-ui",
+ "instruments-tonewheel-organ",
  "libc",
  "midir",
  "rtrb",
@@ -2151,7 +2168,12 @@ name = "instruments-tonewheel-organ"
 version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
+ "egui",
  "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-model-format",
+ "instruments-params",
 ]
 
 [[package]]
@@ -3252,6 +3274,13 @@ dependencies = [
  "fixedbitset",
  "hashbrown 0.15.5",
  "indexmap",
+]
+
+[[package]]
+name = "pickup-map"
+version = "20261216.2.0"
+dependencies = [
+ "pulp",
 ]
 
 [[package]]

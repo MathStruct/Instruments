@@ -6,6 +6,7 @@ use instruments_dsp::{Processor, parallel::ExternalPoolHandle, room::RoomTail};
 use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snapshot};
 
 pub mod editor_notes;
+pub mod exchange;
 pub mod midi_map_file;
 pub mod models;
 pub mod presets;
@@ -125,6 +126,11 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// Apply a snapshot on the main thread. An error leaves the instrument unchanged.
     fn apply(&self, snapshot: &Snapshot) -> Result<(presets::ApplyReport, Vec<String>), String>;
     fn set_offline(&self, offline: bool, wait: Duration);
+    /// Whether the thread that prepares changed settings for an active engine has died: they
+    /// arrive only after the next activation. For the control thread.
+    fn worker_failed(&self) -> bool {
+        false
+    }
     /// Select the convolution room's tail for the next activation.
     fn set_room_tail(&self, _tail: RoomTail) -> Result<(), String> {
         Err(format!("{} has no room", Self::INFO.name))

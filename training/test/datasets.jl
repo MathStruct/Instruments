@@ -61,9 +61,23 @@ hex(data) = bytes2hex(sha256(data))
 @testset "Datasets" begin
     @testset "data-sources.toml is valid and complete" begin
         srcs = load_sources(joinpath(@__DIR__, "..", "data-sources.toml"))
-        @test Set(keys(srcs)) == Set(["salamander", "maps", "maestro"])
+        @test Set(keys(srcs)) == Set(["salamander", "maps", "maestro", "jrhodes3d", "sullivan_ep200"])
         @test srcs["salamander"]["license"] == "CC-BY-3.0"
         @test srcs["maps"]["method"] == "manual"
+        # E-003: pinned to a commit and complete, so the licence read is the licence fetched
+        for (id, lic, n, rev) in (
+            ("jrhodes3d", "CC-BY-4.0", 69,
+             "sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/"),
+            ("sullivan_ep200", "CC-BY-3.0", 45,
+             "sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/"))
+            ds = srcs[id]
+            @test ds["license"] == lic
+            @test length(unique(f["path"] for f in ds["files"])) == length(ds["files"]) == n
+            @test any(f -> f["path"] == "LICENSE", ds["files"])
+            @test all(f -> startswith(f["url"], "https://raw.githubusercontent.com/" * rev), ds["files"])
+            @test all(f -> occursin(r"^[0-9a-f]{64}$", f["sha256"]), ds["files"])
+            @test sum(f -> f["size"], ds["files"]) == ds["total_size"]
+        end
         @test length(srcs["maestro"]["members"]) == 50          # T-014: 10, T-048 D3: five per year
         # the recorded archive must carry a checksum: that is the point of the task
         f = only(srcs["salamander"]["files"])

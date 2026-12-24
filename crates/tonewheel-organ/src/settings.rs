@@ -20,12 +20,12 @@ macro_rules! settings {
             }
 
             /// Smallest and largest value; others are clamped.
-            pub fn range(self) -> (f32, f32) {
+            pub const fn range(self) -> (f32, f32) {
                 match self { $(Setting::$id => ($from, $to),)* }
             }
 
             /// The value of a new organ.
-            pub fn default_value(self) -> f32 {
+            pub const fn default_value(self) -> f32 {
                 match self { $(Setting::$id => $default,)* }
             }
         }
@@ -79,6 +79,11 @@ settings! {
     RotorInertia "rotor-inertia" 0.1..=4.0, 1.0;
     /// Reflections from the cabinet's walls, as a factor.
     Walls "walls" 0.0..=2.0, 1.0;
+    /// Time in which the motor starts the wheels and in which they run down, as a factor.
+    MotorTime "motor-time" 0.05..=2.0, 1.0;
+    /// Oxidised and bent key contacts: `0.0` none, `1.0` many. A bad one misses, comes late and
+    /// crackles, always the same ones. For the next key.
+    ContactWear "contact-wear" 0.0..=2.0, 0.0;
 }
 
 impl Setting {

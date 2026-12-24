@@ -36,12 +36,25 @@ These rest on one or two wheels of one spinet organ; a console may differ.
 
 **Wheel levels again, 2026-12-23:** from the generators of ten consoles and with each contact's wire, instead of Table V for wheels 13 and up; this also replaces the estimate for wheels 44–70 ([[h-009-key-resistances|H-009]]).
 
+## Checked against Julia, 2026-12-24
+
+`training/src/organ/TonewheelOrgan.jl` computes four stages by other methods than the engine, and `training/scripts/h004_tonewheel.jl` writes the results to `crates/tonewheel-organ/tests/golden.safetensors`. They show that the engine computes its model, not that the model is right.
+
+| Stage | How Julia does it | Largest difference at 48 kHz |
+| --- | --- | --- |
+| preamplifier, five channels | nodal analysis of the list of parts | 0.3 % at 2 kHz, 1.3 % at 4 kHz, 8 % at 8 kHz (bilinear transform) |
+| vibrato line and scanner, V1–C3 | the same, read by the turning scanner | 0.1 % at 1 kHz, 2.2 % at 3 kHz |
+| both rotors with their echoes | solves for the moment each sound was sent out | 1.8 % at 200 Hz, 4.6 % at 1 kHz: the engine takes the rotor's present place |
+| both valve stages, harmonics 1–8 | 64 times the sample rate | 0.02 % |
+
+**Fault found by it:** the echo of the side wall also reached microphones that stand beyond that wall. This was so with the default microphones: their mirrored source was too close, its delay was cut off at zero, and it added about 3 dB. Where a microphone met the mirrored source (distance 0.50 m, spread 1) the sound rose to 528 times its usual peak. Now a side wall reflects only to a microphone in front of it, fading out over the last 5 cm, and no source counts as nearer than 10 cm; the loudest place is 1.7 times the usual one (`no_place_of_the_microphones_makes_a_spike`). The speaker's level went up by 3 dB, so that the loudness stays. **The default sound of the rotary speaker therefore changed a little;** the maintainer has not heard it yet.
+
 **Still estimates**, because no source found gives them:
 
 - *Console:* the busbars' load; the pedal choke; percussion level, soft level and how far the drawbars go down; the contacts' release and the pedals' contacts.
 - *Generator:* second harmonic, the pedal wheels' profile, how much leakage grows with age, the wobble at the main shaft's rate (measured, not modelled).
 - *Amplifiers and Leslie:* valve bias and sag, the expression pedal between its ends, hum, drum directivity, voicing of horn and woofer, cabinet walls.
 
-They need a real organ or recordings that pass [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]. Fitted values then go into a model file with Julia golden vectors ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]); until then there are none.
+They need a real organ or recordings that pass [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]. Fitted values then go into a model file ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]); until then there is none. Not compared with Julia: generator, contacts, percussion envelope, expression pedal.
 
 **Done when:** Each constant names its source, and the Rust engine passes Julia golden vectors per stage.

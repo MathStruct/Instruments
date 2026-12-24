@@ -1,16 +1,27 @@
+use instruments_combo_organ::instrument::{Combo, DrawbarCombo, Kind, TabCombo};
 use instruments_instrument::{Instrument, InstrumentInfo};
 use instruments_piano::Piano;
 use instruments_pipe_organ::{PipeOrgan, keys::Division};
+use instruments_tonewheel_organ::{Keyboard, Tonewheel};
 
 #[derive(Clone, Copy)]
 pub enum InstrumentChoice {
     Piano,
     PipeOrgan,
+    Tonewheel,
+    DrawbarCombo,
+    TabCombo,
 }
 
 impl InstrumentChoice {
     pub const DEFAULT: Self = Self::Piano;
-    pub const KNOWN: &[Self] = &[Self::Piano, Self::PipeOrgan];
+    pub const KNOWN: &[Self] = &[
+        Self::Piano,
+        Self::PipeOrgan,
+        Self::Tonewheel,
+        Self::DrawbarCombo,
+        Self::TabCombo,
+    ];
 
     pub fn from_id(id: &str) -> Result<Self, String> {
         Self::KNOWN
@@ -31,6 +42,9 @@ impl InstrumentChoice {
         match self {
             Self::Piano => Piano::INFO,
             Self::PipeOrgan => PipeOrgan::INFO,
+            Self::Tonewheel => Tonewheel::INFO,
+            Self::DrawbarCombo => DrawbarCombo::INFO,
+            Self::TabCombo => TabCombo::INFO,
         }
     }
 }
@@ -183,5 +197,67 @@ impl RemoteInstrument for PipeOrgan {
     fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
         let held = Division::codes(|division| engine.held_keys(division));
         t.publish_keys(held, held);
+    }
+}
+
+impl RemoteInstrument for Tonewheel {
+    fn title(&self) -> String {
+        Self::INFO.name.into()
+    }
+    fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
+        let held = Keyboard::codes(|keyboard| engine.held_keys(keyboard));
+        t.publish_keys(held, held);
+    }
+}
+
+impl<K: Kind> RemoteInstrument for Combo<K> {
+    fn title(&self) -> String {
+        Self::INFO.name.into()
+    }
+    fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
+        let keys = engine.held_keys();
+        let held = [keys as u64, (keys >> 64) as u64, 0, 0];
+        t.publish_keys(held, held);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A key on the remote's screen plays the key it shows, and nothing else.
+    fn keys_lead_back<I: Instrument>(expected: usize) {
+        let instrument = I::new().unwrap();
+        let keys = (0..=255u8).filter_map(|code| Some((code, instrument.midi_address(code)?)));
+        let mut count = 0;
+        for (code, (channel, key)) in keys {
+            assert_eq!(instrument.route_key(channel, key, 0), Some(code));
+            count += 1;
+        }
+        assert_eq!(count, expected, "{}", I::INFO.id);
+    }
+
+    #[test]
+    fn organ_key_codes_and_midi_agree() {
+        keys_lead_back::<PipeOrgan>(56 + 56 + 30);
+        keys_lead_back::<Tonewheel>(61 + 61 + 25);
+        keys_lead_back::<DrawbarCombo>(49);
+        keys_lead_back::<TabCombo>(49 + 12);
+    }
+
+    #[test]
+    fn every_instrument_is_found_by_its_own_id() {
+        let mut ids: Vec<_> = InstrumentChoice::KNOWN
+            .iter()
+            .map(|choice| choice.info().id)
+            .collect();
+        for id in &ids {
+            assert_eq!(InstrumentChoice::from_id(id).unwrap().info().id, *id);
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), InstrumentChoice::KNOWN.len());
+        let unknown = InstrumentChoice::from_id("kazoo").err().unwrap();
+        assert!(ids.iter().all(|id| unknown.contains(id)), "{unknown}");
     }
 }

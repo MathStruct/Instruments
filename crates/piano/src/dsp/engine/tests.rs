@@ -1,3 +1,7 @@
+use crate::dsp::coeffs::CoeffSet;
+use crate::dsp::resonator::PAD;
+use crate::dsp::variation::StrikeDraw;
+use crate::model_file::{FIRST_MIDI, KEYS};
 use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -60,7 +64,11 @@ fn block(engine: &mut PianoEngine) -> [[f32; 512]; 2] {
 }
 
 fn set(engine: &PianoEngine, settings: Settings) -> Arc<CoeffSet> {
-    Arc::new(CoeffSet::new(&engine.model, RATE, &settings))
+    Arc::new(CoeffSet::new(
+        &engine.core.measured().model,
+        RATE,
+        &settings,
+    ))
 }
 
 #[test]
@@ -68,7 +76,7 @@ fn identical_swap_preserves_hammer_contact_and_ringing() {
     let mut engine = partial(C4);
     let mut control = engine.clone();
     let (audio, mut incoming, mut retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     for engine in [&mut engine, &mut control] {
         assert_no_alloc(|| {
             engine.event(STRIKE);
@@ -90,7 +98,7 @@ fn amplitude(frame: [f32; 2]) -> f64 {
 fn sustain_halves_the_held_decay_at_the_swap_without_a_click() {
     let mut engine = partial(C4);
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.event(STRIKE);
     block(&mut engine); // complete the hammer contact
     let before = block(&mut engine);
@@ -134,7 +142,7 @@ fn tuning_moves_a_partial_and_silences_modes_above_nyquist() {
     };
     let mut engine = partial(C4);
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.event(STRIKE);
     block(&mut engine);
     incoming.push(set(&engine, tuned)).unwrap();
@@ -150,16 +158,16 @@ fn tuning_moves_a_partial_and_silences_modes_above_nyquist() {
 
     let mut engine = partial(21_500.0);
     let (audio, mut incoming, mut retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.event(STRIKE);
     engine.render(&mut [0.0; 32], &mut [0.0; 32]);
     incoming.push(set(&engine, tuned)).unwrap();
     assert!(block(&mut engine).iter().flatten().all(|&s| s == 0.0));
     for state in [
-        &engine.state.zr,
-        &engine.state.zi,
-        &engine.state.ur,
-        &engine.state.ui,
+        &engine.core.measured().state.zr,
+        &engine.core.measured().state.zi,
+        &engine.core.measured().state.ur,
+        &engine.core.measured().state.ui,
     ] {
         assert!(state.iter().all(|&s| s == 0.0));
     }
@@ -175,7 +183,7 @@ fn tuning_moves_a_partial_and_silences_modes_above_nyquist() {
         ..Settings::default()
     };
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    culled.exchange = Some(audio);
+    culled.core.measured_mut().exchange = Some(audio);
     incoming.push(set(&culled, lower)).unwrap();
     assert_no_alloc(|| culled.begin_block());
     let mut control = partial(22_500.0 * 415.0 / 440.0);
@@ -196,8 +204,8 @@ fn damped_decay_remains_at_least_the_free_decay() {
         ..Settings::default()
     });
     assert!(magnitude(slow.dr[0], slow.di[0]) <= magnitude(slow.cr[0], slow.ci[0]));
-    assert_eq!(slow.dr[0], engine.set.bank.dr[0]);
-    assert_eq!(slow.di[0], engine.set.bank.di[0]);
+    assert_eq!(slow.dr[0], engine.core.measured().set.bank.dr[0]);
+    assert_eq!(slow.di[0], engine.core.measured().set.bank.di[0]);
     let fast = bank(Settings {
         sustain: 0.25,
         ..Settings::default()
@@ -205,12 +213,15 @@ fn damped_decay_remains_at_least_the_free_decay() {
     assert_eq!((fast.dr[0], fast.di[0]), (fast.cr[0], fast.ci[0]));
 }
 
+/// Only a worker that frees nothing lets the ring fill up.
 #[test]
 fn full_retire_ring_defers_the_swap_without_allocating_or_freeing() {
     let mut engine = partial(C4);
     let (audio, mut incoming, mut retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
-    for sustain in [1.25, 1.5, 2.0, 3.0] {
+    engine.core.measured_mut().exchange = Some(audio);
+    let full = retired.buffer().capacity();
+    let sustain = |i: usize| 1.0 + 0.25 * (i + 1) as f32;
+    for sustain in (0..full).map(sustain) {
         incoming
             .push(set(
                 &engine,
@@ -221,31 +232,34 @@ fn full_retire_ring_defers_the_swap_without_allocating_or_freeing() {
             ))
             .unwrap();
         block(&mut engine);
-        assert_eq!(engine.set.settings.sustain, sustain);
+        assert_eq!(engine.core.measured().set.settings.sustain, sustain);
     }
     incoming
         .push(set(
             &engine,
             Settings {
-                sustain: 4.0,
+                sustain: sustain(full),
                 ..Settings::default()
             },
         ))
         .unwrap();
     block(&mut engine);
-    assert_eq!(engine.set.settings.sustain, 3.0);
+    assert_eq!(
+        engine.core.measured().set.settings.sustain,
+        sustain(full - 1)
+    );
     // the set still waits in the ring (wait-free `rtrb`, review M1)
     assert_eq!(incoming.slots(), INCOMING_CAPACITY - 1);
     retired.pop().unwrap();
     block(&mut engine);
-    assert_eq!(engine.set.settings.sustain, 4.0);
+    assert_eq!(engine.core.measured().set.settings.sustain, sustain(full));
 }
 
 #[test]
 fn segmented_host_block_keeps_the_same_coefficients_until_the_next_block() {
     let mut engine = partial(C4);
     let (audio, mut incoming, mut retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.begin_block();
     incoming
         .push(set(
@@ -262,12 +276,12 @@ fn segmented_host_block_keeps_the_same_coefficients_until_the_next_block() {
             engine.render_segment(&mut [0.0; 64], &mut [0.0; 64]);
         }
     });
-    assert_eq!(engine.set.settings, Settings::default());
+    assert_eq!(engine.core.measured().set.settings, Settings::default());
     assert_eq!(incoming.slots(), INCOMING_CAPACITY - 1);
     assert!(retired.pop().is_err());
 
     block(&mut engine);
-    assert_eq!(engine.set.settings.sustain, 2.0);
+    assert_eq!(engine.core.measured().set.settings.sustain, 2.0);
     assert!(retired.pop().is_ok());
 }
 
@@ -288,7 +302,14 @@ fn worker_applies_the_last_request_and_coalesces_a_burst() {
         let mut engine = PianoEngine::new(&model).unwrap();
         let requests = Arc::new(SettingsRequests::default());
         engine.activate(RATE, requests.clone()).unwrap();
-        let stats = engine.worker.as_ref().unwrap().stats.clone();
+        let stats = engine
+            .core
+            .measured()
+            .worker
+            .as_ref()
+            .unwrap()
+            .stats
+            .clone();
         let start = Instant::now();
         for i in 0..100 {
             requests.request(Settings {
@@ -297,7 +318,7 @@ fn worker_applies_the_last_request_and_coalesces_a_burst() {
                 ..Settings::default()
             });
         }
-        while engine.set.settings != requests.settings()
+        while engine.core.measured().set.settings != requests.settings()
             && start.elapsed() < Duration::from_secs(10)
         {
             block(&mut engine);
@@ -306,7 +327,7 @@ fn worker_applies_the_last_request_and_coalesces_a_burst() {
         let elapsed = start.elapsed();
         let builds = stats.built.load(Ordering::Relaxed);
         eprintln!("worker latency: {elapsed:?}; builds per 100 requests: {builds}");
-        assert_eq!(engine.set.settings, requests.settings());
+        assert_eq!(engine.core.measured().set.settings, requests.settings());
         assert!((1..10).contains(&builds));
         drop(engine);
         assert_eq!(
@@ -328,7 +349,14 @@ fn concurrent_requests_render_finitely_and_worker_frees_every_set_on_shutdown() 
     let mut engine = partial(C4);
     let requests = Arc::new(SettingsRequests::default());
     engine.activate(RATE, requests.clone()).unwrap();
-    let stats = engine.worker.as_ref().unwrap().stats.clone();
+    let stats = engine
+        .core
+        .measured()
+        .worker
+        .as_ref()
+        .unwrap()
+        .stats
+        .clone();
     let end = Instant::now() + Duration::from_secs(2);
     thread::scope(|scope| {
         scope.spawn(|| {
@@ -403,8 +431,11 @@ fn note_on_excites_each_mode_with_the_tilted_law() {
     let last = [0.0, -2.0, -4.0, -6.0];
     for vel in [0.0, 5.5, 13.5, 30.5, 39.9, 40.0, 70.0, 100.0, 127.0] {
         let mut engine = tilted(tilt);
-        engine.note_on(39, vel, StrikeDraw::default());
-        let start = engine.set.rest_spans[39].start;
+        engine
+            .core
+            .measured_mut()
+            .note_on(39, vel, StrikeDraw::default());
+        let start = engine.core.measured().set.rest_spans[39].start;
         for i in 0..4 {
             let want = if vel <= 40.0 {
                 first[i] + (vel - 40.0) * (0.36 + f64::from(tilt[i]))
@@ -414,7 +445,7 @@ fn note_on_excites_each_mode_with_the_tilted_law() {
                 let w = (vel - 40.0) / 60.0;
                 (1.0 - w) * first[i] + w * last[i]
             };
-            let got = f64::from(engine.state.ur[start + i]);
+            let got = f64::from(engine.core.measured().state.ur[start + i]);
             let want = 10f64.powf(want / 20.0);
             assert!(
                 (got / want - 1.0).abs() < 1e-6,
@@ -431,10 +462,13 @@ fn note_on_excites_each_mode_with_the_tilted_law() {
 fn an_infinite_tilt_leaves_notes_from_the_first_layer_up_finite() {
     for vel in [40.0, 70.0, 127.0] {
         let mut engine = tilted([f32::INFINITY; 4]);
-        engine.note_on(39, vel, StrikeDraw::default());
-        let start = engine.set.rest_spans[39].start;
+        engine
+            .core
+            .measured_mut()
+            .note_on(39, vel, StrikeDraw::default());
+        let start = engine.core.measured().set.rest_spans[39].start;
         assert!(
-            (0..4).all(|i| engine.state.ur[start + i].is_finite()),
+            (0..4).all(|i| engine.core.measured().state.ur[start + i].is_finite()),
             "vel {vel}"
         );
     }
@@ -566,7 +600,14 @@ fn worker_applies_note_edits_and_coalesces_a_drag() {
     .unwrap();
     let requests = Arc::new(SettingsRequests::default());
     engine.activate(RATE, requests.clone()).unwrap();
-    let stats = engine.worker.as_ref().unwrap().stats.clone();
+    let stats = engine
+        .core
+        .measured()
+        .worker
+        .as_ref()
+        .unwrap()
+        .stats
+        .clone();
     let generation = requests.generation();
     requests.set_note_edits(&NoteEdits::default());
     assert_eq!(
@@ -580,7 +621,9 @@ fn worker_applies_note_edits_and_coalesces_a_drag() {
         edits.set(60, NoteField::Contact, 1.0 + i as f32 * 0.005);
         requests.set_note_edits(&edits);
     }
-    while engine.set.contact[39] != 1.495_f32 as f64 && start.elapsed() < Duration::from_secs(10) {
+    while engine.core.measured().set.contact[39] != 1.495_f32 as f64
+        && start.elapsed() < Duration::from_secs(10)
+    {
         block(&mut engine);
         thread::sleep(Duration::from_micros(100));
     }
@@ -589,9 +632,12 @@ fn worker_applies_note_edits_and_coalesces_a_drag() {
         "note edits: {:?}, {builds} builds per 100 requests",
         start.elapsed()
     );
-    assert_eq!(engine.set.contact[39], f64::from(1.0 + 99.0 * 0.005_f32));
+    assert_eq!(
+        engine.core.measured().set.contact[39],
+        f64::from(1.0 + 99.0 * 0.005_f32)
+    );
     assert!((1..10).contains(&builds));
-    let model = Arc::clone(&engine.model);
+    let model = Arc::clone(&engine.core.measured().model);
     let built = Instant::now();
     let _ = CoeffSet::build(&model, RATE, &Settings::default(), None, Some(&edits));
     let took = built.elapsed();
@@ -613,6 +659,8 @@ fn measured_worker_ignores_string_edits() {
     requests.set_string_edits(&edits);
     assert!(requests.refresh_sync(Duration::from_secs(10)));
     let built = engine
+        .core
+        .measured()
         .worker
         .as_ref()
         .unwrap()
@@ -630,15 +678,15 @@ fn measured_worker_ignores_string_edits() {
 fn contact_factor_scales_the_contact_length() {
     let mut engine = partial(C4);
     engine.event(STRIKE);
-    let len = engine.keys[39].len;
-    let model = Arc::clone(&engine.model);
+    let len = engine.core.measured().keys[39].len;
+    let model = Arc::clone(&engine.core.measured().model);
     let longer = Settings {
         contact: 2.0,
         ..Settings::default()
     };
     engine.prepare_settings(RATE, longer, None, None, None);
     engine.event(STRIKE);
-    assert!((engine.keys[39].len - 2.0 * len).abs() < 1e-9);
+    assert!((engine.core.measured().keys[39].len - 2.0 * len).abs() < 1e-9);
     drop(model);
 }
 
@@ -660,9 +708,14 @@ fn attack_follows_the_edited_contact_length() {
         };
         engine.prepare_settings(RATE, settings, None, None, None);
         engine.event(STRIKE);
-        let len = engine.keys[39].len;
+        let len = engine.core.measured().keys[39].len;
         assert!(len > 0.0);
-        let bank = engine.noise_bank.as_ref().expect("the model has an attack");
+        let bank = engine
+            .core
+            .measured()
+            .noise_bank
+            .as_ref()
+            .expect("the model has an attack");
         assert_eq!(bank.contact_len(39), len, "factor {factor}");
     }
 }
@@ -673,7 +726,7 @@ mod sympathetic_spec;
 /// Matching fundamentals let a lifted damper pick up energy while a resting one stays silent.
 fn sympathetic_pair() -> PianoEngine {
     let source = partial(C4);
-    let mut model = (*source.model).clone();
+    let mut model = (*source.core.measured().model).clone();
     model.keys[39].modes[0].bridge_decay = DECAY;
     model.keys[40] = model.keys[39].clone();
     let mut engine = PianoEngine::from_model(model);
@@ -692,7 +745,7 @@ fn isolated_strike_matches_zero_amount_and_pedal_wakes_an_unstruck_key() {
     coupled.event(Event::Sustain(1.0));
     off.event(Event::Sustain(1.0));
     assert_ne!(block(&mut coupled), block(&mut off));
-    assert!(coupled.keys[40].symp_active);
+    assert!(coupled.core.measured().keys[40].symp_active);
     assert_eq!(coupled.active_keys(), 1);
     assert!(!coupled.key_states().nth(40).unwrap().sounding);
 
@@ -727,7 +780,7 @@ fn sympathetic_contact_and_ringing_survive_a_coefficient_swap() {
     let mut engine = sympathetic_pair();
     let mut control = engine.clone();
     let (audio, mut incoming, mut retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     for engine in [&mut engine, &mut control] {
         assert_no_alloc(|| {
             engine.event(Event::Sustain(0.5));
@@ -738,22 +791,22 @@ fn sympathetic_contact_and_ringing_survive_a_coefficient_swap() {
     incoming.push(set(&engine, Settings::default())).unwrap();
     assert_eq!(block(&mut engine), block(&mut control));
     assert!(retired.pop().is_ok());
-    assert!(engine.keys[40].symp_active);
-    assert!(engine.state.ur.iter().all(|&x| x == 0.0));
-    assert!(engine.state.ui.iter().all(|&x| x == 0.0));
+    assert!(engine.core.measured().keys[40].symp_active);
+    assert!(engine.core.measured().state.ur.iter().all(|&x| x == 0.0));
+    assert!(engine.core.measured().state.ui.iter().all(|&x| x == 0.0));
 }
 
 #[test]
 fn sostenuto_allows_a_silent_held_key_to_pick_up_bridge_energy() {
     let mut engine = sympathetic_pair();
     // An acoustically silent held key after its activity falls below the threshold.
-    engine.keys[40].held = true;
+    engine.core.measured_mut().keys[40].held = true;
     engine.event(Event::Sostenuto(true));
     engine.event(Event::NoteOff { key: 61 });
     engine.event(STRIKE);
     block(&mut engine);
-    assert!(engine.keys[40].symp_active);
-    assert!(!engine.keys[40].active);
+    assert!(engine.core.measured().keys[40].symp_active);
+    assert!(!engine.core.measured().keys[40].active);
     engine.event(Event::Sostenuto(false));
     engine.choke(60);
     for _ in 0..128 {
@@ -764,7 +817,7 @@ fn sostenuto_allows_a_silent_held_key_to_pick_up_bridge_energy() {
 
 #[test]
 fn release_survives_pruning_of_a_held_key_and_ignores_duplicate_offs() {
-    let mut m = (*partial(C4).model).clone();
+    let mut m = (*partial(C4).core.measured().model).clone();
     m.keys[39].modes[0].gain = [0.0; 4];
     m.noises = Some(super::super::attack::tests::noises());
     let mut engine = PianoEngine::from_model(m);
@@ -774,10 +827,10 @@ fn release_survives_pruning_of_a_held_key_and_ignores_duplicate_offs() {
     });
     block(&mut engine);
     assert!(!engine.is_active());
-    assert!(engine.keys[39].held);
-    assert!(!engine.keys[39].struck);
-    assert_eq!(engine.keys[39].strike_vel, 63.5);
-    assert_eq!(engine.keys[39].hold_samples, 512);
+    assert!(engine.core.measured().keys[39].held);
+    assert!(!engine.core.measured().keys[39].struck);
+    assert_eq!(engine.core.measured().keys[39].strike_vel, 63.5);
+    assert_eq!(engine.core.measured().keys[39].hold_samples, 512);
     engine.event(Event::NoteOn {
         key: 60,
         velocity: 0.0,
@@ -791,7 +844,7 @@ fn release_survives_pruning_of_a_held_key_and_ignores_duplicate_offs() {
 
 #[test]
 fn sustain_hysteresis_debounces_each_direction_independently() {
-    let mut m = (*partial(C4).model).clone();
+    let mut m = (*partial(C4).core.measured().model).clone();
     m.noises = Some(super::super::attack::tests::noises());
     let mut engine = PianoEngine::from_model(m);
     let at = |engine: &mut PianoEngine, travel| engine.event(Event::Sustain(travel));
@@ -823,16 +876,16 @@ fn sustain_hysteresis_debounces_each_direction_independently() {
 
 #[test]
 fn zero_rise_pedal_breath_is_an_impulse_without_a_contact() {
-    let mut m = (*partial(C4).model).clone();
+    let mut m = (*partial(C4).core.measured().model).clone();
     m.keys[39].breath_excite_db = vec![-40.0];
     m.noises = Some(super::super::attack::tests::noises());
     let mut engine = PianoEngine::from_model(m);
-    let b = engine.set.key_modes(39).next().unwrap();
+    let b = engine.core.measured().set.key_modes(39).next().unwrap();
     engine.event(Event::Sustain(1.0));
-    assert_eq!(engine.state.zr[b], 0.01);
-    assert_eq!(engine.state.ur[b], 0.0);
-    assert_eq!(engine.keys[39].steps, 0);
-    assert!(!engine.keys[39].struck);
+    assert_eq!(engine.core.measured().state.zr[b], 0.01);
+    assert_eq!(engine.core.measured().state.ur[b], 0.0);
+    assert_eq!(engine.core.measured().keys[39].steps, 0);
+    assert!(!engine.core.measured().keys[39].struck);
 }
 
 #[test]
@@ -840,7 +893,7 @@ fn pedal_breath_mid_hammer_contact_does_not_strand_pending_state_or_smear_attack
     // Regression (GLM P2 / Mistral #5): a key released mid-contact when pedal goes down must
     // neither strand pending `ur` (when rise_s == 0) nor smear the strike's contact (rise_s > 0).
     for rise_s in [0.0, 0.03] {
-        let mut m = (*partial(C4).model).clone();
+        let mut m = (*partial(C4).core.measured().model).clone();
         m.keys[39].contact_s = vec![0.004];
         m.keys[39].breath_excite_db = vec![-40.0];
         let mut noises = super::super::attack::tests::noises();
@@ -851,16 +904,18 @@ fn pedal_breath_mid_hammer_contact_does_not_strand_pending_state_or_smear_attack
         let (mut l, mut r) = ([0.0f32; 32], [0.0f32; 32]);
         engine.event(STRIKE);
         engine.render(&mut l, &mut r); // 32 samples inside 176-sample contact
-        let orig_len = engine.keys[39].len;
-        let orig_steps = engine.keys[39].steps;
+        let orig_len = engine.core.measured().keys[39].len;
+        let orig_steps = engine.core.measured().keys[39].steps;
         engine.event(Event::NoteOff { key: 60 });
         engine.event(Event::Sustain(1.0));
         assert_eq!(
-            engine.keys[39].len, orig_len,
+            engine.core.measured().keys[39].len,
+            orig_len,
             "rise_s={rise_s}: contact smeared"
         );
         assert_eq!(
-            engine.keys[39].steps, orig_steps,
+            engine.core.measured().keys[39].steps,
+            orig_steps,
             "rise_s={rise_s}: contact steps clobbered"
         );
         engine.event(Event::Sustain(0.0));
@@ -921,7 +976,7 @@ fn decay_rate(a: &[[f32; 512]; 2], b: &[[f32; 512]; 2]) -> f64 {
 fn the_newest_of_several_waiting_sets_wins() {
     let mut engine = partial(C4);
     let (audio, mut incoming, mut retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     let with_sustain = |engine: &PianoEngine, sustain: f32| {
         set(
             engine,
@@ -935,7 +990,7 @@ fn the_newest_of_several_waiting_sets_wins() {
         incoming.push(with_sustain(&engine, sustain)).unwrap();
     }
     block(&mut engine);
-    assert_eq!(engine.set.settings.sustain, 2.0);
+    assert_eq!(engine.core.measured().set.settings.sustain, 2.0);
     let mut freed = 0;
     while retired.pop().is_ok() {
         freed += 1;
@@ -946,7 +1001,7 @@ fn the_newest_of_several_waiting_sets_wins() {
     }
     assert!(incoming.push(with_sustain(&engine, 4.0)).is_err());
     block(&mut engine);
-    assert_eq!(engine.set.settings.sustain, 3.0);
+    assert_eq!(engine.core.measured().set.settings.sustain, 3.0);
 }
 
 /// Review H1: a layout swap silences what sounds but keeps the pedals, the keys that are down
@@ -957,14 +1012,14 @@ fn layout_swap_keeps_the_pedals_and_the_keys_down() {
     use crate::dsp::QualityLevel;
     let mut engine = partial(C4);
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.event(Event::Sustain(1.0));
     engine.event(Event::Soft(1.0));
     engine.event(STRIKE); // C4 down
     engine.event(Event::Sostenuto(true)); // catches C4
-    engine.keys[41].held = true; // D4 down (no modes in this model), not caught
+    engine.core.measured_mut().keys[41].held = true; // D4 down (no modes in this model), not caught
     block(&mut engine);
-    let age = engine.keys[39].hold_samples;
+    let age = engine.core.measured().keys[39].hold_samples;
     assert!(age > 0);
     incoming
         .push(set(&engine, at_level(QualityLevel::Low)))
@@ -973,7 +1028,11 @@ fn layout_swap_keeps_the_pedals_and_the_keys_down() {
     for _ in 0..4 {
         block(&mut engine);
     }
-    assert_eq!(engine.set.quality, QualityProfile::LOW, "swapped");
+    assert_eq!(
+        engine.core.measured().set.quality,
+        QualityProfile::LOW,
+        "swapped"
+    );
     assert_eq!(
         engine.pedals(),
         Pedals {
@@ -982,9 +1041,18 @@ fn layout_swap_keeps_the_pedals_and_the_keys_down() {
             soft: 1.0,
         }
     );
-    assert!(engine.keys[39].held && engine.keys[39].caught, "C4");
-    assert!(engine.keys[41].held && !engine.keys[41].caught, "D4");
-    assert!(engine.keys[39].hold_samples > age, "C4's age was reset");
+    assert!(
+        engine.core.measured().keys[39].held && engine.core.measured().keys[39].caught,
+        "C4"
+    );
+    assert!(
+        engine.core.measured().keys[41].held && !engine.core.measured().keys[41].caught,
+        "D4"
+    );
+    assert!(
+        engine.core.measured().keys[39].hold_samples > age,
+        "C4's age was reset"
+    );
 
     // Sustain still down: C4 struck again and released rings at the free rate, not damped.
     engine.event(Event::Sostenuto(false));
@@ -1015,13 +1083,13 @@ fn rate_swap_keeps_held_keys_and_rescales_their_ages() {
     let mut engine = partial(C4);
     engine.prepare_settings(96_000.0, Settings::default(), None, None, None);
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.event(Event::Sustain(1.0));
     // D4 (no modes in this model) is down but silent, so the swap is immediate (no fade)
-    engine.keys[41].held = true;
+    engine.core.measured_mut().keys[41].held = true;
     block(&mut engine);
     assert!(!engine.is_active());
-    assert_eq!(engine.keys[41].hold_samples, 512);
+    assert_eq!(engine.core.measured().keys[41].hold_samples, 512);
     let capped = Settings {
         quality: crate::dsp::QualitySettings {
             level: QualityLevel::Custom,
@@ -1033,12 +1101,16 @@ fn rate_swap_keeps_held_keys_and_rescales_their_ages() {
         ..Settings::default()
     };
     incoming
-        .push(Arc::new(CoeffSet::new(&engine.model, 96_000.0, &capped)))
+        .push(Arc::new(CoeffSet::new(
+            &engine.core.measured().model,
+            96_000.0,
+            &capped,
+        )))
         .unwrap();
     engine.begin_block();
     assert_eq!(engine.engine_sample_rate(), 48_000.0);
-    assert!(engine.keys[41].held);
-    assert_eq!(engine.keys[41].hold_samples, 256);
+    assert!(engine.core.measured().keys[41].held);
+    assert_eq!(engine.core.measured().keys[41].hold_samples, 256);
     assert_eq!(engine.pedals().sustain, 1.0);
 }
 
@@ -1091,7 +1163,7 @@ fn a_strike_during_the_fade_sounds_on_the_new_set() {
     use crate::dsp::QualityLevel;
     let mut engine = two_mode_c4();
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.event(STRIKE);
     engine.event(Event::NoteOff { key: 60 });
     block(&mut engine);
@@ -1110,16 +1182,20 @@ fn a_strike_during_the_fade_sounds_on_the_new_set() {
     for _ in 0..3 {
         assert_no_alloc(|| engine.render(&mut [0.0; 512], &mut [0.0; 512]));
     }
-    assert_eq!(engine.set.quality, QualityProfile::LOW, "swapped");
+    assert_eq!(
+        engine.core.measured().set.quality,
+        QualityProfile::LOW,
+        "swapped"
+    );
     assert_eq!(engine.fade, Fade::Idle);
-    let ks = engine.keys[39];
+    let ks = engine.core.measured().keys[39];
     assert!(ks.held && ks.struck && ks.active);
     let out = block(&mut engine);
     let level = out[0].iter().fold(0.0f32, |m, v| m.max(v.abs()));
     assert!(level > 1e-3, "the strike of the fade is silent ({level})");
     // the key's release still works
     engine.event(Event::NoteOff { key: 60 });
-    assert!(!engine.keys[39].held);
+    assert!(!engine.core.measured().keys[39].held);
 }
 
 /// Review H2: a set built for offline rendering installs at once, even while a tail rings: a
@@ -1131,7 +1207,7 @@ fn an_offline_set_installs_without_the_fade() {
     let mut engine = two_mode_c4();
     engine.prepare_settings(RATE, at_level(QualityLevel::Low), None, None, None);
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     engine.event(STRIKE);
     engine.event(Event::NoteOff { key: 60 });
     block(&mut engine);
@@ -1140,7 +1216,11 @@ fn an_offline_set_installs_without_the_fade() {
     Arc::get_mut(&mut ultra).unwrap().offline = true;
     incoming.push(ultra).unwrap();
     engine.begin_block();
-    assert_eq!(engine.set.quality, QualityProfile::ULTRA, "at once");
+    assert_eq!(
+        engine.core.measured().set.quality,
+        QualityProfile::ULTRA,
+        "at once"
+    );
     assert_eq!(engine.fade, Fade::Idle);
     let (mut l, mut r) = ([0.0; 512], [0.0; 512]);
     engine.event(STRIKE);
@@ -1166,8 +1246,8 @@ fn a_layout_change_reverted_mid_fade_ramps_back_without_a_click() {
     let mut engine = two_mode_c4();
     let mut control = engine.clone();
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
-    let ultra_hash = engine.set.layout_hash;
+    engine.core.measured_mut().exchange = Some(audio);
+    let ultra_hash = engine.core.measured().set.layout_hash;
     let mut heard: Vec<f32> = Vec::new();
     let mut quiet: Vec<f32> = Vec::new();
     let mut run = |engine: &mut PianoEngine, control: &mut PianoEngine, blocks: usize| {
@@ -1191,8 +1271,15 @@ fn a_layout_change_reverted_mid_fade_ramps_back_without_a_click() {
     incoming.push(set(&engine, Settings::default())).unwrap();
     run(&mut engine, &mut control, 30);
     assert_eq!(engine.fade, Fade::Idle, "the level is back");
-    assert_eq!(engine.set.layout_hash, ultra_hash, "the old layout stayed");
-    assert!(engine.keys[39].active, "the note kept sounding");
+    assert_eq!(
+        engine.core.measured().set.layout_hash,
+        ultra_hash,
+        "the old layout stayed"
+    );
+    assert!(
+        engine.core.measured().keys[39].active,
+        "the note kept sounding"
+    );
     let max_step = |x: &[f32]| {
         x.windows(2)
             .map(|w| (w[1] - w[0]).abs())
@@ -1218,10 +1305,11 @@ fn the_cull_level_never_retires_a_whole_key() {
         block(&mut engine);
     }
     let mut bound = 0.0f32;
-    for i in engine.set.rest_spans[39].range() {
-        bound += engine.set.gain_abs[i] * (engine.state.zr[i].abs() + engine.state.zi[i].abs());
+    for i in engine.core.measured().set.rest_spans[39].range() {
+        bound += engine.core.measured().set.gain_abs[i]
+            * (engine.core.measured().state.zr[i].abs() + engine.core.measured().state.zi[i].abs());
     }
-    let ks = engine.keys[39];
+    let ks = engine.core.measured().keys[39];
     assert!(
         bound < 1e-3 * ks.peak_bound,
         "fixture: {bound} not 60 dB below {}",
@@ -1284,7 +1372,7 @@ fn quarter_rate_prefix_images_are_65_db_down() {
     use crate::dsp::{QualityLevel, SympatheticRate};
     let rate = 48_000.0;
     // a bridge-coupled 1 kHz partial: it belongs to the sympathetic prefix
-    let mut model = (*partial(1000.0).model).clone();
+    let mut model = (*partial(1000.0).core.measured().model).clone();
     model.keys[39].modes[0].bridge_decay = DECAY;
     let mut engine = PianoEngine::from_model(model);
     let quarter = Settings {
@@ -1300,9 +1388,13 @@ fn quarter_rate_prefix_images_are_65_db_down() {
         ..Settings::default()
     };
     engine.prepare_settings(rate, quarter, None, None, None);
-    assert_eq!(engine.set.symp_rate_div, 4, "fixture: the ¼-rate path");
+    assert_eq!(
+        engine.core.measured().set.symp_rate_div,
+        4,
+        "fixture: the ¼-rate path"
+    );
     assert!(
-        !engine.set.symp_ranges[39].is_empty(),
+        !engine.core.measured().set.symp_ranges[39].is_empty(),
         "fixture: 1 kHz in the prefix"
     );
     engine.event(STRIKE);
@@ -1338,7 +1430,7 @@ fn pedal_breath_only_wakes_breath_prefix_and_preserves_ringing_keys() {
     use crate::dsp::QualityLevel;
     // Build a key with 2*PAD rest modes: 1 slow-decaying breath mode + 20 non-breath modes
     // (some slower, some faster) so breath_rest_len == PAD < rest_spans[k].len == 2*PAD.
-    let mut m = (*partial(440.0).model).clone();
+    let mut m = (*partial(440.0).core.measured().model).clone();
     let base_mode = m.keys[39].modes[0];
     let n_modes = 24;
     m.keys[39].modes = (0..n_modes)
@@ -1367,13 +1459,14 @@ fn pedal_breath_only_wakes_breath_prefix_and_preserves_ringing_keys() {
     // 1. Fresh pedal-down wakes only breath_rest_len == PAD (not full 2*PAD) and matches full render.
     let mut fast = PianoEngine::from_model(m.clone());
     fast.prepare_settings(48_000.0, settings, None, None, None);
-    assert_eq!(fast.set.rest_spans[39].len, 2 * PAD);
-    assert_eq!(fast.set.breath_rest_len[39], PAD);
+    assert_eq!(fast.core.measured().set.rest_spans[39].len, 2 * PAD);
+    assert_eq!(fast.core.measured().set.breath_rest_len[39], PAD);
     let mut full = fast.clone();
     fast.event(Event::Sustain(1.0));
     full.event(Event::Sustain(1.0));
-    assert_eq!(fast.keys[39].active_rest_len, PAD);
-    full.keys[39].active_rest_len = full.set.rest_spans[39].len;
+    assert_eq!(fast.core.measured().keys[39].active_rest_len, PAD);
+    full.core.measured_mut().keys[39].active_rest_len =
+        full.core.measured_mut().set.rest_spans[39].len;
     for _ in 0..8 {
         assert_eq!(block(&mut fast), block(&mut full));
     }
@@ -1387,15 +1480,20 @@ fn pedal_breath_only_wakes_breath_prefix_and_preserves_ringing_keys() {
         block(&mut ring);
     }
     ring.event(Event::NoteOff { key: 60 });
-    assert!(ring.keys[39].active && !ring.keys[39].held && !ring.keys[39].in_contact());
-    let before = ring.keys[39].active_rest_len;
+    assert!(
+        ring.core.measured().keys[39].active
+            && !ring.core.measured().keys[39].held
+            && !ring.core.measured().keys[39].in_contact()
+    );
+    let before = ring.core.measured().keys[39].active_rest_len;
     assert!(
         before > PAD,
         "expected ringing rest span > PAD, got {before}"
     );
     ring.event(Event::Sustain(1.0));
     assert_eq!(
-        ring.keys[39].active_rest_len, before,
+        ring.core.measured().keys[39].active_rest_len,
+        before,
         "pedal_breath must not shrink an already-ringing key's active_rest_len"
     );
 }
@@ -1405,7 +1503,7 @@ fn dedicated_pool_overlap_matches_serial_across_quarter_rate_muted_idle_and_sepa
     use crate::dsp::QualityLevel;
     use crate::dsp::attack::AttackModel;
 
-    let mut base_model = (*partial(440.0).model).clone();
+    let mut base_model = (*partial(440.0).core.measured().model).clone();
     for k in [36usize, 39, 43, 48] {
         base_model.keys[k] = base_model.keys[39].clone();
         base_model.keys[k].modes[0].freq = 220.0 * 2f64.powf((k as f64 - 36.0) / 12.0);
@@ -1501,7 +1599,7 @@ fn dedicated_pool_overlap_matches_serial_across_quarter_rate_muted_idle_and_sepa
                 }
             }
         }
-        assert!(par.noise_bank.is_some());
+        assert!(par.core.measured().noise_bank.is_some());
     }
 }
 

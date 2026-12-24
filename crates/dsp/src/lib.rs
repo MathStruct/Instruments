@@ -11,13 +11,16 @@
 
 #![deny(unsafe_code)]
 
+pub mod adaptive;
 pub mod contact;
 pub mod fade_strikes;
 #[allow(unsafe_code)] // FTZ/DAZ control registers, local to this module
 mod ftz;
 pub mod half_band;
 pub mod limiter;
+pub mod low_rate;
 pub mod mic;
+pub mod noise_band;
 pub mod parallel;
 pub mod resample;
 pub mod resonator;

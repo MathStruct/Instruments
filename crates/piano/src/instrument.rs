@@ -339,6 +339,10 @@ impl Instrument for Piano {
         self.params.recompute.set_offline_sync(offline, wait);
     }
 
+    fn worker_failed(&self) -> bool {
+        self.params.recompute.worker_failed()
+    }
+
     fn set_room_tail(&self, tail: RoomTail) -> Result<(), String> {
         if tail == RoomTail::Ssm {
             return Err("ssm is a room engine, not a convolution tail".into());

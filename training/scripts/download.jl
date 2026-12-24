@@ -5,7 +5,7 @@
 #   julia --project=training training/scripts/download.jl verify <id>   # verify only
 #   julia --project=training training/scripts/download.jl record <id>   # print checksums
 #
-# <id> is salamander, maps or maestro. `--data DIR` overrides the data root (default:
+# <id> is salamander, maps, maestro, jrhodes3d or sullivan_ep200. `--data DIR` overrides the data root (default:
 # data/ next to training/). Manual datasets (maps) are verified, never downloaded.
 
 using InstrumentsTraining.Datasets

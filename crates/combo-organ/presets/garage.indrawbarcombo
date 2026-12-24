@@ -1,0 +1,21 @@
+format = "instruments-drawbar-combo-organ-preset"
+format_version = 1
+
+[preset]
+name = "Garage"
+creator = "Instruments"
+description = "Everything out into an amplifier that is turned up."
+
+[params]
+"1" = -4.0 # Gain
+"10" = 8.0 # Drawbar 16'
+"11" = 8.0 # Drawbar 8'
+"12" = 8.0 # Drawbar 4'
+"13" = 8.0 # Drawbar Mixture
+"14" = 8.0 # Drawbar Flute
+"15" = 8.0 # Drawbar Reed
+"40" = 1.0 # Spring reverb
+"41" = 35.0 # Reverb depth
+"50" = 1.0 # Guitar amplifier
+"51" = 60.0 # Amplifier normal
+"52" = 80.0 # Amplifier brilliant

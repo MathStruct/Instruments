@@ -493,3 +493,27 @@ fn high_notes_do_not_alias() {
         assert!(other < -70.0, "{hz}: {other}");
     }
 }
+
+/// The lowest and the highest rate, every setting at its default and at both ends.
+#[test]
+fn stays_in_bounds_at_the_extreme_rates() {
+    for sr in [22_050.0, 1_536_000.0] {
+        for (model, pick) in [Model::Drawbars, Model::Tabs]
+            .into_iter()
+            .flat_map(|model| (0..3).map(move |pick| (model, pick)))
+        {
+            let mut o = ComboOrgan::new(model, sr, 3);
+            for &s in Setting::ALL {
+                let (from, to) = s.range();
+                o.event(Event::Set(s, [s.default_value(), from, to][pick]));
+            }
+            o.reset();
+            let out = passage(&mut o, &[256]);
+            let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+            assert!(
+                out.iter().all(|x| x.is_finite()) && peak < 32.0,
+                "{sr} {model:?} {pick}: {peak}"
+            );
+        }
+    }
+}

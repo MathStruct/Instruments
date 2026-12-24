@@ -67,7 +67,7 @@ Steel has very little internal friction, so the bar itself loses energy slowly. 
 
 A **round tine** can bend in any direction perpendicular to its axis. The hammer strikes it in one plane, so one polarisation dominates. A slight asymmetry (the swaging, the spring) splits the two directions by a little and can make a slow beat, as in [[piano-07-unisons-and-coupled-strings|Piano 07]]. A **flat reed** is much stiffer within its own plane, so it bends in one direction only, but an off-centre strike also excites **torsional** modes. All these are small effects; measurements decide whether they are audible ([[electric-piano-12-fitting-to-recordings|page 12]]).
 
-At large amplitude a bar's tip also moves slightly along the bar's axis (geometric nonlinearity). In the treble, where the tip moves less than a millimetre, this should be negligible next to the pickup's nonlinearity. In the lowest octaves it may not be: one source reports up to 50 mm of tip motion on the longest, 157 mm tine ([[electric-piano-15-parameters-and-sources|page 15]]). The linear bar is an assumption to check there.
+At large amplitude a bar's tip also moves slightly along the bar's axis (geometric nonlinearity). In the treble, where the tip moves less than a millimetre, this should be negligible next to the pickup's nonlinearity. In the lowest octaves it may not be: one source reports up to 50 mm of tip motion on the longest, 157 mm tine ([[electric-piano-15-parameters-and-sources|page 15]]). A recorded F1 indeed runs up to 28 cents sharp when loud (same page). The linear bar is an assumption to check there.
 
 ## As a model
 

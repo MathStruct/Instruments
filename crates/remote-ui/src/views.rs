@@ -3,21 +3,25 @@
 //! A new instrument needs a view and its line in [`KNOWN`]. What only one instrument has stays
 //! in its view; the shell ([`crate::RemoteApp`]) knows no instrument.
 
+mod electric_organs;
 mod piano;
 mod pipe_organ;
 
+use electric_organs::{ComboView, TonewheelView};
 pub(crate) use piano::PianoView;
 #[cfg(test)]
 pub(crate) use piano::RemotePianoBackend;
 use pipe_organ::PipeOrganView;
 
 use crate::mirror::Queue;
+use instruments_combo_organ::instrument::{DrawbarCombo, Drawbars, TabCombo, Tabs};
 use instruments_gui::{EditorHost, InstrumentEditor};
 use instruments_instrument::{Instrument, editor_notes::EditorNotes};
 use instruments_params::ParamTable;
 use instruments_piano::Piano;
 use instruments_pipe_organ::PipeOrgan;
 use instruments_remote_protocol::{KeySet, PianoInit, ServerMessage};
+use instruments_tonewheel_organ::Tonewheel;
 use std::sync::Arc;
 
 /// What a view shares with the shell.
@@ -75,6 +79,21 @@ pub(crate) const KNOWN: &[Known] = &[
         id: PipeOrgan::INFO.id,
         params: PipeOrgan::PARAMETERS,
         open: |context| Box::new(PipeOrganView::new(context)),
+    },
+    Known {
+        id: Tonewheel::INFO.id,
+        params: Tonewheel::PARAMETERS,
+        open: |context| Box::new(TonewheelView::new(context)),
+    },
+    Known {
+        id: DrawbarCombo::INFO.id,
+        params: DrawbarCombo::PARAMETERS,
+        open: |context| Box::new(ComboView::<Drawbars>::new(context)),
+    },
+    Known {
+        id: TabCombo::INFO.id,
+        params: TabCombo::PARAMETERS,
+        open: |context| Box::new(ComboView::<Tabs>::new(context)),
     },
 ];
 

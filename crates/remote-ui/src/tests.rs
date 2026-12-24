@@ -517,7 +517,15 @@ fn hello_shows_the_editor_of_the_instrument_that_plays() {
     });
     assert!(a.view.editor_mut().update(), "a key is down");
 
-    // The lowest key of the lowest keyboard, at every width: the pedal's.
+    lowest_key_plays(&mut a, Division::Pedal.code(0).unwrap());
+
+    a.handle_server_message(hello("piano", "Piano"));
+    assert_eq!(a.view.editor().title(), "Piano · Test");
+    assert_eq!(a.params.value(GAIN), -3.);
+}
+
+/// The lowest key of the lowest keyboard, at every width, plays `code`.
+fn lowest_key_plays(a: &mut RemoteApp, code: u8) {
     a.keys_open_on_phone = true;
     for (w, h) in [(360., 740.), (720., 400.), (1100., 700.)] {
         let ctx = egui::Context::default();
@@ -535,8 +543,8 @@ fn hello_shows_the_editor_of_the_instrument_that_plays() {
         };
         for tab in [Tab::Edit, Tab::Play] {
             a.tab = tab;
-            draw(&mut a, vec![]);
-            draw(&mut a, vec![]);
+            draw(a, vec![]);
+            draw(a, vec![]);
         }
         a.take_outgoing();
         let pos = egui::pos2(16. + 76. + 3., h - 8. - 16. - 6.);
@@ -546,22 +554,53 @@ fn hello_shows_the_editor_of_the_instrument_that_plays() {
             pressed,
             modifiers: Default::default(),
         };
-        draw(&mut a, vec![egui::Event::PointerMoved(pos)]);
-        draw(&mut a, vec![button(true)]);
-        draw(&mut a, vec![button(false)]);
-        draw(&mut a, vec![]);
-        let pedal = Division::Pedal.code(0).unwrap();
+        draw(a, vec![egui::Event::PointerMoved(pos)]);
+        draw(a, vec![button(true)]);
+        draw(a, vec![button(false)]);
+        draw(a, vec![]);
         let sent = a.take_outgoing();
         assert!(
             matches!(sent[..], [C::NoteOn { key, .. }, C::NoteOff { key: up }]
-                if key == pedal && up == pedal),
+                if key == code && up == code),
             "{w}: {sent:?}"
         );
     }
+}
 
-    a.handle_server_message(hello("piano", "Piano"));
-    assert_eq!(a.view.editor().title(), "Piano · Test");
-    assert_eq!(a.params.value(GAIN), -3.);
+/// T-133: the electric organs draw and play on the remote, and show what the server holds.
+#[test]
+fn electric_organs_draw_and_play() {
+    for (id, name, lowest) in [
+        ("tonewheel-organ", "Tonewheel Organ", 192),
+        ("drawbar-combo-organ", "Drawbar Combo Organ", 48),
+        ("tab-combo-organ", "Tab Combo Organ", 36),
+    ] {
+        let mut a = app();
+        a.handle_server_message(hello(id, name));
+        a.pair(true);
+        assert_eq!(a.view.editor().title(), name);
+        let mut held = [0; 4];
+        held[usize::from(lowest / 64)] = 1 << (lowest % 64);
+        let telemetry = |held| S::Telemetry {
+            active_voices: 1,
+            active_partials: 0,
+            latency_samples: 0,
+            sample_rate_hz: 48000,
+            cpu_load_percent: 0.,
+            held,
+            sounding: held,
+            sustain: 0,
+            sostenuto: false,
+            soft: 0,
+            peaks: [0.; 2],
+        };
+        a.handle_server_message(telemetry(held));
+        assert!(a.view.editor_mut().update(), "{id}: a key is down");
+        a.handle_server_message(telemetry([0; 4]));
+        a.view.editor_mut().update();
+        assert!(!a.view.editor_mut().update(), "{id}: nothing moves");
+        lowest_key_plays(&mut a, lowest);
+    }
 }
 
 #[test]

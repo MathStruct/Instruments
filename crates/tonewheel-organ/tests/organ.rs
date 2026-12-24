@@ -2,7 +2,9 @@
 
 use assert_no_alloc::{AllocDisabler, assert_no_alloc};
 use instruments_tonewheel_organ::model::*;
-use instruments_tonewheel_organ::{Event, Setting, Speed, TonewheelOrgan, Vibrato, wheel_for};
+use instruments_tonewheel_organ::{
+    Event, Preset, Setting, Speed, TonewheelOrgan, Vibrato, wheel_for,
+};
 use std::f64::consts::TAU;
 use std::ops::Range;
 
@@ -556,16 +558,25 @@ fn every_setting_is_heard_and_safe_at_both_ends() {
             let (plain, steps) = (&plain, &steps);
             scope.spawn(move || {
                 let mut heard = false;
+                let mut last = None;
                 for value in [-1e9, 1e9] {
                     let mut h = TonewheelOrgan::new(SR, 7);
                     h.event(Event::Set(s, value));
                     h.reset();
+                    // The motor's time shows only when it is switched.
+                    let motor = s == Setting::MotorTime;
+                    h.event(Event::Motor(!motor));
                     let out = part(&mut h, SR, &[256], steps.clone());
                     assert!(
                         out.iter().all(|x| x.is_finite() && x.abs() < 16.0),
                         "{s:?} {value}"
                     );
-                    heard |= out != *plain;
+                    heard |= if motor {
+                        last.is_some_and(|last| last != out)
+                    } else {
+                        out != *plain
+                    };
+                    last = Some(out);
                 }
                 assert!(heard, "{s:?}");
             });
@@ -634,4 +645,178 @@ fn old_capacitors_and_wires_change_the_balance() {
         change(60, Setting::OldCapacitors, 1.0),
         f64::from(old_capacitors_db(73)),
     );
+}
+
+/// Rising zero crossings per second.
+fn pitch(x: &[f64], sr: f64) -> f64 {
+    let n = x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+    n as f64 * sr / x.len() as f64
+}
+
+/// H-007: the wheels run down together when the motor is off, get quieter with their speed, and
+/// come back to the exact pitch.
+#[test]
+fn the_motor_stops_and_starts_the_wheels() {
+    let mut h = dry(SR);
+    h.event(Event::Set(Setting::MotorTime, 0.25));
+    down(&mut h, 33);
+    render(&mut h, 0.2, SR);
+    let before = render(&mut h, 0.5, SR);
+    let hz = pitch(&before, SR);
+
+    h.event(Event::Motor(false));
+    render(&mut h, 0.2, SR);
+    let falling = render(&mut h, 0.05, SR);
+    let part = pitch(&falling, SR) / hz;
+    assert!((0.3..0.8).contains(&part), "{part}");
+    // The voltage follows the speed; the preamplifier's response adds a little to that.
+    let level = |x: &[f64]| (x.iter().map(|x| x * x).sum::<f64>() / x.len() as f64).sqrt();
+    let quieter = level(&falling) / level(&before);
+    assert!(
+        (0.6 * part..1.6 * part).contains(&quieter),
+        "{quieter} {part}"
+    );
+    render(&mut h, 2.0, SR);
+    assert!(level(&render(&mut h, 0.1, SR)) < 1e-4 * level(&before));
+
+    h.event(Event::Motor(true));
+    render(&mut h, 0.3, SR);
+    let rising = pitch(&render(&mut h, 0.1, SR), SR) / hz;
+    assert!((0.2..0.95).contains(&rising), "{rising}");
+    // A quarter of 8 s after the start it is synchronous again.
+    render(&mut h, 1.7, SR);
+    let after = render(&mut h, 0.5, SR);
+    assert_eq!(pitch(&after, SR), hz);
+    assert!((level(&after) / level(&before) - 1.0).abs() < 1e-3);
+}
+
+/// Neither the switch nor the changing speed clicks: the pitch moves, the wave does not jump.
+#[test]
+fn the_motor_does_not_click_and_ignores_the_block_size() {
+    let play = |slices: &[usize]| {
+        let mut h = dry(SR);
+        h.event(Event::Set(Setting::MotorTime, 0.1));
+        down(&mut h, 33);
+        let mut cut = slices.iter().cycle();
+        let mut out = Vec::new();
+        for motor in [true, false, true] {
+            h.event(Event::Motor(motor));
+            let mut left = 24_011;
+            while left > 0 {
+                let n = left.min(*cut.next().unwrap());
+                let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+                assert_no_alloc(|| h.render(&mut l, &mut r));
+                out.extend(l);
+                left -= n;
+            }
+        }
+        out
+    };
+    let whole = play(&[1 << 20]);
+    for slices in [&[1][..], &[64], &[7, 32, 33, 129]] {
+        assert!(whole == play(slices), "slices {slices:?}");
+    }
+    let step = |x: &[f32]| {
+        x.windows(3)
+            .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+            .fold(0.0, f32::max)
+    };
+    let steady = step(&whole[12_000..24_000]);
+    assert!(step(&whole[24_000..]) < 1.05 * steady);
+}
+
+/// H-007: a worn contact misses or comes late; the others play exactly as before, and the same
+/// contacts are bad each time.
+#[test]
+fn contact_wear_spoils_some_contacts() {
+    let play = |wear: f32| {
+        let mut h = dry(SR);
+        h.event(Event::Set(Setting::ContactWear, wear));
+        let mut notes = Vec::new();
+        for key in 0..61 {
+            down(&mut h, key);
+            render(&mut h, 0.06, SR);
+            let x = render(&mut h, 0.02, SR);
+            notes.push(x.iter().fold(0.0f64, |a, x| a.max(x.abs())));
+            up(&mut h, key);
+            render(&mut h, 0.05, SR);
+        }
+        notes
+    };
+    let (sound, worn) = (play(0.0), play(2.0));
+    let silent = |x: &[f64]| x.iter().filter(|x| **x < 1e-3).count();
+    assert_eq!(silent(&sound), 0);
+    // 30 % of the 61 contacts are bad and 40 % of their strokes miss: 7 are expected.
+    assert!((2..15).contains(&silent(&worn)), "{}", silent(&worn));
+    assert_eq!(worn, play(2.0));
+    let same = sound
+        .iter()
+        .zip(&worn)
+        .filter(|(a, b)| (*a / *b - 1.0).abs() < 1e-3);
+    assert!(same.count() > 35);
+}
+
+/// H-007: a preset key sounds like the drawbars at its numbers, silences the percussion, and the
+/// drawbar key brings back what the drawbars say.
+#[test]
+fn preset_keys_take_the_place_of_the_drawbars() {
+    let play = |bars: [f32; 9], preset: Preset, percussion: bool| {
+        let mut h = dry(SR);
+        h.event(Event::Percussion {
+            on: percussion,
+            soft: false,
+            fast: true,
+            third: true,
+        });
+        h.event(Event::Preset {
+            manual: Manual::Upper,
+            preset,
+        });
+        draw(&mut h, bars);
+        h.reset();
+        down(&mut h, 24);
+        let first = render(&mut h, 0.2, SR);
+        h.event(Event::Preset {
+            manual: Manual::Upper,
+            preset: Preset::Drawbars,
+        });
+        render(&mut h, 0.1, SR);
+        (first, render(&mut h, 0.1, SR))
+    };
+    let mine = [8.0, 8.0, 8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let own = play(mine, Preset::Drawbars, false);
+    for (key, (bars, name)) in PRESETS[0].iter().enumerate() {
+        let (fixed, after) = play(mine, Preset::Fixed(key as u8), true);
+        let (same, _) = play(bars.map(f32::from), Preset::Drawbars, false);
+        assert!(fixed == same, "{name}");
+        assert!(rms(&fixed) > 1e-3);
+        // The percussion is back as well, but has not been struck again.
+        assert!(rms(&after) > 0.3 * rms(&own.1));
+    }
+    let (silent, _) = play(mine, Preset::Cancel, true);
+    assert!(rms(&silent) < 1e-6, "{}", rms(&silent));
+    let (unknown, _) = play(mine, Preset::Fixed(200), true);
+    assert!(rms(&unknown) < 1e-6);
+}
+
+/// The lowest and the highest rate, every setting at its default and at both ends.
+#[test]
+fn stays_in_bounds_at_the_extreme_rates() {
+    for sr in [22_050.0, 1_536_000.0] {
+        for pick in 0..3 {
+            let mut h = TonewheelOrgan::new(sr, 3);
+            h.event(Event::Drive(1.0));
+            for &s in Setting::ALL {
+                let (from, to) = s.range();
+                h.event(Event::Set(s, [s.default_value(), from, to][pick]));
+            }
+            h.reset();
+            let out = part(&mut h, sr, &[256], 0..20);
+            let peak = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+            assert!(
+                out.iter().all(|x| x.is_finite()) && peak < 32.0,
+                "{sr} {pick}: {peak}"
+            );
+        }
+    }
 }

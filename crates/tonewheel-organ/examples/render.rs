@@ -6,7 +6,7 @@
 //!
 //! The music is written here for this purpose; the output is 24-bit WAV at 48 kHz.
 
-use instruments_tonewheel_organ::{Event, Manual, Setting, Speed, TonewheelOrgan, Vibrato};
+use instruments_tonewheel_organ::{Event, Manual, Preset, Setting, Speed, TonewheelOrgan, Vibrato};
 use std::{env, fs, path::PathBuf, sync::OnceLock, time::Instant};
 
 const SR: u32 = 48_000;
@@ -245,6 +245,37 @@ fn stages() -> [Vec<f32>; 2] {
     s.play(7.0 * step + 0.5)
 }
 
+/// Preset keys one after another, a riff on worn contacts, and the motor off and on.
+fn console() -> [Vec<f32>; 2] {
+    let mut s = Score::default();
+    let preset = |preset| Event::Preset {
+        manual: Manual::Upper,
+        preset,
+    };
+    s.bars(Manual::Upper, 0.0, "888000000");
+    // Stopped flute, French horn, trumpet, full swell.
+    for (k, key) in [0, 2, 7, 8].into_iter().enumerate() {
+        let t = 1.5 * k as f64;
+        s.at(t, preset(Preset::Fixed(key)));
+        s.chord(Manual::Upper, &[60, 64, 67], t + 0.1, 1.2);
+    }
+    s.at(6.0, preset(Preset::Drawbars));
+    for (start, wear) in [(6.0, 0.0), (9.0, 2.0)] {
+        s.at(start, Event::Set(Setting::ContactWear, wear));
+        for (k, note) in [60, 63, 65, 66, 67, 70, 72, 70, 67, 66, 65, 63]
+            .into_iter()
+            .enumerate()
+        {
+            s.note(Manual::Upper, note, start + 0.2 * k as f64, 0.17);
+        }
+    }
+    s.at(12.0, Event::Set(Setting::ContactWear, 0.0));
+    s.chord(Manual::Upper, &[60, 64, 67, 72], 12.0, 14.0);
+    s.at(13.5, Event::Motor(false));
+    s.at(16.5, Event::Motor(true));
+    s.play(26.5)
+}
+
 fn wav(out: &[Vec<f32>; 2], gain: f32) -> Vec<u8> {
     let data = (out[0].len() * 6) as u32;
     let mut b = Vec::with_capacity(44 + data as usize);
@@ -288,6 +319,7 @@ fn main() -> std::io::Result<()> {
         ("stages", stages as fn() -> [Vec<f32>; 2]),
         ("jazz", jazz),
         ("gospel", gospel),
+        ("console", console),
     ] {
         let start = Instant::now();
         let out = piece();

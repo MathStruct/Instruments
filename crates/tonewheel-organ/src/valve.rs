@@ -203,6 +203,7 @@ impl Amplifiers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::golden::{gap, golden};
     use core::f64::consts::TAU;
 
     const LEN: usize = 16_384;
@@ -234,6 +235,36 @@ mod tests {
             }
         }
         out
+    }
+
+    /// The harmonics of both stages, against Julia at 64 times the rate and without the
+    /// antiderivative.
+    #[test]
+    fn stages_match_the_reference() {
+        let rate = 96_000.0;
+        let period = 192;
+        let (levels, _) = golden("stage.levels", 1);
+        let (want, _) = golden("stage.harmonics", 3);
+        let mut want = want.chunks(16);
+        for model in [PREAMP, POWER] {
+            for &level in &levels {
+                let mut stage = Stage::new(rate, model);
+                let mut sums = [[0.0f64; 2]; 8];
+                for n in 0..300 * period {
+                    let y = stage.process(level * (TAU * n as f64 / period as f64).sin());
+                    if n >= 290 * period {
+                        for (k, sum) in (1..).zip(&mut sums) {
+                            let (s, c) = (TAU * f64::from(k) * n as f64 / period as f64).sin_cos();
+                            sum[0] += y * s / (5 * period) as f64;
+                            sum[1] += y * c / (5 * period) as f64;
+                        }
+                    }
+                }
+                let size = |x: &[f64]| x.chunks(2).map(|x| x[0].hypot(x[1])).collect::<Vec<_>>();
+                let gap = gap(&size(sums.as_flattened()), &size(want.next().unwrap()));
+                assert!(gap < 3e-4, "{model:?}, level {level}: {gap}");
+            }
+        }
     }
 
     #[test]

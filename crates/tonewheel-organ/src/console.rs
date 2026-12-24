@@ -19,6 +19,17 @@ pub struct Percussion {
     pub third: bool,
 }
 
+/// What the preset keys of a manual connect to its busbars.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Preset {
+    /// The adjust key: the drawbars.
+    Drawbars,
+    /// Nothing: the manual is silent.
+    Cancel,
+    /// One of the nine fixed ones, see [`PRESETS`].
+    Fixed(u8),
+}
+
 #[derive(Clone, Copy, Default)]
 struct Key {
     contacts: [Contact; DRAWBARS],
@@ -37,7 +48,11 @@ pub struct Console {
     /// Conductance of each manual contact, in units of the busbars' load.
     wires: Box<[[f32; DRAWBARS]; MANUAL_KEYS]>,
     drawbars: [Smooth; BUSES],
+    /// The tablets.
     percussion: Percussion,
+    /// Where the drawbars of the manuals stand, and the preset key that is down instead.
+    positions: [f32; 2 * DRAWBARS],
+    presets: [Preset; 2],
     charge: f32,
     decay: [f32; 2],
     recharge: f32,
@@ -48,6 +63,11 @@ pub struct Console {
     spread: f32,
     bounce: f32,
     rebound: f32,
+    /// How many contacts are bad, and which: a contact is when its draw is below.
+    bad: f32,
+    draws: Box<[[f32; DRAWBARS]; KEYS]>,
+    /// For what bad contacts do, so that good ones never change.
+    bad_rng: Rng,
     bus_load: f32,
     percussion_level: f32,
     percussion_duck: f32,
@@ -93,6 +113,11 @@ impl Console {
                 };
             }
         }
+        let mut bad_rng = Rng(seed ^ 0xbad);
+        let mut draws = Box::new([[0.0; DRAWBARS]; KEYS]);
+        for draw in draws.iter_mut().flatten() {
+            *draw = bad_rng.unit();
+        }
         let mut s = Self {
             edge: Edge::new(sample_rate),
             rng: Rng(seed),
@@ -107,6 +132,8 @@ impl Console {
                 fast: true,
                 third: true,
             },
+            positions: [0.0; 2 * DRAWBARS],
+            presets: [Preset::Drawbars; 2],
             charge: PERCUSSION_FAST_LEVEL,
             decay: [1.0; 2],
             recharge: one_pole(PERCUSSION_RECHARGE, sample_rate),
@@ -116,6 +143,9 @@ impl Console {
             spread: 1.0,
             bounce: 1.0,
             rebound: 1.0,
+            bad: 0.0,
+            draws,
+            bad_rng,
             bus_load: BUS_LOAD,
             percussion_level: 1.0,
             percussion_duck: PERCUSSION_DUCK,
@@ -130,6 +160,7 @@ impl Console {
     pub fn reset(&mut self) {
         self.keys.fill(Key::default());
         self.rng = Rng(self.seed);
+        self.bad_rng = Rng(self.seed ^ 0xbad);
         self.charge = if self.percussion.fast {
             PERCUSSION_FAST_LEVEL
         } else {
@@ -190,6 +221,18 @@ impl Console {
                 late: (self.rng.unit() < self.rebound * chance[usize::from(inner)])
                     .then(|| bed + 0.004 * self.rng.unit()),
             };
+            let stroke = if down && self.draws[key][i] < self.bad {
+                if self.bad_rng.unit() < BAD_MISSES {
+                    continue;
+                }
+                Stroke {
+                    delay: stroke.delay + BAD_LATE_S * self.bad_rng.unit(),
+                    bounce: BAD_BOUNCE * stroke.bounce,
+                    ..stroke
+                }
+            } else {
+                stroke
+            };
             c.throw(self.now, down, stroke, &self.edge, &mut self.rng);
         }
     }
@@ -203,14 +246,45 @@ impl Console {
     pub fn set_drawbar(&mut self, manual: Manual, index: usize, position: f32) {
         if index < DRAWBARS {
             let base = if manual == Manual::Upper { 0 } else { DRAWBARS };
-            self.drawbars[base + index].target = drawbar_gain(position);
+            self.positions[base + index] = position;
+            self.set_buses();
         }
+    }
+
+    /// Presses a preset key. The percussion belongs to the drawbars of the upper manual.
+    pub fn set_preset(&mut self, manual: Manual, preset: Preset) {
+        self.presets[usize::from(manual != Manual::Upper)] = preset;
+        self.set_buses();
+        self.set_percussion(self.percussion);
+    }
+
+    fn set_buses(&mut self) {
+        for (bus, (drawbar, position)) in self.drawbars.iter_mut().zip(self.positions).enumerate() {
+            let (manual, index) = (bus / DRAWBARS, bus % DRAWBARS);
+            drawbar.target = drawbar_gain(match self.presets[manual] {
+                Preset::Drawbars => position,
+                Preset::Cancel => 0.0,
+                Preset::Fixed(key) => PRESETS[manual]
+                    .get(usize::from(key))
+                    .map_or(0.0, |(bars, _)| bars[index].into()),
+            });
+        }
+    }
+
+    /// Whether the percussion plays, and with it takes the contacts of the highest drawbar.
+    fn percussive(&self) -> bool {
+        self.percussion.on && self.presets[0] == Preset::Drawbars
     }
 
     pub fn set_pedal_drawbar(&mut self, index: usize, position: f32) {
         if index < 2 {
             self.drawbars[2 * DRAWBARS + index].target = drawbar_gain(position);
         }
+    }
+
+    /// `0.0` no bad contacts, `1.0` many.
+    pub fn set_wear(&mut self, wear: f32) {
+        self.bad = BAD_CONTACTS * wear;
     }
 
     pub fn set_click(&mut self, amount: f32) {
@@ -262,14 +336,15 @@ impl Console {
 
     pub fn set_percussion(&mut self, p: Percussion) {
         self.percussion = p;
-        let level = match (p.on, p.soft) {
+        let on = self.percussive();
+        let level = match (on, p.soft) {
             (false, _) => 0.0,
             (true, false) => PERCUSSION_NORMAL,
             (true, true) => PERCUSSION_SOFT,
         } * self.percussion_level;
         self.level[0].target = if p.third { 0.0 } else { level };
         self.level[1].target = if p.third { level } else { 0.0 };
-        self.duck.target = if p.on && !p.soft {
+        self.duck.target = if on && !p.soft {
             self.percussion_duck
         } else {
             1.0
@@ -338,6 +413,7 @@ impl Console {
             }
         }
 
+        let percussive = self.percussive();
         let decay = self.decay[usize::from(self.percussion.fast)];
         let full = if self.percussion.fast {
             PERCUSSION_FAST_LEVEL
@@ -348,7 +424,7 @@ impl Console {
             let mut sums = [0.0f32; 3];
             for (bus, gain) in self.drawbars.iter_mut().enumerate() {
                 let mut gain = gain.next();
-                if bus == TOP && self.percussion.on {
+                if bus == TOP && percussive {
                     gain = 0.0; // its busbar keys the percussion
                 }
                 sums[bus / DRAWBARS] += gain * current[bus][k];

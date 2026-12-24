@@ -422,3 +422,49 @@ pub const DRUM: Rotor = Rotor {
 pub const CROSSOVER_HZ: f64 = 800.0;
 /// Speed of sound in metres per second at 20 °C.
 pub const SOUND_SPEED: f32 = 343.0;
+
+/// What the preset keys C♯ to A of each manual give, as drawbar positions, and the tone's name
+/// (documented: table IV of the service manual, the panel as the factory wired it).
+pub const PRESETS: [[([u8; DRAWBARS], &str); 9]; 2] = [
+    [
+        ([0, 0, 5, 3, 2, 0, 0, 0, 0], "Stopped flute"),
+        ([0, 0, 4, 4, 3, 2, 0, 0, 0], "Dulciana"),
+        ([0, 0, 8, 7, 4, 0, 0, 0, 0], "French horn"),
+        ([0, 0, 4, 5, 4, 4, 2, 2, 2], "Salicional"),
+        ([0, 0, 5, 4, 0, 3, 0, 0, 0], "Flutes 8' and 4'"),
+        ([0, 0, 4, 6, 7, 5, 3, 0, 0], "Oboe horn"),
+        ([0, 0, 5, 6, 4, 4, 3, 2, 0], "Swell diapason"),
+        ([0, 0, 6, 8, 7, 6, 5, 4, 0], "Trumpet"),
+        ([3, 2, 7, 6, 4, 5, 2, 2, 2], "Full swell"),
+    ],
+    [
+        ([0, 0, 4, 5, 4, 5, 4, 4, 0], "Cello"),
+        ([0, 0, 4, 4, 2, 3, 2, 2, 0], "Flute and strings"),
+        ([0, 0, 7, 3, 7, 3, 4, 3, 0], "Clarinet"),
+        ([0, 0, 4, 5, 4, 4, 2, 2, 0], "Diapason, gamba"),
+        ([0, 0, 6, 6, 4, 4, 3, 2, 2], "Great, no reeds"),
+        ([0, 0, 5, 6, 4, 2, 2, 0, 0], "Open diapason"),
+        ([0, 0, 6, 8, 4, 5, 4, 3, 3], "Full great"),
+        ([0, 0, 8, 0, 3, 0, 0, 0, 0], "Tibia clausa"),
+        ([4, 2, 7, 8, 6, 6, 2, 4, 4], "Full great 16'"),
+    ],
+];
+
+/// The motors (service manual 5-12 and the generator's motor pages; documented): the starting motor
+/// is held on for about 8 seconds and turns the shaft to slightly more than synchronous speed; then
+/// the synchronous motor takes over and holds it there.
+pub const START_S: f64 = 8.0;
+/// How far above synchronous speed the starting motor alone would get, as a part (estimated).
+pub const START_ABOVE: f64 = 0.02;
+/// Switched off, the shaft loses speed with this time constant in seconds, and friction that does
+/// not depend on speed brings it to rest (both estimated).
+pub const COAST_S: f64 = 1.5;
+pub const COAST_FRICTION: f64 = 0.1;
+
+/// Contacts that are bad at *contact wear* 1, as a part of all; and for a bad one at each stroke:
+/// the chance that it does not close, how late it can be in seconds, and how much longer it bounces
+/// (all estimated).
+pub const BAD_CONTACTS: f32 = 0.15;
+pub const BAD_MISSES: f32 = 0.4;
+pub const BAD_LATE_S: f32 = 0.03;
+pub const BAD_BOUNCE: f32 = 3.0;

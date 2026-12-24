@@ -14,6 +14,6 @@ title: "E-013 — Choose the instrument in the plugin, the standalone app and th
 - only the chosen engine and model are built in memory; the switch happens off the audio thread, without hanging notes;
 - the keyboard shows the instrument's own key range.
 
-The *Electric piano* comes first; the *Clavinet* is added once [[e-012-clavinet-engine|E-012]] is done. Useful for the Hammond and the pipe organ as well.
+The *Electric Piano* comes first; the *Electric Clavichord* is added once [[e-012-clavinet-engine|E-012]] is done. Useful for the Hammond and the pipe organ as well.
 
 **Done when:** Switching works in both plugin formats, the app and the remote; state and presets survive save and reload, including those from before; `clap-validator`, `vst3-validator` and the GUI smoke test pass; a DAW check by the maintainer is listed.
