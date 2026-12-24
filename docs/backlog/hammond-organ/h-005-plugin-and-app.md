@@ -14,7 +14,7 @@ The [[h-008-settings-to-experiment|settings]] become parameters too, most of the
 **Built (2026-12-24), in `crates/tonewheel-organ`:** `Tonewheel` implements `Instrument`, `TonewheelEngine` implements `Engine`; both are a thin layer over `TonewheelOrgan`, which does not know them. They use `route_key` and `EXPRESSION` from O-005. That interface rests on ADR-0011, which is *proposed*: if it changes, only `instrument.rs` and `keys.rs` change.
 
 - **Keyboards:** MIDI channel 1 plays the upper manual, 2 the lower, 3 the pedals, all others the upper. The upper manual uses MIDI key numbers as codes, the lower manual 128–188, the pedals 192–216.
-- **Pedals:** controller 11 moves the expression. The sustain pedal is the foot switch of the rotary speaker: each press through the middle changes between slow and fast, and moving the switch itself wins. The modulation wheel will move the rotary speed as soon as the interface has `MODULATION`.
+- **Pedals:** controller 11 moves the expression. The sustain pedal is the foot switch of the rotary speaker: each press through the middle changes between slow and fast, and moving the switch itself wins. The modulation wheel sets the speed too: upper half fast.
 - **Parameters:** 67, with permanent ids: 1–2 output, 10–31 drawbars, 40–43 percussion, 50–52 vibrato, 60–64 expression and wear, 65 motor, 66–67 preset keys, 70–75 rotary speaker, 100–123 the [[h-008-settings-to-experiment|settings]]. At their defaults the engine sounds as before (tested; drive is rounded to 27 %).
 - **Automation:** everything on the console may be automated. Of the settings only those that glide or act on the next key. A test moves each such parameter under held notes and allows no step above a hundredth of the peak.
 - **State and presets:** seven factory presets, written for this purpose. No Scala tunings: the gears fix the scale.
@@ -24,6 +24,6 @@ The [[h-008-settings-to-experiment|settings]] become parameters too, most of the
 
 **To register it:** `EditorState::default()`, `EditorState::publish(engine)` and `TonewheelEditor::new(state, notes, host)`. The plugin crate has the two organ crates as dev-dependencies already, because its catalogue test checks their texts; they become dependencies. The X11 test for the pipe organ expects silence before the first key, which this organ only gives with *Noise* at 0.
 
-**Open:** the registration in plugin and app, the modulation wheel, the plugin gates, the review.
+**Open:** the registration in plugin and app ([[t-133-assemble-the-instruments|T-133]]), the plugin gates, the review.
 
 **Done when:** The organ plays from `Instruments.clap`, the VST3 and the standalone app, and all plugin gates pass.

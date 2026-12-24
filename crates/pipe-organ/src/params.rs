@@ -3,7 +3,7 @@
 use instruments_params::{Class, ParamCell, ParamDesc, ParamTable, Scale};
 
 use crate::dsp::Settings;
-use crate::keys::Division;
+use crate::keys::{Division, MANUAL_KEYS};
 
 /// A drawstop: one or more ranks of pipes on one keyboard.
 #[derive(Clone, Copy, Debug)]
@@ -110,7 +110,9 @@ pub const TEMPERAMENT: usize = 28;
 pub const ROOT: usize = 29;
 pub const ROOM: usize = 30;
 pub const ROOM_LEVEL: usize = 31;
-pub const PARAM_COUNT: usize = 32;
+/// Whether the organ follows an MTS-ESP master.
+pub const MTS: usize = 32;
+pub const PARAM_COUNT: usize = 33;
 
 const SWITCH: &[&str] = &["Off", "On"];
 const TEMPERAMENT_LABELS: &[&str] = &[
@@ -696,11 +698,29 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         decimals: 1,
         automatable: true,
     },
+    // Text and key are the piano's, so that they share its translations.
+    ParamDesc {
+        id: 5,
+        name: "MTS-ESP",
+        key: "mts_esp",
+        short: "MTS-ESP",
+        description: "Turn external tuning on or off. With MTS-ESP on, a connected master supplies the note pitches and can filter notes.",
+        group: "Tuning",
+        unit: "",
+        labels: SWITCH,
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        scale: Scale::Linear,
+        class: Class::Recompute,
+        decimals: 0,
+        automatable: true,
+    },
 ];
 
 pub const PARAMETERS: ParamTable = ParamTable::new(&DESCRIPTIONS);
 
-/// Reads the engine's settings from the parameter cells. Real-time safe.
+/// Reads the engine's settings from the parameter cells, in the organ's own tuning. Real-time safe.
 pub fn settings(cells: &[ParamCell]) -> Settings {
     let value = |i: usize| cells[i].applied_value();
     let on = |i: usize| value(i) >= 0.5;
@@ -717,6 +737,7 @@ pub fn settings(cells: &[ParamCell]) -> Settings {
         spread: value(SPREAD),
         a4: f64::from(value(A4)),
         temperament: temperament(value(TEMPERAMENT) as usize, value(ROOT) as usize),
+        notes: [0.0; MANUAL_KEYS],
         room: on(ROOM),
         room_level: ROOM_GAIN * instruments_dsp::db_to_gain(value(ROOM_LEVEL)),
     }
@@ -732,10 +753,11 @@ impl Default for Settings {
     }
 }
 
-/// Every text the editor shows, for the catalogue.
+/// Every text the editor shows, for the catalogue, without the one it shares with the piano.
 pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
     DESCRIPTIONS
         .iter()
+        .filter(|desc| desc.key != "mts_esp")
         .flat_map(|desc| desc.text_pairs("param"))
 }
 

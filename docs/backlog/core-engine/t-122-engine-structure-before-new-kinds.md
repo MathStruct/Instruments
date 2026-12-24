@@ -3,7 +3,7 @@ title: "T-122 — Engine structure before the next model kind or instrument"
 ---
 # T-122 — Engine structure before the next model kind or instrument
 
-**Status:** open (proposed) · **Scope:** rust, architecture · **Depends on:** —
+**Status:** in progress (since 2026-12-24) · **Scope:** rust, architecture · **Depends on:** —
 
 **Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Refactoring*), [[adr-0010-interchangeable-model-kinds|ADR-0010]], [[adr-0009-one-plugin-and-one-app-for-all-instruments|ADR-0009]], [[overview|Overview]].
 
@@ -18,3 +18,9 @@ title: "T-122 — Engine structure before the next model kind or instrument"
 Not worth doing now: a node-graph framework, splitting the plugin per instrument (ADR-0009 rejects it), or generic code for instruments that have no spec yet.
 
 **Done when:** Every committed model's golden vectors and the demo renders are bit-identical before and after each step; `toolbox-bench` within its run-to-run spread; adding a kind touches one core, one reader and one table entry (shown with a small test kind); all gates green.
+
+## Done so far
+
+- **Step 2, the coefficient worker and exchange** (2026-12-24, review pending): `instruments_instrument::exchange` has `Signal` (what changed and how far the workers are), `AudioExchange` (the audio thread's side) and `Worker`, which asks a `Builder` for the next set. The piano keeps its requests, tuning targets and note edits in `dsp/exchange.rs` and implements `Builder`. Behaviour, polling and hand-over are as before; the tests of the generic part moved with it. A new instrument implements `Builder` and holds a `Signal`.
+- **Step 2, small parts** (2026-12-24, review pending): the load controller (`instruments_dsp::adaptive`), and the noise generator and band filter (`instruments_dsp::noise_band`). The bank of attack, release and pedal voices stays in the piano: it is built around 88 keys and the piano's tables.
+- Left of step 2: the scalar bridge. Steps 1, 3, 4, 5 are open.

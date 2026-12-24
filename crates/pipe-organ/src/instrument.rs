@@ -3,24 +3,54 @@ use std::{io, path::Path, sync::Arc, time::Duration};
 use instruments_dsp::{Event, Processor, parallel::ExternalPoolHandle, room::RoomTail};
 use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyReport};
 use instruments_params::{EditLimits, ModelId, ParamStore, ParamTable, Snapshot};
+use instruments_tuning::MtsClient;
 
 use crate::{
     PipeOrganEngine,
-    keys::{Division, decode},
+    dsp::Settings,
+    keys::{Division, FIRST_MIDI, decode},
     model,
     model_file::OrganModel,
     params, presets,
+    tuning::{self, Master, Tuning},
 };
 
-/// One organ: its model and parameters.
+/// One organ: its model, parameters and outside tunings.
 pub struct PipeOrgan {
     model: Arc<OrganModel>,
     store: ParamStore,
+    tuning: Tuning,
 }
 
 impl PipeOrgan {
     pub fn model(&self) -> &Arc<OrganModel> {
         &self.model
+    }
+
+    /// An organ that follows `master` instead of the installed MTS-ESP library.
+    pub fn with_master(master: Arc<dyn Master>) -> Result<Self, String> {
+        Ok(Self {
+            model: Arc::clone(model::model()?),
+            store: ParamStore::new(params::PARAMETERS),
+            tuning: Tuning::new(master),
+        })
+    }
+
+    pub fn tuning(&self) -> &Tuning {
+        &self.tuning
+    }
+
+    fn mts(&self) -> bool {
+        self.store.cells()[params::MTS].applied_value() >= 0.5
+    }
+
+    /// Real-time safe.
+    fn settings(&self) -> Settings {
+        let settings = params::settings(self.store.cells());
+        Settings {
+            notes: self.tuning.ratios(self.mts(), settings.a4),
+            ..settings
+        }
     }
 
     fn model_id(&self) -> ModelId {
@@ -61,10 +91,7 @@ impl Instrument for PipeOrgan {
     }
 
     fn new() -> Result<Self, String> {
-        Ok(Self {
-            model: Arc::clone(model::model()?),
-            store: ParamStore::new(params::PARAMETERS),
-        })
+        Self::with_master(Arc::new(MtsClient::new()))
     }
 
     fn with_model_directory(_path: &Path) -> Result<Self, String> {
@@ -80,11 +107,15 @@ impl Instrument for PipeOrgan {
     fn param_changed(&self, _index: usize) {}
 
     fn snapshot(&self) -> Snapshot {
-        self.store.snapshot(Some(self.model_id()))
+        Snapshot {
+            tuning: self.tuning.files(),
+            ..self.store.snapshot(Some(self.model_id()))
+        }
     }
 
     fn apply(&self, snapshot: &Snapshot) -> Result<(ApplyReport, Vec<String>), String> {
         Self::validate_preset(snapshot)?;
+        self.tuning.install(snapshot.tuning.clone())?;
         self.store.apply_snapshot(snapshot);
         let current = self.model_id();
         let report = ApplyReport {
@@ -113,18 +144,35 @@ impl Instrument for PipeOrgan {
     }
 
     fn validate_preset(snapshot: &Snapshot) -> Result<(), String> {
-        if snapshot.tuning.is_some() {
-            return Err("The organ does not read Scala tunings yet".into());
+        snapshot.tuning.as_ref().map_or(Ok(()), tuning::check)
+    }
+
+    /// Why a tuning control has no effect at the moment.
+    fn param_disabled_reason(&self, index: usize) -> Option<&'static str> {
+        let (scala, mapped) = self.tuning.scala();
+        match index {
+            params::A4 | params::TEMPERAMENT | params::ROOT
+                if self.tuning.follows_master(self.mts()) =>
+            {
+                Some("reason.mts_active")
+            }
+            params::A4 if mapped => Some("reason.scala_active"),
+            params::TEMPERAMENT | params::ROOT if scala => Some("reason.scala_active"),
+            _ => None,
         }
-        Ok(())
     }
 
     fn accepts_key(&self, key: u8) -> bool {
-        decode(key).is_some()
+        decode(key)
+            .is_some_and(|(_, key)| !self.tuning.is_filtered(self.mts(), FIRST_MIDI + key as u8))
     }
 
     fn route_key(&self, channel: u8, played: u8, transpose: i8) -> Option<u8> {
-        Division::of_channel(channel).code_of_midi(played.checked_add_signed(transpose)?)
+        let note = played.checked_add_signed(transpose)?;
+        if self.tuning.is_filtered(self.mts(), note) {
+            return None;
+        }
+        Division::of_channel(channel).code_of_midi(note)
     }
 
     fn shape_velocity(&self, velocity: f32) -> f32 {
@@ -132,10 +180,7 @@ impl Instrument for PipeOrgan {
     }
 
     fn engine(&self) -> Result<PipeOrganEngine, String> {
-        Ok(PipeOrganEngine::new(
-            &self.model,
-            params::settings(self.store.cells()),
-        ))
+        Ok(PipeOrganEngine::new(&self.model, self.settings()))
     }
 }
 
@@ -143,7 +188,7 @@ impl Engine for PipeOrganEngine {
     type Instrument = PipeOrgan;
 
     fn activate(&mut self, organ: &PipeOrgan, rate: f64, _max_block: usize) -> Result<(), String> {
-        self.set(&params::settings(organ.store.cells()));
+        self.set(&organ.settings());
         PipeOrganEngine::activate(self, rate)
     }
 
@@ -204,7 +249,7 @@ impl Engine for PipeOrganEngine {
     }
 
     fn apply_params(&mut self, organ: &PipeOrgan) {
-        self.set(&params::settings(organ.store.cells()));
+        self.set(&organ.settings());
     }
 
     fn param_changed(&mut self, organ: &PipeOrgan, _index: usize) {

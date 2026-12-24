@@ -11,6 +11,7 @@ What is built: [[spec-005-pipe-organ|Spec 005]], a small two-manual organ with p
 ## Handover
 
 - **Done:** first version, O-001 to O-006 (2026-12-23), on branch `claude/confident-hawking-ylervj`. The crate, plugin ID, presets and `--instrument` value are called `pipe-organ`, because other organs exist (the maintainer's decision).
+- **Also done:** O-011, tuning by Scala scales and MTS-ESP (2026-12-24).
 - **Next:** independent review by two model families, the maintainer's listening ([[o-007-compare-with-real-pipes|O-007]]), then [[o-008-organ-in-the-window-and-web-remote|O-008]].
 - **Hint:** after a change to `training/src/organ/PipeOrgan.jl`, `o002_pipe_organ.jl report` shows tuning, speech and spectrum and `export VERSION` writes the model file. Commit the Julia code first: the manifest records the commit.
 - **Shared code:** the Piano Remote session merges the instrument branches. Changes to shared crates, [[status|Status]] and [[backlog|Backlog]] go to it as requests.
@@ -32,4 +33,4 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[o-008-organ-in-the-window-and-web-remote\|O-008]] | The organ in the standalone's window and the web remote | rust, standalone, remote | O-006 | open |
 | [[o-009-chinese-texts\|O-009]] | Chinese texts for the organ | gui, docs | O-006 | open |
 | [[o-010-timing-on-the-raspberry-pi-3\|O-010]] | Timing on the Raspberry Pi 3 | rust, ops | O-004 | open |
-| [[o-011-microtuning\|O-011]] | Scala and MTS-ESP tuning for the organ | rust | O-006 | open |
+| [[o-011-microtuning\|O-011]] | Scala and MTS-ESP tuning for the organ | rust | O-006 | built, review pending; no file list in the editor |

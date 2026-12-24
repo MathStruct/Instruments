@@ -735,6 +735,8 @@ pub const fn index(table: ParamTable, id: u32) -> usize {
 
 /// Id of the volume pedal in both tables.
 pub const PEDAL_ID: u32 = 35;
+/// Switches the vibrato.
+pub const VIBRATO_ID: u32 = 30;
 
 /// What a parameter tells the engine. `None` for the gain, which the front end smooths and sends
 /// itself.

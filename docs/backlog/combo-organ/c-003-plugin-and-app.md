@@ -17,8 +17,10 @@ title: "C-003 — The combo organs in the plugin and the app"
 
 - **Editor** (cargo feature `editor`): drawbars or tabs, vibrato, reverberation and amplifier on *Play*, the settings on *Edit*, one keyboard below. Texts and widgets as in H-005; both organs drew in the plugin's editor under X11 with a registration that is not committed.
 
+The modulation wheel switches the vibrato on in its upper half; the originals have no wheel.
+
 **To register them:** `EditorState::default()`, `EditorState::publish(engine)` and `ComboEditor::<Drawbars>::new(state, notes, host)`, likewise with `Tabs`; the instruments are `DrawbarCombo` and `TabCombo`.
 
-**Open:** the registration in plugin and app, the plugin gates, the review.
+**Open:** the registration in plugin and app ([[t-133-assemble-the-instruments|T-133]]), the plugin gates, the review.
 
 **Done when:** Both organs play from `Instruments.clap`, the VST3 and the standalone app, and all plugin gates pass.

@@ -16,7 +16,7 @@ with $N$ turns and $\Phi(x)$ the flux as a function of the tip's displacement $x
 
 ## The flux is bell-shaped
 
-The flux is largest when the tip is centred on the pole piece and falls off as it moves aside, so $\Phi(x)$ is a **bell-shaped** curve about the pole's axis, a few millimetres wide (*about*; it depends on pole size and gap). Its slope $\Phi'(x)$ is zero at the centre, largest on the flanks, and falls back towards zero far out.
+The flux is largest when the tip is centred on the pole piece and falls off as it moves aside, so $\Phi(x)$ is a **bell-shaped** curve about the pole's axis. Neither its width nor a measured curve was found ([[electric-piano-15-parameters-and-sources|page 15]]). Its slope $\Phi'(x)$ is zero at the centre, largest on the flanks, and falls back towards zero far out.
 
 ## Voicing: where the tine rests
 
@@ -30,7 +30,7 @@ For a tine moving sinusoidally at $f$, the first term is at $f$, the second at $
 
 - **Centred** ($x_0$ on the axis, $\Phi'(x_0)=0$). The fundamental vanishes at small amplitude and the **second harmonic** dominates: a thin, glassy, bell-like tone.
 - **Offset** ($x_0$ on a flank). A strong **fundamental** with a few harmonics: the round, warm tone most Rhodes are voiced for.
-- **Large amplitude.** The tip swings beyond the flank, where the slope falls and then changes sign, and the output fills with harmonics: the **bark**. How early bark starts is a voicing decision: closer and more centred pickups bark sooner.
+- **Large amplitude.** The tip swings beyond the flank, where the slope falls and then changes sign, and the output fills with harmonics: the **bark**. Where the tip sweeps quickly through the steep part of the curve and beyond it, as may happen in the bass, each pass gives a pulse. How early bark starts is a voicing decision: closer and more centred pickups bark sooner.
 
 This is why velocity changes a Rhodes' timbre so much ([[electric-piano-03-the-hammer-and-the-strike|page 03]]): the higher terms grow with the second, third and higher powers of the amplitude. It is also why **the bark decays faster than the note**. As the tine's amplitude falls, the tone glides from barking back to round within the same note. The pickup scans its own curve as the note dies, and [[electric-piano-12-fitting-to-recordings|page 12]] uses that to fit it.
 
@@ -60,7 +60,7 @@ The pickup also attracts the tine a little: the magnet's force acts as a small e
 
 ## The electrical side
 
-The pickups are wired together across the harp in series–parallel groups (*about*; the arrangement differs between models), and each coil has inductance. With the cable's capacitance and the amplifier's input impedance, the harp forms a **resonant low-pass** in the low kilohertz (*about*). Its peak and roll-off are part of the Rhodes' brightness and change with the cable and the amplifier. Because the network is linear and shared, it belongs after the sum, with the passive tone control, on [[electric-piano-08-preamp-amplifier-and-speaker|page 08]].
+The pickups are wired in parallel groups of three, with the groups in series (early instruments: groups of about six), and each coil has inductance. With the volume control, the cable's capacitance and the amplifier's input impedance, the harp forms a **low-pass**. For the one harp whose inductance was found (0.85 H), a 10 kΩ volume control puts its corner near 2 kHz, while a resonance with the cable, at 5–10 kHz, appears only into a very light load ([[electric-piano-15-parameters-and-sources|page 15]]). Its peak and roll-off are part of the Rhodes' brightness and change with the cable and the amplifier. Because the network is linear and shared, it belongs after the sum, with the passive tone control, on [[electric-piano-08-preamp-amplifier-and-speaker|page 08]].
 
 ## What we have now
 

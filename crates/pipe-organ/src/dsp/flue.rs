@@ -87,10 +87,15 @@ impl FlueGroup {
         self.pos = 0;
     }
 
+    /// The longest bore the lines hold, in samples.
+    pub fn longest(&self) -> f64 {
+        (self.up.len() - 4) as f64
+    }
+
     /// Sets a lane's coefficients, also while it sounds.
     pub fn set(&mut self, l: usize, p: &FluePipe, noise: f32, mix: Mix) {
+        let longest = self.longest();
         let c = &mut self.c;
-        let longest = (self.up.len() - 4) as f64;
         c.bore.set(l, p.bore.clamp(1.0, longest));
         c.reach.set(l, p.top_reach.clamp(1.0, longest));
         c.loss[l] = (1.0 - p.loop_pole) as f32;

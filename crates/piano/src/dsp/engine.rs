@@ -17,7 +17,7 @@ use super::measured_tasks::{MeasuredTasks, Unit};
 use super::model::{KeyModel, ModelError, PianoModel};
 use super::parallel::{DEFAULT_MIN_WORK_PER_TASK, Executor, ExternalPoolHandle, RealTimePool};
 use super::physical::{BoardResponse, PhysicalCoeffSet, PhysicalEngine, PhysicalModelData};
-use super::quality::{AdaptiveController, QualityProfile};
+use super::quality::QualityProfile;
 use super::resample::{self, Decimator, QuarterRateUpsampler, Upsampler};
 use super::resonator::PAD;
 use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
@@ -25,7 +25,11 @@ use super::room::Room;
 use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
 use super::variant::{AttackChoice, Board, EngineVariant, VariantError};
-use instruments_dsp::{DenormalGuard, Event, Processor, fade_strikes::FadeStrikes, room::RoomTail};
+use super::variation::{StrikeDraw, StrikeVariation};
+use instruments_dsp::{
+    DenormalGuard, Event, Processor, adaptive::AdaptiveController, fade_strikes::FadeStrikes,
+    room::RoomTail,
+};
 
 /// A key stops being computed when an upper bound of its output, $\sum \lvert G\rvert\,
 /// (\lvert z_r\rvert + \lvert z_i\rvert + \lvert u_r\rvert + \lvert u_i\rvert)$ over its
@@ -184,6 +188,8 @@ pub struct PianoEngine {
     pedal_noise_amount: f32,
     /// The longitudinal (phantom) mode amount (T-060); only the physical core uses it.
     phantom_amount: f32,
+    /// Small differences between equal strikes (T-130), for either core.
+    variation: StrikeVariation,
     pedal_tracker: PedalNoiseTracker,
     /// Uncoupled, non-contact spans. A struck key can contribute both its prefix and rest span.
     spans: [Span; 2 * KEYS],
@@ -244,6 +250,7 @@ impl Clone for PianoEngine {
             pedal_noise_amount: self.pedal_noise_amount,
             variant: self.variant.clone(),
             phantom_amount: self.phantom_amount,
+            variation: self.variation,
             pedal_tracker: self.pedal_tracker,
             spans: self.spans,
             coupled_runs: self.coupled_runs.clone(),
@@ -294,6 +301,8 @@ impl PianoEngine {
     pub const PHANTOM_MIN: f32 = 0.0;
     pub const PHANTOM_MAX: f32 = 2.0;
     pub const PHANTOM_DEFAULT: f32 = 1.0;
+    pub const STRIKE_VARIATION_MIN: f32 = 0.0;
+    pub const STRIKE_VARIATION_MAX: f32 = 2.0;
 
     /// Copies the model into the engine's layout and prepares it for 48 kHz. Allocates.
     pub fn new(model: &PianoModelV8) -> Result<Self, ModelError> {
@@ -396,6 +405,7 @@ impl PianoEngine {
             pedal_noise_amount: Self::PEDAL_NOISE_DEFAULT,
             variant: EngineVariant::default(),
             phantom_amount: Self::PHANTOM_DEFAULT,
+            variation: StrikeVariation::default(),
             pedal_tracker: PedalNoiseTracker::default(),
             spans: [Span::default(); 2 * KEYS],
             coupled_runs: std::array::from_fn(|_| 0..0),
@@ -1201,6 +1211,20 @@ impl PianoEngine {
         self.pedal_noise_amount
     }
 
+    /// How much equal strikes differ (T-130): 0 not at all, 1 as measured. Applies from the next
+    /// strike.
+    pub fn set_strike_variation(&mut self, amount: f32) {
+        self.variation.set_amount(if amount.is_nan() {
+            0.0
+        } else {
+            f64::from(amount.clamp(Self::STRIKE_VARIATION_MIN, Self::STRIKE_VARIATION_MAX))
+        });
+    }
+
+    pub fn strike_variation(&self) -> f32 {
+        self.variation.amount() as f32
+    }
+
     /// Sets the longitudinal (phantom) mode amount of the physical core (T-060): 0 silences
     /// the phantom path (its resonator states zero from the next chunk), 1 the model as
     /// fitted, 2 double its residual. `NaN` as 0, clamped to `0..=2`. Real-time safe; applies
@@ -1255,6 +1279,7 @@ impl PianoEngine {
         self.decimator = Default::default();
         self.symp_up = Default::default();
         self.fade_strikes.clear();
+        self.variation.reset();
         match self.physical.as_mut() {
             Some(core) => core.silence(),
             None => {
@@ -1300,7 +1325,7 @@ impl PianoEngine {
         PianoModelV8::key_index(key)
     }
 
-    fn note_on(&mut self, k: usize, midi_velocity: f64) {
+    fn note_on(&mut self, k: usize, midi_velocity: f64, draw: StrikeDraw) {
         self.measured_tasks.collect_rest(&mut self.state);
         let midi_velocity = self.soft_velocity(k, midi_velocity);
         let (j, w, below) = self.model.velocity_weights(midi_velocity);
@@ -1309,7 +1334,7 @@ impl PianoEngine {
             if set.muted[b] {
                 continue;
             }
-            let e = set.excite(j, w, below, b);
+            let e = set.excite(j, w, below, b) + draw.partial_db(set.partial[b]);
             // the strike goes to the pending state; a re-strike adds to what is still pending
             // (it follows the new contact) and the mode keeps what it holds
             self.state.ur[b] += 10f64.powf(e / 20.0) as f32;
@@ -1346,12 +1371,14 @@ impl PianoEngine {
     /// A strike of key `k` at `velocity` (0 to 1, finite and positive) on either core, with
     /// the soft pedal as it is now.
     fn strike(&mut self, k: usize, velocity: f32) {
+        let draw = self.variation.next(k);
         match self.physical.as_mut() {
             Some(core) => {
                 let soft = self.pedals.soft;
-                core.note_on(k, (velocity.clamp(0.0, 1.0) * 127.0) as f64, soft);
+                let velocity = draw.velocity((velocity.clamp(0.0, 1.0) * 127.0) as f64);
+                core.note_on(k, velocity, soft, draw.position());
             }
-            None => self.note_on(k, f64::from(velocity) * 127.0),
+            None => self.note_on(k, draw.velocity(f64::from(velocity) * 127.0), draw),
         }
     }
 

@@ -18,6 +18,7 @@ instruments-dsp.workspace = true
 instruments-convolution.workspace = true
 instruments-model-format = { workspace = true }
 instruments-params = { workspace = true }
+instruments-tuning.workspace = true
 # x86-v4: AVX-512 in the runtime dispatch (T-011)
 pulp = { workspace = true }
 serde = { version = "1", features = ["derive"] }

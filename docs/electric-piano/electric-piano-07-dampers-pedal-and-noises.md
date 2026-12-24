@@ -12,7 +12,7 @@ Both instruments damp their bars with **felt pads** that rest on the bar while t
 
 Two details differ from the piano:
 
-- **The Rhodes tonebar keeps ringing.** The damper touches the tine, not the tonebar, so energy stored in the tonebar flows back into the damped tine for a moment. The release therefore has a short tail, which shows up in the two-mode model as different damping for the in-phase and antiphase modes ([[electric-piano-02-the-rhodes-tine-and-tonebar|page 02]]).
+- **The Rhodes tonebar may keep ringing.** The damper touches the tine, not the tonebar, so energy stored in the tonebar can flow back into the damped tine for a moment. The release would then have a short tail, which shows up in the two-mode model as different damping for the in-phase and antiphase modes ([[electric-piano-02-the-rhodes-tine-and-tonebar|page 02]]).
 - **A damper landing on a moving bar is heard through the pickup.** The felt pushes the tip, which shifts its position on the pickup curve for a moment, and the result is a soft thump or a short pitch and timbre change in the release. Part of this comes free from the model: damping a mode near a nonlinear pickup changes the harmonics. The rest is a small release excitation, fitted like the piano's release noise.
 
 ## The sustain pedal
@@ -32,4 +32,4 @@ The piano's approach carries over: short fitted excitations per event, on the pi
 
 ## What we have now
 
-Notes that stop like the real ones: dampers ramp in per mode, the Rhodes tonebar tail, a damper thump through the pickup, a pedal that lifts them all, and mechanical noises on two paths. Next, the electronics.
+Notes that stop like the real ones: dampers ramp in per mode, perhaps a Rhodes tonebar tail, a damper thump through the pickup, a pedal that lifts them all, and mechanical noises on two paths. Next, the electronics.

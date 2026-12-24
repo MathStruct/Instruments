@@ -436,3 +436,62 @@ fn impossible_rates_are_refused() {
         assert!(e.activate(rate).is_err());
     }
 }
+
+/// Every key `semitones` away from equal temperament.
+fn moved(semitones: f64) -> [f64; 56] {
+    [(semitones / 12.0).exp2(); 56]
+}
+
+#[test]
+fn a_distant_tuning_borrows_the_pipe_nearest_in_pitch() {
+    for (stop, harmonic) in [
+        ("great_principal_8", 1.0),
+        ("swell_flute_4", 2.0),
+        ("great_trumpet_8", 1.0),
+        ("pedal_subbass_16", 0.5),
+    ] {
+        let division = STOPS.iter().find(|s| s.rank == stop).unwrap().division;
+        for semitones in [-9.4, -1.5, 1.5, 3.3, 5.0] {
+            let mut e = engine(
+                Settings {
+                    notes: moved(semitones),
+                    a4: 415.0, // replaced by the tuning
+                    ..dry(&[stop])
+                },
+                48_000.0,
+            );
+            on(&mut e, division, 53);
+            let x = mono(&mut e, 96_000);
+            let hz = midi_hz(53) * harmonic * f64::exp2(semitones / 12.0);
+            let error = cents(&x, hz, 48_000.0);
+            assert!(error.abs() < 3.0, "{stop} {semitones:+}: {error:.2} cents");
+        }
+    }
+}
+
+#[test]
+fn a_tuning_moves_held_pipes_without_a_click_or_an_allocation() {
+    let start = dry(&["great_principal_8"]);
+    let mut e = engine(start, 48_000.0);
+    on(&mut e, Great, 60);
+    let steady = mono(&mut e, 48_000);
+    let step = |x: &[f32]| x.windows(2).fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+    let before = step(&steady[24_000..]);
+    let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
+    let mut out = Vec::with_capacity(96_000);
+    for block in 0..750 {
+        // a master that glides a semitone up in a second, then stays
+        let settings = Settings {
+            notes: moved((f64::from(block) / 375.0).min(1.0)),
+            ..start
+        };
+        assert_no_alloc(|| {
+            e.set(&settings);
+            e.render(&mut l, &mut r);
+        });
+        out.extend(l.iter().zip(&r).map(|(l, r)| l + r));
+    }
+    assert!(step(&out) < 1.3 * before, "{} after {before}", step(&out));
+    let error = cents(&out[48_000..], midi_hz(61), 48_000.0);
+    assert!(error.abs() < 2.0, "{error:.2} cents");
+}

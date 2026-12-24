@@ -19,6 +19,7 @@ use super::wind::{Chest, Tremulant};
 use crate::keys::{Division, FIRST_MIDI, MANUAL_KEYS, decode};
 use crate::model_file::{OrganModel, PipeKind};
 use crate::params::{COUPLERS, STOPS};
+use crate::tuning::KeyRatios;
 
 const REED_CHUNK: usize = 2 * CHUNK;
 /// Output level: 1 Pa at 1 m in full scale (0 dBFS = 12.5 Pa). Every stop on ten keys and two
@@ -31,6 +32,10 @@ const SILENCE_PA: f32 = 8e-5;
 /// advance by a step that is stable while w dt < 2: at twice the rate and this share, 1.04.
 const REED_LIMIT: f64 = 0.1;
 const QUIET_CHUNKS: u8 = 110;
+/// A retuning by up to this many semitones moves the key's own pipe: A4 from 415 to 466 Hz.
+const OWN_PIPE: f64 = 1.3;
+/// A sounding pipe is voiced again when its frequency moves by more than this share (0.01 cent).
+const RETUNE: f64 = 6e-6;
 const VALVE_S: f64 = 0.008;
 const RELEASE_S: f64 = 0.012;
 const CHOKE_S: f64 = 0.002;
@@ -59,6 +64,8 @@ pub struct Settings {
     pub a4: f64,
     /// Deviation of each pitch class from equal temperament in cents, C first, A at 0.
     pub temperament: [f64; 12],
+    /// Keys with a tuning from outside, which replaces both of the above.
+    pub notes: KeyRatios,
     pub room: bool,
     pub room_level: f32,
 }
@@ -66,11 +73,16 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug)]
 struct Pipe {
     kind: PipeKind,
-    row: usize,
+    /// The rank's first row in the model.
+    first: usize,
     stop: usize,
     division: Division,
     /// 0-based on its keyboard.
     key: usize,
+    /// The key of the rank whose pipe is built here: another one under a distant tuning.
+    built: usize,
+    /// Its frequency over equal temperament's for `key`, as last voiced.
+    ratio: f64,
     /// −1 to 1, times the detuning spread.
     chance: f64,
     mix: Mix,
@@ -232,10 +244,12 @@ impl PipeOrganEngine {
                 mix[first..first + 2].copy_from_slice(&sides);
                 pipes.push(Pipe {
                     kind: rank.kind,
-                    row,
+                    first: rank.first_pipe,
                     stop,
                     division,
                     key,
+                    built: key,
+                    ratio: 1.0,
                     chance: chance(pipes.len()),
                     mix,
                     pressure: pressure as f32,
@@ -350,11 +364,14 @@ impl PipeOrganEngine {
         self.settings = *settings;
         if old.a4 != settings.a4
             || old.temperament != settings.temperament
+            || old.notes != settings.notes
             || old.spread != settings.spread
             || old.breath != settings.breath
         {
             for i in 0..self.pipes.len() {
-                if self.pipes[i].lane.is_some() {
+                let pipe = &self.pipes[i];
+                let moved = (self.ratio(pipe) / pipe.ratio - 1.0).abs() > RETUNE;
+                if pipe.lane.is_some() && (moved || old.breath != settings.breath) {
                     self.voice(i);
                 }
             }
@@ -429,6 +446,7 @@ impl PipeOrganEngine {
                 }
             }
             self.pipes[i].lane = Some((g, l));
+            self.build(i);
             self.sounding += 1;
             if !self.voice(i) {
                 self.free(i);
@@ -460,36 +478,79 @@ impl PipeOrganEngine {
         }
     }
 
-    /// Tunes and voices a pipe's lane. False if the pipe is too short for this rate.
+    /// The wanted frequency of a pipe over its rank's in equal temperament at A4 = 440 Hz.
+    fn ratio(&self, pipe: &Pipe) -> f64 {
+        let s = &self.settings;
+        let detuned = pipe.chance * f64::from(s.spread);
+        match s.notes[pipe.key] {
+            0.0 => {
+                let class = (usize::from(FIRST_MIDI) + pipe.key) % 12;
+                s.a4 / 440.0 * ((s.temperament[class] + detuned) / 1200.0).exp2()
+            }
+            ratio => ratio * (detuned / 1200.0).exp2(),
+        }
+    }
+
+    /// Chooses the pipe of the rank that sounds for a key: its own, or under a distant tuning
+    /// the one nearest in pitch, so that no pipe is stretched far while the rank has a better one.
+    fn build(&mut self, i: usize) {
+        let pipe = &self.pipes[i];
+        let semitones = 12.0 * self.ratio(pipe).log2();
+        let built = if semitones.abs() <= OWN_PIPE {
+            pipe.key
+        } else {
+            let last = pipe.division.keys() - 1;
+            (pipe.key as f64 + semitones)
+                .round()
+                .clamp(0.0, last as f64) as usize
+        };
+        let row = pipe.first + built;
+        let (pressure, flow) = match pipe.kind {
+            PipeKind::Flue => {
+                let p = &self.model.flue(0)[row];
+                (p.pressure, p.wind_flow)
+            }
+            PipeKind::Reed => {
+                let p = &self.model.reed(0)[row];
+                (p.pressure, p.wind_flow)
+            }
+        };
+        let pipe = &mut self.pipes[i];
+        pipe.built = built;
+        pipe.pressure = pressure as f32;
+        pipe.flow = flow as f32;
+    }
+
+    /// Tunes and voices a pipe's lane. False if the pipe is too short or too long.
     fn voice(&mut self, i: usize) -> bool {
+        let wanted = self.ratio(&self.pipes[i]);
+        self.pipes[i].ratio = wanted;
         let pipe = self.pipes[i];
         let Some((g, l)) = pipe.lane else {
             return false;
         };
-        let s = &self.settings;
-        let class = (usize::from(FIRST_MIDI) + pipe.key) % 12;
-        let cents = s.temperament[class] + pipe.chance * f64::from(s.spread);
-        let ratio = s.a4 / 440.0 * (cents / 1200.0).exp2();
+        let row = pipe.first + pipe.built;
+        let ratio = wanted * ((pipe.key as f64 - pipe.built as f64) / 12.0).exp2();
         match pipe.kind {
             PipeKind::Flue => {
-                let p = self.model.flue(self.rate_index)[pipe.row];
+                let p = self.model.flue(self.rate_index)[row];
                 let other = 1 - self.rate_index;
                 let excess = p.excess(
                     self.calibrated,
-                    &self.model.flue(other)[pipe.row],
+                    &self.model.flue(other)[row],
                     self.model.rate(other),
                 );
                 let p = p.tuned(ratio).at_rate(self.calibrated, self.rate, excess);
-                if p.bore < 4.0 {
+                if p.bore < 4.0 || p.bore > self.flues[g].longest() {
                     return false;
                 }
-                self.flues[g].set(l, &p, s.breath, pipe.mix);
+                self.flues[g].set(l, &p, self.settings.breath, pipe.mix);
             }
             PipeKind::Reed => {
-                let p = self.model.reed(self.rate_index)[pipe.row]
+                let p = self.model.reed(self.rate_index)[row]
                     .tuned(ratio)
                     .at_rate(self.calibrated, self.rate);
-                if p.frequency > REED_LIMIT * self.rate {
+                if p.frequency > REED_LIMIT * self.rate || p.bore > self.reeds[g].longest() {
                     return false;
                 }
                 self.reeds[g].set(l, &p, pipe.mix);

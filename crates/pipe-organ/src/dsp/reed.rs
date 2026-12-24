@@ -78,9 +78,15 @@ impl ReedGroup {
         self.pos = 0;
     }
 
+    /// The longest bore the line holds, in samples.
+    pub fn longest(&self) -> f64 {
+        (self.up.len() - 4) as f64
+    }
+
     pub fn set(&mut self, l: usize, p: &ReedPipe, mix: Mix) {
+        let longest = self.longest();
         let c = &mut self.c;
-        c.bore.set(l, p.bore.clamp(1.0, (self.up.len() - 4) as f64));
+        c.bore.set(l, p.bore.clamp(1.0, longest));
         c.loss[l] = (1.0 - p.loop_pole) as f32;
         c.reflection[l] = p.reflection as f32;
         c.cone[l] = p.cone as f32;

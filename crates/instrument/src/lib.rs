@@ -6,6 +6,7 @@ use instruments_dsp::{Processor, parallel::ExternalPoolHandle, room::RoomTail};
 use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snapshot};
 
 pub mod editor_notes;
+pub mod exchange;
 pub mod midi_map_file;
 pub mod models;
 pub mod presets;
@@ -52,6 +53,9 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// Index of the parameter the expression pedal (MIDI controller 11) moves, when present. A
     /// learned mapping of that controller replaces it.
     const EXPRESSION: Option<usize> = None;
+    /// The same for the modulation wheel (MIDI controller 1). An on/off parameter switches at
+    /// the middle of the wheel's way.
+    const MODULATION: Option<usize> = None;
 
     type Engine: Engine<Instrument = Self>;
 
@@ -220,13 +224,18 @@ pub fn travel(value: u8) -> f32 {
     f32::from(value.min(127)) / 127.0
 }
 
-/// The parameter and value the expression pedal (MIDI controller 11) asks for, on an instrument
-/// that has one. Front ends use it for messages that no learned mapping takes.
+/// The parameter and value the expression pedal (MIDI controller 11) or the modulation wheel
+/// (controller 1) asks for, on an instrument that has one. Front ends use it for messages that no
+/// learned mapping takes.
 pub fn expression<I: Instrument>(
     message: instruments_params::midi_map::Message,
 ) -> Option<(usize, f32)> {
     use instruments_params::midi_map::Source;
-    let index = I::EXPRESSION.filter(|_| message.source == Source::Cc(11))?;
+    let index = match message.source {
+        Source::Cc(11) => I::EXPRESSION,
+        Source::Cc(1) => I::MODULATION,
+        _ => None,
+    }?;
     let desc = &I::PARAMETERS.entries()[index];
     let travel = f32::from(message.value.min(127)) / 127.0;
     Some((index, desc.clamp(desc.min + (desc.max - desc.min) * travel)))

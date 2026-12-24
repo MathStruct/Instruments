@@ -61,6 +61,8 @@
 "param.room_level.description" = "将房间模型的返回电平设为 -24 至 +12 dB。"
 "param.room_engine.short" = "房间算法"
 "param.room_engine.description" = "选择房间的计算方式。卷积完整再现房间模型的响应。SSM 用延迟网络近似，CPU 负载更均匀，低音略少。"
+"param.strike_variation.short" = "变化"
+"param.strike_variation.description" = "设置相同力度的击弦在音量和音色上有多少不同。100% 为在真实钢琴上测得的程度，零时完全相同。"
 "param.root.short" = "基准音"
 "param.root.description" = "从十二个半音中选择律制的起始音级。"
 "param.second_polarisation.short" = "第二振动方向"

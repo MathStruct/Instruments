@@ -10,7 +10,7 @@ Both instruments keep the piano's idea: a key throws a hammer, the hammer hits t
 
 ## The actions
 
-- **Rhodes.** A simplified action with far fewer parts than a piano's: the key lifts a hammer that strikes the tine **from below**, close to the clamped end. Hammer tips on Mark I and later instruments are **neoprene rubber**, graded in hardness across the keyboard, harder towards the treble (*about*; early instruments used felt). The action's feel and its lack of a piano's repetition mechanism shape how fast notes can be repeated, but not the tone of a single strike.
+- **Rhodes.** A simplified action with far fewer parts than a piano's: the key lifts a hammer that strikes the tine **from below**, a third of the way along it in the bass and nearer the clamp in the treble ([[electric-piano-02-the-rhodes-tine-and-tonebar|page 02]]). Hammer tips have been **neoprene rubber** since early 1971 (felt before), in five zones of hardness from 30 durometer in the bass to 90 and then a wrapped, extra-hard tip in the treble ([[electric-piano-15-parameters-and-sources|page 15]]). The action's feel and its lack of a piano's repetition mechanism shape how fast notes can be repeated, but not the tone of a single strike.
 - **Wurlitzer.** A **miniature piano action**, with escapement, and small **felt** hammers striking the reed.
 
 In both, the player controls only the hammer's speed at impact, as on the piano ([[piano-05-the-hammer|Piano 05]], *What the pianist controls*).
@@ -19,9 +19,9 @@ In both, the player controls only the hammer's speed at impact, as on the piano 
 
 The tip is a nonlinear spring, as the piano's felt is: $F = K\,\delta^{p}$ for compression $\delta$, with hysteresis ([[piano-05-the-hammer|Piano 05]]). Rubber and felt have different $K$, $p$ and losses, so they are fitted, not borrowed.
 
-The key quantity is the **contact time** compared with the bar's period. Contact lasts on the order of a millisecond (*about*, to be measured). In the bass, a 41 Hz tine has a 24 ms period, so the strike is short: the force pulse is broadband and excites the upper modes, which gives a strong ping. At the top, a 2.6 kHz tine has a period of 0.38 ms, shorter than the contact. The hammer then rides on the tine for more than a cycle, and the strike becomes a low-pass filter that excites even the fundamental less efficiently. The factory's harder treble tips partly compensate for this.
+The key quantity is the **contact time** compared with the bar's period. Contact probably lasts on the order of a millisecond, as on a piano; no measurement was found, so it is on the list for [[e-005-record-and-measure-instruments|E-005]]. In the bass, a 41 Hz tine has a 24 ms period, so the strike is short: the force pulse is broadband and excites the upper modes, which gives a strong ping. At the top, a 2.6 kHz tine has a period of 0.38 ms. If the contact is longer than that, the hammer rides on the tine for more than a cycle, and the strike becomes a low-pass filter that excites even the fundamental less efficiently. The factory's harder treble tips partly compensate for this.
 
-A tine is light, and the hammer is not much lighter, so the tine's motion pushes back on the hammer during contact. The force pulse therefore depends on the tine and not only on the hammer. That is the case for a **coupled hammer** ([[t-042-hammer-contact-onset|T-042]] did this for the piano) rather than a fixed pulse.
+The tine moves under the hammer and pushes back during contact, by how much depends on both effective masses at the strike point, which are unknown. The force pulse therefore depends on the tine and not only on the hammer. That is the case for a **coupled hammer** ([[t-042-hammer-contact-onset|T-042]] did this for the piano) rather than a fixed pulse.
 
 ## What velocity changes
 

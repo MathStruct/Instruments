@@ -30,5 +30,5 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[t-127-damper-motion-and-release-velocity\|T-127]] | Dampers that move: release speed, position and felt | julia, rust, piano | T-123 (release velocity) | open (proposed) |
 | [[t-128-lid-and-microphone-position\|T-128]] | Lid and microphone position (Spec 001's missing controls) | julia, rust, gui, piano | T-126, T-077 | open (proposed) |
 | [[t-129-exact-block-wise-bridge\|T-129]] | Solve the bridge per block instead of per sample | rust, dsp, piano | T-091, T-092 (done) | open (proposed) |
-| [[t-130-strike-to-strike-variation\|T-130]] | No two strikes alike | rust, piano | — | open (proposed) |
+| [[t-130-strike-to-strike-variation\|T-130]] | No two strikes alike | rust, julia, piano | — | in progress (built; review and listening pending) |
 | [[t-131-duplex-scale-and-pitch-glide\|T-131]] | Duplex scale and pitch glide: measure, then decide | julia, piano, docs | — | open (proposed) |
