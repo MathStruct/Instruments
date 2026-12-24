@@ -1355,14 +1355,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
 
     for language in [Language::German, Language::SimplifiedChinese] {
         let translated = i18n::catalogue(language).unwrap();
-        let mut expected = catalogue.clone();
-        if language == Language::SimplifiedChinese {
-            // The organ shows English here until the font subset has its characters (O-009).
-            for (key, _) in instruments_pipe_organ::editor::text_pairs() {
-                expected.remove(&key);
-            }
-        }
-        check_catalogue(&expected, translated).unwrap_or_else(|error| {
+        check_catalogue(&catalogue, translated).unwrap_or_else(|error| {
             panic!("{}: {error}", language.tag());
         });
         if language == Language::German {
