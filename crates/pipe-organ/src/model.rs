@@ -69,6 +69,10 @@ mod tests {
         assert!(OrganModel::from_bytes(MANIFEST, &TENSORS[..TENSORS.len() / 2]).is_err());
         let other = MANIFEST.replace("\"jet_travel\"", "\"jet_time\"");
         assert!(OrganModel::from_bytes(&other, TENSORS).is_err());
+        let other = MANIFEST.replacen("shape = [2, 142, 17]", "shape = [2, 143, 17]", 1);
+        assert!(OrganModel::from_bytes(&other, TENSORS).is_err());
+        let other = MANIFEST.replacen("license = \"MIT\"", "license = \"\"", 1);
+        assert!(OrganModel::from_bytes(&other, TENSORS).is_err());
         let other = MANIFEST.replacen("pipes = 56", "pipes = 57", 1);
         assert!(OrganModel::from_bytes(&other, TENSORS).is_err());
     }

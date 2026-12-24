@@ -10,7 +10,7 @@ title: "Status — handover: what was last done and what comes next"
 
 **Five instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`: piano, pipe organ, tonewheel organ, drawbar and tab combo organ, each with its editor in the plugin, the window and the web remote. The electric piano has an accepted spec and no engine yet. Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
 
-**Engine structure:** one core per kind of piano behind one engine (step 1); the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], steps 1 and 2).
+**Engine structure:** one core per kind of piano behind one engine (step 1); the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], steps 1, 2 and 4: also one reader per kind of piano model).
 
 **Piano:** [[t-130-strike-to-strike-variation|T-130]] built, reviewed by one other family. Measured, nothing built: [[t-127-damper-motion-and-release-velocity|T-127]] (real dampers are about three times faster than ours), [[t-131-duplex-scale-and-pitch-glide|T-131]] (glide under 1 cent, duplex 30 dB down or more).
 

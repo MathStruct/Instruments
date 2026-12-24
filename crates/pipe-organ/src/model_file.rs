@@ -1,6 +1,10 @@
 //! Reads the pipe organ's model file (Spec 005): one row of coefficients per pipe and rate.
 
-use instruments_model_format::{Array, Error, Result, TensorFile, decode_manifest};
+use std::collections::BTreeMap;
+
+use instruments_model_format::{
+    Array, Error, Result, Source, TensorEntry, TensorFile, check_sources, decode_manifest,
+};
 use serde::Deserialize;
 
 use crate::keys::Division;
@@ -206,12 +210,6 @@ impl Rank {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct Source {
-    pub name: String,
-    pub license: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
 pub struct Manifest {
     pub format: String,
     pub format_version: u32,
@@ -224,6 +222,7 @@ pub struct Manifest {
     pub reed_fields: Vec<String>,
     pub ranks: Vec<Rank>,
     pub sources: Vec<Source>,
+    pub tensors: BTreeMap<String, TensorEntry>,
 }
 
 #[derive(Clone, Debug)]
@@ -272,7 +271,9 @@ impl OrganModel {
         if manifest.rates_hz != [44_100, 48_000] || manifest.reed_oversampling != 2 {
             return invalid("the rates are not those of format 1");
         }
+        check_sources(&manifest.license, &manifest.sources)?;
         let file = TensorFile::parse(instruments_model_format::MODEL_FILE, tensors)?;
+        file.check_header(&manifest.tensors)?;
         let rates = manifest.rates_hz.len();
         let model = Self {
             flue: pipes(
