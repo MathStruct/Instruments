@@ -625,3 +625,43 @@ fn every_view_opens() {
         );
     }
 }
+
+/// Nothing a finger can touch lies past the edge of a phone's page, on any instrument.
+#[test]
+fn every_page_fits_a_phone() {
+    let mut outside = Vec::new();
+    for known in KNOWN {
+        for width in [360., 390., 430., 500.] {
+            let mut a = RemoteApp::new();
+            a.handle_server_message(hello(known.id, known.id));
+            a.pair(true);
+            let ctx = egui::Context::default();
+            instruments_gui::configure(&ctx);
+            for tab in [Tab::Play, Tab::Edit] {
+                a.tab = tab;
+                for _ in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 3000.),
+                        )),
+                        ..Default::default()
+                    };
+                    ctx.run_ui(input, |ui| a.draw(ui)).textures_delta.clear();
+                }
+                let widest = ctx.viewport(|viewport| {
+                    let layers = viewport.prev_pass.widgets.layers();
+                    layers
+                        .flat_map(|(_, widgets)| widgets)
+                        .filter(|widget| widget.sense.interactive())
+                        .map(|widget| widget.rect.right())
+                        .fold(0f32, f32::max)
+                });
+                if widest > width {
+                    outside.push(format!("{} {tab:?} {width}: {widest}", known.id));
+                }
+            }
+        }
+    }
+    assert!(outside.is_empty(), "{outside:#?}");
+}
