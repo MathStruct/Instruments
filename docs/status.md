@@ -14,11 +14,14 @@ Also [[t-132-green-gates-on-every-machine|T-132]] closed and the packages of [[t
 
 ## Next task
 
+**T-142 first** ([[t-142-standalone-crackle-under-load|T-142]], formerly T-133 and T-118 locally): RealtimeKit priority and a 2-thread default are implemented and committed, **not pushed**. A first review found that the overload fallback could not work and the app could be killed; fixed, reviewed by Codex, reworked after it, reviewed by Codex again and tested with real overruns (2026-12-24). The last small fixes wait for two reviewing families. The maintainer heard no crackle at *Medium* but still some at *Ultra* (2026-12-23). [[t-143-midi-assignment-in-the-standalone|T-143]] step A (invert a pedal: right click in the dock) is implemented and committed too, its review findings fixed, and waits for the same review; the maintainer's pedal works with it (2026-12-24). Then decide T-143 B and C (MIDI learn in the standalone, more targets).
+
 **Maintainer:**
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]) and choose the next open proposed task from [[backlog|Backlog]] (e.g. [[t-120-standalone-midi-timing|T-120]], [[t-122-engine-structure-before-new-kinds|T-122]]/[[t-121-reverb-crate|T-121]], or [[t-129-exact-block-wise-bridge|T-129]]).
-4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
+4. Decide [[t-144-dull-literature-pianos|T-144]] (the literature pianos sound dull; cause measured). Switching models while notes ring works in the standalone (maintainer, 2026-12-23).
+5. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
 
 **Read for that** — [[t-109-missing-string-energy|T-109]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 

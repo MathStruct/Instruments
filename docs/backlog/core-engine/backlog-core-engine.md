@@ -18,3 +18,5 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[t-123-events-for-the-next-instruments\|T-123]] | Performance events the next instruments need | rust, architecture | T-122 | open (proposed) |
 | [[t-124-standalone-recorder-and-player\|T-124]] | Record and play back in the standalone app | rust, gui, standalone | — | open (proposed) |
 | [[t-125-sound-and-speed-regression-check\|T-125]] | A regression check for sound and speed | ci, rust, julia | — | open (proposed) |
+| [[t-142-standalone-crackle-under-load\|T-142]] | Standalone crackles under many keys: real-time priority through RealtimeKit, two threads by default on desktop | rust, docs | T-112, T-024 | in progress (implemented 2026-12-22, review and listening pending) |
+| [[t-143-midi-assignment-in-the-standalone\|T-143]] | MIDI assignment in the standalone, and pedals that can be inverted | rust, gui, plugin, standalone | T-082, T-112 (done) | A implemented, review pending; B, C proposed |

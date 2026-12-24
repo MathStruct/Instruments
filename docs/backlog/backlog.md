@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-133**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-145** (T-133 to T-141 are used on the instrument branches).
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -19,6 +19,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-123-events-for-the-next-instruments|T-123]] Performance events the next instruments need (proposed)
 - [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
 - [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
+- [[t-142-standalone-crackle-under-load|T-142]] Standalone crackles under many keys: RealtimeKit priority, two threads by default (implemented, review and listening pending)
+- [[t-143-midi-assignment-in-the-standalone|T-143]] MIDI assignment in the standalone, and pedals that can be inverted (A: inverting implemented, review pending; B, C proposed)
 
 ## [[backlog-piano|Piano]]
 
@@ -41,6 +43,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
 - [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (proposed)
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
+- [[t-144-dull-literature-pianos|T-144]] The literature pianos sound dull: string-to-bridge coupling flat over the partials (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 
