@@ -20,12 +20,12 @@ macro_rules! settings {
             }
 
             /// Smallest and largest value; others are clamped.
-            pub fn range(self) -> (f32, f32) {
+            pub const fn range(self) -> (f32, f32) {
                 match self { $(Setting::$id => ($from, $to),)* }
             }
 
             /// The value of a new organ.
-            pub fn default_value(self) -> f32 {
+            pub const fn default_value(self) -> f32 {
                 match self { $(Setting::$id => $default,)* }
             }
         }

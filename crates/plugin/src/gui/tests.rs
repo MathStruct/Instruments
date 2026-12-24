@@ -1271,6 +1271,12 @@ fn check_control_descriptions() {
     click_label(&mut h, label("ui.plugin.cancel.short", "Cancel"));
 }
 
+fn organ_texts() -> impl Iterator<Item = (String, &'static str)> {
+    instruments_pipe_organ::editor::text_pairs()
+        .chain(instruments_tonewheel_organ::editor::text_pairs())
+        .chain(instruments_combo_organ::editor::text_pairs())
+}
+
 #[test]
 fn editor_catalogues_have_unique_keys_and_valid_text() {
     use std::collections::BTreeMap;
@@ -1290,7 +1296,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
     for (key, text) in instruments_gui::texts::text_pairs()
         .chain(instruments_piano::editor::text_pairs())
         .chain(texts::text_pairs())
-        .chain(instruments_pipe_organ::editor::text_pairs())
+        .chain(organ_texts())
     {
         assert!(catalogue.insert(key.clone(), text).is_none(), "{key}");
         let parts: Vec<_> = key.split('.').collect();
@@ -1306,7 +1312,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
         let field = match parts.as_slice() {
             [
                 "ui",
-                "gui" | "piano" | "plugin" | "pipe_organ",
+                "gui" | "piano" | "plugin" | "pipe_organ" | "tonewheel_organ" | "combo_organ",
                 _,
                 field @ ("short" | "description"),
             ]
@@ -1317,7 +1323,11 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
             ] => *field,
             ["reason", _]
             | ["ui", "gui", _]
-            | ["ui", "piano" | "plugin" | "pipe_organ", ..]
+            | [
+                "ui",
+                "piano" | "plugin" | "pipe_organ" | "tonewheel_organ" | "combo_organ",
+                ..,
+            ]
             | ["unit", _] => {
                 continue;
             }
@@ -1357,8 +1367,8 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
         let translated = i18n::catalogue(language).unwrap();
         let mut expected = catalogue.clone();
         if language == Language::SimplifiedChinese {
-            // The organ shows English here until the font subset has its characters (O-009).
-            for (key, _) in instruments_pipe_organ::editor::text_pairs() {
+            // The organs show English here until the font subset has its characters (O-009).
+            for (key, _) in organ_texts() {
                 expected.remove(&key);
             }
         }

@@ -21,10 +21,15 @@
 mod amp;
 mod contacts;
 mod drawbars;
+#[cfg(feature = "editor")]
+pub mod editor;
 mod engine;
 mod generator;
+pub mod instrument;
 pub mod model;
 pub mod network;
+pub mod params;
+pub mod presets;
 mod settings;
 mod spring;
 pub mod tabs;

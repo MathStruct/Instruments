@@ -1,0 +1,37 @@
+format = "instruments-tonewheel-organ-preset"
+format_version = 1
+
+[preset]
+name = "Jazz trio"
+creator = "Instruments"
+description = "The first three drawbars with fast third percussion and chorus C3."
+
+[params]
+"10" = 8.0 # Upper 16'
+"11" = 8.0 # Upper 5 1/3'
+"12" = 8.0 # Upper 8'
+"13" = 0.0 # Upper 4'
+"14" = 0.0 # Upper 2 2/3'
+"15" = 0.0 # Upper 2'
+"16" = 0.0 # Upper 1 3/5'
+"17" = 0.0 # Upper 1 1/3'
+"18" = 0.0 # Upper 1'
+"20" = 8.0 # Lower 16'
+"21" = 3.0 # Lower 5 1/3'
+"22" = 8.0 # Lower 8'
+"23" = 0.0 # Lower 4'
+"24" = 0.0 # Lower 2 2/3'
+"25" = 0.0 # Lower 2'
+"26" = 0.0 # Lower 1 3/5'
+"27" = 0.0 # Lower 1 1/3'
+"28" = 0.0 # Lower 1'
+"30" = 8.0 # Pedal 16'
+"31" = 3.0 # Pedal 8'
+"40" = 1.0 # Percussion
+"41" = 1.0 # Percussion volume
+"42" = 1.0 # Percussion decay
+"43" = 1.0 # Percussion harmonic
+"50" = 5.0 # Vibrato type
+"51" = 1.0 # Vibrato upper
+"52" = 1.0 # Vibrato lower
+"61" = 15.0 # Drive

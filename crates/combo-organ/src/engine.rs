@@ -1,6 +1,6 @@
 //! The whole organ: events, and the chain from the generators to the output.
 
-use crate::amp::Amplifier;
+use crate::amp::{Amplifier, Controls};
 use crate::contacts::Contact;
 use crate::generator::Generator;
 use crate::model::{self, BASS_KEYS, KEYS, Model, RANKS, Tab, TabSet};
@@ -18,6 +18,23 @@ const OUTPUT: [f32; 2] = [1.8, 0.18];
 const AMP_INPUT: [f32; 2] = [0.8, 0.06];
 /// Voltage behind the tank for the one in front of it (estimated).
 const TANK: [f32; 2] = [0.5, 0.003];
+
+/// Samples between two steps of a control that is being turned: each step redraws a circuit.
+const GLIDE: u32 = 16;
+
+/// The controls whose movement redraws a circuit.
+#[derive(Clone, Copy)]
+enum Dial {
+    Bass,
+    Treble,
+    ReverbDepth,
+    AmpNormal,
+    AmpBrilliant,
+    AmpBass,
+    AmpTreble,
+    AmpCut,
+}
+const DIALS: usize = 8;
 
 /// Everything a player or a host can do. Values must be finite; outside their range they are
 /// clamped. Unknown keys and drawbars are ignored, and so is what the other [`Model`] has.
@@ -59,7 +76,7 @@ pub enum Event {
     Pedal(f32),
     /// Tabs: the booster's knee lever, `0.0` round to `1.0` sharp.
     Knee(f32),
-    /// Tabs: tone controls, `0.0..=1.0`. Not for playing: they do not glide.
+    /// Tabs: tone controls, `0.0..=1.0`.
     Bass(f32),
     Treble(f32),
     /// Tabs: level of the bass section, `0.0..=1.0`.
@@ -117,6 +134,10 @@ pub struct ComboOrgan {
 
     amplifier: Network,
     tone: [f32; 2],
+    /// The controls of [`Dial`] on their way, whether one moves, and the sample since the last step.
+    dials: [Smooth; DIALS],
+    gliding: bool,
+    tick: u32,
     stale_tone: bool,
     bass_filter: BassFilter,
     bass_level: Smooth,
@@ -193,6 +214,8 @@ impl ComboOrgan {
             Model::Drawbars => 2,
             Model::Tabs => 3,
         };
+        let mut amp = Amplifier::new(sample_rate);
+        let controls = *amp.controls();
         let smooth = |x, tau| Smooth::new(x, tau, sample_rate);
         let mut new = Self {
             model,
@@ -215,6 +238,19 @@ impl ComboOrgan {
             trumpet: (tabs::TRUMPET_OHM / 1e3) as f32,
             amplifier,
             tone: [0.5; 2],
+            dials: [
+                0.5,
+                0.5,
+                0.5,
+                controls.normal,
+                controls.brilliant,
+                controls.bass,
+                controls.treble,
+                controls.cut,
+            ]
+            .map(|x| Smooth::new(x, 0.02, sample_rate / f64::from(GLIDE))),
+            gliding: false,
+            tick: 0,
             stale_tone: false,
             bass_filter: BassFilter::new(sample_rate),
             bass_level: smooth(0.7, 0.01),
@@ -224,7 +260,7 @@ impl ComboOrgan {
             spring: [1.0; 2],
             wet: 0.0,
             wet_level: smooth(0.0, 0.01),
-            amp: Amplifier::new(sample_rate),
+            amp,
             amp_share: smooth(0.0, 0.01),
             amp_input: 1.0,
             pedal: smooth(1.0, 0.02),
@@ -259,6 +295,10 @@ impl ComboOrgan {
             .chain(&mut self.bass)
             .for_each(Contact::reset);
         self.rng = Rng(!self.seed);
+        self.dials.iter_mut().for_each(Smooth::snap);
+        self.gliding = false;
+        self.tick = 0;
+        self.place();
         self.redraw();
         self.hush();
         for x in [
@@ -327,14 +367,8 @@ impl ComboOrgan {
             }
             Event::Pedal(x) => self.pedal.target = x.clamp(0.0, 1.0),
             Event::Knee(x) => self.knee.target = x.clamp(0.0, 1.0),
-            Event::Bass(x) => {
-                self.tone[0] = x.clamp(0.0, 1.0);
-                self.stale_tone = true;
-            }
-            Event::Treble(x) => {
-                self.tone[1] = x.clamp(0.0, 1.0);
-                self.stale_tone = true;
-            }
+            Event::Bass(x) => self.turn(Dial::Bass, x),
+            Event::Treble(x) => self.turn(Dial::Treble, x),
             Event::BassLevel(x) => self.bass_level.target = x.clamp(0.0, 1.0),
             Event::Reverb(on) => {
                 if on && !self.reverb.on {
@@ -348,7 +382,7 @@ impl ComboOrgan {
                 self.set_reverb();
             }
             Event::ReverbDepth(x) => {
-                self.reverb.depth = x.clamp(0.0, 1.0).into();
+                self.turn(Dial::ReverbDepth, x);
                 self.set_reverb();
             }
             Event::Amp(on) => {
@@ -357,11 +391,11 @@ impl ComboOrgan {
                 }
                 self.amp_share.target = if on { 1.0 } else { 0.0 };
             }
-            Event::AmpNormal(x) => self.amp.controls().normal = x.clamp(0.0, 1.0),
-            Event::AmpBrilliant(x) => self.amp.controls().brilliant = x.clamp(0.0, 1.0),
-            Event::AmpBass(x) => self.amp.controls().bass = x.clamp(0.0, 1.0),
-            Event::AmpTreble(x) => self.amp.controls().treble = x.clamp(0.0, 1.0),
-            Event::AmpCut(x) => self.amp.controls().cut = x.clamp(0.0, 1.0),
+            Event::AmpNormal(x) => self.turn(Dial::AmpNormal, x),
+            Event::AmpBrilliant(x) => self.turn(Dial::AmpBrilliant, x),
+            Event::AmpBass(x) => self.turn(Dial::AmpBass, x),
+            Event::AmpTreble(x) => self.turn(Dial::AmpTreble, x),
+            Event::AmpCut(x) => self.turn(Dial::AmpCut, x),
             Event::Tune(cents) => {
                 self.tune = cents.clamp(-200.0, 200.0);
                 self.set_tune();
@@ -410,12 +444,53 @@ impl ComboOrgan {
 
     fn set_reverb(&mut self) {
         self.stale_tone = true;
-        let level = if self.reverb.on {
-            self.reverb.depth
+        self.wet_level.target = if self.reverb.on {
+            self.dials[Dial::ReverbDepth as usize].target
         } else {
             0.0
         };
-        self.wet_level.target = level as f32;
+    }
+
+    fn turn(&mut self, dial: Dial, x: f32) {
+        self.dials[dial as usize].target = x.clamp(0.0, 1.0);
+        self.gliding = true;
+    }
+
+    /// Hands the present positions of the controls to their circuits.
+    fn place(&mut self) {
+        let [
+            bass,
+            treble,
+            depth,
+            normal,
+            brilliant,
+            amp_bass,
+            amp_treble,
+            cut,
+        ] = self.dials.map(|dial| dial.now);
+        let depth = f64::from(depth);
+        if self.tone != [bass, treble] || self.reverb.depth != depth {
+            self.tone = [bass, treble];
+            self.reverb.depth = depth;
+            self.stale_tone = true;
+        }
+        self.amp.set_controls(Controls {
+            normal,
+            brilliant,
+            bass: amp_bass,
+            treble: amp_treble,
+            cut,
+        });
+    }
+
+    /// One step of the controls that are being turned.
+    fn glide(&mut self) {
+        self.gliding = false;
+        for dial in &mut self.dials {
+            self.gliding |= dial.next() != dial.target;
+        }
+        self.place();
+        self.redraw();
     }
 
     fn set_tune(&mut self) {
@@ -514,6 +589,10 @@ impl ComboOrgan {
         let bass = self.bass.iter().any(|c| !c.is_open());
         let tail = self.tail();
         for out in left.iter_mut() {
+            if self.tick == 0 && self.gliding {
+                self.glide();
+            }
+            self.tick = (self.tick + 1) % GLIDE;
             self.step_generator();
             let mut open = true;
             let mut currents = [0.0f32; PORTS];

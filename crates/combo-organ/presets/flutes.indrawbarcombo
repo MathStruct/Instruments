@@ -1,0 +1,18 @@
+format = "instruments-drawbar-combo-organ-preset"
+format_version = 1
+
+[preset]
+name = "Flutes"
+creator = "Instruments"
+description = "Only the soft colour, with spring reverberation."
+
+[params]
+"10" = 8.0 # Drawbar 16'
+"11" = 8.0 # Drawbar 8'
+"12" = 6.0 # Drawbar 4'
+"13" = 0.0 # Drawbar Mixture
+"14" = 8.0 # Drawbar Flute
+"15" = 0.0 # Drawbar Reed
+"30" = 1.0 # Vibrato
+"40" = 1.0 # Spring reverb
+"41" = 45.0 # Reverb depth
