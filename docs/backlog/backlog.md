@@ -44,7 +44,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
 - *Electric grand (Yamaha CP-70/80), a variant of the piano*
   - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
-  - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: recordings, licences and what to measure (proposed)
+  - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: a free CP80 set, its limits and licence (in progress)
   - [[t-136-electric-grand-reference-model|T-136]] Electric grand: reference model in Julia (proposed)
   - [[t-137-pickup-output-in-the-piano-engine|T-137]] A pickup output in the physical piano engine and its model file (proposed)
   - [[t-138-electric-grand-preamp-and-tremolo|T-138]] Electric grand: preamp, tone controls, tremolo and stereo output (proposed)
@@ -56,7 +56,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
 - *Groundwork*
-  - [[e-005-record-and-measure-instruments|E-005]] Record and measure real instruments (proposed)
+  - [[e-005-values-from-published-sources|E-005]] Missing values from published sources, instead of own measurements (proposed)
 - *Spikes and tools*
   - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)
 - *Reference models*

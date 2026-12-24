@@ -1,12 +1,25 @@
 ---
-title: "T-135 — Electric grand: recordings, licences and what to measure"
+title: "T-135 — Electric grand: a free CP80 set, its limits and licence"
 ---
-# T-135 — Electric grand: recordings, licences and what to measure
+# T-135 — Electric grand: a free CP80 set, its limits and licence
 
-**Status:** open (proposed) · **Scope:** data, docs, piano · **Depends on:** [[t-134-electric-grand-sources-and-decisions|T-134]]
+**Status:** in progress: set found, fetched and first measured (2026-12-24) · **Scope:** data, docs, piano · **Depends on:** —
 
-**Read for that:** [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[e-003-data-survey-and-licences|E-003]] (as a model for the survey), [[e-005-record-and-measure-instruments|E-005]], [[t-006-per-note-analysis-of-salamander|T-006]].
+**Read for that:** [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]], [[t-006-per-note-analysis-of-salamander|T-006]], [[piano-12-fitting-to-recordings|Piano 12]].
 
-**What:** Look for recordings of single notes, direct from the outputs, whose licence allows fitting and passing on the result. A first web search (2026-12-24) found commercial sample libraries only; those are not used. If nothing fits, write a recording plan for access to an instrument: every key at 8–12 velocities with full decay and release, tone controls flat, tremolo off; tone controls and tremolo with a test signal; pedal down and up; lengths, gauges and number of strings on some keys; the state of the strings and hammers.
+**What:** The maintainer cannot record an instrument, so free data has to do. There is one usable set: the CP80 of [Greg Sullivan's E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos), CC BY 3.0 in the repository, CC BY 4.0 on [the author's page](http://www.sullivang.net/). `training/scripts/download.jl sullivan_cp80` fetches and checks it.
 
-**Done when:** Every source found is listed with its licence and what it is good for, in `training/data-sources.toml` where it can be used; or the plan is in the vault and the maintainer knows which access is needed.
+- **Content:** 81 notes at 23 pitches from D♯1 to B7, up to four layers (pp, mp, f, ff), mono, 44.1 kHz, 16 bit, 1.6–22.8 s long. A CP80 the author rented in 1998, all tone controls at neutral (his page).
+- **Limits:** every note is normalised, so levels between notes and layers are lost; the files begin at the strike; bass notes end while still 7–20 dB below their start; no releases; the recording chain is not documented; one instrument of unknown condition.
+
+First measurement (a script outside the repository, one fit of $f_n = n f_0\sqrt{1+Bn^2}$ per note over 1.5 s; median of the layers, rounded; to be repeated with the project's analysis):
+
+| Note | D♯1 | F♯2 | D3 | A3 | C4 | F4 | C5 | E5 | C♯6 | E6 | G6 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| $B \cdot 10^4$ | 11 | 2.4 | 2.5 | 3.4 | 3.8 | 4.6 | 8.8 | 13 | 24 | 35 | 45 |
+
+The layers of a note agree within about 10 %, except at A♯1/B1, where the fit has to be checked. Above B6 too few partials are left.
+
+**Still to do:** the analysis of T-006 on the set (frequencies, decays, beats of the unisons); a listening check for hum, tremolo and loops; what the spectrum says about hammer, strike point and pickup, and what it cannot separate; which notes are held back for validation.
+
+**Done when:** The per-note table is in `training/results/` with its attribution, the limits are stated, and T-140 knows which parameters the set determines.

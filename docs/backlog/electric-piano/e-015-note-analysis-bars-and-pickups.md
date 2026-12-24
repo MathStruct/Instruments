@@ -39,4 +39,4 @@ A trial fit of all strokes of a key together, with one equaliser, one volume per
 
 **Review.** Codex (gpt-6.2-sol) on this section: the ambiguity at large swings, how the residuals were centred, and too strong conclusions on decay and bell; corrected above. A second family is missing.
 
-**Open:** a joint fit with one equaliser and one decay per key, which may determine more than the five notes above; plots; the Clavinet (stiff-string partials, comb, release), now possible on synthetic notes from [[e-010-clavinet-reference-model|E-010]]; the bell's shape, which needs a static measurement of the pickup ([[e-005-record-and-measure-instruments|E-005]]).
+**Open:** a joint fit with one equaliser and one decay per key, which may determine more than the five notes above; plots; the Clavinet (stiff-string partials, comb, release), now possible on synthetic notes from [[e-010-clavinet-reference-model|E-010]]; the bell's shape, which needs a published static measurement of the pickup or its geometry ([[e-005-values-from-published-sources|E-005]]).

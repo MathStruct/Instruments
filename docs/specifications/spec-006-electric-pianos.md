@@ -21,7 +21,7 @@ title: "Spec 006 — The electric pianos (Tine Piano, Reed Piano, Electric Clavi
 | D10 | Aftertouch as pitch pressure on the Clavinet? | Built in, off by default; its range is unknown on the instrument |
 | D11 | All four tone tabs off on the Clavinet? | Silent, as on the instrument, with a hint in the editor |
 | D12 | Hum and noise? | Off by default |
-| D13 | Where does the data for the Wurlitzer and the Clavinet come from? | Own recordings ([[e-005-record-and-measure-instruments\|E-005]]); no free set can be fitted ([[electric-piano-12-fitting-to-recordings\|Electric piano 12]]) |
+| D13 | Where does the data for the Wurlitzer and the Clavinet come from? | **Changed on 2026-12-24:** only from what is freely available; the maintainer cannot record. Published values for both ([[e-005-values-from-published-sources\|E-005]]); for the Wurlitzer also a partial fit to a small free set ([[e-017-fit-the-wurlitzer\|E-017]]) |
 
 ## Goal
 

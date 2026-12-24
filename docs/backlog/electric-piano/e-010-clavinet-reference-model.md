@@ -66,7 +66,7 @@ The rule: 5 ms after the key has stopped these modes take over, if the string is
 2. **A finger that presses hardly more than the string pulls** (2 N at F5) makes the string slap in a way that depends on the smallest detail. With a strike of 4 m/s two computations drift apart at any step tried; only the character can be compared there.
 3. **How often the contact is needed depends on the finger.** From about 1–2 N at F1 and D3 and 4 N at F5 the cheap modes compute 98–100 % of the held note. With the force E-007 assumed they compute 35–72 % at F1 and 24–54 % at D3: the string lifts off tip or anvil again and again. A finger weaker than the string's pull (F5, 0.5 and 1 N) does not hold it on the anvil at all.
 
-So how hard a key really presses its string decides the sound of a loosely held note, and the cost. It has to be measured ([[e-005-record-and-measure-instruments|E-005]]). The owner's manual asks for a firm touch; whether this is the reason is a guess.
+So how hard a key really presses its string decides the sound of a loosely held note, and the cost. It cannot be measured by us; [[e-005-values-from-published-sources|E-005]] derives a range. The owner's manual asks for a firm touch; whether this is the reason is a guess.
 
 **Proposal for the engine:** this rule. Not timed yet: the change of basis (two full matrices per key and state) and the peak when many keys move at once or are held loosely. The matrices are badly scaled in SI units (condition about $10^5$) and need scaling before single precision.
 

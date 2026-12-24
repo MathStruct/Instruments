@@ -35,15 +35,15 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 ## Electric grand (Yamaha CP-70/80)
 
-A variant of the piano: the same hammers and strings, heard through pickups instead of a soundboard. In the product it is called **Electric Grand** (proposed). Order: [[t-134-electric-grand-sources-and-decisions|T-134]] → [[t-136-electric-grand-reference-model|T-136]] → [[t-137-pickup-output-in-the-piano-engine|T-137]] → [[t-138-electric-grand-preamp-and-tremolo|T-138]] → [[t-139-electric-grand-in-the-plugin|T-139]] → [[t-141-ship-the-electric-grand|T-141]]; [[t-135-electric-grand-data-and-measurements|T-135]] and [[t-140-fit-the-electric-grand|T-140]] as soon as there is data.
+A variant of the piano: the same hammers and strings, heard through pickups instead of a soundboard. In the product it is called **Electric Grand** (proposed). Order: [[t-134-electric-grand-sources-and-decisions|T-134]] → [[t-136-electric-grand-reference-model|T-136]] → [[t-137-pickup-output-in-the-piano-engine|T-137]] → [[t-138-electric-grand-preamp-and-tremolo|T-138]] → [[t-139-electric-grand-in-the-plugin|T-139]] → [[t-141-ship-the-electric-grand|T-141]]; [[t-135-electric-grand-data-and-measurements|T-135]] and [[t-140-fit-the-electric-grand|T-140]] can go alongside.
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [[t-134-electric-grand-sources-and-decisions\|T-134]] | The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions | docs, spec, piano | — | open (proposed) |
-| [[t-135-electric-grand-data-and-measurements\|T-135]] | Electric grand: recordings, licences and what to measure | data, docs, piano | T-134 | open (proposed) |
+| [[t-135-electric-grand-data-and-measurements\|T-135]] | Electric grand: a free CP80 set, its limits and licence | data, docs, piano | — | in progress (set found and fetched) |
 | [[t-136-electric-grand-reference-model\|T-136]] | Electric grand: reference model in Julia | julia, piano | T-134, T-096 (done) | open (proposed) |
 | [[t-137-pickup-output-in-the-piano-engine\|T-137]] | A pickup output in the physical piano engine and its model file | rust, dsp, julia, piano | T-136; with T-126, T-129 | open (proposed) |
 | [[t-138-electric-grand-preamp-and-tremolo\|T-138]] | Electric grand: preamp, tone controls, tremolo and stereo output | julia, rust, dsp, piano | T-134, T-137; shares with E-019 | open (proposed) |
 | [[t-139-electric-grand-in-the-plugin\|T-139]] | The electric grand in the plugin: model choice, controls and editor | rust, gui, plugin, piano | T-137, T-138 | open (proposed) |
 | [[t-140-fit-the-electric-grand\|T-140]] | Fit the electric grand to recordings | julia, data, piano | T-135, T-136 | open (proposed) |
-| [[t-141-ship-the-electric-grand\|T-141]] | Electric grand: validate, listen and ship | rust, data, docs, piano | T-139; T-140 if there is data | open (proposed) |
+| [[t-141-ship-the-electric-grand\|T-141]] | Electric grand: validate, listen and ship | rust, data, docs, piano | T-139, T-140 | open (proposed) |
