@@ -359,3 +359,717 @@ size = 45388612
 path = "2018/MIDI-Unprocessed_Recital16_MID--AUDIO_16_R1_2018_wav--3.wav"
 sha256 = "f11bbc579d0110fbd38c9dd8a5c2889f226ffe502fe81866f30cefd6e8380651"
 size = 48322460
+
+[jrhodes3d]
+name = "jRhodes3d"
+version = "commit 4508215 (2026-11-22), mono, 44.1 kHz / 16 bit FLAC"
+author = "Jeff Learman"
+license = "CC-BY-4.0"
+license_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "jRhodes3d by Jeff Learman (CC BY 4.0), https://github.com/sfzinstruments/jlearman.jRhodes3d"
+homepage = "https://github.com/sfzinstruments/jlearman.jRhodes3d"
+method = "download"
+total_size = 22905915
+notes = """
+Rhodes Mark I Stage 73 (1977), recorded from the harp connector: 15 keys, up to five \
+layers (suffix _1 is the loudest). The author's EQ and noise removal are baked in and each \
+file is normalised, so level between layers and absolute spectrum are lost. The samples \
+were CC BY-NC until this commit changed the LICENSE file to CC BY; pinned to it."""
+
+[[jrhodes3d.files]]
+path = "LICENSE"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/LICENSE"
+size = 1047
+sha256 = "1e17d56c235f74a26f62cbde4383b4d6fecc25dd6e7e52fc890b940482298517"
+
+[[jrhodes3d.files]]
+path = "README.md"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/README.md"
+size = 4880
+sha256 = "7c174c46482b98ba53bc7ababd557b2bfd3cb0527684c205729f1e9e9f4ef531"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_029__F1_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_029__F1_1.flac"
+size = 365711
+sha256 = "c4875a604b2cd8e5afdb0d51f1414886f23705a4e4d25fa5382a3d1f342d8b4e"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_029__F1_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_029__F1_2.flac"
+size = 391600
+sha256 = "a8a887d757d76d70c537374dff7efdeb53c4e7c9d775c78d927cf3dbcea6ebf5"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_029__F1_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_029__F1_3.flac"
+size = 364888
+sha256 = "28a618bacb292c247cda9c093fc62a302fc80b81fba42a6b4144142adb84f38e"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_029__F1_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_029__F1_4.flac"
+size = 384088
+sha256 = "4fcc1f92665227abb3416551033fe2fab2f3f9ae4cbd37890de7f77db75d5a4b"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_029__F1_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_029__F1_5.flac"
+size = 507906
+sha256 = "3ecd3c83a8c69b59ce4fd13c09fff0e3739380b93f2a0b33c36351c5244c33d1"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_035__B1_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_035__B1_1.flac"
+size = 415138
+sha256 = "e3e197de2dfc3e733f29441b9d538569918fd50ea4c5d9a31824092788a57e47"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_035__B1_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_035__B1_2.flac"
+size = 498269
+sha256 = "7925d1327b96ee591aa675b6efeff1c2b5c0cd3a90e84128185199d2a101eb5f"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_035__B1_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_035__B1_3.flac"
+size = 422906
+sha256 = "7d520eda8b23cddc6b6e116508a18b4fc07bb6bd5d51a881fc29fd59e1674834"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_035__B1_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_035__B1_4.flac"
+size = 446337
+sha256 = "44d2c1dc0a14044ac68b7149bad9c69d00382b60b05109e4a562d8dfc47f5bfb"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_035__B1_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_035__B1_5.flac"
+size = 626782
+sha256 = "d85c0c43514c14c231380ed8f8b0e61a22598a887f1d26f58b7d0ff763cfd483"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_040__E2_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_040__E2_1.flac"
+size = 332231
+sha256 = "60397dc6310d9d12d2cccc35502b1e1b42785bff554e6f5eee9a6bcdbd5d7a1a"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_040__E2_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_040__E2_2.flac"
+size = 386392
+sha256 = "9b6457af71c25681d21a9bac86f3eb07fce51c2d6d2febbed7809c348d2f6a27"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_040__E2_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_040__E2_3.flac"
+size = 513504
+sha256 = "4bc2f8fc117f499b1ec372ca10b507c8aa4cb677f1b32abb654ec7b0093d9183"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_040__E2_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_040__E2_4.flac"
+size = 532320
+sha256 = "64ee63bff1638b9ba166f59ba1c82c8e257a8ddd523a42fb89b702197e70d522"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_040__E2_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_040__E2_5.flac"
+size = 675172
+sha256 = "1afb865ef15251e77a998b34631050ab6f0999f6a6b884d678c23eb91fffbf91"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_045__A2_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_045__A2_1.flac"
+size = 409487
+sha256 = "b24fbab7426872969958690d0526bbcadfdea155ec1dcbf01fa58bb476f27bda"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_045__A2_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_045__A2_2.flac"
+size = 431196
+sha256 = "fc25c54ddf407a7f19ffed765572f0a8bb0611024dad1069c68b3113109754cb"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_045__A2_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_045__A2_3.flac"
+size = 463274
+sha256 = "72b514adce89a298a92f01ff3769bd1cf98fbd63bb1561e79d35329ba76e56c9"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_045__A2_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_045__A2_4.flac"
+size = 505359
+sha256 = "9fccb2deba18b8a56493415d005b476dbca30c8b1541964d1ddbc02c36d9a2a2"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_045__A2_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_045__A2_5.flac"
+size = 659453
+sha256 = "c29aee0b1ca37dcab2767138a6871f7f6c77b9e26bc4b25cbd172530a2318b24"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_050__D3_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_050__D3_1.flac"
+size = 306309
+sha256 = "b915a0d085b4cf807197651a5afeec74403702839b0a31cdb26969f663def9a4"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_050__D3_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_050__D3_2.flac"
+size = 352169
+sha256 = "a21b73b88170cd0d837e167a815a82fa5f2a9c98bf96ca47672fe32302bf9865"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_050__D3_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_050__D3_3.flac"
+size = 453110
+sha256 = "4a53ea8d27ff13ab851d52ed47f4653332c8b58127566816ca66638035e3bdcf"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_050__D3_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_050__D3_4.flac"
+size = 482565
+sha256 = "f3ded88aae3f357e4d2f5471ea382fef2eb5cc96ab1a8b2b9080974b1cf66b02"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_050__D3_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_050__D3_5.flac"
+size = 554707
+sha256 = "593cc2903dbf73407022c037b7858ba43dc49a4dabfb721d2379f8fbcc25b920"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_055__G3_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_055__G3_1.flac"
+size = 343756
+sha256 = "a84ff9da081c4db21a87a7b79f58f65acf9f9d43bb709db6b23fef5c7ccfcc73"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_055__G3_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_055__G3_2.flac"
+size = 471104
+sha256 = "05d866154e864a597dd70336af897b7f7684be9caa2c76c17097782e1bb16f34"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_055__G3_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_055__G3_3.flac"
+size = 487949
+sha256 = "d60baba22a8a1385746c4f9741744dacc0eec27cf26f6fadc98ff51b2f68a240"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_055__G3_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_055__G3_4.flac"
+size = 535554
+sha256 = "8174c8d93c772854910832e3e37277c0d6c5d6272d6ec320d49301ce50674e70"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_055__G3_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_055__G3_5.flac"
+size = 544023
+sha256 = "38067883e2fbeb3eaa40f214628a064982d04ede173c7659ef01baefa8707c8b"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_059__B3_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_059__B3_1.flac"
+size = 272446
+sha256 = "d48937d8c50f475fa3d439be6c8ddcdf77b1854fb6b8286dd9730272c553bf94"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_059__B3_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_059__B3_2.flac"
+size = 380889
+sha256 = "0bb87a943c34785629db752a9a319e47cc380aaa4ce8017b15ab63dd7f142de9"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_059__B3_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_059__B3_3.flac"
+size = 312602
+sha256 = "2179456a26e63bcb85ecbf41dc66fbc70fa0f9f403903862a4d0c674b4f8f9c0"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_059__B3_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_059__B3_4.flac"
+size = 399209
+sha256 = "ae6a68e5f98aeb0a0406b929e574906c786a7135cefd37c33c8ef124981d68df"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_059__B3_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_059__B3_5.flac"
+size = 464583
+sha256 = "8db2454e8a13b8ac65aba92653a65da26ececa72de1211a851812344bd7699a4"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_062__D4_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_062__D4_1.flac"
+size = 301504
+sha256 = "156dce96f304de710029b83661769c6a429c225e6ad394f2206fdae70f9caf09"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_062__D4_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_062__D4_2.flac"
+size = 411283
+sha256 = "e10d49a31e894dc78a7f4fbdf03c02b7fe4dbd2ff755dbb83e620b69d62c659b"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_062__D4_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_062__D4_3.flac"
+size = 408189
+sha256 = "80526fdb708accd386699e1cc9201a2103dbc3bf1e58bf12e27d8c8073645037"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_062__D4_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_062__D4_4.flac"
+size = 386994
+sha256 = "0392a15abdbf8eb1c9fff7a1ab365180e318b014acc2220d8e792e5898b01114"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_062__D4_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_062__D4_5.flac"
+size = 474639
+sha256 = "056cad8829503aede551123e327a0eca0429ac5c0e4e6cbecfad17d1e4778659"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_065__F4_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_065__F4_1.flac"
+size = 264707
+sha256 = "5f9d5c4e5623632a7e31e4d5c9b11bdce30c3eb9d30dabf0cf3bb3d2640c6431"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_065__F4_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_065__F4_2.flac"
+size = 367851
+sha256 = "a38e46472fdfcc3429fb089a68cdb7440814856dd68e805dc0a92e6d0f446e3d"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_065__F4_3.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_065__F4_3.flac"
+size = 373553
+sha256 = "cc7e32c6215c86625d057d5609b84af85b4ad07913802b9759a4de586781c7b5"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_065__F4_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_065__F4_4.flac"
+size = 400704
+sha256 = "98ae608b1971a800b6e45b9f58ce84eb8195c8603706b8b6665b23dd5eb12fd1"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_065__F4_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_065__F4_5.flac"
+size = 401356
+sha256 = "adc117ce81eb550a0f2b98651bd5437277cd4494f127edfa7a8c1ca9bbd423e5"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_071__B4_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_071__B4_1.flac"
+size = 202178
+sha256 = "9be6df42d3a83f998f368142230ab6bc5c08dd40f6894020f53e9f01e43f06ab"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_071__B4_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_071__B4_2.flac"
+size = 288945
+sha256 = "f4dc8dcbd6380c5d913bd5bf3a0d6e7a14f8ffa1fee36b49b639cd0fb4c7ab41"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_071__B4_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_071__B4_4.flac"
+size = 336365
+sha256 = "90880f068fac5cabb212e989f8caa7853863f87def80b2fbb3876e2d636360f9"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_071__B4_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_071__B4_5.flac"
+size = 349149
+sha256 = "f281ba23dc81b40497792faeb7f74b10f83960252371f86bea61e062768711eb"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_076__E5_1.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_076__E5_1.flac"
+size = 127952
+sha256 = "751204353bcb824d06ffa4a9e61ec64ad21242764d7467115267044143c4a726"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_076__E5_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_076__E5_2.flac"
+size = 171231
+sha256 = "2706c506ea6a7746cf91f00862b7905167df63f4fd455418ff03cfa01c35e6dd"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_076__E5_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_076__E5_4.flac"
+size = 153623
+sha256 = "80fcb37424c3f68aaeef750c2eb3f77eccd75ac80347b9d1d43161276e853569"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_076__E5_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_076__E5_5.flac"
+size = 145248
+sha256 = "3e6e051e7db242155e6ee148d48e5924f8c923f5efcd8c023c28abdaed8bc6e6"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_081__A5_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_081__A5_2.flac"
+size = 180575
+sha256 = "2b29129dd82e24755b4dbb851c94e76aeebf8ceaf4d191b16279257099c8754e"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_081__A5_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_081__A5_4.flac"
+size = 218978
+sha256 = "16b763c27364166700f920cef191371d12498209293dd218cb90e94aa70e8924"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_081__A5_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_081__A5_5.flac"
+size = 233441
+sha256 = "1e1bb62e5651557f647bd51597333dfe65f950a1b2f88461f20147aef7a9bca8"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_086__D6_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_086__D6_2.flac"
+size = 173672
+sha256 = "f12abb2f6d56e603424fa57c62697c8c3c2a5fa1abdb1f4b7d39f5bfae6858f2"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_086__D6_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_086__D6_4.flac"
+size = 200943
+sha256 = "57f8619c7f7527e88dcfbd70e04d19b21f75cb49e5f3e09b8a8779ef815d10d3"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_086__D6_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_086__D6_5.flac"
+size = 194848
+sha256 = "f9415ac0880734ff1e6d1901b50cb3f7df61bb8146bf867dda4d359e0b6d9278"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_091__G6_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_091__G6_2.flac"
+size = 86736
+sha256 = "818bc35bb8b13cd77fe2ca087b6e19bc7d4525f6448ff72996c14f6568399486"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_091__G6_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_091__G6_4.flac"
+size = 92935
+sha256 = "e63d6b216c77b25c60691dd35a07b4aed8917d291a24c3923c8a796eb9f30896"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_091__G6_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_091__G6_5.flac"
+size = 102848
+sha256 = "c04626381b4429bd6393c6d8ad6bd549c91d6d15aa07f9efe3d7d1adaa17169e"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_096__C7_2.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_096__C7_2.flac"
+size = 46745
+sha256 = "af9d566a5370a9d24d72cba4d7f8e5cbb9d341795c2ff9165b9704c42c212f2b"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_096__C7_4.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_096__C7_4.flac"
+size = 47603
+sha256 = "288ed6e78699dd97c73d2c2f0bce9d52b7321175d1ab91dfd9c306026a9db220"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/A_096__C7_5.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/A_096__C7_5.flac"
+size = 46755
+sha256 = "3e308dcb2add9ef08a892cdb63e1800f0843f83c12055f394c95309b25bc0d05"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/_jRhodes3d-mono-flac.sfz"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/_jRhodes3d-mono-flac.sfz"
+size = 7807
+sha256 = "1c9cd47961a45bb9297bd95d5e5177fade1a1142d00a51a54769919718d4dc3a"
+
+[[jrhodes3d.files]]
+path = "jRhodes3d-mono/_jRhodes3d-mono-no-xfade-flac.sfz"
+url = "https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3d/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/jRhodes3d-mono/_jRhodes3d-mono-no-xfade-flac.sfz"
+size = 7643
+sha256 = "15f6ce4393bb4cc3fa43e9e66eaad0ded10e34b30e4af2e12810fb0268baa038"
+
+[sullivan_ep200]
+name = "Greg Sullivan's E-Pianos, Wurlitzer EP200 part"
+version = "commit 8c3e581 (2020-08-23), EP200 v1.1, 44.1 kHz / 16 bit FLAC"
+author = "Greg Sullivan (samples), kinwie (mapping)"
+license = "CC-BY-3.0"
+license_url = "https://creativecommons.org/licenses/by/3.0/"
+attribution = "E-Pianos by Greg Sullivan, SFZ mapping by kinwie (CC BY 3.0), http://www.sullivang.net/"
+homepage = "https://github.com/sfzinstruments/GregSullivan.E-Pianos"
+method = "download"
+total_size = 2417317
+notes = """
+Wurlitzer EP200: 42 notes at 20 pitches in up to four layers (pp, mp, f, ff), normalised and cut off \
+while still sounding (0.4 to 5.6 s). Recording chain not documented. Validation only."""
+
+[[sullivan_ep200.files]]
+path = "LICENSE"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/LICENSE"
+size = 19467
+sha256 = "e6bc9e9c474700b708f568bac9e5a8a9bcb2b1dad53442f5ba449fcb848b8e76"
+
+[[sullivan_ep200.files]]
+path = "README.md"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/README.md"
+size = 863
+sha256 = "9f9a7d4b205abb9c2fd2d03012e56c7b25aef552ea022bfecb9009febaa1a4de"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Wurlitzer EP200.sfz"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Wurlitzer%20EP200.sfz"
+size = 5905
+sha256 = "05a91bf982204f0ec0c73af6974bb7d18e9f5249d97e7c0f7f3ced1fba4c1d3f"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/a1f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/a1f.flac"
+size = 82944
+sha256 = "ac7949b428e1e8974c177e0ea39481ccf3dd1870c8af8710a07e5f52e812bc93"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/a1ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/a1ff.flac"
+size = 105352
+sha256 = "11e45d096134809a1b04cf1eada34567dde36588d17d5b55a22884dceb72e9ad"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/a1mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/a1mp.flac"
+size = 57475
+sha256 = "5d7481de2298fffe938066d3122faadd40c3e347be0591e5f28f1eaebe0a9857"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/a1pp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/a1pp.flac"
+size = 48339
+sha256 = "deb59460d9a004b7c653385c344d4c0494b876d7e1b6a3a81759669bfd9bddb8"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/a2mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/a2mp.flac"
+size = 47711
+sha256 = "b4112c15abd4f09092db8f3e9879090d9d8ac9e93631a70e560c4c1dfacef376"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab2pp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab2pp.flac"
+size = 66420
+sha256 = "2cbc0c21583b69e2cc6eab80d64f5743af7deb47f6861febcf6a4c2a6953f91a"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab3f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab3f.flac"
+size = 60967
+sha256 = "0abe94b5e160be20501e99a0816d14d384d5c414e02a29af4c95cf47b9cd0d89"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab3ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab3ff.flac"
+size = 80959
+sha256 = "e9b307d970b492ff959fc99b41987213183482071844b9bca815cffbfc5135b2"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab3mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab3mp.flac"
+size = 56479
+sha256 = "874fd338ca6c0a0b51ff48dbcd6b1d627c598dcea1a1ae7190e0194fd144cb5f"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab3pp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab3pp.flac"
+size = 26084
+sha256 = "14ec83ed9ad6a7a929a6bb52403be33adf49706a1af1175c97d1693247c1151e"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab4f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab4f.flac"
+size = 67295
+sha256 = "eddec48948d58040c634c8755b2c1c07cb47b25b2b3ed639d64a7880f4cde630"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab6f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab6f.flac"
+size = 39063
+sha256 = "0f34b3acc168a804f03031ea0385251fbcf8ec9e399f0f8b06d00136e7ba2bc0"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/ab6mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/ab6mp.flac"
+size = 31738
+sha256 = "5927974ef4ed48a62d8cd7a391db7a8f8fe9b0501d7e530cf7ebcc1104a9d7cd"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/b2f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/b2f.flac"
+size = 76172
+sha256 = "f108bef2502572820e5e0875e55af7269acecb935bd45c5dc5fb461fbb712586"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/b2ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/b2ff.flac"
+size = 94318
+sha256 = "32bb08fd190ce98a41de5e5460f77f1a426b6016f7cf6e5257898cc417fd75c6"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/b4mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/b4mp.flac"
+size = 25935
+sha256 = "8dbbf5dda1b7379e630be57e87a456ecd485acde30d363108dc8609c79fe6d37"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/c2f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/c2f.flac"
+size = 92770
+sha256 = "08718ed4e5056faebe76474b2ab10e438f7cc12b68a7c36d2e7e870bbae7a940"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/c2ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/c2ff.flac"
+size = 116608
+sha256 = "bca0a6f4bc11a82bf9e006c867df132fd3d7bdd293bb3e9c76dde8c38cc30c91"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db4f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db4f.flac"
+size = 64401
+sha256 = "ee85bf0a9ae66b56e523cca6823f0246fb83d841c4aa84b0ffa0fd8b294f705c"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db4ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db4ff.flac"
+size = 77533
+sha256 = "75506073de49f935d2b79bdd557d2e8320d7061a0fe19241c795db6e967329bb"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db4mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db4mp.flac"
+size = 47182
+sha256 = "fcf29c1dc18cf813ebb67252bdcfe899001895161c0658c534e533c013fe1765"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db4pp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db4pp.flac"
+size = 35255
+sha256 = "f18d11e9a17da0daadd5aebe50b12b9451c4143c896629363710ac7f051b78fe"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db5f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db5f.flac"
+size = 58401
+sha256 = "ea800df4e60ec214d53ec3034b72284a70cb6293784bea2f0a62be8892d7c2da"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db5ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db5ff.flac"
+size = 48573
+sha256 = "d11d083565f3633c8a76a379fdeec2e802f0cfc8db6fa0078a21c8f93efe6ed8"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db5mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db5mp.flac"
+size = 31992
+sha256 = "16aa12a25614b4ca6585634fd08a1cff9916f07d7a365095dda71422a37e05b6"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db5pp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db5pp.flac"
+size = 15919
+sha256 = "b37310aa149fbfe8f04c5054d0cf501fa09bec51c43614cdf8389bf99aaf629a"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db6f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db6f.flac"
+size = 34214
+sha256 = "ed495b7e8314f498939c6d7904c59eeccd3095ac1b6294744151844457640b7c"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/db6mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/db6mp.flac"
+size = 38353
+sha256 = "c8e7bc3ac3be42db65ab07457641a1aff3a0a79e5fd83d8f745a3adf7e24d33a"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/e2mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/e2mp.flac"
+size = 44472
+sha256 = "c2c2b4b4a1737ed6641a2c05d8507c9ba9778caa5df3ce7ea52d3a7ef5bcd419"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/e3f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/e3f.flac"
+size = 56270
+sha256 = "ff6cabe344d017ab2f00dfcb62e2017b3f5a6256c6c3694c47ce6bd04be01be0"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/e3ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/e3ff.flac"
+size = 75586
+sha256 = "c4f7199b7765718ef20f52338e0fe6bb69ae6b252e95bb281cbad83de853bc18"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/e4ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/e4ff.flac"
+size = 74051
+sha256 = "91c1f2a3d019521b21e8f3bb5fa5226f5312707124cb18c06a0630a74ddefbc3"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/eb3mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/eb3mp.flac"
+size = 45305
+sha256 = "c0004e303ebd64d44390bff88c2b220afbea08319c79a68dd82e3072c09544cb"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/eb3pp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/eb3pp.flac"
+size = 42992
+sha256 = "569941d4d9986212c94f48aba0299afc1e331406b1f41fdb352f67164a97e86e"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/f2f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/f2f.flac"
+size = 89272
+sha256 = "0f0dfdc26e048c1fc9d9a2d28e563e75d3ddfe969ba38f2442add1c3141e56b4"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/f2ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/f2ff.flac"
+size = 125681
+sha256 = "5e49d083d109ee3b42428548e79fa687c2d85b945fd8c00c0f0f9d45dafb23ee"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/g4ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/g4ff.flac"
+size = 54754
+sha256 = "aa1bf871c5e74116c7038541684bb2f6d5e49b2c04c32b452e295de580258197"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/g4pp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/g4pp.flac"
+size = 27051
+sha256 = "7de4fe0e5d63482b5235613ee6dafd9978ea655cfa323a8e981cb67bd418039d"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/g5f.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/g5f.flac"
+size = 35062
+sha256 = "52e029d9cfaa6f0e0251d66d3e887affadc958f474353b282488a87674624c17"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/g5ff.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/g5ff.flac"
+size = 30552
+sha256 = "cea21d551ec22ca1f23cea19c216f90c4a8f1a7da53f5cff23b190c21656845d"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/g5mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/g5mp.flac"
+size = 23809
+sha256 = "07dbf3ce6e0dac38ce3f468cc33483b34b6e1c55379bc96eabdc14e7d26b8e75"
+
+[[sullivan_ep200.files]]
+path = "Wurlitzer EP200/Samples/gb4mp.flac"
+url = "https://raw.githubusercontent.com/sfzinstruments/GregSullivan.E-Pianos/8c3e581acda3594b553948ff0222d4f84a698376/Wurlitzer%20EP200/Samples/gb4mp.flac"
+size = 37773
+sha256 = "8b9c4492d59e5fc1d6276b780698201b748763ba94b1b7837436c3e0f53f4831"
