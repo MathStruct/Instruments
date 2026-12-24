@@ -1,0 +1,15 @@
+[package]
+name = "instruments-electric-piano"
+description = "The electric pianos: struck bars with pickups, and the electric clavichord's strings (Spec 006)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+instruments-model-format = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+safetensors = "0.7"

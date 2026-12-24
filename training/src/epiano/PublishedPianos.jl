@@ -30,7 +30,9 @@ end
 
 """
 A bar piano. `keys[m - first + 1]` is MIDI key `m` with `contact` at the hardest strike; `impulse` is
-that strike's. `corner` (Hz) is the pole of the passive network, `damping` the damper's rate (1/s).
+that strike's; a strike with velocity `v` has `(v/127)^velocity_exponent` of it, `r`, and its contact
+lasts `r^(-contact_exponent)` times as long. `corner` (Hz) is the pole of the passive network,
+`damping` the damper's rate (1/s), `gain` each key's level.
 """
 struct BarModel
     name::String
@@ -38,8 +40,10 @@ struct BarModel
     keys::Vector{BarKey}
     impulse::Vector{Float64}
     damping::Vector{Float64}
+    velocity_exponent::Float64
+    contact_exponent::Float64
     corner::Float64
-    gain::Float64
+    gain::Vector{Float64}
     values::Vector{Value}
 end
 
@@ -49,7 +53,7 @@ ends the one before, even if that one was to be held longer: a key is down only 
 """
 struct PlayedNote
     key::Int
-    velocity::Int
+    velocity::Float64
     on::Float64
     off::Float64
 end
@@ -85,7 +89,7 @@ function build(name, range; tip_mass, strike_at, t60, upper_t60, contact, swing,
     # One gain for the whole instrument: the loudest harmonic-free swing of the middle key gives 0.1.
     mid = keys[length(keys)÷2]
     gain = 0.1 / (2π * mid.freq[1])
-    return BarModel(name, first(range), keys, impulse, rates, corner, gain, values)
+    return BarModel(name, first(range), keys, impulse, rates, 1.6, 1 / 5, corner, fill(gain, length(keys)), values)
 end
 
 """
@@ -100,7 +104,7 @@ function tine_piano()
     inductance, coil, pot = 0.85, 2.1e3, 10e3
     values = [
         Value("range", "E1–E7", :sourced, "[RSM ch. 6]"),
-        Value("tuning", "equal temperament, A4 = 440 Hz", :estimate, "no stretch assumed"),
+        Value("tuning", "equal temperament, A4 = 440 Hz", :sourced, "not stretched at the factory [RSM ch. 5]"),
         Value("tip mass", "0.21 bar masses", :estimate, "between 0.23 and 0.19, which fit the ratios 7.11 and 20.25 of one key [G20 in AAU]; the same assumed for all keys"),
         Value("strike point", "0.36 to 0.18 of the length over 88 keys", :derived, "strike line [RSM ch. 4] over length [SH11]; equal ratios between the ends"),
         Value("decay of the fundamental", "9.3 s at E♭4, divided by 1.59 per octave", :derived, "least-squares line through five keys' Q [SH11]"),
@@ -155,9 +159,9 @@ end
 function strike(model::BarModel, m, velocity)
     i = m - model.first + 1
     checkbounds(Bool, model.keys, i) || throw(ArgumentError("$(model.name) has no key $m"))
-    1 <= velocity <= 127 || throw(ArgumentError("velocity 1 to 127, not $velocity"))
-    r = (velocity / 127)^1.6
-    return model.impulse[i] * r, model.keys[i].contact * r^(-1 / 5)
+    0 < velocity <= 127 || throw(ArgumentError("velocity above 0 and up to 127, not $velocity"))
+    r = (velocity / 127)^model.velocity_exponent
+    return model.impulse[i] * r, model.keys[i].contact * r^-model.contact_exponent
 end
 
 """
@@ -256,11 +260,11 @@ function render_notes(model::BarModel, notes, fs, dur; pedal = Tuple{Float64,Flo
         y = [pickup(model.keys[i], a)[2] * b for (a, b) in zip(x, v)]
         fade = round(Int, 0.02fs) * over
         y[end-fade+1:end] .*= range(1, 0; length = fade)
-        parts[u] = rfft(y)[1:m÷2+1]
+        parts[u] = rfft(y)[1:m÷2+1] .* model.gain[i]
     end
     total = sum(parts)
     for k in eachindex(total)
-        total[k] *= model.gain / (1 + im * (k - 1) * fs / m / model.corner)
+        total[k] /= (1 + im * (k - 1) * fs / m / model.corner)
     end
     total[end] = 0
     return irfft(total, m)[1:n] ./ over

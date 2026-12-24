@@ -1986,6 +1986,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-electric-piano"
+version = "20261216.2.0"
+dependencies = [
+ "instruments-model-format",
+ "safetensors",
+ "serde",
+]
+
+[[package]]
 name = "instruments-gui"
 version = "20261216.2.0"
 dependencies = [

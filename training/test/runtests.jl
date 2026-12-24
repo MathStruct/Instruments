@@ -133,4 +133,5 @@ end
     include("published_pianos.jl")
     include("tonewheelorgan_spec.jl")
     include("clavinet_string.jl")
+    include("epiano_model_file.jl")
 end

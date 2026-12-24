@@ -177,5 +177,6 @@ include("epiano/BarAnalysis.jl")
 include("organ/TonewheelOrgan.jl")
 export TonewheelOrgan
 include("epiano/ClavinetString.jl")
+include("epiano/EPianoModelFile.jl")
 
 end # module

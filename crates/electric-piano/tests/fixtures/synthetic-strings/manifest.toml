@@ -1,0 +1,107 @@
+format = "electric-clavichord"
+format_version = 1
+license = "MIT"
+model = "string-tangent"
+model_version = "synthetic"
+name = "synthetic-strings"
+stages = []
+units = "SI"
+yarn_points = 8
+
+[fit]
+commit = "none"
+julia_manifest_sha256 = "none"
+tasks = ["E-008"]
+
+[keys]
+count = 3
+first_midi = 60
+
+[[pickups]]
+name = "bridge"
+[[pickups]]
+name = "centre"
+
+[[sources]]
+license = "MIT"
+name = "made up for tests"
+
+[tensors."pickup.distance_m"]
+dtype = "F64"
+shape = [3, 2]
+
+[tensors."pickup.gain"]
+dtype = "F64"
+shape = [3, 2]
+
+[tensors."string.anvil_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."string.bending_n_m2"]
+dtype = "F64"
+shape = [3]
+
+[tensors."string.length_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."string.loss"]
+dtype = "F64"
+shape = [3]
+
+[tensors."string.loss2"]
+dtype = "F64"
+shape = [3]
+
+[tensors."string.mass_kg_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."string.tension_n"]
+dtype = "F64"
+shape = [3]
+
+[tensors."tip.anvil_n_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."tip.depth_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."tip.press_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."tip.rest_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."tip.tip_n_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."yarn.from_m"]
+dtype = "F64"
+shape = [3]
+
+[tensors."yarn.rate"]
+dtype = "F64"
+shape = [3]
+
+[tensors."yarn.to_m"]
+dtype = "F64"
+shape = [3]
+
+[[values]]
+name = "all"
+source = "test"
+status = "estimate"
+value = "made up"
+
+[velocity]
+exponent = 1.5
+lift_m_s = 1.0
+max_m_s = 4.0
+min_m_s = 0.3
