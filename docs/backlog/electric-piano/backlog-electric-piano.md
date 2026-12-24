@@ -9,7 +9,7 @@ Starts only when the piano is completely finished ([[roadmap|Roadmap]]). Own spe
 
 Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
-The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, the Wurlitzer and the Clavinet. **T-031** is the whole of them; it is done when the last one is. All are proposals until Spec 006 ([[e-004-electric-piano-spec|E-004]]) is accepted. An engine needs [[t-122-engine-structure-before-new-kinds|T-122]] first.
+The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, the Wurlitzer and the Clavinet. In the product they are called **Tine Piano**, **Reed Piano** and **Electric Clavichord** ([[spec-006-electric-pianos|Spec 006]], *Names*); the tasks keep the real names for the real instruments. **T-031** is the whole of them; it is done when the last one is. All are proposals until Spec 006 ([[e-004-electric-piano-spec|E-004]]) is accepted. An engine needs [[t-122-engine-structure-before-new-kinds|T-122]] first.
 
 **Shortest way to something playable:** E-004, E-008, E-009, E-011 and E-013: a Rhodes and a Wurlitzer from published values through a DI, without any recordings. E-010 and E-012 add the Clavinet.
 
@@ -25,7 +25,7 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [[e-004-electric-piano-spec\|E-004]] | Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet) | spec, epiano | E-001, E-002, E-003 | in progress: draft waits for the maintainer |
+| [[e-004-electric-piano-spec\|E-004]] | Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord) | spec, epiano | E-001, E-002, E-003 | in progress: draft waits for the maintainer |
 | [[e-005-record-and-measure-instruments\|E-005]] | Record and measure real instruments | data, epiano | E-003, E-004 | open (proposed) |
 
 ## Spikes and tools
@@ -45,8 +45,8 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [[e-011-bar-pickup-engine\|E-011]] | Rust engine stage 1: a playable Rhodes and Wurlitzer through a DI | rust, dsp, epiano | E-006, E-009, T-122 | open (proposed) |
-| [[e-012-clavinet-engine\|E-012]] | Rust engine stage 1: a playable Clavinet | rust, dsp, epiano | E-010, E-011, T-122 | open (proposed) |
+| [[e-011-bar-pickup-engine\|E-011]] | Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI | rust, dsp, epiano | E-006, E-009, T-122 | open (proposed) |
+| [[e-012-clavinet-engine\|E-012]] | Rust engine stage 1: a playable Electric Clavichord | rust, dsp, epiano | E-010, E-011, T-122 | open (proposed) |
 | [[e-013-choose-the-instrument\|E-013]] | Choose the instrument in the plugin, the standalone app and the web remote | rust, plugin, standalone, gui, epiano | E-011, T-122 | open (proposed) |
 | [[e-014-parameters-editor-and-presets\|E-014]] | Parameters, editor and presets for the electric pianos | rust, gui, epiano | E-004, E-012, E-013 | open (proposed) |
 

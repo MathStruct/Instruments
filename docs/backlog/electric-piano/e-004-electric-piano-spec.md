@@ -1,7 +1,7 @@
 ---
-title: "E-004 — Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet)"
+title: "E-004 — Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord)"
 ---
-# E-004 — Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet)
+# E-004 — Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord)
 
 **Status:** in progress: drafted (2026-12-24), waiting for the maintainer · **Scope:** spec, epiano · **Depends on:** [[e-001-check-the-series-figures|E-001]], [[e-002-clavinet-explanatory-pages|E-002]], [[e-003-data-survey-and-licences|E-003]]
 
@@ -21,5 +21,7 @@ title: "E-004 — Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet)"
 | D8 | Raspberry Pi 3 | all three playable on it; level set after the spikes |
 
 **Done when:** The maintainer has accepted the spec and D1–D8; the pages of the tasks below are corrected to match.
+
+**Names (2026-12-24):** the maintainer wants names without trademarks. In the product the Rhodes is the **Tine Piano**, the Wurlitzer the **Reed Piano**, the Clavinet the **Electric Clavichord**; see *Names* in the spec. The table above keeps the real names, for the instruments meant.
 
 **Draft:** [[spec-006-electric-pianos|Spec 006]] (2026-12-24), status *proposed*. Its open questions are at the top: D1 and D3–D8 from above, and D9–D13, which came up in E-002, E-003 and E-007.
