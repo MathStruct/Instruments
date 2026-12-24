@@ -17,7 +17,7 @@ use super::measured_tasks::{MeasuredTasks, Unit};
 use super::model::{KeyModel, ModelError, PianoModel};
 use super::parallel::{DEFAULT_MIN_WORK_PER_TASK, Executor, ExternalPoolHandle, RealTimePool};
 use super::physical::{BoardResponse, PhysicalCoeffSet, PhysicalEngine, PhysicalModelData};
-use super::quality::{AdaptiveController, QualityProfile};
+use super::quality::QualityProfile;
 use super::resample::{self, Decimator, QuarterRateUpsampler, Upsampler};
 use super::resonator::PAD;
 use super::resonator::{self, Decay, MAX_BLOCK, ModeState, Span};
@@ -26,7 +26,10 @@ use super::sympathetic::{self, Bridge};
 use super::tuning::KeyTargets;
 use super::variant::{AttackChoice, Board, EngineVariant, VariantError};
 use super::variation::{StrikeDraw, StrikeVariation};
-use instruments_dsp::{DenormalGuard, Event, Processor, fade_strikes::FadeStrikes, room::RoomTail};
+use instruments_dsp::{
+    DenormalGuard, Event, Processor, adaptive::AdaptiveController, fade_strikes::FadeStrikes,
+    room::RoomTail,
+};
 
 /// A key stops being computed when an upper bound of its output, $\sum \lvert G\rvert\,
 /// (\lvert z_r\rvert + \lvert z_i\rvert + \lvert u_r\rvert + \lvert u_i\rvert)$ over its

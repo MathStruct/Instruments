@@ -6,6 +6,7 @@ use instruments_dsp::{Processor, parallel::ExternalPoolHandle, room::RoomTail};
 use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snapshot};
 
 pub mod editor_notes;
+pub mod exchange;
 pub mod midi_map_file;
 pub mod models;
 pub mod presets;

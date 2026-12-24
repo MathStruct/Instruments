@@ -15,7 +15,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-120-standalone-midi-timing|T-120]] Standalone MIDI at its time within the block (proposed)
 - [[t-121-reverb-crate|T-121]] A reverb crate of its own: true stereo, adjustable, after the instrument (proposed)
-- [[t-122-engine-structure-before-new-kinds|T-122]] Engine structure before the next model kind or instrument (proposed)
+- [[t-122-engine-structure-before-new-kinds|T-122]] Engine structure before the next model kind or instrument (in progress)
 - [[t-123-events-for-the-next-instruments|T-123]] Performance events the next instruments need (proposed)
 - [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
 - [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
