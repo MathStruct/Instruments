@@ -466,6 +466,30 @@ async fn organ_plays_three_keyboards_by_key_code() {
     .await
     .unwrap();
 }
+/// H-005: the remote sees how fast horn and drum turn; an instrument without them sends none.
+#[tokio::test]
+async fn rotor_speeds_reach_the_client() {
+    let mut r = Rig::with_instrument(None, instruments_tonewheel_organ::Tonewheel::new().unwrap());
+    let (mut ws, _) = r.connect().await;
+    r.render();
+    let [horn, drum] = timeout(Duration::from_secs(3), async {
+        loop {
+            if let S::Telemetry {
+                rotor_hz: Some(hz), ..
+            } = read(&mut ws).await
+            {
+                break hz;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(horn > 0.0 && drum > 0.0 && horn != drum, "{horn} {drum}");
+    assert_eq!(horn, (horn * 100.0).round() / 100.0, "in steps of 0.01 Hz");
+    let mut piano = Rig::with_instrument(None, Piano::new().unwrap());
+    piano.render();
+    assert_eq!(piano.player.telemetry().rotor_hz(), None);
+}
 /// Whatever the standalone can play, the remote has an editor for.
 #[test]
 #[cfg(feature = "window")]

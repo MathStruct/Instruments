@@ -1368,14 +1368,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
 
     for language in [Language::German, Language::SimplifiedChinese] {
         let translated = i18n::catalogue(language).unwrap();
-        let mut expected = catalogue.clone();
-        if language == Language::SimplifiedChinese {
-            // The electric organs have no Chinese texts yet and show English.
-            for (key, _) in electric_organ_texts() {
-                expected.remove(&key);
-            }
-        }
-        check_catalogue(&expected, translated).unwrap_or_else(|error| {
+        check_catalogue(&catalogue, translated).unwrap_or_else(|error| {
             panic!("{}: {error}", language.tag());
         });
         if language == Language::German {

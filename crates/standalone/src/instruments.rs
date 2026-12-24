@@ -207,6 +207,7 @@ impl RemoteInstrument for Tonewheel {
     fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
         let held = Keyboard::codes(|keyboard| engine.held_keys(keyboard));
         t.publish_keys(held, held);
+        t.publish_rotors(engine.rotary_speeds().map(|hz| hz as f32));
     }
 }
 

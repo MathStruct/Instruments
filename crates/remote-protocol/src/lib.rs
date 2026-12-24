@@ -257,6 +257,9 @@ pub enum ServerMessage {
         sostenuto: bool,
         soft: u8,
         peaks: [f32; 2],
+        /// Turns per second of a rotary speaker's horn and drum, for an instrument with one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotor_hz: Option<[f32; 2]>,
     },
     Error {
         code: String,
@@ -434,6 +437,7 @@ mod tests {
                 sostenuto: true,
                 soft: 10,
                 peaks: [0.1, 0.2],
+                rotor_hz: Some([6.6, 5.7]),
             },
             Error {
                 code: "bad_code".into(),
