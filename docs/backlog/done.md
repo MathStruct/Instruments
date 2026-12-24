@@ -119,6 +119,10 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [[e-001-check-the-series-figures\|E-001]] | The electric piano series' figures and references checked against service manuals, schematics and papers: parameter table with sources, verdicts and gaps ([[electric-piano-15-parameters-and-sources\|page 15]]), series corrected (bass tine motion and strike point, tremolo, input high-pass, tone control) | docs, epiano | — | done |
+| [[e-002-clavinet-explanatory-pages\|E-002]] | Four Clavinet pages: string, tangent and anvil; release and yarn; pickups and preamp; fitting, real time and cost, with the choices for the spec | docs, epiano | — | done |
+| [[e-003-data-survey-and-licences\|E-003]] | Free recordings of the three instruments surveyed: one fits the Rhodes (jRhodes3d, CC BY), none the Wurlitzer or the Clavinet; two download entries with checksums; first measurements (decays, pickup saturation, pitch rising with amplitude) | data, docs, epiano | — | done |
+| [[e-006-spike-pickup-map\|E-006]] | Spike `spikes/pickup-map`: aliasing and cost of the pickup map per key. Smooth bells alias little; plain evaluation at 2× with one decimator after the sum is enough (about 1 % of a desktop core for 73 keys), no ADAA; Pi 3 not measured | rust, dsp, epiano | — | done |
+| [[e-007-spike-clavinet-string\|E-007]] | Spike `training/scripts/e007_clavinet_string.jl` and `spikes/clavinet-string`: the Clavinet's string as held and released modes with a projection at each change follows a finite-difference reference, repeated notes included; a simple waveguide does not; the tip's motion needs its own small model | julia, rust, dsp, epiano | E-002 | done |
 | [[t-073-electric-piano-series\|T-073]] | The electric piano's explanatory series, pages 00–14 in `docs/electric-piano/` (Rhodes and Wurlitzer: bars, hammers, nonlinear pickups, circuits, fitting, real time, quality levels; the CP-70/80 placed as a piano variant), written ahead of T-031; planning material, questions for the spec on page 00 | docs, epiano | — | done |
 
 ## Hammond organ

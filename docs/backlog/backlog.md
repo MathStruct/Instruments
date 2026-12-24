@@ -47,13 +47,9 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
 - *Groundwork*
-  - [[e-002-clavinet-explanatory-pages|E-002]] Clavinet pages for the explanatory series (proposed)
-  - [[e-003-data-survey-and-licences|E-003]] Survey recordings of the three instruments and their licences (proposed)
   - [[e-004-electric-piano-spec|E-004]] Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet) (proposed)
   - [[e-005-record-and-measure-instruments|E-005]] Record and measure real instruments (proposed)
 - *Spikes and tools*
-  - [[e-006-spike-pickup-map|E-006]] Spike: the pickup map per key — aliasing and cost (proposed)
-  - [[e-007-spike-clavinet-string|E-007]] Spike: a string with a moving termination for the Clavinet (proposed)
   - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)
 - *Reference models*
   - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (proposed)
