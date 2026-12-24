@@ -3,7 +3,8 @@
 
 use instruments_params::{Class, ParamCell, ParamDesc, ParamTable, Scale};
 
-use crate::{Event, Manual, Setting, Vibrato};
+use crate::model::PRESETS;
+use crate::{Event, Manual, Preset, Setting, Vibrato};
 
 pub const GAIN: usize = 0;
 pub const A4: usize = 1;
@@ -25,10 +26,26 @@ pub const ROTARY_BRAKE: usize = 36;
 pub const BALANCE: usize = 37;
 pub const MIC_DISTANCE: usize = 38;
 pub const MIC_SPREAD: usize = 39;
-pub const FIRST_SETTING: usize = 40;
+pub const MOTOR: usize = 40;
+pub const PRESET_UPPER: usize = 41;
+pub const PRESET_LOWER: usize = 42;
+pub const FIRST_SETTING: usize = 43;
 pub const PARAM_COUNT: usize = FIRST_SETTING + Setting::ALL.len();
 
 const SWITCH: &[&str] = &["Off", "On"];
+const PRESET_KEYS: [[&str; 11]; 2] = [preset_labels(0), preset_labels(1)];
+
+/// The drawbars, silence, then the nine fixed tones.
+const fn preset_labels(manual: usize) -> [&'static str; 11] {
+    let mut out = ["Drawbars", "Cancel", "", "", "", "", "", "", "", "", ""];
+    let mut i = 0;
+    while i < 9 {
+        out[i + 2] = PRESETS[manual][i].1;
+        i += 1;
+    }
+    out
+}
+
 const VIBRATOS: [Vibrato; 6] = [
     Vibrato::V1,
     Vibrato::V2,
@@ -544,6 +561,36 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         "From both microphones in front to one on each side.",
         70.0,
     ),
+    choice(
+        65,
+        "Motor",
+        "tonewheel_motor",
+        "Motor",
+        "Output",
+        "Turns the wheels. Switched off, all notes sink and fade as the wheels run down; switched on, they rise again in about 8 seconds.",
+        SWITCH,
+        1.0,
+    ),
+    choice(
+        66,
+        "Upper preset",
+        "tonewheel_upper_preset",
+        "Upper",
+        "Preset keys",
+        "The upper manual's preset key: its drawbars, silence, or one of nine fixed tones as the factory set them. The percussion needs the drawbars.",
+        &PRESET_KEYS[0],
+        0.0,
+    ),
+    choice(
+        67,
+        "Lower preset",
+        "tonewheel_lower_preset",
+        "Lower",
+        "Preset keys",
+        "The lower manual's preset key: its drawbars, silence, or one of nine fixed tones as the factory set them.",
+        &PRESET_KEYS[1],
+        0.0,
+    ),
     ParamDesc {
         class: Class::Smoothed,
         automatable: true,
@@ -775,6 +822,28 @@ const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         "Reflections from the cabinet's walls, as a factor.",
         Setting::Walls,
     ),
+    expert(
+        122,
+        "Motor time",
+        "tonewheel_motor_time",
+        "Motor time",
+        "Generator",
+        "Time in which the motor starts the wheels and in which they run down, as a factor.",
+        Setting::MotorTime,
+    ),
+    ParamDesc {
+        class: Class::AtStrike,
+        automatable: true,
+        ..expert(
+            123,
+            "Contact wear",
+            "tonewheel_contact_wear",
+            "Contact wear",
+            "Contacts",
+            "Oxidised and bent contacts: 0 none, 1 many. They miss, come late and crackle, always the same ones. For the next key.",
+            Setting::ContactWear,
+        )
+    },
 ];
 
 /// The settings in the order of their parameters.
@@ -801,6 +870,8 @@ const SETTINGS: [Setting; Setting::ALL.len()] = [
     Setting::RotorRadius,
     Setting::RotorInertia,
     Setting::Walls,
+    Setting::MotorTime,
+    Setting::ContactWear,
 ];
 
 pub const PARAMETERS: ParamTable = ParamTable::new(&DESCRIPTIONS);
@@ -848,6 +919,19 @@ pub(crate) fn event(cells: &[ParamCell], index: usize) -> Option<Event> {
         AGE => Event::Age(x / 100.0),
         NOISE => Event::Noise(x / 100.0),
         ROTARY => Event::RotaryOn(on(index)),
+        MOTOR => Event::Motor(on(index)),
+        PRESET_UPPER | PRESET_LOWER => Event::Preset {
+            manual: if index == PRESET_UPPER {
+                Manual::Upper
+            } else {
+                Manual::Lower
+            },
+            preset: match x.round() as u8 {
+                0 => Preset::Drawbars,
+                1 => Preset::Cancel,
+                key => Preset::Fixed(key - 2),
+            },
+        },
         BALANCE => Event::RotaryBalance(x / 100.0),
         MIC_DISTANCE => Event::MicDistance(x),
         MIC_SPREAD => Event::MicSpread(x / 100.0),

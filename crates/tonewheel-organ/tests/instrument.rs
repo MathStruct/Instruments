@@ -103,6 +103,11 @@ fn every_parameter_changes_the_sound() {
             cell.set_from_host(if down { desc.min } else { desc.max });
         }
         let mut engine = start(&instrument);
+        // Running down, for the time of the motor.
+        if index == params::FIRST_SETTING + Setting::MotorTime as usize {
+            set(&instrument, params::MOTOR, 0.0);
+            engine.param_changed(&instrument, params::MOTOR);
+        }
         // From slow to fast, for the inertia of the rotors.
         engine.event(KeyEvent::Sustain(1.0));
         for key in [60, 43, 128 + 28, 192, 192 + 12] {

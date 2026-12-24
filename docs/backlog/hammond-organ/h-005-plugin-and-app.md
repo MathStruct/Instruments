@@ -15,11 +15,10 @@ The [[h-008-settings-to-experiment|settings]] become parameters too, most of the
 
 - **Keyboards:** MIDI channel 1 plays the upper manual, 2 the lower, 3 the pedals, all others the upper. The upper manual uses MIDI key numbers as codes, the lower manual 128–188, the pedals 192–216.
 - **Pedals:** controller 11 moves the expression. The sustain pedal is the foot switch of the rotary speaker: each press through the middle changes between slow and fast, and moving the switch itself wins. The modulation wheel will move the rotary speed as soon as the interface has `MODULATION`.
-- **Parameters:** 62, with permanent ids: 1–2 output, 10–31 drawbars, 40–43 percussion, 50–52 vibrato, 60–64 expression and wear, 70–75 rotary speaker, 100–121 the [[h-008-settings-to-experiment|settings]]. At their defaults the engine sounds as before (tested; drive is rounded to 27 %).
+- **Parameters:** 67, with permanent ids: 1–2 output, 10–31 drawbars, 40–43 percussion, 50–52 vibrato, 60–64 expression and wear, 65 motor, 66–67 preset keys, 70–75 rotary speaker, 100–123 the [[h-008-settings-to-experiment|settings]]. At their defaults the engine sounds as before (tested; drive is rounded to 27 %).
 - **Automation:** everything on the console may be automated. Of the settings only those that glide or act on the next key. A test moves each such parameter under held notes and allows no step above a hundredth of the peak.
 - **State and presets:** seven factory presets, written for this purpose. No Scala tunings: the gears fix the scale.
 - **Hum and hiss** sound without a key, as in the original, so a host cannot put the plugin to sleep unless *Noise* is 0.
-
 - **Editor** (cargo feature `editor`): drawbars that are pulled down with the pointer, the switches and the speaker on *Play*, the settings on *Edit*, three keyboards below. English and German; Chinese shows English until [[o-009-chinese-texts|O-009]]. The drawbars, the keyboards and the page layout are shared widgets in `crates/gui` (`drawbars`, `keyboards`, `panels`); the pipe organ could use the last two, too.
 - **Checked in a window** with a registration that is not committed: both pages draw in the plugin's editor under X11.
 

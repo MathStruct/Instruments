@@ -29,6 +29,7 @@ mod words {
         LOWER_MANUAL, "lower_manual", "Lower manual";
         PEDALS, "pedals", "Pedals";
         PERCUSSION, "percussion", "Percussion";
+        PRESET_KEYS, "preset_keys", "Preset keys";
         VIBRATO, "vibrato", "Vibrato";
         EXPRESSION, "expression", "Expression";
         ROTARY, "rotary", "Rotary speaker";
@@ -43,7 +44,8 @@ mod words {
 }
 
 /// The parameter groups with their headings.
-const GROUPS: [(&str, UiString); 13] = [
+const GROUPS: [(&str, UiString); 14] = [
+    ("Preset keys", words::PRESET_KEYS),
     ("Upper manual", words::UPPER_MANUAL),
     ("Lower manual", words::LOWER_MANUAL),
     ("Pedals", words::PEDALS),
@@ -61,7 +63,7 @@ const GROUPS: [(&str, UiString); 13] = [
 /// Drawn as drawbars, on Play.
 #[cfg(test)]
 const BARS: [&str; 3] = ["Upper manual", "Lower manual", "Pedals"];
-const PLAY_LEFT: [&str; 3] = ["Percussion", "Vibrato", "Output"];
+const PLAY_LEFT: [&str; 4] = ["Preset keys", "Percussion", "Vibrato", "Output"];
 const PLAY_RIGHT: [&str; 2] = ["Rotary speaker", "Expression"];
 const EDIT_LEFT: [&str; 2] = ["Generator", "Contacts"];
 const EDIT_RIGHT: [&str; 3] = ["Amplifier", "Percussion circuit", "Cabinet"];
