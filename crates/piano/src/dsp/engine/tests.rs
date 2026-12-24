@@ -205,12 +205,15 @@ fn damped_decay_remains_at_least_the_free_decay() {
     assert_eq!((fast.dr[0], fast.di[0]), (fast.cr[0], fast.ci[0]));
 }
 
+/// Only a worker that frees nothing lets the ring fill up.
 #[test]
 fn full_retire_ring_defers_the_swap_without_allocating_or_freeing() {
     let mut engine = partial(C4);
     let (audio, mut incoming, mut retired) = AudioExchange::new();
     engine.exchange = Some(audio);
-    for sustain in [1.25, 1.5, 2.0, 3.0] {
+    let full = retired.buffer().capacity();
+    let sustain = |i: usize| 1.0 + 0.25 * (i + 1) as f32;
+    for sustain in (0..full).map(sustain) {
         incoming
             .push(set(
                 &engine,
@@ -227,18 +230,18 @@ fn full_retire_ring_defers_the_swap_without_allocating_or_freeing() {
         .push(set(
             &engine,
             Settings {
-                sustain: 4.0,
+                sustain: sustain(full),
                 ..Settings::default()
             },
         ))
         .unwrap();
     block(&mut engine);
-    assert_eq!(engine.set.settings.sustain, 3.0);
+    assert_eq!(engine.set.settings.sustain, sustain(full - 1));
     // the set still waits in the ring (wait-free `rtrb`, review M1)
     assert_eq!(incoming.slots(), INCOMING_CAPACITY - 1);
     retired.pop().unwrap();
     block(&mut engine);
-    assert_eq!(engine.set.settings.sustain, 4.0);
+    assert_eq!(engine.set.settings.sustain, sustain(full));
 }
 
 #[test]
