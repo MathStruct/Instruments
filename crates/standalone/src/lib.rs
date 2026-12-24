@@ -52,10 +52,20 @@ impl RemoteTelemetry {
         [&self.peak_left, &self.peak_right].map(|p| f32::from_bits(p.swap(0, Relaxed)))
     }
 }
-use instruments_instrument::midi_map_file;
+use instruments_instrument::midi_map_file::{self, UserPedals};
 use instruments_instrument::{Engine, Instrument};
 use instruments_params::midi_map::MidiMap;
 pub use midi::{Input, MAX_PORTS, Ports};
+
+/// The user's MIDI map and pedal polarities, shared with the plugin.
+fn user_midi<I: Instrument>() -> (MidiMap, Arc<UserPedals>) {
+    midi_map_file::path(I::INFO.name).map_or_else(Default::default, |path| {
+        (
+            midi_map_file::load(&path, I::PARAMETERS),
+            Arc::new(UserPedals::open(path, I::PARAMETERS)),
+        )
+    })
+}
 
 pub struct Player<I: Instrument> {
     slot: AudioEngineSlot<I>,
@@ -64,6 +74,7 @@ pub struct Player<I: Instrument> {
     paths: ModelPaths,
     instrument: Arc<I>,
     transpose: Arc<AtomicI8>,
+    pedals: Arc<UserPedals>,
     telemetry: Arc<RemoteTelemetry>,
     /// Boxed to keep `Player` small on the stack across by-value setup and backend handoffs
     /// (`sounding` is 16 KiB across ports and channels; review L5).
@@ -88,10 +99,16 @@ impl<I: RemoteInstrument> Player<I> {
         threads: usize,
         priority: i32,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
-        let map = midi_map_file::path(I::INFO.name).map_or_else(MidiMap::new, |path| {
-            midi_map_file::load(&path, I::PARAMETERS)
-        });
-        Self::with_midi_map(instrument, rate, scratch, threads, priority, &map)
+        let (map, pedals) = user_midi::<I>();
+        Self::with_user_midi(
+            Arc::new(instrument),
+            rate,
+            scratch,
+            threads,
+            priority,
+            &map,
+            pedals,
+        )
     }
 
     pub fn with_midi_map(
@@ -102,7 +119,7 @@ impl<I: RemoteInstrument> Player<I> {
         priority: i32,
         map: &MidiMap,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
-        Self::with_shared(
+        Self::with_user_midi(
             Arc::new(instrument),
             rate,
             scratch,
@@ -110,28 +127,17 @@ impl<I: RemoteInstrument> Player<I> {
             priority,
             map,
             Arc::default(),
-            Arc::default(),
         )
     }
-    pub fn instrument(&self) -> &Arc<I> {
-        &self.instrument
-    }
-    pub fn transpose(&self) -> &Arc<AtomicI8> {
-        &self.transpose
-    }
-    pub fn telemetry(&self) -> &Arc<RemoteTelemetry> {
-        &self.telemetry
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub fn with_shared(
+    /// Like [`Self::with_midi_map`], with the player's pedal polarities (T-143).
+    pub fn with_user_midi(
         instrument: Arc<I>,
         rate: u32,
         scratch: usize,
         threads: usize,
         priority: i32,
         map: &MidiMap,
-        transpose: Arc<AtomicI8>,
-        telemetry: Arc<RemoteTelemetry>,
+        pedals: Arc<UserPedals>,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
         let paths = ModelPaths::default();
         Self::managed(
@@ -142,9 +148,20 @@ impl<I: RemoteInstrument> Player<I> {
             threads,
             priority,
             map,
-            transpose,
-            telemetry,
+            pedals,
         )
+    }
+    pub fn instrument(&self) -> &Arc<I> {
+        &self.instrument
+    }
+    pub fn transpose(&self) -> &Arc<AtomicI8> {
+        &self.transpose
+    }
+    pub fn pedals(&self) -> &Arc<UserPedals> {
+        &self.pedals
+    }
+    pub fn telemetry(&self) -> &Arc<RemoteTelemetry> {
+        &self.telemetry
     }
     pub fn with_models(
         manager: Arc<ModelManager<I>>,
@@ -154,19 +171,9 @@ impl<I: RemoteInstrument> Player<I> {
         threads: usize,
         priority: i32,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
-        let map = midi_map_file::path(I::INFO.name).map_or_else(MidiMap::new, |path| {
-            midi_map_file::load(&path, I::PARAMETERS)
-        });
+        let (map, pedals) = user_midi::<I>();
         Self::managed(
-            manager,
-            paths,
-            rate,
-            scratch,
-            threads,
-            priority,
-            &map,
-            Arc::default(),
-            Arc::default(),
+            manager, paths, rate, scratch, threads, priority, &map, pedals,
         )
     }
     /// An engine activated for `rate` and `scratch` with its worker threads, and the
@@ -239,14 +246,14 @@ impl<I: RemoteInstrument> Player<I> {
         threads: usize,
         priority: i32,
         map: &MidiMap,
-        transpose: Arc<AtomicI8>,
-        telemetry: Arc<RemoteTelemetry>,
+        pedals: Arc<UserPedals>,
     ) -> Result<(Self, Ports), Box<dyn std::error::Error>> {
         let instrument = model_manager.instrument().clone();
         let (engine, rt_priority) =
             Self::prepare_engine(&model_manager, rate, scratch, threads, priority)?;
+        let telemetry = Arc::<RemoteTelemetry>::default();
         let slot = Self::attach(&model_manager, engine, rate, scratch, &telemetry);
-        let (midi, ports) = midi::Midi::new(map, I::PARAMETERS);
+        let (midi, ports) = midi::Midi::new(map, I::PARAMETERS, pedals.clone());
         Ok((
             Self {
                 slot,
@@ -255,7 +262,8 @@ impl<I: RemoteInstrument> Player<I> {
                 cpu: 0.,
                 instrument,
                 midi: Box::new(midi),
-                transpose,
+                pedals,
+                transpose: Arc::default(),
                 telemetry,
                 left: vec![0.; scratch.max(1)],
                 right: vec![0.; scratch.max(1)],
@@ -291,13 +299,17 @@ impl<I: RemoteInstrument> Player<I> {
             paths,
             instrument,
             transpose,
+            pedals,
             telemetry,
             midi,
             ..
         } = self;
         // The manager has one audio session: the old one ends before the new one starts.
+        let pedals_held = slot.held_pedals();
         drop(slot);
-        let slot = Self::attach(&model_manager, engine, rate, scratch, &telemetry);
+        let mut slot = Self::attach(&model_manager, engine, rate, scratch, &telemetry);
+        // The MIDI side keeps what the inputs last sent, so the engine must match it.
+        slot.hold_pedals(pedals_held);
         Ok(Self {
             slot,
             model_manager,
@@ -305,6 +317,7 @@ impl<I: RemoteInstrument> Player<I> {
             cpu: 0.,
             instrument,
             midi,
+            pedals,
             transpose,
             telemetry,
             left: vec![0.; scratch.max(1)],

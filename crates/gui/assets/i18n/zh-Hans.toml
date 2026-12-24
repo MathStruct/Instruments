@@ -433,6 +433,8 @@
 "ui.gui.midi_confirm" = "{cc} 用于{pedal}。也用于{control}吗？"
 "ui.gui.midi_use_pedal" = "使用踏板"
 "ui.gui.midi_cancel" = "取消"
+"ui.gui.midi_pedal_normal" = "MIDI：CC {n}。右键单击可反转踏板。"
+"ui.gui.midi_pedal_inverted" = "MIDI：CC {n}，已反向。右键单击可更改。"
 "ui.gui.models_models" = "模型"
 "ui.gui.models_rescan" = "重新扫描"
 "ui.gui.models_folder" = "模型文件夹"

@@ -4,7 +4,7 @@
 
 mod controls;
 mod midi;
-pub use midi::{MidiMapping, cancel_midi_menu, finish_midi_frame};
+pub use midi::{MidiMapping, cancel_midi_menu, finish_midi_frame, pedal_menu};
 pub mod i18n;
 pub mod texts;
 
@@ -20,6 +20,7 @@ pub mod wordmark;
 use std::time::Duration;
 
 use egui::Ui;
+use instruments_params::midi_map::{InvertedPedals, Pedal};
 use instruments_params::{ParamStore, ParamTable};
 /// Parameter values and gesture notifications served by a local store or a WebSocket mirror.
 pub trait ParamAccess {
@@ -73,6 +74,11 @@ pub trait EditorHost: Send + Sync {
     fn midi(&self) -> Option<&dyn MidiMapping> {
         None
     }
+    /// The pedals whose polarity the player inverted (T-143), `None` where they cannot be.
+    fn inverted_pedals(&self) -> Option<InvertedPedals> {
+        None
+    }
+    fn set_pedal_inverted(&self, _pedal: Pedal, _inverted: bool) {}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

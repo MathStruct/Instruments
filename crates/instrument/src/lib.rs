@@ -2,7 +2,8 @@
 
 use std::{ffi::CStr, io, path::Path, time::Duration};
 
-use instruments_dsp::{Processor, parallel::ExternalPoolHandle, room::RoomTail};
+use instruments_dsp::{Event, Processor, parallel::ExternalPoolHandle, room::RoomTail};
+use instruments_params::midi_map::Pedal;
 use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snapshot};
 
 pub mod editor_notes;
@@ -209,6 +210,16 @@ pub trait Engine: Processor + Send {
 /// A pedal controller's value as travel 0…1.
 pub fn travel(value: u8) -> f32 {
     f32::from(value.min(127)) / 127.0
+}
+
+/// The event for a pedal at `position`, 0 (up) to 127 (T-010): sustain and soft by travel,
+/// sostenuto on/off.
+pub fn pedal_event(pedal: Pedal, position: u8) -> Event {
+    match pedal {
+        Pedal::Sustain => Event::Sustain(travel(position)),
+        Pedal::Sostenuto => Event::Sostenuto(position >= 64),
+        Pedal::Soft => Event::Soft(travel(position)),
+    }
 }
 
 /// MIDI's high-resolution velocity prefix (CC 88, T-119): the low seven bits of the velocity

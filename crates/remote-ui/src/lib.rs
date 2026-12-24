@@ -19,6 +19,7 @@ use instruments_gui::{
 };
 use instruments_instrument::editor_notes::{EditorCursor, EditorNotes};
 use instruments_params::Theme;
+use instruments_params::midi_map::{InvertedPedals, Pedal, PedalPolarity};
 use instruments_piano::editor::{EditorState, PianoEditor};
 use instruments_piano::model_file::KEYS;
 
@@ -28,13 +29,26 @@ use web_time::Instant;
 /// The canvas `index.html` gives the editor (see [`web`]).
 pub const CANVAS_ID: &str = "instruments_canvas";
 
-struct LocalHost;
+struct RemoteHost {
+    outgoing: mirror::Queue,
+    /// As the server last reported it: a click takes effect when the server confirms it.
+    pedals: PedalPolarity,
+}
 
-impl EditorHost for LocalHost {
+impl EditorHost for RemoteHost {
     fn request_flush(&self) {}
     fn request_process(&self) {}
     fn request_callback(&self) {}
     fn mark_dirty(&self) {}
+    fn inverted_pedals(&self) -> Option<InvertedPedals> {
+        Some(self.pedals.load())
+    }
+    fn set_pedal_inverted(&self, pedal: Pedal, inverted: bool) {
+        self.outgoing.lock().unwrap().push(C::SetPedalInverted {
+            pedal: pedal.into(),
+            inverted,
+        });
+    }
 }
 
 mod mirror;
@@ -60,7 +74,7 @@ pub struct RemoteApp {
     models: ToolboxStateView,
     telemetry: TelemetryView,
     models_open: bool,
-    host: Arc<dyn EditorHost>,
+    host: Arc<RemoteHost>,
     params: RemoteParamStore,
     backend: Arc<RemotePianoBackend>,
     state: Arc<EditorState>,
@@ -99,10 +113,13 @@ impl RemoteApp {
     pub fn new() -> Self {
         let queue = mirror::Queue::default();
         let params = RemoteParamStore::new(queue.clone());
-        let backend = Arc::new(RemotePianoBackend::new(queue));
+        let backend = Arc::new(RemotePianoBackend::new(queue.clone()));
         let state = Arc::new(EditorState::new_local([false; KEYS]));
         let notes = Arc::new(EditorNotes::default());
-        let host: Arc<dyn EditorHost> = Arc::new(LocalHost);
+        let host = Arc::new(RemoteHost {
+            outgoing: queue,
+            pedals: PedalPolarity::default(),
+        });
         let editor = PianoEditor::with_backend(
             backend.clone(),
             state.clone(),
@@ -233,6 +250,7 @@ impl RemoteApp {
                 values,
                 piano,
                 transpose,
+                inverted_pedals,
                 cjk_font_url,
                 ..
             } => {
@@ -246,6 +264,7 @@ impl RemoteApp {
                 self.status = ConnectionStatus::Connected;
                 self.pair(paired);
                 self.transpose = transpose;
+                self.host.pedals.store(inverted_pedals);
                 self.cjk_font_url = cjk_font_url;
                 for v in values {
                     self.params.apply_server_value(v.id, v.value);
@@ -305,6 +324,7 @@ impl RemoteApp {
                 }
             }
             S::TransposeChanged { transpose } => self.transpose = transpose,
+            S::InvertedPedalsChanged { inverted_pedals } => self.host.pedals.store(inverted_pedals),
             S::Telemetry {
                 active_voices,
                 active_partials,

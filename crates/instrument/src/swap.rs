@@ -893,6 +893,18 @@ impl<I: Instrument> AudioEngineSlot<I> {
         self.fade = Fade::Steady;
         self.limiter.reset();
     }
+    /// The positions of the sustain, sostenuto and soft pedal, and whether the sustain pedal
+    /// counts as pressed for its noise: for [`Self::hold_pedals`] of a slot that replaces this one.
+    pub fn held_pedals(&self) -> ([f32; 3], bool) {
+        (self.pedals, self.engine.sustain_engaged())
+    }
+    /// Puts the pedals where the player holds them, without the noise of pressing them.
+    pub fn hold_pedals(&mut self, (positions, engaged): ([f32; 3], bool)) {
+        self.pedals = positions;
+        self.engine.set_sustain(positions[0], engaged);
+        self.engine.event(Event::Sostenuto(positions[1] != 0.));
+        self.engine.event(Event::Soft(positions[2]));
+    }
     pub fn choke(&mut self, key: u8) {
         self.strikes.forget(key);
         self.engine.choke(key);

@@ -1,7 +1,7 @@
 use egui::{Context, Id, Popup, PopupCloseBehavior, Response, Ui};
 use instruments_params::{
     ParamDesc,
-    midi_map::{Mapping, Source, SwitchMode},
+    midi_map::{Mapping, Pedal, Source, SwitchMode},
 };
 
 use crate::{EditorHost, texts};
@@ -44,6 +44,8 @@ crate::ui_strings! { "gui";
     CONFIRM, "midi_confirm", "{cc} is the {pedal}. Also use it for {control}?";
     USE_PEDAL, "midi_use_pedal", "Use pedal";
     CANCEL, "midi_cancel", "Cancel";
+    PEDAL_NORMAL, "midi_pedal_normal", "MIDI: CC {n}. Right-click to invert the pedal.";
+    PEDAL_INVERTED, "midi_pedal_inverted", "MIDI: CC {n}, inverted. Right-click to change.";
 }
 
 #[derive(Clone, Copy)]
@@ -175,6 +177,33 @@ pub(super) fn menu(
                 midi.set_project_override(project);
             }
         });
+}
+
+/// The context menu of a pedal slot: *Invert*, for a pedal with the wrong polarity (T-143).
+/// `slot` covers the drawn slot, `label` names it.
+pub fn pedal_menu(ui: &Ui, slot: egui::Rect, pedal: Pedal, label: &str, host: &dyn EditorHost) {
+    let Some(inverted) = host.inverted_pedals() else {
+        return;
+    };
+    let mut inverted = inverted[pedal as usize];
+    let response = ui.interact(
+        slot,
+        ui.scope_id().with(("pedal", pedal.cc())),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    let text = if inverted {
+        PEDAL_INVERTED
+    } else {
+        PEDAL_NORMAL
+    };
+    let response = response.on_hover_text(text.fill(&[("n", &pedal.cc().to_string())]));
+    Popup::context_menu(&response).show(|ui| {
+        if ui.checkbox(&mut inverted, INVERT.text()).changed() {
+            host.set_pedal_inverted(pedal, inverted);
+            ui.close();
+        }
+    });
 }
 
 fn pedal_name(source: Source) -> Option<&'static str> {

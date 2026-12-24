@@ -71,6 +71,7 @@ struct Shared<I: RemoteInstrument> {
     instrument: Arc<I>,
     ports: Arc<Mutex<Ports>>,
     transpose: Arc<AtomicI8>,
+    pedals: Arc<instruments_instrument::midi_map_file::UserPedals>,
     telemetry: Arc<RemoteTelemetry>,
     dir: Option<PathBuf>,
     /// The pairing code, when the web server runs; the window needs none.
@@ -95,6 +96,7 @@ fn shared<I: RemoteInstrument>(
         instrument: player.instrument().clone(),
         ports,
         transpose: player.transpose().clone(),
+        pedals: player.pedals().clone(),
         telemetry: player.telemetry().clone(),
         dir: settings.dir.clone(),
         code,
@@ -433,6 +435,7 @@ impl<I: RemoteInstrument> Shared<I> {
                 .collect(),
             values: self.values().collect(),
             transpose: self.transpose.load(Relaxed),
+            inverted_pedals: self.pedals.polarity.load(),
             piano: self.instrument.piano_init(),
             cjk_font_url: Some(assets::font_url()),
         }
@@ -441,6 +444,7 @@ impl<I: RemoteInstrument> Shared<I> {
 async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
     let mut last: Vec<_> = s.values().collect();
     let mut shift = s.transpose.load(Relaxed);
+    let mut inverted = s.pedals.polarity.load();
     let mut generation = s.manager.generation();
     let mut reasons = s.reasons();
     let idle = S::Telemetry {
@@ -493,6 +497,11 @@ async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
         if transpose != shift {
             shift = transpose;
             s.broadcast(S::TransposeChanged { transpose });
+        }
+        let inverted_pedals = s.pedals.polarity.load();
+        if inverted_pedals != inverted {
+            inverted = inverted_pedals;
+            s.broadcast(S::InvertedPedalsChanged { inverted_pedals });
         }
         let current = s.manager.generation();
         let next = s.reasons();
@@ -741,8 +750,10 @@ async fn connection<I: RemoteInstrument, L: Link>(
                         events = events.resubscribe();
                         let params = S::ParamsChanged { values:s.values().collect() };
                         let transpose = S::TransposeChanged { transpose:s.transpose.load(Relaxed) };
+                        let pedals = S::InvertedPedalsChanged { inverted_pedals: s.pedals.polarity.load() };
                         if !socket.send(serde_json::to_string(&s.models_changed(s.reasons(), paired)).unwrap()).await || !socket.send(serde_json::to_string(&params).unwrap()).await
-                            || !socket.send(serde_json::to_string(&transpose).unwrap()).await {break;}
+                            || !socket.send(serde_json::to_string(&transpose).unwrap()).await
+                            || !socket.send(serde_json::to_string(&pedals).unwrap()).await {break;}
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -823,6 +834,22 @@ async fn connection<I: RemoteInstrument, L: Link>(
                     None => S::Error {
                         code: "invalid".into(),
                         message: "The audio has stopped".into(),
+                    },
+                }
+            }
+            Ok(C::SetPedalInverted { pedal, inverted }) => {
+                // Saving writes the map file: keep it off the runtime thread.
+                let shared = s.clone();
+                let saved = tokio::task::spawn_blocking(move || {
+                    let saved = shared.pedals.set(pedal.into(), inverted);
+                    shared.wake.notify_one();
+                    saved.map_err(|error| eprintln!("Cannot save the pedal polarity: {error}"))
+                });
+                match saved.await {
+                    Ok(Ok(())) => continue,
+                    _ => S::Error {
+                        code: "invalid".into(),
+                        message: "The pedal polarity could not be saved".into(),
                     },
                 }
             }

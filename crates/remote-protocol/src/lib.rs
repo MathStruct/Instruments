@@ -1,9 +1,10 @@
 //! Versioned JSON messages shared by the standalone server and browser editor.
 #![deny(unsafe_code)]
+use instruments_params::midi_map::{InvertedPedals, Pedal};
 use instruments_params::{Class, ParamDesc, Scale};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 pub const MAX_MESSAGE_BYTES: usize = 262_144;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -67,6 +68,34 @@ impl ParamSpec {
             },
             decimals: desc.decimals,
             automatable: desc.automatable,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PedalWire {
+    Sustain,
+    Sostenuto,
+    Soft,
+}
+
+impl From<Pedal> for PedalWire {
+    fn from(pedal: Pedal) -> Self {
+        match pedal {
+            Pedal::Sustain => Self::Sustain,
+            Pedal::Sostenuto => Self::Sostenuto,
+            Pedal::Soft => Self::Soft,
+        }
+    }
+}
+
+impl From<PedalWire> for Pedal {
+    fn from(pedal: PedalWire) -> Self {
+        match pedal {
+            PedalWire::Sustain => Self::Sustain,
+            PedalWire::Sostenuto => Self::Sostenuto,
+            PedalWire::Soft => Self::Soft,
         }
     }
 }
@@ -140,6 +169,11 @@ pub enum ClientMessage {
     SetTranspose {
         transpose: i8,
     },
+    /// Turn a pedal's polarity round (T-143, protocol 5).
+    SetPedalInverted {
+        pedal: PedalWire,
+        inverted: bool,
+    },
     SetNoteEdits {
         edits: Vec<NoteEditWire>,
     },
@@ -202,6 +236,10 @@ pub enum ServerMessage {
         params: Vec<ParamSpec>,
         values: Vec<ParamValue>,
         transpose: i8,
+        /// Sustain, sostenuto, soft. The default lets a page read an older server's greeting
+        /// and tell that the versions differ.
+        #[serde(default)]
+        inverted_pedals: InvertedPedals,
         piano: Option<PianoInit>,
         cjk_font_url: Option<String>,
     },
@@ -220,6 +258,9 @@ pub enum ServerMessage {
     },
     TransposeChanged {
         transpose: i8,
+    },
+    InvertedPedalsChanged {
+        inverted_pedals: InvertedPedals,
     },
     PianoEditsChanged {
         note_edits: Option<Vec<NoteEditWire>>,
@@ -320,6 +361,10 @@ mod tests {
             GestureBegin { id: 42 },
             GestureEnd { id: 42 },
             SetTranspose { transpose: -3 },
+            SetPedalInverted {
+                pedal: PedalWire::Sostenuto,
+                inverted: true,
+            },
             SetNoteEdits { edits: vec![NOTE] },
             SetStringEdits {
                 edits: vec![STRING],
@@ -386,6 +431,7 @@ mod tests {
                 params: vec![spec],
                 values: vec![value],
                 transpose: 0,
+                inverted_pedals: [true, false, false],
                 piano: Some(PianoInit {
                     undamped: [u64::MAX, 0],
                     ..Default::default()
@@ -407,6 +453,9 @@ mod tests {
                 values: vec![value],
             },
             TransposeChanged { transpose: -12 },
+            InvertedPedalsChanged {
+                inverted_pedals: [false, true, false],
+            },
             PianoEditsChanged {
                 note_edits: Some(vec![NOTE]),
                 string_edits: Some(vec![STRING]),

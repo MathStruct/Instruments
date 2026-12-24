@@ -433,6 +433,8 @@
 "ui.gui.midi_confirm" = "{cc} steuert das {pedal}. Auch für {control} verwenden?"
 "ui.gui.midi_use_pedal" = "Pedal verwenden"
 "ui.gui.midi_cancel" = "Abbrechen"
+"ui.gui.midi_pedal_normal" = "MIDI: CC {n}. Rechtsklick, um das Pedal umzukehren."
+"ui.gui.midi_pedal_inverted" = "MIDI: CC {n}, umgekehrt. Rechtsklick zum Ändern."
 "ui.gui.models_models" = "Modelle"
 "ui.gui.models_rescan" = "Neu suchen"
 "ui.gui.models_folder" = "Modellordner"

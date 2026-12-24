@@ -1,6 +1,9 @@
 //! Shared MIDI mapping and preallocated realtime dispatch.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicU8, Ordering},
+};
 
 use crate::{ParamDesc, ParamTable, Scale};
 
@@ -245,6 +248,123 @@ impl Mapper {
         };
         state.last_written = Some(value);
         Some(value)
+    }
+}
+
+/// The pedals, which their fixed controllers move past the map (T-082 D2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pedal {
+    Sustain,
+    Sostenuto,
+    Soft,
+}
+
+impl Pedal {
+    pub const ALL: [Self; 3] = [Self::Sustain, Self::Sostenuto, Self::Soft];
+
+    pub fn from_cc(number: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|pedal| pedal.cc() == number)
+    }
+
+    pub fn cc(self) -> u8 {
+        match self {
+            Self::Sustain => 64,
+            Self::Sostenuto => 66,
+            Self::Soft => 67,
+        }
+    }
+}
+
+/// Which pedals have the opposite polarity, indexed by `Pedal as usize` (T-143).
+pub type InvertedPedals = [bool; 3];
+
+/// [`InvertedPedals`] shared with the audio thread.
+#[derive(Debug, Default)]
+pub struct PedalPolarity(AtomicU8);
+
+impl PedalPolarity {
+    pub fn new(inverted: InvertedPedals) -> Self {
+        let polarity = Self::default();
+        polarity.store(inverted);
+        polarity
+    }
+
+    pub fn load(&self) -> InvertedPedals {
+        let bits = self.0.load(Ordering::Relaxed);
+        Pedal::ALL.map(|pedal| bits & (1 << pedal as u8) != 0)
+    }
+
+    pub fn store(&self, inverted: InvertedPedals) {
+        let bits = Pedal::ALL
+            .into_iter()
+            .map(|pedal| u8::from(inverted[pedal as usize]) << pedal as u8)
+            .sum();
+        self.0.store(bits, Ordering::Relaxed);
+    }
+
+    pub fn set(&self, pedal: Pedal, inverted: bool) {
+        let bit = 1 << pedal as u8;
+        if inverted {
+            self.0.fetch_or(bit, Ordering::Relaxed);
+        } else {
+            self.0.fetch_and(!bit, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The audio thread's last controller value of each pedal on each port. A pedal that has sent
+/// nothing since the start or the last reset is up, whatever its polarity (T-143 D1).
+#[derive(Debug)]
+pub struct PedalInputs<const PORTS: usize> {
+    values: [[Option<u8>; PORTS]; 3],
+    inverted: InvertedPedals,
+}
+
+impl<const PORTS: usize> PedalInputs<PORTS> {
+    pub fn new(inverted: InvertedPedals) -> Self {
+        Self {
+            values: [[None; PORTS]; 3],
+            inverted,
+        }
+    }
+
+    /// The pedal's position, 0 (up) to 127: the port that holds it furthest down counts.
+    pub fn position(&self, pedal: Pedal) -> u8 {
+        let inverted = self.inverted[pedal as usize];
+        self.values[pedal as usize]
+            .into_iter()
+            .flatten()
+            .map(|value| if inverted { 127 - value } else { value })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Records a controller message and returns the pedal's new position.
+    pub fn set(&mut self, pedal: Pedal, port: usize, value: u8) -> u8 {
+        self.values[pedal as usize][port] = Some(value.min(127));
+        self.position(pedal)
+    }
+
+    /// Forgets a port that went away. Returns the new position if it changed.
+    pub fn release(&mut self, pedal: Pedal, port: usize) -> Option<u8> {
+        let before = self.position(pedal);
+        self.values[pedal as usize][port] = None;
+        let after = self.position(pedal);
+        (after != before).then_some(after)
+    }
+
+    /// Takes the pedal's polarity from the user. Returns the new position if it changed, so a
+    /// pedal that has reported its state follows at once.
+    pub fn set_inverted(&mut self, pedal: Pedal, inverted: bool) -> Option<u8> {
+        let before = self.position(pedal);
+        self.inverted[pedal as usize] = inverted;
+        let after = self.position(pedal);
+        (after != before).then_some(after)
+    }
+
+    /// All pedals up until they move again.
+    pub fn clear(&mut self) {
+        self.values = [[None; PORTS]; 3];
     }
 }
 

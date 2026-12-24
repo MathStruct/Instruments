@@ -12,7 +12,10 @@ use std::{
 use instruments_instrument::midi_map_file;
 use instruments_params::{
     ParamTable,
-    midi_map::{CcTable, Mapper, Mapping, Message, MidiMap, Source, TargetCursor},
+    midi_map::{
+        CcTable, InvertedPedals, Mapper, Mapping, Message, MidiMap, Pedal, PedalPolarity, Source,
+        TargetCursor,
+    },
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 
@@ -23,6 +26,8 @@ pub(crate) struct MidiState {
     params: ParamTable,
     path: Option<PathBuf>,
     maps: Mutex<Maps>,
+    /// The player's pedal polarities (T-143), read by the audio thread each block.
+    pub pedals: PedalPolarity,
     learning: AtomicU32,
     learn_session: AtomicU64,
     close_menu: AtomicBool,
@@ -32,6 +37,7 @@ struct Maps {
     user: MidiMap,
     project: Option<MidiMap>,
     user_edits: BTreeMap<u32, Option<Mapping>>,
+    pedal_edits: [Option<bool>; 3],
     publish: bool,
     audio: Option<MainRings>,
 }
@@ -87,13 +93,18 @@ impl MidiState {
         let user = path
             .as_deref()
             .map_or_else(MidiMap::new, |path| midi_map_file::load(path, params));
+        let pedals = path
+            .as_deref()
+            .map_or_else(InvertedPedals::default, midi_map_file::load_pedals);
         Self {
             params,
             path,
+            pedals: PedalPolarity::new(pedals),
             maps: Mutex::new(Maps {
                 user,
                 project: None,
                 user_edits: BTreeMap::new(),
+                pedal_edits: [None; 3],
                 publish: false,
                 audio: None,
             }),
@@ -131,6 +142,7 @@ impl MidiState {
     /// until the audio thread consumes entries and requests another callback.
     pub fn service(&self) -> bool {
         let mut maps = self.maps.lock().unwrap();
+        let mut wake = false;
         if !maps.user_edits.is_empty() {
             if let Some(path) = self.path.as_deref() {
                 match midi_map_file::merge_edits(path, &maps.user_edits, self.params) {
@@ -144,6 +156,22 @@ impl MidiState {
             } else {
                 eprintln!("MIDI map: no user data directory");
                 maps.user_edits.clear();
+            }
+        }
+        if maps.pedal_edits != [None; 3] {
+            if let Some(path) = self.path.as_deref() {
+                match midi_map_file::merge_pedals(path, maps.pedal_edits, self.params) {
+                    Ok(merged) => {
+                        // Another instance's change moves a pedal here, also while asleep.
+                        wake = merged != self.pedals.load();
+                        self.pedals.store(merged);
+                        maps.pedal_edits = [None; 3];
+                    }
+                    Err(error) => eprintln!("{}: {error}", path.display()),
+                }
+            } else {
+                eprintln!("MIDI map: no user data directory");
+                maps.pedal_edits = [None; 3];
             }
         }
         let ready = if let Some(audio) = &mut maps.audio {
@@ -160,7 +188,7 @@ impl MidiState {
             maps.publish = false;
             return true;
         }
-        false
+        wake
     }
 
     pub fn mapping(&self, id: u32) -> Option<Mapping> {
@@ -174,6 +202,13 @@ impl MidiState {
         }
         let mut maps = self.maps.lock().unwrap();
         maps.set(id, mapping).then_some(maps.project.is_some())
+    }
+
+    /// Heard from the next block on. `service` saves it.
+    pub fn set_pedal_inverted(&self, pedal: Pedal, inverted: bool) {
+        let mut maps = self.maps.lock().unwrap();
+        self.pedals.set(pedal, inverted);
+        maps.pedal_edits[pedal as usize] = Some(inverted);
     }
 
     pub fn project_override(&self) -> bool {
@@ -353,6 +388,10 @@ pub mod testing {
             self.0.set(id, Some(mapping));
         }
 
+        pub fn set_pedal_inverted(&self, pedal: Pedal, inverted: bool) {
+            self.0.set_pedal_inverted(pedal, inverted);
+        }
+
         pub fn learn(&self, id: u32) {
             self.0.learn(id);
         }
@@ -373,7 +412,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("MIDI map.toml");
         let removed = Mapping::new(Source::Cc(10), 0);
-        midi_map_file::save(&path, &MidiMap::from([(A4_ID, removed)]), PARAMETERS).unwrap();
+        midi_map_file::save(
+            &path,
+            &MidiMap::from([(A4_ID, removed)]),
+            [false; 3],
+            PARAMETERS,
+        )
+        .unwrap();
         let first = MidiState::with_user_path(PARAMETERS, Some(path.clone()));
         let second = MidiState::with_user_path(PARAMETERS, Some(path.clone()));
 
@@ -411,5 +456,27 @@ mod tests {
             MidiMap::from([(SUSTAIN_ID, sustain)])
         );
         assert_eq!(first.mapping(SUSTAIN_ID), Some(sustain));
+    }
+
+    /// T-143: a polarity is heard at once and saved on the main thread, beside the map.
+    #[test]
+    fn pedal_polarity_is_saved_beside_the_map() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("MIDI map.toml");
+        let open = || MidiState::with_user_path(PARAMETERS, Some(path.clone()));
+        let (first, second) = (open(), open());
+        first.set_pedal_inverted(Pedal::Sustain, true);
+        assert_eq!(first.pedals.load(), [true, false, false]);
+        assert_eq!(open().pedals.load(), [false; 3]);
+        first.service();
+        second.set_pedal_inverted(Pedal::Soft, true);
+        let gain = Mapping::new(Source::Cc(11), 0);
+        second.set(GAIN_ID, Some(gain));
+        // Without an audio side no table is published: the sustain pedal alone wakes the host.
+        assert!(second.service());
+        assert!(!second.service());
+        assert_eq!(second.pedals.load(), [true, false, true]);
+        assert_eq!(open().pedals.load(), [true, false, true]);
+        assert_eq!(open().mapping(GAIN_ID), Some(gain));
     }
 }
