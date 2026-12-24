@@ -48,5 +48,7 @@ title: "Glossary — terms from block size to SSM"
 | **Pickup map** | Electric piano: the flux (Rhodes, magnetic) or capacitance (Wurlitzer, electrostatic) as a bell-shaped function of the bar tip's position; the output is its time derivative. Nonlinear, one per key. See [[electric-piano-04-the-rhodes-pickup\|Electric piano 04]]. |
 | **Voicing (electric piano)** | The rest position of a tine or reed relative to its pickup: centred gives a thin, second-harmonic tone, offset a round fundamental; it sets where bark begins. |
 | **Bark, growl** | The harmonic-rich tone of a Rhodes (bark) or Wurlitzer (growl) played hard: the bar swings beyond the flank of its pickup map. |
+| **Tangent, anvil** | Clavinet: the rubber tip under a key, and the metal stud it presses the string onto. The tangent excites the string and is its end while the key is down. See [[electric-piano-16-the-clavinet-string-tangent-and-anvil\|Electric piano 16]]. |
+| **Yarn (Clavinet)** | Wool woven through the strings at the tuning-pin end; it damps the whole string once the tangent lifts. See [[electric-piano-17-the-clavinet-release-and-yarn\|Electric piano 17]]. |
 | **Electric grand** | A piano with strings, hammers and a grand action but piezo pickups at the bridge instead of a soundboard (Yamaha CP-70/80); physically a piano. See [[electric-piano-00-overview\|Electric piano 00]]. |
 | **ADAA** | Antiderivative anti-aliasing: evaluating a static nonlinearity through its antiderivative to reduce aliasing without (much) oversampling. |

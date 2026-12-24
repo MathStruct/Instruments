@@ -79,6 +79,10 @@ dampers and the sustain pedal act on the bars
 | [[electric-piano-13-real-time-implementation\|13 Real-time implementation]] | key states, the pickup per key, circuits, golden vectors | from equations to the plugin |
 | [[electric-piano-14-computational-cost\|14 Computational cost]] | where the effort lies, savings, quality levels | the instrument on a desktop and on a Raspberry Pi |
 | [[electric-piano-15-parameters-and-sources\|15 Parameters and their sources]] | every figure with its source, and the gaps | the first models' starting values |
+| [[electric-piano-16-the-clavinet-string-tangent-and-anvil\|16 The Clavinet: string, tangent, anvil]] | a moving termination, stiff string, key pressure | an instrument of its own, sharing pickup and circuit ideas |
+| [[electric-piano-17-the-clavinet-release-and-yarn\|17 The Clavinet: release and yarn]] | the string grows at key-up, the mute | the drop and snap at the end of each note |
+| [[electric-piano-18-the-clavinet-pickups-and-preamp\|18 The Clavinet: pickups and preamp]] | two combs, four settings, four tone tabs, sources | most of its range of tone |
+| [[electric-piano-19-the-clavinet-fitting-real-time-and-cost\|19 The Clavinet: fitting, real time, cost]] | what differs from pages 12–14 | choices for its spec |
 
 ## Units and symbols used throughout
 
@@ -99,11 +103,12 @@ dampers and the sustain pedal act on the bars
 1. **Which instruments?** A Rhodes Mark I Stage 73 and a Wurlitzer 200A are the references most players mean. They share one structure (modal bar, hammer, nonlinear pickup per key, circuits), so **one engine with two models** is natural. Suitcase, Mark II, 88-key and 140B are variants ([[electric-piano-11-models-relatives-and-ageing|page 11]]).
 2. **Where does the CP-70/80 belong?** As argued above: probably a **piano variant** (Spec 001's engine with a pickup output), not this spec.
 3. **Is the amplifier part of the instrument?** The Wurlitzer has its own, and a Rhodes Stage has none: its players choose an amplifier, a DI, or both. The likely answer is: the DI signal always, and built-in amplifier and speaker models that can be bypassed ([[electric-piano-08-preamp-amplifier-and-speaker|page 08]]).
-4. **Which data?** No electric-piano dataset has been checked against [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]. With access to an instrument, much can be measured directly; recordings alone leave ambiguities ([[electric-piano-12-fitting-to-recordings|page 12]]).
+4. **Which data?** One free set can be fitted, for the Rhodes; none for the Wurlitzer or the Clavinet ([[electric-piano-12-fitting-to-recordings|page 12]]). With access to an instrument, much can be measured directly; recordings alone leave ambiguities ([[electric-piano-12-fitting-to-recordings|page 12]]).
 5. **Voicing as a control?** Technicians set each pickup's position and the hammer tips. Exposing *voicing* per key and globally is a natural editor feature, like the piano's note edits ([[t-047-editor-inspector|T-047]]).
 6. **How much circuit?** Behavioural first, circuit-level where a comparison shows a difference, as for the Hammond ([[electric-piano-13-real-time-implementation|page 13]], *Stages*).
 7. **Clean or old?** A restored instrument and a worn one differ in hammer tips, damper felts, voicing and noise; an *age* setting could cover both ([[electric-piano-11-models-relatives-and-ageing|page 11]]).
 8. **What runs on the Raspberry Pi?** Probably the whole instrument at a high level ([[electric-piano-14-computational-cost|page 14]]).
+9. **The Clavinet's own questions** are at the end of [[electric-piano-19-the-clavinet-fitting-real-time-and-cost|page 19]].
 
 ## Literature
 
