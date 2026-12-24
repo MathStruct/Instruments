@@ -125,24 +125,30 @@ fn every_stop_sounds_at_its_pitch_at_every_common_rate() {
 
 #[test]
 fn retuning_keeps_each_kind_of_pipe_in_tune() {
-    for stop in [
-        "great_principal_8",
-        "great_gedackt_8",
-        "swell_salicional_8",
-        "great_trumpet_8",
-        "swell_oboe_8",
-    ] {
-        let division = STOPS.iter().find(|s| s.rank == stop).unwrap().division;
-        for midi in [36, 60, 84] {
-            for a4 in [415.0, 466.0] {
-                let mut e = engine(Settings { a4, ..dry(&[stop]) }, 48_000.0);
-                on(&mut e, division, midi);
-                let x = mono(&mut e, 72_000);
-                let error = cents(&x, midi_hz(midi) * a4 / 440.0, 48_000.0);
-                assert!(
-                    error.abs() < 3.0,
-                    "{stop} {midi} at A = {a4}: {error:.2} cents"
-                );
+    for rate in [48_000.0, 64_000.0] {
+        for stop in [
+            "pedal_octave_8",
+            "great_principal_8",
+            "great_gedackt_8",
+            "swell_salicional_8",
+            "great_trumpet_8",
+            "swell_oboe_8",
+        ] {
+            let division = STOPS.iter().find(|s| s.rank == stop).unwrap().division;
+            for midi in [36, 60, 84] {
+                if division == Pedal && midi > 65 {
+                    continue;
+                }
+                for a4 in [415.0, 466.0] {
+                    let mut e = engine(Settings { a4, ..dry(&[stop]) }, rate);
+                    on(&mut e, division, midi);
+                    let x = mono(&mut e, (1.5 * rate) as usize);
+                    let error = cents(&x, midi_hz(midi) * a4 / 440.0, rate);
+                    assert!(
+                        error.abs() < 3.0,
+                        "{stop} {midi} at A = {a4}, {rate}: {error:.2} cents"
+                    );
+                }
             }
         }
     }
@@ -494,4 +500,33 @@ fn a_tuning_moves_held_pipes_without_a_click_or_an_allocation() {
     assert!(step(&out) < 1.3 * before, "{} after {before}", step(&out));
     let error = cents(&out[48_000..], midi_hz(61), 48_000.0);
     assert!(error.abs() < 2.0, "{error:.2} cents");
+}
+
+#[test]
+fn any_tuning_a_master_can_send_stays_finite_and_bounded() {
+    let tutti = Settings {
+        stops: [true; STOPS.len()],
+        couplers: [true; 3],
+        ..dry(&[])
+    };
+    for rate in [8_000.0, 32_000.0, 44_100.0, 48_000.0, 64_000.0, 384_000.0] {
+        for hz in [f64::MIN_POSITIVE, 1.0, 20.0, 300.0, 5e3, 2e4, 1e6, 1e300] {
+            // struck under the tuning, and moved there while sounding
+            for held in [false, true] {
+                let tuned = Settings {
+                    notes: std::array::from_fn(|key| hz / midi_hz(36 + key as u8)),
+                    ..tutti
+                };
+                let mut e = engine(if held { tutti } else { tuned }, rate);
+                for midi in [36, 60, 91] {
+                    on(&mut e, Great, midi);
+                }
+                render(&mut e, (0.05 * rate) as usize);
+                e.set(&tuned);
+                let [l, r] = render(&mut e, (0.1 * rate) as usize);
+                let peak = l.iter().chain(&r).fold(0.0f32, |m, x| m.max(x.abs()));
+                assert!(peak < 2.0, "{hz:e} Hz at {rate}, held {held}: {peak}");
+            }
+        }
+    }
 }
