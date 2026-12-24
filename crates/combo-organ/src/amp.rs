@@ -330,6 +330,13 @@ impl Amplifier {
         &mut self.controls
     }
 
+    pub fn set_controls(&mut self, controls: Controls) {
+        if self.controls != controls {
+            self.controls = controls;
+            self.stale = true;
+        }
+    }
+
     /// Takes changed controls over. Does not allocate.
     pub fn redraw(&mut self) {
         if !self.stale {

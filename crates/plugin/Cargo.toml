@@ -30,6 +30,8 @@ toml = "0.9.12"
 rtrb = "0.4"
 
 [dev-dependencies]
+instruments-tonewheel-organ = { workspace = true, features = ["editor"] }
+instruments-combo-organ = { workspace = true, features = ["editor"] }
 tempfile = "3.27"
 assert_no_alloc = { workspace = true }
 clack-host = { workspace = true }

@@ -1943,7 +1943,11 @@ name = "instruments-combo-organ"
 version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
+ "egui",
  "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-params",
 ]
 
 [[package]]
@@ -2066,6 +2070,7 @@ dependencies = [
  "dark-light",
  "egui",
  "egui-baseview",
+ "instruments-combo-organ",
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
@@ -2073,6 +2078,7 @@ dependencies = [
  "instruments-piano",
  "instruments-pipe-organ",
  "instruments-remote-protocol",
+ "instruments-tonewheel-organ",
  "instruments-tuning",
  "rtrb",
  "sys-locale",
@@ -2149,7 +2155,11 @@ name = "instruments-tonewheel-organ"
 version = "20261216.2.0"
 dependencies = [
  "assert_no_alloc",
+ "egui",
  "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-params",
 ]
 
 [[package]]
