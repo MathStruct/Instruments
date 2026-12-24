@@ -86,7 +86,11 @@ pub struct EditorState([AtomicU64; 2]);
 impl EditorState {
     /// Called on the audio thread once per block.
     pub fn publish<K: Kind>(&self, engine: &ComboEngine<K>) {
-        let held = engine.held_keys();
+        self.publish_keys(engine.held_keys());
+    }
+
+    /// The MIDI keys that are down, as bits.
+    pub fn publish_keys(&self, held: u128) {
         self.0[0].store(held as u64, Relaxed);
         self.0[1].store((held >> 64) as u64, Relaxed);
     }

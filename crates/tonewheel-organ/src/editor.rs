@@ -105,6 +105,17 @@ impl EditorState {
             shown.store((speed as f32).to_bits(), Relaxed);
         }
     }
+
+    /// The held keys of each [`Keyboard`] from a remote's telemetry, which has no rotor speeds:
+    /// the editor then leaves them out.
+    pub fn publish_remote(&self, held: [u64; 3]) {
+        for (stored, held) in self.held.iter().zip(held) {
+            stored.store(held, Relaxed);
+        }
+        for shown in &self.speeds {
+            shown.store(f32::NAN.to_bits(), Relaxed);
+        }
+    }
 }
 
 pub struct TonewheelEditor {
@@ -170,7 +181,7 @@ impl InstrumentEditor for TonewheelEditor {
             .speeds
             .each_ref()
             .map(|bits| f32::from_bits(bits.load(Relaxed)));
-        self.held != [0; 3] || self.speeds != speeds
+        self.held != [0; 3] || self.speeds.map(f32::to_bits) != speeds.map(f32::to_bits)
     }
 
     fn dock_height(&self) -> f32 {
@@ -218,6 +229,9 @@ impl InstrumentEditor for TonewheelEditor {
             );
             ui.separator();
             meters(ui, frame);
+            if self.speeds.iter().any(|hz| hz.is_nan()) {
+                return;
+            }
             let [horn, drum] = self.speeds.map(|hz| format!("{hz:.1}"));
             let speeds = words::SPEEDS.fill(&[("horn", &horn), ("drum", &drum)]);
             ui.label(

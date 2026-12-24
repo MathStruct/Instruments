@@ -17,6 +17,9 @@ serde_json = "1"
 instruments-gui = { workspace = true, default-features = false }
 instruments-instrument.workspace = true
 instruments-params.workspace = true
+instruments-pipe-organ = { workspace = true, features = ["editor"] }
+instruments-tonewheel-organ = { workspace = true, features = ["editor"] }
+instruments-combo-organ = { workspace = true, features = ["editor"] }
 instruments-piano = { workspace = true, features = ["editor"] }
 # std's Instant panics on wasm32 (T-027); web-time is std's Instant on native.
 web-time.workspace = true

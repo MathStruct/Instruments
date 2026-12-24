@@ -11,4 +11,4 @@ title: "O-006 — The organ in the plugin and the standalone app"
 
 **Checked:** in-process host tests (`crates/plugin/tests/pipe_organ.rs`), an X11 test that draws the editor and plays its keyboard, both plugin validators.
 
-**Left:** a DAW, a real MIDI keyboard. The standalone plays the organ from MIDI only ([[o-008-organ-in-the-window-and-web-remote|O-008]]); the Chinese editor shows the organ in English ([[o-009-chinese-texts|O-009]]).
+**Left:** a DAW, a real MIDI keyboard. The window and the web remote came with [[o-008-organ-in-the-window-and-web-remote|O-008]], the Chinese texts with [[o-009-chinese-texts|O-009]].

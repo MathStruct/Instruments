@@ -40,6 +40,36 @@ impl Keyboard {
         }
     }
 
+    /// The first MIDI channel (0-based) that plays this keyboard.
+    pub const fn channel(self) -> u8 {
+        self as u8
+    }
+
+    /// The set of key codes (a bit per code) of the keys `held` gives for each keyboard, bit 0
+    /// being its lowest key. Real-time safe.
+    pub fn codes(held: impl Fn(Self) -> u64) -> [u64; 4] {
+        let mut codes = [0; 4];
+        for keyboard in Self::ALL {
+            let first = keyboard.first_code();
+            let keys = u128::from(held(keyboard)) << (first % 64);
+            codes[usize::from(first / 64)] |= keys as u64;
+            if let Some(next) = codes.get_mut(usize::from(first / 64) + 1) {
+                *next |= (keys >> 64) as u64;
+            }
+        }
+        codes
+    }
+
+    /// This keyboard's keys in a set of key codes: bit 0 is its lowest key.
+    pub fn held_in(self, codes: &[u64; 4]) -> u64 {
+        (0..self.keys())
+            .filter(|&key| {
+                self.code(key)
+                    .is_some_and(|code| codes[usize::from(code / 64)] >> (code % 64) & 1 != 0)
+            })
+            .fold(0, |keys, key| keys | 1 << key)
+    }
+
     const fn first_code(self) -> u8 {
         match self {
             Self::Upper => FIRST_MIDI,
@@ -119,6 +149,15 @@ mod tests {
         }
         for code in 0..=255u8 {
             assert_eq!(decode(code).is_some(), seen[usize::from(code)], "{code}");
+        }
+        for keyboard in Keyboard::ALL {
+            assert_eq!(Keyboard::of_channel(keyboard.channel()), keyboard);
+            let last = 1 << (keyboard.keys() - 1);
+            let codes = Keyboard::codes(|other| if other == keyboard { last | 1 } else { 0 });
+            for other in Keyboard::ALL {
+                let expected = if other == keyboard { last | 1 } else { 0 };
+                assert_eq!(other.held_in(&codes), expected);
+            }
         }
         assert!(!seen[255], "255 means no key");
         assert_eq!(Keyboard::Upper.code_of_midi(96), Some(96));

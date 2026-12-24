@@ -24,6 +24,7 @@ use instruments_remote_protocol::{
     ServerMessage as S,
 };
 use std::{
+    collections::BTreeMap,
     io,
     net::{IpAddr, SocketAddr},
     path::PathBuf,
@@ -411,6 +412,7 @@ impl<I: RemoteInstrument> Shared<I> {
     fn models_changed(&self, disabled_reasons: Vec<(u32, String)>, paired: bool) -> S {
         S::ModelsChanged {
             models: self.models(paired),
+            title: self.instrument.title(),
             attribution: self.instrument.attribution().unwrap_or_default(),
             piano_init: self.instrument.piano_init(),
             disabled_reasons,
@@ -449,8 +451,8 @@ async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
         latency_samples: 0,
         sample_rate_hz: 0,
         cpu_load_percent: 0.,
-        held: [0; 2],
-        sounding: [0; 2],
+        held: [0; 4],
+        sounding: [0; 4],
         sustain: 0,
         sostenuto: false,
         soft: 0,
@@ -529,7 +531,7 @@ async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
             sostenuto: t.sostenuto.load(Relaxed),
             soft: t.soft.load(Relaxed),
         };
-        if held != [0; 2] || sounding != [0; 2] || peaks != [0.; 2] || previous != frame {
+        if held != [0; 4] || sounding != [0; 4] || peaks != [0.; 2] || previous != frame {
             previous = frame.clone();
             s.broadcast(frame);
         }
@@ -540,25 +542,38 @@ async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
         }
     }
 }
+/// The keys a client holds, by key code, with the MIDI channel and key each was played at.
 #[derive(Default)]
 struct Notes {
     input: Option<Input>,
-    held: [u64; 2],
+    held: BTreeMap<u8, (u8, u8)>,
 }
 impl Notes {
+    fn on(
+        &mut self,
+        ports: &Mutex<Ports>,
+        key: u8,
+        (channel, note): (u8, u8),
+        velocity: u8,
+    ) -> Result<(), String> {
+        if self.input.is_none() {
+            self.input = ports.lock().unwrap_or_else(|p| p.into_inner()).add();
+        }
+        let port = self.input.as_mut().ok_or("No free MIDI input")?;
+        port.send(&[0x90 | channel, note, velocity.clamp(1, 127)]);
+        self.held.insert(key, (channel, note));
+        Ok(())
+    }
     fn off(&mut self, key: u8) {
-        let bits = &mut self.held[usize::from(key / 64)];
-        let mask = 1 << (key % 64);
-        if *bits & mask != 0 {
-            *bits &= !mask;
-            if let Some(port) = &mut self.input {
-                port.send(&[0x80, key, 0]);
-            }
+        if let Some((channel, note)) = self.held.remove(&key)
+            && let Some(port) = &mut self.input
+        {
+            port.send(&[0x80 | channel, note, 0]);
         }
     }
     fn release(&mut self) {
-        for key in 0..128 {
-            self.off(key)
+        while let Some((&key, _)) = self.held.first_key_value() {
+            self.off(key);
         }
     }
 }
@@ -628,14 +643,14 @@ fn apply<I: RemoteInstrument>(
                 });
             }
         }
-        C::NoteOn { key, velocity: 0 } | C::NoteOff { key } if key < 128 => notes.off(key),
-        C::NoteOn { key, velocity } if key < 128 => {
-            if notes.input.is_none() {
-                notes.input = s.ports.lock().unwrap_or_else(|p| p.into_inner()).add();
+        C::NoteOn { key, .. } | C::NoteOff { key } => {
+            let address = s.instrument.midi_address(key).ok_or("Unknown key")?;
+            match msg {
+                C::NoteOn { velocity, .. } if velocity > 0 => {
+                    notes.on(&s.ports, key, address, velocity)?;
+                }
+                _ => notes.off(key),
             }
-            let port = notes.input.as_mut().ok_or("No free MIDI input")?;
-            port.send(&[0x90, key, velocity.clamp(1, 127)]);
-            notes.held[usize::from(key / 64)] |= 1 << (key % 64);
         }
         C::ReleaseAllNotes => notes.release(),
         _ => return Err("Invalid message".into()),

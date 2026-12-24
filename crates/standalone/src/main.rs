@@ -105,16 +105,7 @@ fn play<I: instruments_standalone::RemoteInstrument>(
 ) -> Result<()> {
     priority::install_signals()?;
     let headless = headless(|name| env::var_os(name));
-    let no_remote = !I::HAS_REMOTE;
-    if no_remote && (settings.web.enabled == Some(true) || settings.gui == Some(true)) {
-        return Err(format!(
-            "The {} has no window and no web remote yet: start it with --gui off --web off. It plays \
-             from MIDI and takes a registration with --preset.",
-            I::INFO.name.to_lowercase()
-        )
-        .into());
-    }
-    let window = !no_remote && settings.window(headless)?;
+    let window = settings.window(headless)?;
     let instrument = match &settings.model {
         Some(path) => I::with_model_directory(path)?,
         None => I::new()?,
@@ -131,8 +122,8 @@ fn play<I: instruments_standalone::RemoteInstrument>(
     if let Some(attribution) = manager.instrument().attribution() {
         eprintln!("{attribution}");
     }
-    let web = !no_remote && settings.web.starts(headless);
-    if !no_remote && !web && !window && settings.web.enabled.is_none() {
+    let web = settings.web.starts(headless);
+    if !web && !window && settings.web.enabled.is_none() {
         eprintln!("Web remote off in a desktop session (--web on or --port N starts it)");
     }
     // The window needs the main thread (winit); audio, MIDI and the remote run beside it.

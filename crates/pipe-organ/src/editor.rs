@@ -90,6 +90,14 @@ impl EditorState {
         }
         self.pipes.store(engine.sounding_pipes() as u32, Relaxed);
     }
+
+    /// The same from a remote's telemetry: the held keys of each [`Division`].
+    pub fn publish_remote(&self, held: [u64; 3], pipes: u32) {
+        for (stored, held) in self.held.iter().zip(held) {
+            stored.store(held, Relaxed);
+        }
+        self.pipes.store(pipes, Relaxed);
+    }
 }
 
 pub struct PipeOrganEditor {
@@ -138,9 +146,26 @@ impl PipeOrganEditor {
         host: Arc<dyn EditorHost>,
     ) -> Self {
         let manifest = &organ.model().manifest;
+        Self::with_model(
+            format!("Pipe Organ · {} {}", manifest.name, manifest.model_version),
+            crate::model::attribution(organ.model()),
+            state,
+            notes,
+            host,
+        )
+    }
+
+    /// The editor without an instrument at hand, for the remote.
+    pub fn with_model(
+        title: String,
+        details: String,
+        state: Arc<EditorState>,
+        notes: Arc<EditorNotes>,
+        host: Arc<dyn EditorHost>,
+    ) -> Self {
         Self {
-            title: format!("Pipe Organ · {} {}", manifest.name, manifest.model_version),
-            details: crate::model::attribution(organ.model()),
+            title,
+            details,
             state,
             notes,
             host,
@@ -148,6 +173,11 @@ impl PipeOrganEditor {
             pipes: 0,
             playing: None,
         }
+    }
+
+    pub fn update_model(&mut self, title: String, details: String) {
+        self.title = title;
+        self.details = details;
     }
 
     fn play_key(&mut self, code: Option<u8>) {

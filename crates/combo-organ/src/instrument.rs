@@ -156,6 +156,10 @@ impl<K: Kind> Instrument for Combo<K> {
         decode(K::MODEL, key).is_some()
     }
 
+    fn midi_address(&self, code: u8) -> Option<(u8, u8)> {
+        decode(K::MODEL, code).map(|_| (0, code))
+    }
+
     fn shape_velocity(&self, velocity: f32) -> f32 {
         velocity
     }

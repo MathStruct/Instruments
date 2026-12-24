@@ -15,7 +15,7 @@ pub enum InstrumentChoice {
 
 impl InstrumentChoice {
     pub const DEFAULT: Self = Self::Piano;
-    const KNOWN: &[Self] = &[
+    pub const KNOWN: &[Self] = &[
         Self::Piano,
         Self::PipeOrgan,
         Self::Tonewheel,
@@ -51,23 +51,29 @@ impl InstrumentChoice {
 
 use crate::RemoteTelemetry;
 use instruments_piano::{model_file::KEYS, params::*};
-use instruments_remote_protocol::{NoteEditWire, PianoInit, StringEditWire};
+use instruments_remote_protocol::{KeySet, NoteEditWire, PianoInit, StringEditWire};
 use std::sync::atomic::Ordering::Relaxed;
 
 pub trait RemoteInstrument: Instrument {
-    /// Whether the web remote and the window can show this instrument. Both draw the piano's
-    /// editor so far (O-008).
-    const HAS_REMOTE: bool = true;
     fn title(&self) -> String;
-    fn piano_init(&self) -> Option<PianoInit>;
+    /// What only the piano's editor needs.
+    fn piano_init(&self) -> Option<PianoInit> {
+        None
+    }
     fn physical_values(
         &self,
         _note: u8,
     ) -> Option<instruments_piano::dsp::readouts::PhysicalValues> {
         None
     }
-    fn apply_note_edits(&self, edits: &[NoteEditWire]) -> Result<(), String>;
-    fn apply_string_edits(&self, edits: &[StringEditWire]) -> Result<(), String>;
+    fn apply_note_edits(&self, _edits: &[NoteEditWire]) -> Result<(), String> {
+        Err("This instrument has no note edits".into())
+    }
+    fn apply_string_edits(&self, _edits: &[StringEditWire]) -> Result<(), String> {
+        Err("This instrument has no string edits".into())
+    }
+    /// Called on the audio thread once per block: the keys and pedals the remote shows. Keys
+    /// are bits by key code, as [`Instrument::route_key`] returns them.
     fn publish_telemetry(&self, engine: &Self::Engine, telemetry: &RemoteTelemetry);
 }
 impl RemoteInstrument for Piano {
@@ -169,15 +175,13 @@ impl RemoteInstrument for Piano {
         Ok(())
     }
     fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
-        let (mut held, mut sounding) = ([0u64; 2], [0u64; 2]);
-        for (i, k) in engine.key_states().enumerate() {
-            held[i / 64] |= u64::from(k.held) << (i % 64);
-            sounding[i / 64] |= u64::from(k.sounding) << (i % 64);
+        const A0: usize = 21;
+        let (mut held, mut sounding) = (KeySet::default(), KeySet::default());
+        for (key, k) in (A0..).zip(engine.key_states()) {
+            held[key / 64] |= u64::from(k.held) << (key % 64);
+            sounding[key / 64] |= u64::from(k.sounding) << (key % 64);
         }
-        for i in 0..2 {
-            t.held[i].store(held[i], Relaxed);
-            t.sounding[i].store(sounding[i], Relaxed);
-        }
+        t.publish_keys(held, sounding);
         let p = engine.pedals();
         let percent = |v: f32| (v.clamp(0., 1.) * 100.).round() as u8;
         t.sustain.store(percent(p.sustain), Relaxed);
@@ -187,88 +191,59 @@ impl RemoteInstrument for Piano {
 }
 
 impl RemoteInstrument for PipeOrgan {
-    const HAS_REMOTE: bool = false;
-
     fn title(&self) -> String {
         format!("Pipe Organ · {}", self.active_model().display_name)
     }
-    fn piano_init(&self) -> Option<PianoInit> {
-        None
-    }
-    fn apply_note_edits(&self, _edits: &[NoteEditWire]) -> Result<(), String> {
-        Err("The organ has no note edits".into())
-    }
-    fn apply_string_edits(&self, _edits: &[StringEditWire]) -> Result<(), String> {
-        Err("The organ has no strings".into())
-    }
-    /// The remote shows one keyboard: the Great's, in the piano's order (A0 first).
     fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
-        let first = u32::from(instruments_pipe_organ::keys::FIRST_MIDI - 21);
-        let great = u128::from(engine.held_keys(Division::Great)) << first;
-        for (i, word) in [great as u64, (great >> 64) as u64].into_iter().enumerate() {
-            t.held[i].store(word, Relaxed);
-            t.sounding[i].store(word, Relaxed);
-        }
-    }
-}
-
-/// Shows `keys` (bit 0 = MIDI key `first`) on the remote's one keyboard, which begins at A0.
-fn show_keys(t: &RemoteTelemetry, keys: u128, first: u8) {
-    let shown = match first.checked_sub(21) {
-        Some(up) => keys << up,
-        None => keys >> (21 - first),
-    };
-    for (i, word) in [shown as u64, (shown >> 64) as u64].into_iter().enumerate() {
-        t.held[i].store(word, Relaxed);
-        t.sounding[i].store(word, Relaxed);
+        let held = Division::codes(|division| engine.held_keys(division));
+        t.publish_keys(held, held);
     }
 }
 
 impl RemoteInstrument for Tonewheel {
-    const HAS_REMOTE: bool = false;
-
     fn title(&self) -> String {
         Self::INFO.name.into()
     }
-    fn piano_init(&self) -> Option<PianoInit> {
-        None
-    }
-    fn apply_note_edits(&self, _edits: &[NoteEditWire]) -> Result<(), String> {
-        Err("The organ has no note edits".into())
-    }
-    fn apply_string_edits(&self, _edits: &[StringEditWire]) -> Result<(), String> {
-        Err("The organ has no strings".into())
-    }
-    /// The remote shows one keyboard: the upper manual.
     fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
-        let upper = u128::from(engine.held_keys(Keyboard::Upper));
-        show_keys(t, upper, instruments_tonewheel_organ::keys::FIRST_MIDI);
+        let held = Keyboard::codes(|keyboard| engine.held_keys(keyboard));
+        t.publish_keys(held, held);
     }
 }
 
 impl<K: Kind> RemoteInstrument for Combo<K> {
-    const HAS_REMOTE: bool = false;
-
     fn title(&self) -> String {
         Self::INFO.name.into()
     }
-    fn piano_init(&self) -> Option<PianoInit> {
-        None
-    }
-    fn apply_note_edits(&self, _edits: &[NoteEditWire]) -> Result<(), String> {
-        Err("The organ has no note edits".into())
-    }
-    fn apply_string_edits(&self, _edits: &[StringEditWire]) -> Result<(), String> {
-        Err("The organ has no strings".into())
-    }
     fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
-        show_keys(t, engine.held_keys(), 0);
+        let keys = engine.held_keys();
+        let held = [keys as u64, (keys >> 64) as u64, 0, 0];
+        t.publish_keys(held, held);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key on the remote's screen plays the key it shows, and nothing else.
+    fn keys_lead_back<I: Instrument>(expected: usize) {
+        let instrument = I::new().unwrap();
+        let keys = (0..=255u8).filter_map(|code| Some((code, instrument.midi_address(code)?)));
+        let mut count = 0;
+        for (code, (channel, key)) in keys {
+            assert_eq!(instrument.route_key(channel, key, 0), Some(code));
+            count += 1;
+        }
+        assert_eq!(count, expected, "{}", I::INFO.id);
+    }
+
+    #[test]
+    fn organ_key_codes_and_midi_agree() {
+        keys_lead_back::<PipeOrgan>(56 + 56 + 30);
+        keys_lead_back::<Tonewheel>(61 + 61 + 25);
+        keys_lead_back::<DrawbarCombo>(49);
+        keys_lead_back::<TabCombo>(49 + 12);
+    }
 
     #[test]
     fn every_instrument_is_found_by_its_own_id() {
