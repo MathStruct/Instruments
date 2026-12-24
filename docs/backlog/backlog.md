@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-133**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-134**.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -19,6 +19,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-123-events-for-the-next-instruments|T-123]] Performance events the next instruments need (proposed)
 - [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
 - [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
+- [[t-133-assemble-the-instruments|T-133]] Assemble the instruments built on separate branches into one plugin and app (in progress)
 
 ## [[backlog-piano|Piano]]
 
@@ -39,7 +40,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (proposed)
 - [[t-128-lid-and-microphone-position|T-128]] Lid and microphone position (Spec 001's missing controls) (proposed)
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
-- [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (proposed)
+- [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, review pending)
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
