@@ -18,6 +18,7 @@ pub mod fade_strikes;
 mod ftz;
 pub mod half_band;
 pub mod limiter;
+pub mod low_rate;
 pub mod mic;
 pub mod noise_band;
 pub mod parallel;

@@ -3,7 +3,7 @@
 
 use std::{io, path::Path, time::Duration};
 
-use instruments_dsp::{Event as KeyEvent, Processor, parallel::ExternalPoolHandle};
+use instruments_dsp::{Event as KeyEvent, Processor, low_rate, parallel::ExternalPoolHandle};
 use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyReport};
 use instruments_params::{EditLimits, ParamStore, ParamTable, Snapshot};
 
@@ -14,9 +14,11 @@ use crate::{Event, Speed, TonewheelOrgan, params, presets};
 /// sounds the same.
 const SEED: u64 = 1;
 
-/// Sample rates in hertz that the engine is made for.
-const MIN_RATE: f64 = 22_050.0;
-const MAX_RATE: f64 = 384_000.0;
+/// Sample rates in hertz that the instrument takes. Below `ENGINE_RATE` the engine runs at a
+/// multiple of the rate, see [`low_rate`].
+const MIN_RATE: f64 = 1_000.0;
+const ENGINE_RATE: f64 = 22_050.0;
+const MAX_RATE: f64 = 1_536_000.0;
 
 /// One organ with its parameters.
 pub struct Tonewheel {
@@ -111,6 +113,8 @@ impl Instrument for Tonewheel {
 /// The organ behind the interface that all instruments share. Silent until activated.
 pub struct TonewheelEngine {
     organ: Option<TonewheelOrgan>,
+    /// Samples of the engine for each of the host's.
+    factor: usize,
     gain: f32,
     /// The value of each parameter that the organ has.
     sent: [f32; params::PARAM_COUNT],
@@ -124,6 +128,7 @@ impl Default for TonewheelEngine {
     fn default() -> Self {
         Self {
             organ: None,
+            factor: 1,
             gain: 1.0,
             sent: [f32::NAN; params::PARAM_COUNT],
             held: [0; 3],
@@ -203,7 +208,8 @@ impl TonewheelEngine {
 
 impl Processor for TonewheelEngine {
     fn prepare(&mut self, sample_rate: f64, _max_block: usize) {
-        let mut organ = TonewheelOrgan::new(sample_rate, SEED);
+        self.factor = low_rate::factor(sample_rate, ENGINE_RATE);
+        let mut organ = TonewheelOrgan::new(sample_rate * self.factor as f64, SEED);
         organ.event(Event::Gain(self.gain));
         self.organ = Some(organ);
         self.sent = [f32::NAN; params::PARAM_COUNT];
@@ -245,7 +251,9 @@ impl Processor for TonewheelEngine {
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         match &mut self.organ {
-            Some(organ) => organ.render(left, right),
+            Some(organ) => {
+                low_rate::render(self.factor, left, right, |l, r| organ.render(l, r));
+            }
             None => {
                 left.fill(0.0);
                 right.fill(0.0);
