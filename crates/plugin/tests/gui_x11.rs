@@ -513,7 +513,8 @@ fn organ_editor(index: u32, id: &str, name: &str, key: i16) {
         .unwrap()
         .start_processing()
         .unwrap();
-    assert_eq!(process(&mut processor, 10), 0.0, "silent before the click");
+    // The tonewheel organ's generator is never quite silent.
+    let idle = process(&mut processor, 10);
     let at = (SIZE.0 as i16 / 2, SIZE.1 as i16 - key);
     pointer(&conn, child, at, Some(true));
     process(&mut processor, 30);
@@ -521,8 +522,8 @@ fn organ_editor(index: u32, id: &str, name: &str, key: i16) {
     pointer(&conn, child, at, Some(false));
     process(&mut processor, 300);
     let tail = process(&mut processor, 10);
-    eprintln!("{id} click: peak {sounding}, three seconds after release {tail}");
-    assert!(sounding > 0.001, "a held key sounds");
+    eprintln!("{id} click: peak {sounding} over {idle}, three seconds after release {tail}");
+    assert!(sounding > 0.001_f32.max(10.0 * idle), "a held key sounds");
     assert!(tail < 0.1 * sounding, "the release ends the note");
     plugin.deactivate(processor.stop_processing());
     gui.destroy(&plugin.plugin_handle());

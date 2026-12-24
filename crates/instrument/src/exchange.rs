@@ -62,6 +62,11 @@ impl Signal {
         progress.iter().all(|p| p.reached(generation))
     }
 
+    /// Whether a worker has panicked: no change reaches its engine any more.
+    pub fn failed(&self) -> bool {
+        self.lock().contains(&Progress::Failed)
+    }
+
     /// The slots. They stay consistent if a thread panics with the lock held, so a poisoned
     /// lock is taken as it is.
     fn lock(&self) -> MutexGuard<'_, Vec<Progress>> {
@@ -90,8 +95,11 @@ fn generation_reached(progress: usize, target: usize) -> bool {
 /// ring has no room for and retries at its next poll, and the audio thread drains the ring so
 /// the newest build wins.
 pub const INCOMING_CAPACITY: usize = 4;
-/// Retired sets waiting for the worker to free them.
-const RETIRED_CAPACITY: usize = 4;
+/// Retired sets waiting for the worker to free them. Never full, or a set that the worker has
+/// reported as delivered would have to wait: between two times that the worker empties this ring,
+/// the audio thread can retire at most a full incoming ring, the pending set and the two sets
+/// that one round of the worker sends.
+const RETIRED_CAPACITY: usize = INCOMING_CAPACITY + 4;
 
 /// The only part of the exchange touched by rendering, generic over the coefficient set it
 /// carries.
@@ -490,7 +498,9 @@ mod tests {
             Worker::start("test", Registration::new(Arc::clone(&signal)), Broken).unwrap();
         signal.publish();
         let start = std::time::Instant::now();
+        assert!(!signal.failed());
         assert!(!signal.wait_delivered(Duration::from_secs(20)));
+        assert!(signal.failed());
         assert!(!signal.wait_delivered(Duration::from_secs(20)));
         assert!(
             start.elapsed() < Duration::from_secs(10),
@@ -498,7 +508,24 @@ mod tests {
         );
         assert!(!worker.stop(exchange, Arc::new(0)));
         // Its slot is free again and does not block the next worker's barrier.
-        assert!(signal.wait_delivered(Duration::ZERO));
+        assert!(signal.wait_delivered(Duration::ZERO) && !signal.failed());
+    }
+
+    /// The most the audio thread can retire while the worker is busy with one round.
+    #[test]
+    fn a_delivered_set_is_taken_however_many_were_retired() {
+        let (mut exchange, mut incoming, _retired) = AudioExchange::new();
+        let mut current = Arc::new(0);
+        incoming.push(Arc::new(1)).unwrap();
+        assert_eq!(exchange.pending(), Some(&1));
+        let mut newest = 1;
+        for _ in 0..INCOMING_CAPACITY + 2 {
+            newest += 1;
+            incoming.push(Arc::new(newest)).unwrap();
+            assert_eq!(exchange.pending(), Some(&newest));
+        }
+        assert!(exchange.swap(&mut current, |_, _| {}));
+        assert_eq!(*current, newest);
     }
 
     #[test]

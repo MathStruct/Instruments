@@ -297,6 +297,9 @@ impl SettingsRequests {
         self.set_offline(offline);
         self.signal.wait_delivered(timeout)
     }
+    pub fn worker_failed(&self) -> bool {
+        self.signal.failed()
+    }
     /// Makes every worker look at the requests (and an external tuning) again and waits until
     /// their builds are handed over: the next block takes them. `false` after `timeout`. For
     /// the control thread; tests use it instead of a guessed sleep.
