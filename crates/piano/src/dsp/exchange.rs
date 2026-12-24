@@ -13,7 +13,8 @@ use std::time::Duration;
 pub(super) use instruments_instrument::exchange::AudioExchange;
 #[cfg(test)]
 pub(super) use instruments_instrument::exchange::INCOMING_CAPACITY;
-use instruments_instrument::exchange::{self, Registration, Signal};
+pub(super) use instruments_instrument::exchange::Registration;
+use instruments_instrument::exchange::{self, Signal};
 
 use super::coeffs::Settings;
 use super::edits::{NoteEdits, StringEdits};
