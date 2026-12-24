@@ -19,7 +19,7 @@ use crate::{
 pub struct PipeOrgan {
     model: Arc<OrganModel>,
     store: ParamStore,
-    tuning: Tuning,
+    tuning: Arc<Tuning>,
 }
 
 impl PipeOrgan {
@@ -32,11 +32,11 @@ impl PipeOrgan {
         Ok(Self {
             model: Arc::clone(model::model()?),
             store: ParamStore::new(params::PARAMETERS),
-            tuning: Tuning::new(master),
+            tuning: Arc::new(Tuning::new(master)),
         })
     }
 
-    pub fn tuning(&self) -> &Tuning {
+    pub fn tuning(&self) -> &Arc<Tuning> {
         &self.tuning
     }
 

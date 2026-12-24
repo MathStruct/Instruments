@@ -27,7 +27,7 @@ fn draw(
     tab: Tab,
     width: f32,
     events: Vec<Event>,
-) {
+) -> Vec<egui::epaint::ClippedShape> {
     let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, 400.0));
     let input = RawInput {
         screen_rect: Some(screen),
@@ -63,6 +63,70 @@ fn draw(
         });
     });
     output.textures_delta.clear();
+    output.shapes
+}
+
+/// Clicks the text `label` on a page of `width` points and lets a list it opens appear. The
+/// caller keeps `ctx` between clicks.
+pub fn click(
+    ctx: &egui::Context,
+    editor: &mut dyn InstrumentEditor,
+    params: &ParamStore,
+    tab: Tab,
+    width: f32,
+    label: &str,
+) {
+    let texts = texts(&draw(ctx, editor, params, tab, width, vec![]));
+    let Some((_, rect)) = texts.iter().find(|(text, _)| text == label) else {
+        panic!("no {label:?} among {texts:?}");
+    };
+    let pos = rect.center();
+    for pressed in [true, false] {
+        let button = Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        draw(
+            ctx,
+            editor,
+            params,
+            tab,
+            width,
+            vec![Event::PointerMoved(pos), button],
+        );
+    }
+    draw(ctx, editor, params, tab, width, vec![]);
+}
+
+/// The texts drawn on a page of `width` points.
+pub fn page_texts(
+    ctx: &egui::Context,
+    editor: &mut dyn InstrumentEditor,
+    params: &ParamStore,
+    tab: Tab,
+    width: f32,
+) -> Vec<(String, Rect)> {
+    texts(&draw(ctx, editor, params, tab, width, vec![]))
+}
+
+fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, Rect)> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<(String, Rect)>) {
+        match shape {
+            egui::Shape::Text(text) => out.push((
+                text.galley.text().to_owned(),
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in shapes {
+        collect(&clipped.shape, &mut out);
+    }
+    out
 }
 
 /// Draws both pages at every width class and checks that drawing changes no parameter. Then holds

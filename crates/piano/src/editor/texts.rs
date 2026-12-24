@@ -31,14 +31,6 @@ mod controls {
         NEXT_NOTE, "next_note", "»", "Selects the next note in the inspector list.";
         NOTE_ROW, "note_row", "Select note", "Selects {name} in the inspector.";
         RESET_FIELD, "reset_field", "Reset", "Removes this edit so the field inherits its value again.";
-        SCALA_SCALE, "scala_scale", "Scala scale", "Selects a Scala scale and applies it to the piano.";
-        SCALE_FILE, "scale_file", "Scale file", "Loads the Scala scale from {name}.";
-        NO_SCALE, "no_scale", "None", "Removes the loaded Scala scale.";
-        SCALA_MAPPING, "scala_mapping", "Scala mapping", "Chooses how the Scala scale maps to MIDI notes.";
-        MAPPING_FILE, "mapping_file", "Mapping file", "Uses the keyboard mapping from {name}.";
-        DEFAULT_MAPPING, "default_mapping", "Default", "Uses Scala's default mapping with the instrument's A4 reference.";
-        RESCAN, "rescan", "Rescan", "Refreshes the list of Scala scale and keyboard mapping files in {name}.";
-        RESCAN_NO_DIRECTORY, "rescan_no_directory", "Rescan", "The user data directory for Scala files is unavailable.";
     }
 }
 
@@ -100,15 +92,6 @@ mod strings {
         SOUNDING, "sounding", "Sounding";
         UNDAMPED, "undamped", "Undamped";
         SELECTED, "selected", "Selected";
-        SCALA_DIRECTORY, "scala_directory", "Scala files go in {path}";
-        SCALA_NO_DIRECTORY, "scala_no_directory", "No user data directory for Scala files";
-        SCALA_READ_ERROR, "scala_read_error", "Could not read {name}: {error}";
-        SCALA_TOO_LARGE, "scala_too_large", "{name}: larger than {size} KiB";
-        SCALA_LOAD_ERROR, "scala_load_error", "Could not load Scala tuning: {error}";
-        MTS_NO_MASTER, "mts_no_master", "MTS-ESP: no master";
-        MTS_FOLLOWING, "mts_following", "MTS-ESP: following the master";
-        MTS_NAMED, "mts_named", "MTS-ESP: following the master — {name}";
-        MTS_IGNORED, "mts_ignored", "MTS-ESP: master connected, not followed";
     }
 }
 

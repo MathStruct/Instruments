@@ -11,12 +11,15 @@ use instruments_gui::{
     palette::Palette,
     size::WidthClass,
     switch_pill,
+    tunings::{MtsStatus, TuningBackend, TuningsPanel},
 };
-use instruments_instrument::editor_notes::EditorNotes;
+use instruments_instrument::{editor_notes::EditorNotes, tunings::ScalaView};
+use instruments_params::TuningFiles;
 
 use crate::PipeOrganEngine;
 use crate::keys::{Division, FIRST_MIDI};
-use crate::params::{COUPLERS, FIRST_COUPLER, FIRST_STOP, STOPS};
+use crate::params::{COUPLERS, FIRST_COUPLER, FIRST_STOP, MTS, STOPS};
+use crate::tuning::Tuning;
 
 mod texts {
     instruments_gui::ui_texts! { "pipe_organ";
@@ -100,7 +103,25 @@ impl EditorState {
     }
 }
 
+impl TuningBackend for Tuning {
+    fn mts_status(&self) -> MtsStatus {
+        self.master_name()
+            .map_or_else(MtsStatus::default, |scale_name| MtsStatus {
+                has_master: true,
+                scale_name,
+            })
+    }
+    fn scala_view(&self) -> ScalaView {
+        self.view()
+    }
+    fn install_scala(&self, files: Option<TuningFiles>) -> Result<(), String> {
+        self.install(files)
+    }
+}
+
 pub struct PipeOrganEditor {
+    /// The tuning files, where the organ is at hand; a remote has none.
+    tuning: Option<(Arc<Tuning>, TuningsPanel)>,
     title: String,
     details: String,
     state: Arc<EditorState>,
@@ -146,13 +167,16 @@ impl PipeOrganEditor {
         host: Arc<dyn EditorHost>,
     ) -> Self {
         let manifest = &organ.model().manifest;
-        Self::with_model(
+        let mut editor = Self::with_model(
             format!("Pipe Organ · {} {}", manifest.name, manifest.model_version),
             crate::model::attribution(organ.model()),
             state,
             notes,
             host,
-        )
+        );
+        let panel = TuningsPanel::scan(instruments_instrument::tunings::directory());
+        editor.tuning = Some((Arc::clone(organ.tuning()), panel));
+        editor
     }
 
     /// The editor without an instrument at hand, for the remote.
@@ -164,6 +188,7 @@ impl PipeOrganEditor {
         host: Arc<dyn EditorHost>,
     ) -> Self {
         Self {
+            tuning: None,
             title,
             details,
             state,
@@ -377,12 +402,20 @@ impl InstrumentEditor for PipeOrganEditor {
     }
 
     fn edit(&mut self, ui: &mut Ui, frame: Frame<'_>) {
+        let tuning = &mut self.tuning;
         let area = egui::ScrollArea::vertical().id_salt("edit").show(ui, |ui| {
             columns(
                 ui,
                 frame.class,
                 |ui| Self::sections(ui, &EDIT_LEFT, &frame),
-                |ui| Self::sections(ui, &EDIT_RIGHT, &frame),
+                |ui| {
+                    Self::sections(ui, &EDIT_RIGHT[..1], &frame);
+                    if let Some((tuning, panel)) = tuning {
+                        let follows_mts = frame.params.value(MTS) >= 0.5;
+                        panel.show(ui, tuning.as_ref(), follows_mts, frame.host, frame.palette);
+                    }
+                    Self::sections(ui, &EDIT_RIGHT[1..], &frame);
+                },
             );
         });
         describe_scrollbars(ui, &area);
@@ -436,5 +469,68 @@ mod tests {
                 desc.name
             );
         }
+    }
+
+    #[test]
+    fn a_tuning_file_is_loaded_and_unloaded_in_the_editor() {
+        use instruments_gui::testing::{SilentHost, click, page_texts};
+        use instruments_instrument::Instrument;
+
+        let dir = std::env::temp_dir().join(format!("organ-tunings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("five.scl"),
+            "Five\n5\n240.\n480.\n720.\n960.\n2/1\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("broken.scl"), "Broken\n3\n100.\n").unwrap();
+        let organ = crate::PipeOrgan::with_master(Arc::new(
+            instruments_tuning::MtsClient::with_library(None),
+        ))
+        .unwrap();
+        let mut editor =
+            PipeOrganEditor::new(&organ, Arc::default(), Arc::default(), Arc::new(SilentHost));
+        editor.tuning.as_mut().unwrap().1 = TuningsPanel::scan(Some(dir.clone()));
+        let ctx = egui::Context::default();
+        instruments_gui::configure(&ctx);
+        instruments_gui::i18n::set_language(instruments_gui::i18n::Language::English);
+
+        for width in [480.0, 720.0, 1200.0] {
+            let mut choose = |from: &str, to: &str| {
+                for label in [from, to] {
+                    click(
+                        &ctx,
+                        &mut editor,
+                        organ.store(),
+                        instruments_gui::Tab::Edit,
+                        width,
+                        label,
+                    );
+                }
+            };
+            choose("None", "five.scl");
+            assert_eq!(organ.tuning().view().description, "Five");
+            assert!(
+                organ
+                    .param_disabled_reason(crate::params::TEMPERAMENT)
+                    .is_some()
+            );
+            // a file with a mistake changes nothing and says so
+            choose("five.scl", "broken.scl");
+            assert_eq!(organ.tuning().view().description, "Five");
+            choose("five.scl", "None");
+            assert_eq!(organ.tuning().files(), None);
+            let shown = page_texts(
+                &ctx,
+                &mut editor,
+                organ.store(),
+                instruments_gui::Tab::Edit,
+                width,
+            );
+            for (text, rect) in shown {
+                assert!(rect.right() <= width, "{text:?} at {rect:?} of {width}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

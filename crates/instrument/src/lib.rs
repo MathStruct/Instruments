@@ -14,6 +14,7 @@ pub mod swap;
 pub use models::*;
 pub use swap::{AudioEngineSlot, ModelManager, ModelSwapper};
 pub mod state;
+pub mod tunings;
 pub mod version;
 
 pub struct InstrumentInfo {

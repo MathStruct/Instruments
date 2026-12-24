@@ -26,8 +26,8 @@ Julia  training/  ──export──▶  models/<instrument>/<version>/
 | --- | --- | --- |
 | `crates/dsp/` (`instruments-dsp`) | Framework-free DSP that knows no instrument: the `Processor` trait (no allocation in `event`/`render`), the resonator bank, resampling, the thread pool, the test sound `SineVoices` | Rust |
 | `crates/model-format/` (`instruments-model-format`, T-015) | Reads model files (safetensors + manifest + golden vectors); each instrument's schema is in its own crate | Rust |
-| `crates/instrument/` (`instruments-instrument`, T-071) | The interface between an instrument and its front ends: the `Instrument` and `Engine` traits, the state envelope, preset files, the editor's notes; no CLAP, no egui | Rust |
-| `crates/gui/` (`instruments-gui`, T-071) | Shared egui widgets, and the traits between editor shell and instrument (`EditorHost`, `InstrumentEditor`); no CLAP ([[adr-0006-gui-with-egui\|ADR-0006]]) | Rust |
+| `crates/instrument/` (`instruments-instrument`, T-071) | The interface between an instrument and its front ends: the `Instrument` and `Engine` traits, the state envelope, preset files, the user's Scala files, the editor's notes; no CLAP, no egui | Rust |
+| `crates/gui/` (`instruments-gui`, T-071) | Shared egui widgets, the chooser for Scala files, and the traits between editor shell and instrument (`EditorHost`, `InstrumentEditor`); no CLAP ([[adr-0006-gui-with-egui\|ADR-0006]]) | Rust |
 | `crates/piano/` (`instruments-piano`) | The piano: engine (`dsp/`), model-file reader (`PianoModelV8`, [[piano-model-file\|Piano model file]]), the built-in `salamander-c5` model, parameters, presets, tuning; with the cargo feature `editor` also its editor panels. No CLAP | Rust |
 | `crates/tonewheel-organ/` (`instruments-tonewheel-organ`, H-002) | The tonewheel organ: engine, parameters, presets; with the feature `editor` its editor. No CLAP | Rust |
 | `crates/combo-organ/` (`instruments-combo-organ`, C-001) | Two transistor combo organs: engine, parameters, presets; with the feature `editor` their editor. No CLAP | Rust |

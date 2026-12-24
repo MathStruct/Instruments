@@ -3,15 +3,11 @@
 mod inspector;
 mod keyboard;
 mod texts;
-mod tunings;
 mod view;
 
 use std::sync::{Arc, atomic::AtomicU8};
 
-use crate::{
-    dsp::{NoteEdits, StringEdits},
-    tuning::ScalaView,
-};
+use crate::dsp::{NoteEdits, Settings, StringEdits};
 use egui::{RichText, Ui};
 use instruments_gui::texts::describe_scrollbars;
 use instruments_gui::{
@@ -20,14 +16,15 @@ use instruments_gui::{
     meter::{Channel, Meter},
     palette::Palette,
     size::WidthClass,
+    tunings::{MtsStatus, TuningBackend, TuningsPanel},
 };
-use instruments_instrument::{Instrument, editor_notes::EditorNotes};
+use instruments_instrument::{Instrument, editor_notes::EditorNotes, tunings::ScalaView};
 use instruments_params::{ParamDesc, ParamTable, TuningFiles};
 
 use crate::{
     Piano, PianoEngine,
     model_file::PianoModelV8,
-    params::{MTS, SharedParams, is_inactive_with},
+    params::{MTS, SharedParams, TUNING, is_inactive_with},
 };
 use view::{EngineView, KeySnapshot};
 
@@ -142,14 +139,8 @@ impl EditorState {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MtsStatus {
-    pub has_master: bool,
-    pub scale_name: Option<String>,
-}
-
 /// Piano-specific state supplied by the local engine or a remote mirror.
-pub trait PianoBackend: Send + Sync {
+pub trait PianoBackend: TuningBackend {
     fn physical_values(&self, _note: u8) -> Option<crate::dsp::readouts::PhysicalValues> {
         None
     }
@@ -157,18 +148,6 @@ pub trait PianoBackend: Send + Sync {
     fn set_note_edits(&self, edits: &NoteEdits);
     fn string_edits(&self) -> StringEdits;
     fn set_string_edits(&self, edits: &StringEdits);
-    fn mts_status(&self) -> MtsStatus;
-    fn scala_view(&self) -> ScalaView;
-    fn has_scala_mapping(&self) -> bool {
-        self.scala_view()
-            .files
-            .as_ref()
-            .is_some_and(|f| !f.kbm.is_empty())
-    }
-    fn install_scala(&self, files: Option<TuningFiles>) -> Result<(), String>;
-    fn supports_local_scala_files(&self) -> bool {
-        true
-    }
 }
 
 impl PianoBackend for SharedParams {
@@ -184,6 +163,9 @@ impl PianoBackend for SharedParams {
     fn set_string_edits(&self, edits: &StringEdits) {
         self.recompute.set_string_edits(edits);
     }
+}
+
+impl TuningBackend for SharedParams {
     fn mts_status(&self) -> MtsStatus {
         self.recompute
             .external()
@@ -211,7 +193,7 @@ pub struct PianoEditor {
     keys: KeySnapshot,
     title: String,
     attribution: String,
-    tunings: tunings::TuningsPanel,
+    tunings: TuningsPanel,
     /// Keyboard, note picker, Audition and the editor's notes (T-046).
     dock: keyboard::Dock,
     /// The Edit tab's inspector (T-047).
@@ -296,7 +278,7 @@ impl PianoEditor {
             format!("Piano · {}", model.manifest().name),
             crate::model::attribution(model),
             crate::params::string_counts(model),
-            tunings::TuningsPanel::scan(crate::tuning::tunings_directory()),
+            TuningsPanel::scan(instruments_instrument::tunings::directory()),
             zoom,
             scope,
         )
@@ -351,7 +333,7 @@ impl PianoEditor {
             title,
             attribution,
             string_counts,
-            tunings::TuningsPanel::scan(None),
+            TuningsPanel::scan(None),
             zoom,
             scope,
         )
@@ -366,7 +348,7 @@ impl PianoEditor {
         title: String,
         attribution: String,
         string_counts: Option<[u8; crate::model_file::KEYS]>,
-        tunings: tunings::TuningsPanel,
+        tunings: TuningsPanel,
         zoom: u8,
         scope: u8,
     ) -> Self {
@@ -552,7 +534,7 @@ impl InstrumentEditor for PianoEditor {
                                 );
                                 // the Scala choosers belong to Microtuning
                                 if group == EDIT_GROUPS[0] {
-                                    tunings.show(ui, backend, params, host, palette);
+                                    show_tunings(tunings, ui, backend, params, host, palette);
                                 }
                             }
                         }
@@ -650,12 +632,33 @@ impl InstrumentEditor for PianoEditor {
                 );
                 // the Scala choosers belong to Microtuning
                 if group == EDIT_GROUPS[0] {
-                    self.tunings
-                        .show(ui, self.backend.as_ref(), params, host, palette);
+                    show_tunings(
+                        &mut self.tunings,
+                        ui,
+                        self.backend.as_ref(),
+                        params,
+                        host,
+                        palette,
+                    );
                 }
             }
         });
         describe_scrollbars(ui, &area);
+    }
+}
+
+/// The Scala choosers; choosing a scale plays it.
+fn show_tunings(
+    panel: &mut TuningsPanel,
+    ui: &mut Ui,
+    backend: &dyn PianoBackend,
+    params: &dyn instruments_gui::ParamAccess,
+    host: &dyn EditorHost,
+    palette: Palette,
+) {
+    if panel.show(ui, backend, params.value(MTS) >= 0.5, host, palette) {
+        params.set(TUNING, Settings::TUNING_SCALA as f32);
+        host.request_flush();
     }
 }
 
