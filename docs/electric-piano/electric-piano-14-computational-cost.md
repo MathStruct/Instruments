@@ -44,7 +44,7 @@ For comparison: the piano's High level averages ~1 GFLOP/s with a ~2.4 GFLOP/s p
 5. **Shorter speaker impulse responses**, or a low-order speaker filter.
 6. **Engine rate cap.** At a 96 kHz host rate, run at 48 kHz and upsample once, as for the piano.
 
-**Not worth saving**: the pickup map (it *is* the timbre), the Rhodes tonebar pair (two resonators make the sustain), the dampers' ramps.
+**Not worth saving**: the pickup map (it *is* the timbre), the Rhodes tonebar pair where a fit shows it (one extra resonator), the dampers' ramps.
 
 ## Quality levels (draft)
 

@@ -14,7 +14,7 @@ As on the piano ([[piano-13-real-time-implementation|Piano 13]], *88 key states*
 
 ```text
 EpKeyState
-  modes[N_k]        delta-form complex one-poles: tine/reed modes, the Rhodes tonebar pair (N_k = 2–6)
+  modes[N_k]        delta-form complex one-poles: tine/reed modes, the Rhodes tonebar pair if needed (N_k = 2–6)
   tip weights       per mode: the mode shape at the tip, x_k = Σ w_n Re z_n
   hammer            pulse playback (stage 1) or mass + contact state (stage 2)
   damper            position 0..1 (key and pedal), extra decay per mode
