@@ -2102,6 +2102,7 @@ dependencies = [
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
+ "instruments-pipe-organ",
  "instruments-remote-protocol",
  "js-sys",
  "serde_json",

@@ -151,6 +151,11 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     fn route_key(&self, _channel: u8, played: u8, transpose: i8) -> Option<u8> {
         self.sounding_key(played, transpose)
     }
+    /// The MIDI channel (0-based) and key that play the key code `code`, the inverse of
+    /// [`Self::route_key`] without transposition. A remote's on-screen keys go this way.
+    fn midi_address(&self, code: u8) -> Option<(u8, u8)> {
+        (code < 128).then_some((0, code))
+    }
     /// Called on the audio thread, without allocation or locking.
     fn shape_velocity(&self, velocity: f32) -> f32;
     fn engine(&self) -> Result<Self::Engine, String>;

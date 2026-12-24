@@ -175,6 +175,11 @@ impl Instrument for PipeOrgan {
         Division::of_channel(channel).code_of_midi(note)
     }
 
+    fn midi_address(&self, code: u8) -> Option<(u8, u8)> {
+        let (division, key) = decode(code)?;
+        Some((division.channel(), FIRST_MIDI + key as u8))
+    }
+
     fn shape_velocity(&self, velocity: f32) -> f32 {
         velocity
     }
