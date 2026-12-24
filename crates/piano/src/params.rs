@@ -55,7 +55,8 @@ pub const ADAPTIVE_QUALITY: usize = 29;
 pub const ROOM: usize = 30;
 pub const ROOM_LEVEL: usize = 31;
 pub const ROOM_ENGINE: usize = 32;
-pub const PARAM_COUNT: usize = 33;
+pub const STRIKE_VARIATION: usize = 33;
+pub const PARAM_COUNT: usize = 34;
 
 // IDs are stable forever. Hosts store automation and state by id.
 pub const GAIN_ID: u32 = 1;
@@ -80,6 +81,7 @@ pub const PEDAL_NOISE_ID: u32 = 19;
 pub const ROOM_ID: u32 = 31;
 pub const ROOM_LEVEL_ID: u32 = 32;
 pub const ROOM_ENGINE_ID: u32 = 33;
+pub const STRIKE_VARIATION_ID: u32 = 34;
 pub const LEGACY_STATE: &[&[u32]] = &[&[GAIN_ID], &[GAIN_ID, SUSTAIN_ID, A4_ID]];
 
 pub const GAIN_MIN_DB: f32 = -60.0;
@@ -674,6 +676,23 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         decimals: 0,
         automatable: true,
     },
+    ParamDesc {
+        id: STRIKE_VARIATION_ID,
+        name: "Strike variation",
+        key: "strike_variation",
+        short: "Variation",
+        description: "Sets how much equal strikes differ in strength and colour. 100 percent is the difference measured on real pianos, zero makes them identical.",
+        group: "Resonance & noises",
+        unit: "%",
+        labels: &[],
+        min: PianoEngine::STRIKE_VARIATION_MIN * 100.0,
+        max: PianoEngine::STRIKE_VARIATION_MAX * 100.0,
+        default: 100.0,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
+        automatable: true,
+    },
 ];
 pub const PARAMETERS: ParamTable = ParamTable::new(&DESCRIPTIONS);
 
@@ -1257,6 +1276,11 @@ impl SharedParams {
         engine.set_pedal_noise_amount(cells[PEDAL_NOISE].applied_value() / 100.0);
     }
 
+    pub fn apply_strike_variation(&self, engine: &mut PianoEngine) {
+        let value = self.store.cells()[STRIKE_VARIATION].applied_value();
+        engine.set_strike_variation(value / 100.0);
+    }
+
     pub(crate) fn room_settings(&self) -> (bool, f32) {
         let cells = self.store.cells();
         (
@@ -1347,6 +1371,7 @@ mod text_tests {
                 "Room",
                 "Room level",
                 "Room engine",
+                "Strike variation",
             ]
         );
     }

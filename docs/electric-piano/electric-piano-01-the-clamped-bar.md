@@ -39,7 +39,7 @@ The second mode is nowhere near a harmonic: it sits between the 6th and 7th harm
 
 For a round rod of radius $a$, $\sqrt{EI/\rho A} = \tfrac{a}{2}\,c$ with $c = \sqrt{E/\rho} \approx 5050$ m/s for steel; for a flat reed of thickness $h$ it is $\tfrac{h}{\sqrt{12}}\,c$. The frequency goes as **thickness over length squared**: halving the length raises the pitch two octaves, and an octave needs the length divided by $\sqrt 2$.
 
-For illustration only (a bare 2 mm steel rod, no tuning mass; the real tines differ in diameter and carry a spring): E1 (41.2 Hz) needs about 185 mm, A2 (110 Hz) 113 mm, A4 (440 Hz) 57 mm, E7 (2637 Hz) 23 mm. The range of a Rhodes, from long thick bass tines to stubby treble ones, follows from this law.
+For illustration only (a bare 2 mm steel rod, no tuning mass; the real tines are about 1.5 mm thick with a wider base, carry a spring, and run from 157 mm to 18 mm, [[electric-piano-15-parameters-and-sources|page 15]]): E1 (41.2 Hz) needs about 185 mm, A2 (110 Hz) 113 mm, A4 (440 Hz) 57 mm, E7 (2637 Hz) 23 mm. The range of a Rhodes, from long thick bass tines to stubby treble ones, follows from this law.
 
 ## A mass at the tip
 
@@ -55,19 +55,19 @@ with these results (computed for this page):
 | --- | --- | --- | --- | --- |
 | $f_1$ relative to the bare bar | 1 | 0.84 | 0.67 | 0.44 |
 | $f_2/f_1$ | 6.27 | 6.52 | 7.45 | 10.4 |
-| $f_3/f_1$ | 17.6 | 18.7 | 22.3 | 32.7 |
+| $f_3/f_1$ | 17.5 | 18.7 | 22.3 | 32.7 |
 
-A tip mass lowers the fundamental strongly and the upper modes little, because the upper modes have nodes close to the tip and barely move the mass. So tuning by mass **pushes the upper modes further from the fundamental**, and further from any harmonic. A heavily weighted reed sounds purer than a bare one, with its ping an octave or more higher.
+A tip mass lowers the fundamental strongly and the upper modes less (at $\mu = 0.3$: $f_1$ by 33 %, $f_2$ by 20 %, $f_3$ by 15 %), because the upper modes have nodes close to the tip and barely move the mass. So tuning by mass **pushes the upper modes further from the fundamental**: $f_2/f_1$ rises from 6.27 to 7.45 at $\mu = 0.3$, about three semitones. Whether the ratio lands near a harmonic or between two depends on the mass.
 
 ## Losses
 
-Steel has very little internal friction, so the bar itself loses energy slowly. The losses are mostly at the **clamp**, where energy leaks into the mounting (the Rhodes harp and tonebar, the Wurlitzer reed bar), and to air. Each mode has its own decay rate $\sigma_n$, generally faster for higher modes: the ping dies within a fraction of a second, while the fundamental lasts seconds. This is the modal picture of [[piano-03-losses|Piano 03]], with one decay per mode.
+Steel has very little internal friction, so the bar itself loses energy slowly. The losses are mostly at the **clamp**, where energy leaks into the mounting (the Rhodes harp and tonebar, the Wurlitzer reed bar), and to air. Each mode has its own decay rate $\sigma_n$, generally faster for higher modes: the ping dies quickly (no figure was found), while the fundamental lasts seconds. This is the modal picture of [[piano-03-losses|Piano 03]], with one decay per mode.
 
 ## Polarisation and other modes
 
 A **round tine** can bend in any direction perpendicular to its axis. The hammer strikes it in one plane, so one polarisation dominates. A slight asymmetry (the swaging, the spring) splits the two directions by a little and can make a slow beat, as in [[piano-07-unisons-and-coupled-strings|Piano 07]]. A **flat reed** is much stiffer within its own plane, so it bends in one direction only, but an off-centre strike also excites **torsional** modes. All these are small effects; measurements decide whether they are audible ([[electric-piano-12-fitting-to-recordings|page 12]]).
 
-At large amplitude a bar's tip also moves slightly along the bar's axis (geometric nonlinearity). For the deflections of an electric piano this is expected to be negligible next to the pickup's nonlinearity. That is an assumption to check, not a result.
+At large amplitude a bar's tip also moves slightly along the bar's axis (geometric nonlinearity). In the treble, where the tip moves less than a millimetre, this should be negligible next to the pickup's nonlinearity. In the lowest octaves it may not be: one source reports up to 50 mm of tip motion on the longest, 157 mm tine ([[electric-piano-15-parameters-and-sources|page 15]]). The linear bar is an assumption to check there.
 
 ## As a model
 

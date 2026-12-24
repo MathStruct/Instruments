@@ -119,6 +119,7 @@ History only; nothing here needs reading to start a task. Open tasks: [[backlog|
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
+| [[e-001-check-the-series-figures\|E-001]] | The electric piano series' figures and references checked against service manuals, schematics and papers: parameter table with sources, verdicts and gaps ([[electric-piano-15-parameters-and-sources\|page 15]]), series corrected (bass tine motion and strike point, tremolo, input high-pass, tone control) | docs, epiano | — | done |
 | [[t-073-electric-piano-series\|T-073]] | The electric piano's explanatory series, pages 00–14 in `docs/electric-piano/` (Rhodes and Wurlitzer: bars, hammers, nonlinear pickups, circuits, fitting, real time, quality levels; the CP-70/80 placed as a piano variant), written ahead of T-031; planning material, questions for the spec on page 00 | docs, epiano | — | done |
 
 ## Hammond organ

@@ -6,7 +6,7 @@ title: "Electric piano 11 — Models, relatives and ageing: Rhodes and Wurlitzer
 > [!tip] Builds on
 > all pages before. Next: [[electric-piano-12-fitting-to-recordings|12 Fitting to recordings]].
 
-The Rhodes and the Wurlitzer were made over decades in many versions, and there are relatives built on other mechanisms. This page sorts them into what the models of pages 01–10 cover, what a parameter change covers, and what would need its own model. Years and details are *about*: they vary between sources and production runs.
+The Rhodes and the Wurlitzer were made over decades in many versions, and there are relatives built on other mechanisms. This page sorts them into what the models of pages 01–10 cover, what a parameter change covers, and what would need its own model. Years vary between sources and production runs; except for the neoprene tips and the 200's 1968 schematic they come from secondary sources.
 
 ## Rhodes variants
 
@@ -14,8 +14,8 @@ The Rhodes and the Wurlitzer were made over decades in many versions, and there 
 | --- | --- | --- |
 | **Mark I Stage 73 / 88** | the reference; 88 keys extend the range to A0–C8 | key count and per-key parameters |
 | **Mark I Suitcase 73 / 88** | same harp; built-in preamp, stereo vibrato, amplifier and 4×12″ cabinet | output chain ([[electric-piano-08-preamp-amplifier-and-speaker\|page 08]], [[electric-piano-09-tremolo-and-stereo-vibrato\|page 09]]) |
-| **Earlier instruments** (late 1960s) | felt hammer tips, different tines and pickups | hammer and pickup parameters |
-| **Mark II** (from about 1979) | flat lid, changes to harp and action | refitted parameters |
+| **Earlier instruments** (until about 1971) | felt hammer tips, thicker tines without a swaged base, pickups in larger parallel groups | hammer and pickup parameters |
+| **Mark II** (from late 1979) | flat lid; otherwise close to the last Mark I | refitted parameters |
 | **Mark V** (about 1984) | redesigned action and hammers | refitted parameters |
 | **Piano Bass** (32 keys) | bass range only | a subset |
 
@@ -52,7 +52,7 @@ Since this is a piano engine with a different output stage, it fits more natural
 | **Hohner Pianet** | reeds **plucked** by adhesive pads that stick and release; capacitive pickups (later models magnetic) | the bar and pickup of this series with a different excitation |
 | **Hohner Electra-Piano, RMI Electra-piano** | strings with pickups, or electronic | not covered |
 
-None is in T-031. The Pianet needs least: a new excitation (stick and release) on the bars and pickups of pages 01–06. The Clavinet needs more: a string with a moving termination.
+Of these, the Clavinet is in T-031 (its pages: [[e-002-clavinet-explanatory-pages|E-002]]); the others are not. The Pianet needs least: a new excitation (stick and release) on the bars and pickups of pages 01–06. The Clavinet needs more: a string with a moving termination.
 
 ## Ageing and setup
 
@@ -60,7 +60,7 @@ An electric piano's sound depends on its **setup** at least as much as on its mo
 
 - **Hammer tips**: rubber hardens and grooves, giving a brighter, clackier attack and a stronger ping; felt (Wurlitzer, early Rhodes) compacts. Fitted as harder $K$ and higher $p$ ([[electric-piano-03-the-hammer-and-the-strike|page 03]]).
 - **Voicing drift**: pickups move and reeds settle, changing each key's $x_0$ — the balance of fundamental and harmonics, and the point where bark begins. This shows as uneven keys.
-- **Tonebar tuning and grommets** (Rhodes): hardened grommets and a drifted tonebar give short or dead notes and audible beats ([[electric-piano-02-the-rhodes-tine-and-tonebar|page 02]]).
+- **Tonebar tuning and grommets** (Rhodes): hardened grommets, and perhaps a drifted tonebar, give short or dead notes; how much detuning it takes is open ([[electric-piano-02-the-rhodes-tine-and-tonebar|page 02]]).
 - **Broken and replaced bars**: tines and reeds break from fatigue at the clamp. A replacement often differs in decay, ping and voicing from its neighbours.
 - **Damper felts**: worn felts damp incompletely or buzz.
 - **Electronics**: dried capacitors cause hum and changed frequency responses; scratchy volume and tone controls; on the Wurlitzer, a contaminated pickup plate causes crackle.

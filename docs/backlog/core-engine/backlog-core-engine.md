@@ -18,3 +18,4 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[t-123-events-for-the-next-instruments\|T-123]] | Performance events the next instruments need | rust, architecture | T-122 | open (proposed) |
 | [[t-124-standalone-recorder-and-player\|T-124]] | Record and play back in the standalone app | rust, gui, standalone | — | open (proposed) |
 | [[t-125-sound-and-speed-regression-check\|T-125]] | A regression check for sound and speed | ci, rust, julia | — | open (proposed) |
+| [[t-133-assemble-the-instruments\|T-133]] | Assemble the instruments built on separate branches into one plugin and app | rust, architecture, docs | the instrument branches | in progress |

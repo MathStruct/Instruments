@@ -26,6 +26,7 @@ mod room;
 mod sympathetic;
 mod tuning;
 pub mod variant;
+mod variation;
 
 pub use attack::NoisesModel;
 pub use coeffs::Settings;
