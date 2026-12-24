@@ -686,7 +686,7 @@ fn invalid_files(dir: &TempDir) -> Vec<(&'static str, PathBuf)> {
     add(
         "wrong-format",
         valid
-            .replace("instruments-piano-preset", "instruments-organ-preset")
+            .replace("instruments-piano-preset", "instruments-pipe-organ-preset")
             .into_bytes(),
     );
     add(

@@ -31,6 +31,7 @@ Julia  training/  ──export──▶  models/<instrument>/<version>/
 | `crates/piano/` (`instruments-piano`) | The piano: engine (`dsp/`), model-file reader (`PianoModelV8`, [[piano-model-file\|Piano model file]]), the built-in `salamander-c5` model, parameters, presets, tuning; with the cargo feature `editor` also its editor panels. No CLAP | Rust |
 | `crates/tonewheel-organ/` (`instruments-tonewheel-organ`, H-002) | The tonewheel organ's engine, not yet in the plugin or the app | Rust |
 | `crates/combo-organ/` (`instruments-combo-organ`, C-001) | Two transistor combo organs' engine, not yet in the plugin or the app | Rust |
+| `crates/pipe-organ/` (`instruments-pipe-organ`, [[spec-005-pipe-organ\|Spec 005]]) | The pipe organ: engine (`dsp/`), the `small-organ` model, parameters, presets; with the feature `editor` its editor. No CLAP | Rust |
 | `crates/plugin/` (`instruments-plugin`) | The CLAP plugin on clack, generic over the instrument: one CLAP plugin per instrument from one bundle (`instruments.rs` lists them), ports, params, state, the editor's window and shell; tests with an in-process host | Rust |
 | `crates/vst3/` (`instruments-vst3`, T-110) | Thin `cdylib` wrapping `instruments-plugin` as a self-contained VST3 via `clap-wrapper`, keeping `Instruments.clap` pure Rust | Rust / C++ |
 | `crates/demos/` (`instruments-demos`, T-040) | Offline demo renders: reads MIDI files (midly), plays them through `PianoEngine` with the built-in model in 64-sample blocks, writes WAV; `compose` writes the pieces that are the project's own | Rust |

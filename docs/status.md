@@ -8,11 +8,13 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-Closed [[t-109-missing-string-energy|T-109]] (2026-12-23): replaced `CoeffSet::levels`'s incoherent $t = 0$ sum (`crates/piano/src/dsp/coeffs.rs`) with the coherent 0.1 s modal-energy integral per partial on an adaptively bisected velocity grid (55 knots on `2026-12-18`, 0.027 dB worst interpolation error across all 88 keys × 498 velocities, linear-power interpolation/exact inverse across `−∞` knots), fixing the T-062/T-109 soft-pedal depth side effect across A1–C8 (`−2.95…−3.03 dB` full, `−9.06 dB` at C4 depth 9) and tightening `piano.rs`/`host.rs` back to `< 0.5 dB`. Diagnosed C8's remaining −3.0 dB whole-note gap (82% sub-3.5 kHz knock/4-layer soft-velocity extrapolation; 72–93% `< 100 Hz` room rumble at 0.3–1 s) and A0 2–3 kHz (partials +0.0 dB median; 54–59% between-partial energy), keeping `2026-12-18` unchanged. Completed Gemini Neon's second-family review of prior T-109 commits (`09cc1d0..c0b35c7`) and dual-family reviews/rechecks of the `CoeffSet` fix by Codex (`gpt-6.3-astra`/`gpt-6.2-sol`) and Claude 5.6 (`opus`/`sonnet`); all gates green.
+**Pipe organ, first version** ([[spec-005-pipe-organ|Spec 005]], O-001 to O-006, 2026-12-23), on branch `claude/confident-hawking-ylervj`, not merged. Two manuals and pedal, 15 stops, 874 self-oscillating pipes from published physics (no recordings), wind, tremulant, swell box, room. It is the second plugin of the bundle, with its own editor, and plays in the standalone from MIDI. New shared behaviour: `Instrument::route_key` (MIDI channel to keyboard), `Instrument::EXPRESSION` (controller 11), key tables of 256 codes. The piano's tests are unchanged and pass.
 
-Also [[t-132-green-gates-on-every-machine|T-132]] closed and the packages of [[t-113-distribution-packages|T-113]] checked (2026-12-23): CI was green on `main` for `6176fa5`, `c669cb5` and `dc62db9` in a row; one more random test failure (thread comparisons culling by wall-clock load) is fixed. The first full `release-test` run failed at `lintian` for unstripped binaries, so release builds now strip symbols (no function names in release backtraces); the second run passed for every archive, `.deb` and the Arch package. Both changes are in [pull request 32](https://github.com/MathStruct/Instruments/pull/32), merged without an independent review.
+**Not done:** the independent review by two model families that AGENTS.md requires for numerical and real-time code; listening; any comparison with real pipes; Pi 3, DAW and hardware checks.
 
 ## Next task
+
+**Organ:** independent review of the branch (O-002 to O-006), then the maintainer's listening ([[o-007-compare-with-real-pipes|O-007]]) and [[o-008-organ-in-the-window-and-web-remote|O-008]]. **Read for that** — [[spec-005-pipe-organ|Spec 005]] and the task's page.
 
 **Maintainer:**
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
@@ -20,10 +22,11 @@ Also [[t-132-green-gates-on-every-machine|T-132]] closed and the packages of [[t
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]) and choose the next open proposed task from [[backlog|Backlog]] (e.g. [[t-120-standalone-midi-timing|T-120]], [[t-122-engine-structure-before-new-kinds|T-122]]/[[t-121-reverb-crate|T-121]], or [[t-129-exact-block-wise-bridge|T-129]]).
 4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
 
-**Read for that** — [[t-109-missing-string-energy|T-109]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
+**Read for that** (piano) — [[t-109-missing-string-energy|T-109]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 
 ## Hints for the next session
 
+- After a change to `training/src/organ/PipeOrgan.jl`: `o002_pipe_organ.jl report` (15 s) shows tuning, speech and spectrum; `export VERSION` (30 s) writes the model file. Commit the Julia code first, since the manifest records the commit.
 - On the desktop the standalone is the Nix profile's `instruments` (update with `nix profile upgrade instruments`); push over SSH (`git push git@github.com:MathStruct/Instruments.git main`), the HTTPS remote has no credentials there.
 - `t022_eval.jl objective` writes `<dataset>_<name>.*`, while committed runs are named `t022_<name>.*`: rename after a run (or fix the driver).
 - The Pi 3 builds `instruments-standalone` with `--no-default-features` (ALSA only, no window, T-112 D3); the Linux archive with `--no-default-features --features window,pulseaudio,jack` (`xtask package`).

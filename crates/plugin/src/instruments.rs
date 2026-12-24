@@ -9,6 +9,10 @@ use instruments_piano::{
     editor::{EditorState, PianoEditor},
     params::SharedParams,
 };
+use instruments_pipe_organ::{
+    PipeOrgan,
+    editor::{EditorState as OrganState, PipeOrganEditor},
+};
 
 use crate::{
     InstrumentShared,
@@ -38,7 +42,10 @@ pub type PianoEntry = InstrumentsEntry;
 
 impl Entry for InstrumentsEntry {
     fn new(_bundle_path: Option<&CStr>) -> Result<Self, EntryLoadError> {
-        Ok(Self(Factories::new([Registration::of::<Piano>()])))
+        Ok(Self(Factories::new([
+            Registration::of::<Piano>(),
+            Registration::of::<PipeOrgan>(),
+        ])))
     }
 
     fn declare_factories<'a>(&'a self, builder: &mut EntryFactories<'a>) {
@@ -91,6 +98,32 @@ impl Editor for Piano {
             host,
             zoom,
             testing::editor_scope(),
+        ))
+    }
+}
+
+impl Editor for PipeOrgan {
+    const HAS_EDITOR: bool = true;
+
+    type EditorState = OrganState;
+
+    fn editor_state(&self) -> OrganState {
+        OrganState::default()
+    }
+
+    fn publish_editor_state(state: &OrganState, engine: &Self::Engine) {
+        state.publish(engine);
+    }
+
+    fn create_editor(
+        shared: &InstrumentShared<Self>,
+        host: Arc<dyn EditorHost>,
+    ) -> Box<dyn InstrumentEditor> {
+        Box::new(PipeOrganEditor::new(
+            &shared.instrument,
+            Arc::clone(&shared.editor_state),
+            Arc::clone(&shared.editor_notes),
+            host,
         ))
     }
 }

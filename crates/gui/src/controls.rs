@@ -267,6 +267,39 @@ pub fn pill(ui: &mut Ui, label: &str, selected: bool, palette: Palette) -> egui:
     .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// An on/off parameter as a pill, solid while on, with the MIDI menu of the other controls.
+pub fn switch_pill(
+    ui: &mut Ui,
+    params: &dyn ParamAccess,
+    index: usize,
+    host: &dyn EditorHost,
+    palette: Palette,
+) -> egui::Response {
+    let desc = &params.table().entries()[index];
+    let on = params.value(index) >= 0.5;
+    let midi = host.midi();
+    let mapping = midi.and_then(|midi| midi.mapping(desc.id));
+    let detail = midi.and_then(|midi| crate::midi::detail(midi, desc.id, mapping));
+    let mut response = pill(ui, param_short("param", desc), on, palette);
+    if response.clicked() {
+        params.set(index, if on { 0.0 } else { 1.0 });
+        host.request_flush();
+        response.mark_changed();
+    }
+    if mapping.is_some() || midi.is_some_and(|midi| midi.learning() == Some(desc.id)) {
+        ui.painter().rect_stroke(
+            response.rect.expand(2.0),
+            PILL,
+            egui::Stroke::new(1.0, palette.secondary),
+            egui::StrokeKind::Outside,
+        );
+    }
+    if let Some(midi) = midi {
+        crate::midi::menu(&response, desc, midi, mapping);
+    }
+    texts::describe_param_detail(response, "param", desc, detail.as_deref())
+}
+
 /// The website's theme switch: a round button with a sun (light) or a moon (dark).
 pub fn theme_toggle(ui: &mut Ui, shown: Theme, palette: Palette) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::click());

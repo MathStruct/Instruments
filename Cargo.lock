@@ -2038,6 +2038,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-pipe-organ"
+version = "20261216.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "egui",
+ "instruments-convolution",
+ "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-model-format",
+ "instruments-params",
+ "pulp",
+ "serde",
+]
+
+[[package]]
 name = "instruments-plugin"
 version = "20261216.2.0"
 dependencies = [
@@ -2055,6 +2071,7 @@ dependencies = [
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
+ "instruments-pipe-organ",
  "instruments-remote-protocol",
  "instruments-tuning",
  "rtrb",
@@ -2111,6 +2128,7 @@ dependencies = [
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
+ "instruments-pipe-organ",
  "instruments-remote-protocol",
  "instruments-remote-ui",
  "libc",

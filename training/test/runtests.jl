@@ -125,4 +125,5 @@ end
     include("uncoupled_spec.jl")
     include("hammer_pulse_spec.jl")
     include("modalteacher_spec.jl")
+    include("pipeorgan_spec.jl")
 end

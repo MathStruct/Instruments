@@ -6,6 +6,7 @@ use instruments_instrument::{
     presets::{factory_key, read_factory_preset, read_preset_file},
 };
 use instruments_piano::Piano;
+use instruments_pipe_organ::PipeOrgan;
 #[cfg(target_os = "linux")]
 use instruments_standalone::ble_bluez;
 use instruments_standalone::{
@@ -23,7 +24,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str =
-    "Usage: instruments-standalone [--instrument piano] [--config FILE]
+    "Usage: instruments-standalone [--instrument piano|pipe-organ] [--config FILE]
        [--audio-system auto|pipewire|pulseaudio|jack|alsa] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
        [--gui auto|on|off] [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
@@ -80,6 +81,7 @@ fn run(cli: &Cli) -> Result<()> {
     };
     match InstrumentChoice::from_id(&settings.instrument)? {
         InstrumentChoice::Piano => play::<Piano>(&settings, cli.stats, saved),
+        InstrumentChoice::PipeOrgan => play::<PipeOrgan>(&settings, cli.stats, saved),
     }
 }
 
@@ -96,7 +98,16 @@ fn play<I: instruments_standalone::RemoteInstrument>(
 ) -> Result<()> {
     priority::install_signals()?;
     let headless = headless(|name| env::var_os(name));
-    let window = settings.window(headless)?;
+    let no_remote = !I::HAS_REMOTE;
+    if no_remote && (settings.web.enabled == Some(true) || settings.gui == Some(true)) {
+        return Err(format!(
+            "The {} has no window and no web remote yet: start it with --gui off --web off. It plays \
+             from MIDI and takes a registration with --preset.",
+            I::INFO.name.to_lowercase()
+        )
+        .into());
+    }
+    let window = !no_remote && settings.window(headless)?;
     let instrument = match &settings.model {
         Some(path) => I::with_model_directory(path)?,
         None => I::new()?,
@@ -113,8 +124,8 @@ fn play<I: instruments_standalone::RemoteInstrument>(
     if let Some(attribution) = manager.instrument().attribution() {
         eprintln!("{attribution}");
     }
-    let web = settings.web.starts(headless);
-    if !web && !window && settings.web.enabled.is_none() {
+    let web = !no_remote && settings.web.starts(headless);
+    if !no_remote && !web && !window && settings.web.enabled.is_none() {
         eprintln!("Web remote off in a desktop session (--web on or --port N starts it)");
     }
     // The window needs the main thread (winit); audio, MIDI and the remote run beside it.

@@ -7,7 +7,7 @@ title: "Pipe organ 13 — Real-time implementation: from self-oscillating pipes 
 > all pages before, and the piano's engine: [[piano-13-real-time-implementation|Piano 13]] (fixed per-key states, parameter changes through a coefficient worker, threads, the real-time rules). Cost and quality levels: [[pipe-organ-14-computational-cost|Pipe organ 14]]. Code would live in `crates/dsp` ([[adr-0002-dsp-core-independent-of-the-plugin-framework|ADR-0002]]), the plugin on clack ([[adr-0001-clap-first-with-clack|ADR-0001]]).
 
 > [!warning] Planning material
-> Nothing on this page is built or decided; it lays out the choices the organ spec and its first spike have to make.
+> Written before the engine; it lays out the choices. The first version uses waveguide pipes throughout, with no measured pipes: [[o-004-organ-engine|O-004]].
 
 ## Methods for one pipe
 

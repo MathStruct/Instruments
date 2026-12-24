@@ -121,15 +121,20 @@ impl HostHandlers for Host {
 }
 
 pub fn load() -> (PluginEntry, PluginInstance<Host>) {
+    load_at(0, PLUGIN_ID, PLUGIN_NAME)
+}
+
+/// Loads the plugin at `index` of the bundle, which must have this id and name.
+pub fn load_at(index: u32, id: &str, name: &str) -> (PluginEntry, PluginInstance<Host>) {
     let info = HostInfo::new("instruments-test", "", "", "").unwrap();
     let entry = PluginEntry::load_from_clack::<PianoEntry>(c"").unwrap();
     let descriptor = entry
         .get_factory::<PluginFactory>()
         .unwrap()
-        .plugin_descriptor(0)
+        .plugin_descriptor(index)
         .unwrap();
-    assert_eq!(descriptor.id().unwrap().to_str().unwrap(), PLUGIN_ID);
-    assert_eq!(descriptor.name().unwrap().to_str().unwrap(), PLUGIN_NAME);
+    assert_eq!(descriptor.id().unwrap().to_str().unwrap(), id);
+    assert_eq!(descriptor.name().unwrap().to_str().unwrap(), name);
     let features: Vec<_> = descriptor
         .features()
         .map(|f| f.to_str().unwrap().to_owned())
