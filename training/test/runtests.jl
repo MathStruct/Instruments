@@ -126,4 +126,5 @@ end
     include("hammer_pulse_spec.jl")
     include("modalteacher_spec.jl")
     include("bar_analysis.jl")
+    include("clavinet_string.jl")
 end

@@ -53,6 +53,9 @@ Judge the attack, the release, repeated notes, stability and energy at the switc
 
 The lowest string as modes takes 0.2 % of a core. A full projection takes 2.5 µs of a block's 1333 µs, so ten keys released at once cost about 2 % of one block (*derived*). Only the product at release was timed; setting up the matrix, the way back at a repeated note and a real chord were not. The waveguide timed here is simpler than the one compared, which also runs at 4×; that one would cost more and was not timed. No deadlines were counted. **Raspberry Pi 3: not measured** (no access from the session).
 
+> [!note] Superseded in part (2026-12-24)
+> [[e-010-clavinet-reference-model|E-010]] computes the whole string as **one** set of modes with the tip as a contact. That follows the same reference more closely in most cases (not in the treble's repeated note) and needs no projection. Its cost in Rust is not known yet, so the figures here still count.
+
 **Recommendation.** Two modal sets with projection both ways, driven by the end's motion, with the full matrix. The tip's motion deserves its own small contact model (tip spring, anvil, string force from the modes themselves), checked against this script; the rule above is the fallback. That belongs to [[e-010-clavinet-reference-model|E-010]] and [[e-012-clavinet-engine|E-012]].
 
 **For the model file** ([[e-008-model-file-formats|E-008]]): per key the held modes (frequency, decay, weight per pickup), the released modes (the same), the two lengths, and the tip and anvil parameters. The matrix has a closed form and need not be stored. Fitted transients are not needed.
