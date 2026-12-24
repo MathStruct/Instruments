@@ -13,7 +13,7 @@ use std::time::Duration;
 pub(super) use instruments_instrument::exchange::AudioExchange;
 #[cfg(test)]
 pub(super) use instruments_instrument::exchange::INCOMING_CAPACITY;
-use instruments_instrument::exchange::{self, Signal};
+use instruments_instrument::exchange::{self, Registration, Signal};
 
 use super::coeffs::Settings;
 use super::edits::{NoteEdits, StringEdits};
@@ -294,16 +294,19 @@ impl SettingsRequests {
         self.publish();
     }
     pub fn set_offline_sync(&self, offline: bool, timeout: Duration) -> bool {
-        self.publish_sync(timeout, || self.set_offline(offline))
+        self.set_offline(offline);
+        self.signal.wait_delivered(timeout)
     }
     /// Makes every worker look at the requests (and an external tuning) again and waits until
     /// their builds are handed over: the next block takes them. `false` after `timeout`. For
     /// the control thread; tests use it instead of a guessed sleep.
     pub fn refresh_sync(&self, timeout: Duration) -> bool {
-        self.publish_sync(timeout, || self.publish())
+        self.publish();
+        self.signal.wait_delivered(timeout)
     }
-    fn publish_sync(&self, timeout: Duration, publish: impl FnOnce()) -> bool {
-        self.signal.publish_sync(timeout, publish)
+    /// To be taken before an engine reads the settings it is prepared with.
+    pub(super) fn register(&self) -> Registration {
+        Registration::new(Arc::clone(&self.signal))
     }
     pub(super) fn build_settings(&self) -> Settings {
         self.build_settings_for(self.is_offline())
@@ -514,6 +517,7 @@ impl SettingsRequests {
         self.signal.publish();
     }
 
+    #[cfg(test)]
     pub(super) fn generation(&self) -> usize {
         self.signal.generation()
     }
@@ -561,7 +565,7 @@ struct Requested<T, F> {
 impl<T, F> exchange::Builder for Requested<T, F>
 where
     T: Send + Sync + 'static,
-    F: FnMut(&BuildRequest<'_>) -> Arc<T> + Send + 'static,
+    F: FnMut(&BuildRequest<'_>) -> T + Send + 'static,
 {
     type Set = T;
 
@@ -569,7 +573,7 @@ where
         self.requests.polls_external()
     }
 
-    fn rebuild(&mut self) -> Option<Arc<T>> {
+    fn rebuild(&mut self) -> Option<T> {
         let offline = self.requests.is_offline();
         let latest = self.requests.build_settings_for(offline);
         let targets = self.requests.targets(&latest);
@@ -616,17 +620,16 @@ impl<T: Send + Sync + 'static> Worker<T> {
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         requests: Arc<SettingsRequests>,
-        seen: usize,
+        registration: Registration,
         settings: Settings,
         targets: Option<KeyTargets>,
         edits: NoteEdits,
         string_edits: StringEdits,
         watch_strings: bool,
-        build: impl FnMut(&BuildRequest<'_>) -> Arc<T> + Send + 'static,
+        build: impl FnMut(&BuildRequest<'_>) -> T + Send + 'static,
     ) -> io::Result<(Self, AudioExchange<T>)> {
         #[cfg(test)]
         let stats = Arc::new(WorkerStats::default());
-        let signal = Arc::clone(&requests.signal);
         let requested = Requested {
             offline: requests.is_offline(),
             requests,
@@ -641,7 +644,7 @@ impl<T: Send + Sync + 'static> Worker<T> {
             set: PhantomData,
         };
         let (worker, exchange) =
-            exchange::Worker::start("piano-coefficients", signal, seen, requested)?;
+            exchange::Worker::start("piano-coefficients", registration, requested)?;
         Ok((
             Self {
                 worker,
@@ -653,7 +656,9 @@ impl<T: Send + Sync + 'static> Worker<T> {
     }
 
     pub fn stop(self, exchange: AudioExchange<T>, current: Arc<T>) {
-        self.worker.stop(exchange, current);
+        if !self.worker.stop(exchange, current) {
+            eprintln!("Instruments Piano: the coefficient worker had failed; settings stood still");
+        }
     }
 }
 
@@ -720,13 +725,13 @@ mod string_tests {
         let initial = requests.build_settings();
         let (worker, mut exchange) = Worker::start(
             Arc::clone(&requests),
-            requests.generation(),
+            requests.register(),
             initial,
             None,
             NoteEdits::default(),
             StringEdits::default(),
             false,
-            |req| Arc::new(*req.settings),
+            |req| *req.settings,
         )
         .unwrap();
 
@@ -769,13 +774,13 @@ mod string_tests {
         let initial = requests.build_settings();
         let (worker, mut exchange) = Worker::start(
             Arc::clone(&requests),
-            requests.generation(),
+            requests.register(),
             initial,
             None,
             NoteEdits::default(),
             StringEdits::default(),
             false,
-            |req| Arc::new((req.offline, *req.settings)),
+            |req| (req.offline, *req.settings),
         )
         .unwrap();
 
