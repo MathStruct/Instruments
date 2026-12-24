@@ -62,7 +62,7 @@ Model: `o002_pipe_organ.jl report`, sound outside the pipe, dB below the stronge
 
 ## Next
 
-1. The maintainer's ear: Principal 8′ and Salicional 8′ in the lowest two octaves (hollow, like a clarinet?), then Flute 8′ and Subbass 16′, played detached.
+1. The maintainer's ear: Principal 8′ and Salicional 8′ in the lowest two octaves (hollow, like a clarinet?), then Flute 8′ and Subbass 16′, played detached. `cargo run --release -p instruments-pipe-organ --example listen -- single DIR` writes these four stops, dry, one file each.
 2. If confirmed, revoice the Principals and strings for even harmonics by the published physics of the offset, not to this one chart, and compare with a second measured pipe.
 3. More measured spectra with pitch and conditions. Pykett's article on flutes and his Figures 2 to 4 on strings could not be read: his site now asks for a check that automated visitors do not pass, which was respected. Opened in a browser, they may answer the questions on flutes, strings and reeds.
 
