@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-134**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-142**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -42,12 +42,21 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
 - [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, review pending)
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (measured, review pending)
+- *Electric grand (Yamaha CP-70/80), a variant of the piano*
+  - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
+  - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: recordings, licences and what to measure (proposed)
+  - [[t-136-electric-grand-reference-model|T-136]] Electric grand: reference model in Julia (proposed)
+  - [[t-137-pickup-output-in-the-piano-engine|T-137]] A pickup output in the physical piano engine and its model file (proposed)
+  - [[t-138-electric-grand-preamp-and-tremolo|T-138]] Electric grand: preamp, tone controls, tremolo and stereo output (proposed)
+  - [[t-139-electric-grand-in-the-plugin|T-139]] The electric grand in the plugin: model choice, controls and editor (proposed)
+  - [[t-140-fit-the-electric-grand|T-140]] Fit the electric grand to recordings (proposed)
+  - [[t-141-ship-the-electric-grand|T-141]] Electric grand: validate, listen and ship (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 
 - **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
 - *Groundwork*
-  - [[e-004-electric-piano-spec|E-004]] Spec 006: the electric pianos (Rhodes, Wurlitzer, Clavinet) (proposed)
+  - [[e-004-electric-piano-spec|E-004]] Spec 006: the electric pianos (Tine Piano, Reed Piano, Electric Clavichord) (proposed)
   - [[e-005-record-and-measure-instruments|E-005]] Record and measure real instruments (proposed)
 - *Spikes and tools*
   - [[e-008-model-file-formats|E-008]] Model files for bars with pickups and for the Clavinet (proposed)
@@ -55,8 +64,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
   - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (proposed)
   - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (proposed)
 - *Engine and product*
-  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Rhodes and Wurlitzer through a DI (proposed)
-  - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Clavinet (proposed)
+  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (proposed)
+  - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Electric Clavichord (proposed)
   - [[e-013-choose-the-instrument|E-013]] Choose the instrument in the plugin, the standalone app and the web remote (proposed)
   - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)
 - *Fitting*
