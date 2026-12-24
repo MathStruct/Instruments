@@ -1,8 +1,8 @@
 //! The whole organ: events, and the chain from the generator to the microphones.
 
-use crate::console::{Console, Percussion, Signals};
+use crate::console::{Console, Percussion, Preset, Signals};
 use crate::generator::{Generator, sine};
-use crate::model::Manual;
+use crate::model::{COAST_FRICTION, COAST_S, Manual, START_ABOVE, START_S};
 use crate::preamp::Preamp;
 use crate::rotary::{RotarySpeaker, Speed};
 use crate::scanner::{Scanner, Vibrato};
@@ -17,6 +17,57 @@ const WHEEL_LEVEL: f32 = 0.1;
 const OUTPUT: f32 = 0.4;
 /// Hum at full *noise*: −60 dB in the same units.
 const HUM: f32 = 0.001;
+
+/// Samples between two steps of the shaft's speed while it changes.
+const STEP: usize = 32;
+
+/// The motors and the shaft that turns all wheels and the scanner.
+struct Shaft {
+    on: bool,
+    /// Speed relative to the synchronous one.
+    ratio: f64,
+    /// The level the pickups give: from the speed before the last step to the present one in the
+    /// course of a step.
+    level: [f32; 2],
+    moving: bool,
+    /// Samples since the last step.
+    tick: usize,
+    /// Factor on the times.
+    time: f64,
+    /// Steps per second.
+    rate: f64,
+}
+
+impl Shaft {
+    fn switch(&mut self, on: bool) {
+        self.moving |= on != self.on;
+        self.on = on;
+    }
+
+    fn step(&mut self) {
+        let part = |tau: f64| 1.0 - (-1.0 / (tau * self.time * self.rate)).exp();
+        if self.on {
+            // An exponential that reaches 1 after START_S.
+            let tau = START_S / ((1.0 + START_ABOVE) / START_ABOVE).ln();
+            self.ratio += (1.0 + START_ABOVE - self.ratio) * part(tau);
+            if self.ratio >= 1.0 {
+                self.settle();
+            }
+        } else {
+            self.ratio -= (self.ratio + COAST_FRICTION) * part(COAST_S);
+            if self.ratio <= 0.0 {
+                self.settle();
+            }
+        }
+        self.level[1] = self.ratio as f32;
+    }
+
+    fn settle(&mut self) {
+        self.ratio = f64::from(u8::from(self.on));
+        self.level[1] = self.ratio as f32;
+        self.moving = false;
+    }
+}
 
 /// Everything a player or a host can do. Values must be finite; outside their range they
 /// are clamped. Unknown keys and drawbars are ignored.
@@ -46,6 +97,11 @@ pub enum Event {
         index: u8,
         position: f32,
     },
+    /// Presses a preset key, which takes the place of the drawbars.
+    Preset {
+        manual: Manual,
+        preset: Preset,
+    },
     PedalDrawbar {
         index: u8,
         position: f32,
@@ -73,6 +129,9 @@ pub enum Event {
     Noise(f32),
     /// Pitch of the whole organ (the shaft's speed) in cents, ±200.
     Tune(f32),
+    /// The motor. A new organ runs. Off, all wheels run down together, and the voltage they induce
+    /// falls with their speed.
+    Motor(bool),
     RotarySpeed(Speed),
     RotaryOn(bool),
     /// `-1.0` drum only to `1.0` horn only.
@@ -103,6 +162,9 @@ pub struct TonewheelOrgan {
     hum: u32,
     hum_step: u32,
     gain: Smooth,
+    shaft: Shaft,
+    /// Speed of the tuning alone.
+    tune: f64,
     sample_rate: f64,
     /// Samples since the last sound went into the chain.
     quiet: u64,
@@ -133,6 +195,16 @@ impl TonewheelOrgan {
             hum: 0,
             hum_step: 0,
             gain: Smooth::new(1.0, 0.02, sample_rate),
+            shaft: Shaft {
+                on: true,
+                ratio: 1.0,
+                level: [1.0; 2],
+                moving: false,
+                tick: 0,
+                time: 1.0,
+                rate: sample_rate / STEP as f64,
+            },
+            tune: 1.0,
             sample_rate,
             quiet: u64::MAX,
         };
@@ -152,9 +224,15 @@ impl TonewheelOrgan {
 
     fn set_tune(&mut self, cents: f32) {
         let ratio = 2f64.powf(f64::from(cents.clamp(-200.0, 200.0)) / 1200.0);
-        self.generator.set_speed(ratio);
-        self.scanner.set_speed(ratio);
+        self.tune = ratio;
+        self.turn();
         self.hum_step = (60.0 * ratio / self.sample_rate * 4_294_967_296.0) as u32;
+    }
+
+    fn turn(&mut self) {
+        let speed = self.tune * self.shaft.ratio;
+        self.generator.set_speed(speed);
+        self.scanner.set_speed(speed);
     }
 
     fn set(&mut self, setting: Setting, x: f32) {
@@ -181,11 +259,17 @@ impl TonewheelOrgan {
             Setting::RotorRadius => self.rotary.set_radius(x),
             Setting::RotorInertia => self.rotary.set_inertia(x),
             Setting::Walls => self.rotary.set_walls(x),
+            Setting::MotorTime => self.shaft.time = x.into(),
+            Setting::ContactWear => self.console.set_wear(x),
         }
     }
 
     /// Everything as after [`TonewheelOrgan::new`] with the present settings. Does not allocate.
     pub fn reset(&mut self) {
+        self.shaft.settle();
+        self.shaft.level = [self.shaft.level[1]; 2];
+        self.shaft.tick = 0;
+        self.turn();
         self.generator.reset();
         self.console.reset();
         self.scanner.reset();
@@ -234,6 +318,7 @@ impl TonewheelOrgan {
             Event::PedalDrawbar { index, position } => {
                 self.console.set_pedal_drawbar(index.into(), position);
             }
+            Event::Preset { manual, preset } => self.console.set_preset(manual, preset),
             Event::Percussion {
                 on,
                 soft,
@@ -257,6 +342,7 @@ impl TonewheelOrgan {
             Event::Age(x) => self.generator.set_leakage(x),
             Event::Noise(x) => self.noise.target = x.clamp(0.0, 1.0),
             Event::Tune(cents) => self.set_tune(cents),
+            Event::Motor(on) => self.shaft.switch(on),
             Event::RotarySpeed(speed) => self.rotary.set_speed(speed),
             Event::RotaryOn(on) => self.rotary.set_on(on),
             Event::RotaryBalance(x) => self.rotary.set_balance(x),
@@ -284,8 +370,23 @@ impl TonewheelOrgan {
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         assert_eq!(left.len(), right.len());
         let _guard = DenormalGuard::new();
-        for (left, right) in left.chunks_mut(CHUNK).zip(right.chunks_mut(CHUNK)) {
-            self.chunk(left, right);
+        let mut from = 0;
+        while from < left.len() {
+            // While the shaft changes its speed, a chunk ends where the next step is due.
+            let mut n = CHUNK.min(left.len() - from);
+            if self.shaft.tick == 0 {
+                self.shaft.level[0] = self.shaft.level[1];
+                if self.shaft.moving {
+                    self.shaft.step();
+                    self.turn();
+                }
+            }
+            if self.shaft.moving || self.shaft.level[0] != self.shaft.level[1] {
+                n = n.min(STEP - self.shaft.tick);
+            }
+            self.chunk(&mut left[from..from + n], &mut right[from..from + n]);
+            self.shaft.tick = (self.shaft.tick + n) % STEP;
+            from += n;
         }
     }
 
@@ -300,6 +401,9 @@ impl TonewheelOrgan {
             .render(&mut self.generator, n, &mut self.signals);
         self.generator.advance(n);
         let s = &self.signals;
+        // What a pickup induces is proportional to the speed of its wheel.
+        let [level, to] = self.shaft.level;
+        let slope = (to - level) / STEP as f32;
         for k in 0..n {
             let (u, l) = (self.vibrato[0].next(), self.vibrato[1].next());
             // The pedals share the lower manual's matching transformer and its vibrato switch.
@@ -312,7 +416,8 @@ impl TonewheelOrgan {
             let hum = sine(self.hum) + 0.6 * sine(self.hum.wrapping_mul(2));
             self.hum = self.hum.wrapping_add(self.hum_step);
             let dirt = noise * HUM * (hum + 0.7 * self.noise_rng.signed());
-            let x = WHEEL_LEVEL * self.preamp.mix(still, shaken, s.percussion[k]);
+            let level = WHEEL_LEVEL * (level + slope * (self.shaft.tick + k + 1) as f32);
+            let x = level * self.preamp.mix(still, shaken, s.percussion[k]);
             let [line, amplified] = self.amplifiers.process(x);
             // Added after the expression pedal, which does not turn it down.
             let y = self.rotary.process(line + dirt, amplified + dirt);

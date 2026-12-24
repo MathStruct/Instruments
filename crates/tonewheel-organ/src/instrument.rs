@@ -41,6 +41,7 @@ impl Instrument for Tonewheel {
         string_records: 0,
     };
     const EXPRESSION: Option<usize> = Some(params::EXPRESSION);
+    const MODULATION: Option<usize> = Some(params::ROTARY_SPEED);
 
     type Engine = TonewheelEngine;
     type LoadedModel = ();

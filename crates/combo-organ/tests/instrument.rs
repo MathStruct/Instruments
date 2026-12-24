@@ -292,3 +292,24 @@ fn the_state_keeps_every_parameter() {
     }
     assert_eq!(Tabs::MODEL, Model::Tabs);
 }
+
+/// Controllers 11 and 1 reach the parameters a player expects under pedal and wheel.
+#[test]
+fn pedal_and_wheel_move_their_parameters() {
+    use instruments_params::midi_map::{Message, Source};
+    let ask = |cc, value| {
+        let source = Source::Cc(cc);
+        instruments_instrument::expression::<Combo<Tabs>>(Message {
+            source,
+            channel: 0,
+            value,
+        })
+    };
+    let key = |index: usize| <Combo<Tabs>>::PARAMETERS.entries()[index].key;
+    assert_eq!(ask(11, 127).map(|(i, _)| key(i)), Some("combo_pedal"));
+    for (value, on) in [(0, 0.0), (63, 0.0), (64, 1.0), (127, 1.0)] {
+        let (index, x) = ask(1, value).unwrap();
+        assert_eq!((key(index), x), ("combo_vibrato", on));
+    }
+    assert_eq!(ask(7, 100), None);
+}

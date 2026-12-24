@@ -103,6 +103,11 @@ fn every_parameter_changes_the_sound() {
             cell.set_from_host(if down { desc.min } else { desc.max });
         }
         let mut engine = start(&instrument);
+        // Running down, for the time of the motor.
+        if index == params::FIRST_SETTING + Setting::MotorTime as usize {
+            set(&instrument, params::MOTOR, 0.0);
+            engine.param_changed(&instrument, params::MOTOR);
+        }
         // From slow to fast, for the inertia of the rotors.
         engine.event(KeyEvent::Sustain(1.0));
         for key in [60, 43, 128 + 28, 192, 192 + 12] {
@@ -285,4 +290,28 @@ fn all_notes_off_is_silence() {
     engine.event(KeyEvent::AllNotesOff);
     assert!(run(&mut engine, 4_800).iter().all(|x| *x == 0.0));
     assert!(!engine.is_active());
+}
+
+/// Controllers 11 and 1 reach the parameters a player expects under pedal and wheel.
+#[test]
+fn pedal_and_wheel_move_their_parameters() {
+    use instruments_params::midi_map::{Message, Source};
+    let ask = |cc, value| {
+        let source = Source::Cc(cc);
+        instruments_instrument::expression::<Tonewheel>(Message {
+            source,
+            channel: 0,
+            value,
+        })
+    };
+    let key = |index: usize| Tonewheel::PARAMETERS.entries()[index].key;
+    assert_eq!(
+        ask(11, 127).map(|(i, _)| key(i)),
+        Some("tonewheel_expression")
+    );
+    for (value, on) in [(0, 0.0), (63, 0.0), (64, 1.0), (127, 1.0)] {
+        let (index, x) = ask(1, value).unwrap();
+        assert_eq!((key(index), x), ("tonewheel_rotary_speed", on));
+    }
+    assert_eq!(ask(7, 100), None);
 }

@@ -99,6 +99,7 @@ impl<K: Kind> Instrument for Combo<K> {
         string_records: 0,
     };
     const EXPRESSION: Option<usize> = Some(params::index(K::PARAMETERS, params::PEDAL_ID));
+    const MODULATION: Option<usize> = Some(params::index(K::PARAMETERS, params::VIBRATO_ID));
 
     type Engine = ComboEngine<K>;
     type LoadedModel = ();

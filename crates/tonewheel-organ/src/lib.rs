@@ -26,6 +26,7 @@ mod scanner;
 mod settings;
 mod valve;
 
+pub use console::Preset;
 pub use engine::{Event, TonewheelOrgan};
 pub use instrument::{Tonewheel, TonewheelEngine};
 pub use keys::Keyboard;
