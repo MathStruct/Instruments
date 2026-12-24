@@ -220,7 +220,47 @@ pub fn dry_db(hz: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::golden::golden;
     use core::f64::consts::TAU;
+
+    /// Every channel's gain and phase at 48 kHz, against nodal analysis of the parts in Julia.
+    #[test]
+    fn channels_match_the_reference() {
+        let sr = 48_000.0;
+        let (hz, count) = golden("preamp.hz", 1);
+        let (gains, _) = golden("preamp.gain", 3);
+        let channels: [fn(&mut Preamp, f32) -> f32; 4] = [
+            |p, x| p.mix(x, 0.0, 0.0),
+            Preamp::line_input,
+            |p, x| p.mix(0.0, x, 0.0),
+            |p, x| p.mix(0.0, 0.0, x),
+        ];
+        for channel in 0..5 {
+            let (mut preamp, mut dark) = (Preamp::new(sr), Section::dark(sr));
+            let out: Vec<f64> = (0..48_000)
+                .map(|n| {
+                    let x = f32::from(u8::from(n == 0));
+                    f64::from(match channels.get(channel) {
+                        Some(channel) => channel(&mut preamp, x),
+                        None => dark.process(x),
+                    })
+                })
+                .collect();
+            for (k, hz) in hz.iter().enumerate() {
+                let want = &gains[2 * (channel * count + k)..][..2];
+                let mut got = [0.0; 2];
+                for (n, x) in out.iter().enumerate() {
+                    let (s, c) = (TAU * hz * n as f64 / sr).sin_cos();
+                    got[0] += x * c;
+                    got[1] -= x * s;
+                }
+                let gap = (got[0] - want[0]).hypot(got[1] - want[1]) / want[0].hypot(want[1]);
+                // The bilinear transform bends the frequencies more, the higher they are.
+                let bound = 1e-4 + 1.4e-3 * (hz / 1e3).powi(2);
+                assert!(gap < bound, "channel {channel}, {hz} Hz: {gap}");
+            }
+        }
+    }
 
     #[test]
     fn stage_gains_are_those_on_the_schematic() {

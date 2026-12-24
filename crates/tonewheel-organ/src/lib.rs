@@ -15,6 +15,8 @@ mod contacts;
 pub mod editor;
 mod engine;
 mod generator;
+#[cfg(test)]
+mod golden;
 mod instrument;
 pub mod keys;
 pub mod model;

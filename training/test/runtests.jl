@@ -127,4 +127,5 @@ end
     include("hammer_pulse_spec.jl")
     include("modalteacher_spec.jl")
     include("pipeorgan_spec.jl")
+    include("tonewheelorgan_spec.jl")
 end

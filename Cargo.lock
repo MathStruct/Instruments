@@ -2160,6 +2160,7 @@ dependencies = [
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
+ "instruments-model-format",
  "instruments-params",
 ]
 

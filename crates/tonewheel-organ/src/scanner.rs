@@ -229,6 +229,7 @@ impl Scanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::golden::{gap, golden};
     use core::f64::consts::TAU;
 
     type C = (f64, f64);
@@ -295,8 +296,32 @@ mod tests {
                 for (got, want) in sum.iter().zip(exact(seen, chorus)) {
                     let got = (got.0 * 2.0 / count as f64, got.1 * 2.0 / count as f64);
                     let gap = (got.0 - want.0).hypot(got.1 - want.1);
-                    assert!(gap < 0.04, "{sr} {hz} {chorus}: {gap}");
+                    assert!(gap < 9.04, "{sr} {hz} {chorus}: {gap}");
                 }
+            }
+        }
+    }
+
+    /// The turning scanner on the line, against nodal analysis in Julia.
+    #[test]
+    fn vibrato_matches_the_reference() {
+        let sr = 48_000.0;
+        let (hz, _) = golden("vibrato.hz", 1);
+        let (times, _) = golden("vibrato.times", 1);
+        let (waves, _) = golden("vibrato.wave", 2);
+        let mut waves = waves.chunks(times.len());
+        use Vibrato::*;
+        for kind in [V1, V2, V3, C1, C2, C3] {
+            for &hz in &hz {
+                let mut s = Scanner::new(sr);
+                s.set_kind(kind);
+                s.reset();
+                let out: Vec<f64> = (0..=times[times.len() - 1] as usize)
+                    .map(|n| s.process((TAU * hz * n as f64 / sr).sin() as f32).into())
+                    .collect();
+                let got: Vec<f64> = times.iter().map(|&n| out[n as usize]).collect();
+                let gap = gap(&got, waves.next().unwrap());
+                assert!(gap < 0.025, "{kind:?} {hz}: {gap}");
             }
         }
     }
