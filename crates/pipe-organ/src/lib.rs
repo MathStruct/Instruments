@@ -10,6 +10,7 @@ pub mod model;
 pub mod model_file;
 pub mod params;
 pub mod presets;
+pub mod tuning;
 
 mod instrument;
 pub use dsp::PipeOrganEngine;

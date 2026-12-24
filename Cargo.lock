@@ -2041,6 +2041,7 @@ dependencies = [
  "instruments-instrument",
  "instruments-model-format",
  "instruments-params",
+ "instruments-tuning",
  "pulp",
  "serde",
 ]
