@@ -5,6 +5,9 @@ pub mod ble_midi;
 mod midi;
 #[allow(unsafe_code)]
 pub mod priority;
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+pub mod rtkit;
 pub mod settings;
 pub mod setup;
 pub mod stats;
@@ -179,7 +182,11 @@ impl<I: RemoteInstrument> Player<I> {
         let mut engine = instrument.engine()?;
         instrument.sync_params();
         engine.activate(instrument, f64::from(rate), scratch)?;
-        let policy = (cfg!(target_os = "linux") && priority > 0)
+        let guarded = priority <= 0
+            || priority::guard_realtime()
+                .inspect_err(|error| eprintln!("No real-time priority: {error}"))
+                .is_ok();
+        let policy = (cfg!(target_os = "linux") && priority > 0 && guarded)
             .then(|| priority::Policy::raise(priority))
             .flatten();
         let rt_priority = if policy.is_some() { priority } else { 0 };

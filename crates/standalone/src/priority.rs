@@ -21,6 +21,24 @@ pub fn install_signals() -> std::io::Result<()> {
     Ok(())
 }
 
+/// The calling thread's id, for [`crate::rtkit`]; 0 where it is not used. Safe to call on the
+/// audio thread.
+pub fn current_tid() -> i32 {
+    #[cfg(target_os = "linux")]
+    // SAFETY: gettid takes nothing and cannot fail.
+    return unsafe { libc::gettid() };
+    #[cfg(not(target_os = "linux"))]
+    0
+}
+
+/// To be called off the audio thread before any thread is raised: see
+/// [`crate::rtkit::guard_inherited_limit`].
+pub fn guard_realtime() -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    crate::rtkit::guard_inherited_limit()?;
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 pub struct Policy(i32, libc::sched_param);
 #[cfg(not(target_os = "linux"))]

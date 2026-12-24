@@ -59,7 +59,9 @@ fn empty_and_missing() {
                 } else {
                     128
                 },
-                if cfg!(target_arch = "aarch64") { 3 } else { 1 },
+                instruments_standalone::settings::threads_for(
+                    std::thread::available_parallelism().map_or(1, |n| n.get())
+                ),
                 70,
             )
         );
@@ -586,4 +588,14 @@ fn window_opens_where_there_is_a_screen_or_when_asked_for() {
     assert_eq!(window(&[], false), Ok(false));
     assert_eq!(window(&["--gui=auto"], false), Ok(HAS_WINDOW));
     assert!(Cli::parse(["--gui=maybe".to_string()]).is_err());
+}
+
+#[test]
+fn desktop_uses_two_threads_from_four_cpus() {
+    use instruments_standalone::settings::threads_for;
+    if cfg!(target_arch = "aarch64") {
+        assert_eq!([threads_for(4), threads_for(8)], [3, 3]);
+    } else {
+        assert_eq!([1, 2, 3, 4, 16].map(threads_for), [1, 1, 1, 2, 2]);
+    }
 }
