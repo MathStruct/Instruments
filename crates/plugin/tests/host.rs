@@ -479,7 +479,7 @@ fn parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 33);
+    assert_eq!(params.count(&handle), 34);
     let mut info = ParamInfoBuffer::new();
     for (index, id, name, min, max, default) in [
         (1, 2, b"String sustain".as_slice(), 0.25, 4.0, 1.0),
@@ -858,7 +858,7 @@ fn factory_preset_loads_through_clap_and_matches_state_load() {
             .get_factory::<PresetDiscoveryFactory>()
             .unwrap()
             .provider_count(),
-        1
+        5 // one per instrument
     );
     let handle = plugin.plugin_handle();
     let presets = handle.get_extension::<PluginPresetLoad>().unwrap();
@@ -1511,7 +1511,7 @@ fn noise_parameters_have_stable_host_metadata() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
-    assert_eq!(params.count(&handle), 33);
+    assert_eq!(params.count(&handle), 34);
     let mut buffer = ParamInfoBuffer::new();
     for (index, id, name) in [
         (17, PARAM_RELEASE_NOISE, b"Key release noise".as_slice()),
@@ -1693,7 +1693,7 @@ fn the_two_noise_parameters_are_independent() {
 }
 
 #[test]
-fn room_has_stable_automatable_host_parameters() {
+fn room_and_strike_variation_have_stable_automatable_host_parameters() {
     let (_entry, mut plugin) = load();
     let handle = plugin.plugin_handle();
     let params = handle.get_extension::<PluginParams>().unwrap();
@@ -1702,6 +1702,15 @@ fn room_has_stable_automatable_host_parameters() {
         (30, 31, b"Room".as_slice(), "Room", 0., 1., true),
         (31, 32, b"Room level".as_slice(), "Room", -24., 12., false),
         (32, 33, b"Room engine".as_slice(), "Quality", 0., 1., true),
+        (
+            33,
+            34,
+            b"Strike variation".as_slice(),
+            "Resonance & noises",
+            0.,
+            200.,
+            false,
+        ), // T-130
     ] {
         let info = params.get_info(&handle, index, &mut buffer).unwrap();
         assert_eq!(info.id, ClapId::new(id));
@@ -1711,7 +1720,7 @@ fn room_has_stable_automatable_host_parameters() {
         assert_eq!(info.flags.contains(ParamInfoFlags::IS_STEPPED), stepped);
         assert_eq!(
             (info.min_value, info.max_value, info.default_value),
-            (min, max, 0.)
+            (min, max, if id == 34 { 100. } else { 0. })
         );
     }
 }

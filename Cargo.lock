@@ -1946,6 +1946,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-combo-organ"
+version = "20261216.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "egui",
+ "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-params",
+]
+
+[[package]]
 name = "instruments-convolution"
 version = "20261216.2.0"
 dependencies = [
@@ -2037,6 +2049,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "instruments-pipe-organ"
+version = "20261216.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "egui",
+ "instruments-convolution",
+ "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-model-format",
+ "instruments-params",
+ "instruments-tuning",
+ "pulp",
+ "serde",
+]
+
+[[package]]
 name = "instruments-plugin"
 version = "20261216.2.0"
 dependencies = [
@@ -2049,12 +2078,15 @@ dependencies = [
  "dark-light",
  "egui",
  "egui-baseview",
+ "instruments-combo-organ",
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
+ "instruments-pipe-organ",
  "instruments-remote-protocol",
+ "instruments-tonewheel-organ",
  "instruments-tuning",
  "rtrb",
  "sys-locale",
@@ -2079,11 +2111,14 @@ version = "20261216.2.0"
 dependencies = [
  "eframe",
  "egui",
+ "instruments-combo-organ",
  "instruments-gui",
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
+ "instruments-pipe-organ",
  "instruments-remote-protocol",
+ "instruments-tonewheel-organ",
  "js-sys",
  "serde_json",
  "wasm-bindgen",
@@ -2105,13 +2140,16 @@ dependencies = [
  "flate2",
  "futures-util",
  "getrandom 0.4.3",
+ "instruments-combo-organ",
  "instruments-dsp",
  "instruments-gui",
  "instruments-instrument",
  "instruments-params",
  "instruments-piano",
+ "instruments-pipe-organ",
  "instruments-remote-protocol",
  "instruments-remote-ui",
+ "instruments-tonewheel-organ",
  "libc",
  "midir",
  "rtrb",
@@ -2123,6 +2161,19 @@ dependencies = [
  "toml_edit",
  "winresource",
  "zbus",
+]
+
+[[package]]
+name = "instruments-tonewheel-organ"
+version = "20261216.2.0"
+dependencies = [
+ "assert_no_alloc",
+ "egui",
+ "instruments-dsp",
+ "instruments-gui",
+ "instruments-instrument",
+ "instruments-model-format",
+ "instruments-params",
 ]
 
 [[package]]

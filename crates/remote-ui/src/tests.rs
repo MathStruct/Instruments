@@ -4,13 +4,21 @@ use instruments_piano::{editor::PianoBackend, params::*};
 use instruments_remote_protocol::{ParamValue, PianoInit};
 fn app() -> RemoteApp {
     let mut app = RemoteApp::new();
-    app.handle_server_message(S::Hello {
+    app.handle_server_message(hello("piano", "Piano"));
+    app
+}
+fn backend(app: &RemoteApp) -> &views::RemotePianoBackend {
+    let view: &dyn std::any::Any = app.view.as_ref();
+    &view.downcast_ref::<views::PianoView>().unwrap().backend
+}
+fn hello(id: &str, name: &str) -> S {
+    S::Hello {
         models: Default::default(),
         disabled_reasons: vec![],
         protocol_version: PROTOCOL_VERSION,
-        instrument_id: "piano".into(),
-        instrument_name: "Piano".into(),
-        title: "Piano · Test".into(),
+        instrument_id: id.into(),
+        instrument_name: name.into(),
+        title: format!("{name} · Test"),
         attribution: "Test".into(),
         paired: false,
         params: vec![],
@@ -21,8 +29,7 @@ fn app() -> RemoteApp {
         transpose: 0,
         piano: Some(PianoInit::default()),
         cjk_font_url: Some("/font".into()),
-    });
-    app
+    }
 }
 #[test]
 fn round_trip() {
@@ -30,7 +37,7 @@ fn round_trip() {
     a.params.set(GAIN, 4.);
     assert!(!a.params.set_gesture(GAIN, true));
     assert_eq!(a.params.value(GAIN), -3.);
-    a.backend.set_note_edits(&Default::default());
+    backend(&a).set_note_edits(&Default::default());
     assert!(a.take_outgoing().is_empty());
     a.submit_pairing_code("123456");
     assert_eq!(
@@ -92,8 +99,8 @@ fn round_trip() {
         latency_samples: 0,
         sample_rate_hz: 48000,
         cpu_load_percent: 0.,
-        held: [1, 0],
-        sounding: [1, 0],
+        held: [1, 0, 0, 0],
+        sounding: [1, 0, 0, 0],
         sustain: 50,
         sostenuto: false,
         soft: 12,
@@ -240,12 +247,14 @@ fn model_change_replaces_piano_metadata_reasons_and_telemetry() {
             models: vec![model],
             ..Default::default()
         },
+        title: "Piano · Grand".into(),
         piano_init: Some(init.clone()),
         attribution: "Credit".into(),
         disabled_reasons: vec![(GAIN_ID, "reason.room_off".into())],
     });
-    assert_eq!(a.backend.state.lock().unwrap().init, init);
-    assert_eq!(a.editor.details(), "Credit");
+    assert_eq!(backend(&a).state.lock().unwrap().init, init);
+    assert_eq!(a.view.editor().title(), "Piano · Grand");
+    assert_eq!(a.view.editor().details(), "Credit");
     assert!(a.models.active().unwrap().capabilities.per_string_edits);
     assert_eq!(
         a.params.param_disabled_reason(GAIN).as_deref(),
@@ -261,8 +270,8 @@ fn model_change_replaces_piano_metadata_reasons_and_telemetry() {
         latency_samples: 40,
         sample_rate_hz: 48000,
         cpu_load_percent: 12.5,
-        held: [0; 2],
-        sounding: [0; 2],
+        held: [0; 4],
+        sounding: [0; 4],
         sustain: 0,
         sostenuto: false,
         soft: 0,
@@ -384,11 +393,11 @@ fn remote_physical_values_refresh_immediately_and_ignore_stale_replies() {
 
     let mut a = app();
     a.pair(true);
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
 
     // Without any edit, a second query inside 500 ms does not re-send.
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert!(a.take_outgoing().is_empty());
 
     // Unrelated parameters (e.g. Gain) do not invalidate physical readouts.
@@ -396,7 +405,7 @@ fn remote_physical_values_refresh_immediately_and_ignore_stale_replies() {
         id: GAIN_ID,
         value: -3.0,
     });
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert!(a.take_outgoing().is_empty());
 
     // A readout-affecting ParamChanged invalidates, sends a fresh request, and ignores the
@@ -405,21 +414,21 @@ fn remote_physical_values_refresh_immediately_and_ignore_stale_replies() {
         id: SUSTAIN_ID,
         value: 1.5,
     });
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
     // Reply #1 (stale, from before Sustain changed) is ignored.
     a.handle_server_message(S::PhysicalValues {
         note: 60,
         values: make_values(261.6),
     });
-    assert!(a.backend.physical_values(60).is_none());
+    assert!(backend(&a).physical_values(60).is_none());
     // Reply #2 (fresh) is accepted.
     a.handle_server_message(S::PhysicalValues {
         note: 60,
         values: make_values(262.0),
     });
     assert_eq!(
-        a.backend.physical_values(60).unwrap().key.f0_hz,
+        backend(&a).physical_values(60).unwrap().key.f0_hz,
         Some(262.0)
     );
 
@@ -430,22 +439,22 @@ fn remote_physical_values_refresh_immediately_and_ignore_stale_replies() {
             value: 442.0,
         }],
     });
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
 
     // Local Note and String edits both invalidate immediately.
     let mut notes = NoteEdits::default();
     notes.set(60, NoteField::HammerMass, 1.2);
-    a.backend.set_note_edits(&notes);
+    backend(&a).set_note_edits(&notes);
     let _ = a.take_outgoing();
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
 
     let mut strings = StringEdits::default();
     strings.set(60, 0, StringField::Detune, 2.0);
-    a.backend.set_string_edits(&strings);
+    backend(&a).set_string_edits(&strings);
     let _ = a.take_outgoing();
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
 
     // Server PianoEditsChanged invalidates immediately.
@@ -458,14 +467,161 @@ fn remote_physical_values_refresh_immediately_and_ignore_stale_replies() {
         scala_description: None,
         scala_has_mapping: None,
     });
-    let _ = a.backend.physical_values(60);
+    let _ = backend(&a).physical_values(60);
     assert_eq!(a.take_outgoing(), [C::GetPhysicalValues { note: 60 }]);
 
     // Before Hello / while disconnected, no GetPhysicalValues is queued; disconnect resets state.
     let mut disconnected = RemoteApp::new();
-    assert!(disconnected.backend.physical_values(60).is_none());
+    assert!(backend(&disconnected).physical_values(60).is_none());
     assert!(disconnected.take_outgoing().is_empty());
     a.set_connection_status(ConnectionStatus::Disconnected { retry_in_secs: 1 });
-    assert!(a.backend.physical_values(60).is_none());
+    assert!(backend(&a).physical_values(60).is_none());
     assert!(a.take_outgoing().is_empty());
+}
+
+/// O-008: the server's `Hello` picks the editor, with its parameters and its keyboards.
+#[test]
+fn hello_shows_the_editor_of_the_instrument_that_plays() {
+    use instruments_pipe_organ::{keys::Division, params as organ};
+    let mut a = app();
+    a.pair(true);
+    a.notes.press(60, 100);
+    a.handle_server_message(hello("pipe-organ", "Pipe Organ"));
+    assert!(!a.paired, "this greeting pairs nobody");
+    a.drain_notes();
+    assert!(a.take_outgoing().is_empty(), "the piano's key is let go");
+    a.pair(true);
+    assert_eq!(a.view.editor().title(), "Pipe Organ · Test");
+    let desc = &organ::PARAMETERS.entries()[organ::EXPRESSION];
+    a.handle_server_message(S::ParamChanged {
+        id: desc.id,
+        value: desc.min,
+    });
+    assert_eq!(a.params.value(organ::EXPRESSION), desc.min);
+
+    let swell = Division::Swell.code(0).unwrap();
+    let mut held = [0; 4];
+    held[usize::from(swell / 64)] = 1 << (swell % 64);
+    a.handle_server_message(S::Telemetry {
+        active_voices: 7,
+        active_partials: 0,
+        latency_samples: 0,
+        sample_rate_hz: 48000,
+        cpu_load_percent: 0.,
+        held,
+        sounding: held,
+        sustain: 0,
+        sostenuto: false,
+        soft: 0,
+        peaks: [0.; 2],
+    });
+    assert!(a.view.editor_mut().update(), "a key is down");
+
+    lowest_key_plays(&mut a, Division::Pedal.code(0).unwrap());
+
+    a.handle_server_message(hello("piano", "Piano"));
+    assert_eq!(a.view.editor().title(), "Piano · Test");
+    assert_eq!(a.params.value(GAIN), -3.);
+}
+
+/// The lowest key of the lowest keyboard, at every width, plays `code`.
+fn lowest_key_plays(a: &mut RemoteApp, code: u8) {
+    a.keys_open_on_phone = true;
+    for (w, h) in [(360., 740.), (720., 400.), (1100., 700.)] {
+        let ctx = egui::Context::default();
+        instruments_gui::configure(&ctx);
+        let draw = |a: &mut RemoteApp, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(w, h),
+                )),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| a.draw(ui)).textures_delta.clear();
+        };
+        for tab in [Tab::Edit, Tab::Play] {
+            a.tab = tab;
+            draw(a, vec![]);
+            draw(a, vec![]);
+        }
+        a.take_outgoing();
+        let pos = egui::pos2(16. + 76. + 3., h - 8. - 16. - 6.);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        draw(a, vec![egui::Event::PointerMoved(pos)]);
+        draw(a, vec![button(true)]);
+        draw(a, vec![button(false)]);
+        draw(a, vec![]);
+        let sent = a.take_outgoing();
+        assert!(
+            matches!(sent[..], [C::NoteOn { key, .. }, C::NoteOff { key: up }]
+                if key == code && up == code),
+            "{w}: {sent:?}"
+        );
+    }
+}
+
+/// T-133: the electric organs draw and play on the remote, and show what the server holds.
+#[test]
+fn electric_organs_draw_and_play() {
+    for (id, name, lowest) in [
+        ("tonewheel-organ", "Tonewheel Organ", 192),
+        ("drawbar-combo-organ", "Drawbar Combo Organ", 48),
+        ("tab-combo-organ", "Tab Combo Organ", 36),
+    ] {
+        let mut a = app();
+        a.handle_server_message(hello(id, name));
+        a.pair(true);
+        assert_eq!(a.view.editor().title(), name);
+        let mut held = [0; 4];
+        held[usize::from(lowest / 64)] = 1 << (lowest % 64);
+        let telemetry = |held| S::Telemetry {
+            active_voices: 1,
+            active_partials: 0,
+            latency_samples: 0,
+            sample_rate_hz: 48000,
+            cpu_load_percent: 0.,
+            held,
+            sounding: held,
+            sustain: 0,
+            sostenuto: false,
+            soft: 0,
+            peaks: [0.; 2],
+        };
+        a.handle_server_message(telemetry(held));
+        assert!(a.view.editor_mut().update(), "{id}: a key is down");
+        a.handle_server_message(telemetry([0; 4]));
+        a.view.editor_mut().update();
+        assert!(!a.view.editor_mut().update(), "{id}: nothing moves");
+        lowest_key_plays(&mut a, lowest);
+    }
+}
+
+#[test]
+fn an_instrument_without_an_editor_is_refused_by_name() {
+    let mut a = app();
+    a.handle_server_message(hello("theremin", "Theremin"));
+    assert!(!a.paired);
+    assert!(a.pairing_error.as_deref().unwrap().contains("Theremin"));
+}
+
+/// The window and every phone can show whatever the standalone plays: each view opens, and
+/// its table is the instrument's own.
+#[test]
+fn every_view_opens() {
+    for known in KNOWN {
+        let mut a = RemoteApp::new();
+        a.handle_server_message(hello(known.id, known.id));
+        assert_eq!(a.instrument, known.id);
+        assert_eq!(
+            a.params.table().entries().len(),
+            known.params.entries().len()
+        );
+    }
 }

@@ -17,6 +17,18 @@ The Hammond has no envelope: a key connects running wheels, and that is the atta
 
 So the click depends on the drawbars (more and higher drawbars, more click — the 1′ is notorious), on which wheel phases happen to meet the contacts (it differs on every keypress, as it should), and on the speed of the key.
 
+## Measured
+
+Moro, McPherson and Sandler, "Dynamic temporal behaviour of the keyboard action on the Hammond organ and its perceptual significance" (J. Acoust. Soc. Am. 142, 2017, CC BY 4.0) recorded the position of eight keys of a 1967 C-3 and the state of all nine contacts, about 800 presses each:
+
+- **Order.** The contacts touch within about 1.3 mm of travel, in an order that stays the same for a key. On the upper manual the 1′ is always first and the 16′ always last; on the lower manual the 2′ is first and the 16′ last. So the spread is 1.3 mm over the key's speed: 9 ms at 0.15 m/s, 3 ms at 0.4, 1 ms at 1.3.
+- **Bounce.** Each contact opens and closes a dozen times or more, tens of microseconds each, in two or three bursts. This lasts 1–2.5 ms for the slowest keys and about 3 ms from 0.4 m/s up.
+- **Late bounce.** A fast white key rebounds from the keybed and shakes contacts loose again, some milliseconds later; first the outer ones (16′, 5⅓′, 1⅓′, 1′), above 1.2 m/s most of them. The black keys did not do it.
+- **Touch.** A pressed and a struck key of equal speed differ, since the pressed one is faster at the bottom. MIDI has one number for both, so the engine cannot tell them apart.
+- Listeners could tell the kinds of touch apart by the click alone.
+
+The engine follows the first three. Estimates remain: the scale from MIDI velocity to 0.15–1.7 m/s, the chance of late bounces, the rest of the lower manual's order, the pedals, and the **release**, which they did not analyse.
+
 ## As a model
 
 Per key and contact $c$ (nine per key), on a key-down event at time $t_0$:

@@ -36,8 +36,9 @@ pub mod window;
 #[derive(Default)]
 pub struct RemoteTelemetry {
     pub engine: TelemetryMeters,
-    pub held: [AtomicU64; 2],
-    pub sounding: [AtomicU64; 2],
+    /// Bits by key code ([`instruments_remote_protocol::KeySet`]).
+    pub held: [AtomicU64; 4],
+    pub sounding: [AtomicU64; 4],
     pub sustain: AtomicU8,
     pub sostenuto: AtomicBool,
     pub soft: AtomicU8,
@@ -45,6 +46,13 @@ pub struct RemoteTelemetry {
     pub peak_right: AtomicU32,
 }
 impl RemoteTelemetry {
+    pub fn publish_keys(&self, held: KeySet, sounding: KeySet) {
+        for (stored, keys) in [(&self.held, held), (&self.sounding, sounding)] {
+            for (word, bits) in stored.iter().zip(keys) {
+                word.store(bits, Relaxed);
+            }
+        }
+    }
     pub fn take_peaks(&self) -> [f32; 2] {
         [&self.peak_left, &self.peak_right].map(|p| f32::from_bits(p.swap(0, Relaxed)))
     }
@@ -52,6 +60,7 @@ impl RemoteTelemetry {
 use instruments_instrument::midi_map_file;
 use instruments_instrument::{Engine, Instrument};
 use instruments_params::midi_map::MidiMap;
+use instruments_remote_protocol::KeySet;
 pub use midi::{Input, MAX_PORTS, Ports};
 
 pub struct Player<I: Instrument> {

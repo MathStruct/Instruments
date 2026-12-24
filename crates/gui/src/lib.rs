@@ -3,9 +3,11 @@
 #![deny(unsafe_code)]
 
 mod controls;
+pub mod drawbars;
 mod midi;
 pub use midi::{MidiMapping, cancel_midi_menu, finish_midi_frame};
 pub mod i18n;
+pub mod keyboards;
 pub mod texts;
 
 pub use texts::{UiString, UiText, describe, describe_param, describe_template};
@@ -13,8 +15,11 @@ pub mod meter;
 pub mod models;
 mod outline;
 pub mod palette;
+pub mod panels;
 pub mod size;
 pub mod slider;
+#[doc(hidden)]
+pub mod testing;
 pub mod wordmark;
 
 use std::time::Duration;
@@ -57,7 +62,7 @@ impl ParamAccess for ParamStore {
 
 pub use controls::{
     configure, control, control_section, control_sections, control_with_detail, eyebrow,
-    finish_gestures, pill, theme_toggle,
+    finish_gestures, pill, switch_pill, theme_toggle,
 };
 use meter::Meter;
 use palette::Palette;

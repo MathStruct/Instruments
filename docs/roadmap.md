@@ -20,6 +20,8 @@ A piano made purely by physical modelling, explained step by step in the [[piano
 
 Only once the piano is **completely finished**, the same steps (own spec, explanatory series, analysis and fitting, reference model, real-time engine, plugin) for, in this order: an **electric piano** (T-031: Rhodes, Wurlitzer and Clavinet, tasks [[backlog-electric-piano|E-001 to E-028]]), a **Hammond organ** (T-032), a **pipe organ** (T-033). All of them come before Project 2.
 
+**Exception:** the maintainer had all of them started in parallel (2026-12-23), each on its own branch: the pipe organ, from published physics without recordings ([[spec-005-pipe-organ|Spec 005]], tasks on [[backlog-organ-pipes|Organ pipes]]), the [[backlog-hammond-organ|Hammond organ]] with two [[backlog-combo-organ|combo organs]], and the electric piano. [[t-133-assemble-the-instruments|T-133]] puts them together.
+
 ## Project 2 — the synthesizer ([[spec-002-synthesizer|Spec 002]], last priority)
 
 Starts after all physical instruments. The synthesizer is the **second implementation variant of each instrument**: piano, electric piano, Hammond organ and pipe organ rebuilt from oscillators, modulating functions and systems, and learned SSM blocks, with a **UI in which these blocks are editable**; each is compared with its physical model. Project 1's fitting pipeline, model-file format and golden-vector tests are reused, and its residuals (what the physical model misses) are natural training targets for SSM components.

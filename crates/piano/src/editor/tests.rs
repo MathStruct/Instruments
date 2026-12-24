@@ -815,8 +815,8 @@ fn every_width_class_shows_each_play_control_once_and_microtuning_only_when_wide
         control_sections(editor.params.store.table(), &["Resonance & noises"])
             .flat_map(|(_, controls)| controls.map(|(_, desc)| desc.short))
             .collect();
-    assert_eq!(resonance_names.len(), 6);
-    for name in ["Resonance", "Release noise", "Pedal noise"] {
+    assert_eq!(resonance_names.len(), 7);
+    for name in ["Resonance", "Release noise", "Pedal noise", "Variation"] {
         assert!(resonance_names.contains(&name));
     }
     // Tall windows, so nothing is scrolled out of view (the middle region scrolls on its own).

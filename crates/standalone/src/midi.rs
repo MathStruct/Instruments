@@ -83,10 +83,10 @@ pub(crate) struct Midi {
     pending: Consumer<Port>,
     retired: Producer<Port>,
     pub(crate) transpose: i8,
-    // By port, channel and played key. NO_KEY means the address is free.
+    // Sounding key codes by port, channel and played key. NO_KEY means the address is free.
     sounding: [[[u8; 128]; 16]; MAX_PORTS],
     // A bit per channel, indexed by sounding key and port.
-    held: [[u16; MAX_PORTS]; 128],
+    held: [[u16; MAX_PORTS]; 256],
     // The travel of each pedal, by port. The furthest down counts.
     pedals: [[u8; MAX_PORTS]; 3],
     velocity_prefix: [VelocityPrefix; MAX_PORTS],
@@ -104,7 +104,7 @@ impl Midi {
                 retired,
                 transpose: 0,
                 sounding: [[[NO_KEY; 128]; 16]; MAX_PORTS],
-                held: [[0; MAX_PORTS]; 128],
+                held: [[0; MAX_PORTS]; 256],
                 pedals: [[0; MAX_PORTS]; 3],
                 velocity_prefix: Default::default(),
                 table: CcTable::new(map, params),
@@ -207,7 +207,7 @@ impl Midi {
         match status & 0xf0 {
             0x90 if value > 0 => {
                 let velocity = self.velocity_prefix[slot].take(status & 15, value);
-                let next = instrument.sounding_key(key, self.transpose);
+                let next = instrument.route_key(status & 15, key, self.transpose);
                 // A re-strike on the key it already sounds strikes again without a release,
                 // as before; one that moved (a transpose change) releases the old key first.
                 if next != Some(self.sounding[slot][channel][usize::from(key)]) {
@@ -265,7 +265,9 @@ impl Midi {
             _ => {}
         }
         if let Some(message) = Controller::from_bytes([status, key, value]) {
+            let mut mapped = false;
             for index in self.table.targets(message) {
+                mapped = true;
                 let cell = &instrument.store().cells()[index];
                 let epoch = cell.host_epoch();
                 if let Some(mapped) =
@@ -280,6 +282,14 @@ impl Midi {
                         engine.engine_mut().param_changed(instrument, index);
                     }
                 }
+            }
+            if !mapped
+                && let Some((index, value)) = instruments_instrument::expression::<I>(message)
+            {
+                let cell = &instrument.store().cells()[index];
+                cell.publish_from_audio(value, cell.host_epoch());
+                instrument.param_changed(index);
+                engine.engine_mut().param_changed(instrument, index);
             }
         }
     }
@@ -582,6 +592,43 @@ mod tuning_tests {
             let mut states = player.slot.engine().key_states().skip(60 - 21);
             assert_eq!(states.next().unwrap().held, !follow);
             assert_eq!(states.next().unwrap().held, follow);
+        }
+    }
+}
+
+#[cfg(test)]
+mod organ_tests {
+    use crate::Player;
+    use instruments_instrument::Instrument;
+    use instruments_params::midi_map::{Mapping, MidiMap, Source};
+    use instruments_pipe_organ::{PipeOrgan, keys::Division, params::EXPRESSION};
+
+    /// O-005: the channel chooses the keyboard, and controller 11 is the swell pedal unless the
+    /// MIDI map gives it another task.
+    #[test]
+    fn channels_play_the_keyboards_and_controller_11_the_swell_box() {
+        let mut mapped = MidiMap::new();
+        mapped.insert(1, Mapping::new(Source::Cc(11), 0));
+        for (map, moves) in [(MidiMap::new(), true), (mapped, false)] {
+            let (mut player, mut ports) =
+                Player::with_midi_map(PipeOrgan::new().unwrap(), 48_000, 64, 1, 0, &map).unwrap();
+            let mut port = ports.add().unwrap();
+            let held = |player: &Player<PipeOrgan>| {
+                Division::ALL.map(|division| player.slot.engine().held_keys(division))
+            };
+            let mut out = vec![0.0; 256];
+            for channel in 0..3 {
+                port.send(&[0x90 | channel, 48, 100]);
+            }
+            player.render(&mut out, 2);
+            assert_eq!(held(&player), [1 << 12; 3]);
+            port.send(&[0x81, 48, 0]);
+            port.send(&[0xb0, 11, 0]);
+            player.render(&mut out, 2);
+            let on = |division| held(&player)[division as usize] != 0;
+            assert!(on(Division::Great) && on(Division::Pedal) && !on(Division::Swell));
+            let cell = &player.instrument().store().cells()[EXPRESSION];
+            assert_eq!(cell.applied_value() == 0.0, moves);
         }
     }
 }

@@ -169,9 +169,13 @@ export RoomModel
 
 # One submodule per instrument.
 include("piano/Piano.jl")
+include("organ/PipeOrgan.jl")
+export PipeOrgan
 include("epiano/BarPiano.jl")
 include("epiano/PublishedPianos.jl")
 include("epiano/BarAnalysis.jl")
+include("organ/TonewheelOrgan.jl")
+export TonewheelOrgan
 include("epiano/ClavinetString.jl")
 
 end # module

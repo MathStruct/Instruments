@@ -11,6 +11,7 @@
 #   GUI_SMOKE_THEME=dark GUI_SMOKE_PPM=/tmp/piano-dark.ppm scripts/gui-smoke-test.sh
 # Set GUI_SMOKE_SCALE=1.5 or 2 for a high-DPI capture, and GUI_SMOKE_SIZE=1100x600 (logical
 # points) to resize the open editor before the capture.
+# GUI_SMOKE_ORGAN_PPM captures the organ's editor.
 # Override the editor language with GUI_SMOKE_LANGUAGE=en|de|zh-Hans.
 set -euo pipefail
 if [[ -n ${GUI_SMOKE_LANGUAGE:-} ]]; then
@@ -18,6 +19,6 @@ if [[ -n ${GUI_SMOKE_LANGUAGE:-} ]]; then
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 xvfb-run -a -s "-screen 0 2560x1600x24 +extension GLX" \
-  cargo test -p instruments-plugin --test gui_x11 -- --ignored --nocapture "$@"
+  cargo test -p instruments-plugin --test gui_x11 -- --ignored --nocapture --test-threads=1 "$@"
 exec xvfb-run -a -s "-screen 0 1920x1200x24 +extension GLX" \
   cargo test -p instruments-standalone --test window_x11 -- --ignored --nocapture

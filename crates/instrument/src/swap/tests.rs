@@ -1,6 +1,8 @@
 use super::*;
 use crate::{InstrumentInfo, ModelSource, presets::ApplyReport};
-use instruments_params::{EditLimits, ModelId, ParamStore, ParamTable, Snapshot, StringRecord};
+use instruments_params::{
+    Class, EditLimits, ModelId, ParamDesc, ParamStore, ParamTable, Scale, Snapshot, StringRecord,
+};
 use std::{io, path::Path, sync::atomic::AtomicUsize, time::Instant};
 
 fn entry(name: &str) -> ModelEntry {
@@ -48,6 +50,26 @@ impl Drop for Tone {
         self.live.fetch_sub(1, AcqRel);
     }
 }
+const fn controlled(id: u32, labels: &'static [&'static str], max: f32) -> ParamDesc {
+    ParamDesc {
+        id,
+        name: "",
+        key: "",
+        short: "",
+        description: "",
+        group: "",
+        unit: "",
+        labels,
+        min: 0.0,
+        max,
+        default: 0.0,
+        scale: Scale::Linear,
+        class: Class::Smoothed,
+        decimals: 0,
+        automatable: true,
+    }
+}
+static CONTROLLED: [ParamDesc; 2] = [controlled(1, &[], 50.0), controlled(2, &["Off", "On"], 1.0)];
 impl Instrument for Test {
     const INFO: InstrumentInfo = InstrumentInfo {
         id: "test",
@@ -57,7 +79,9 @@ impl Instrument for Test {
         factory_presets: &[],
     };
     const GAIN: usize = 0;
-    const PARAMETERS: ParamTable = ParamTable::new(&[]);
+    const PARAMETERS: ParamTable = ParamTable::new(&CONTROLLED);
+    const EXPRESSION: Option<usize> = Some(0);
+    const MODULATION: Option<usize> = Some(1);
     const EDIT_LIMITS: EditLimits = EditLimits {
         first_note: 0,
         last_note: 0,
@@ -644,4 +668,23 @@ fn install_carries_sustain_engaged_from_old_engine() {
         assert_eq!(slot.engine().name, "b");
         assert_eq!(slot.engine().installed_engaged, Some(engaged));
     }
+}
+
+/// The expression pedal and the modulation wheel move the parameters the instrument names; a
+/// switch flips at the middle of the wheel's way.
+#[test]
+fn expression_and_modulation_reach_the_named_parameters() {
+    use instruments_params::midi_map::{Message, Source};
+    let ask = |source, value| {
+        crate::expression::<Test>(Message {
+            source,
+            channel: 0,
+            value,
+        })
+    };
+    assert_eq!(ask(Source::Cc(11), 127), Some((0, 50.0)));
+    assert_eq!(ask(Source::Cc(11), 0), Some((0, 0.0)));
+    assert_eq!(ask(Source::Cc(1), 63), Some((1, 0.0)));
+    assert_eq!(ask(Source::Cc(1), 64), Some((1, 1.0)));
+    assert_eq!(ask(Source::Cc(2), 64), None);
 }

@@ -32,6 +32,8 @@ $$
 
 with the **horn quick** (about 1 s) and the **drum slow** (several seconds), each with its own acceleration and deceleration constant. The transition — the horn already spinning while the drum still winds up, the two rotations beating — is one of the most played effects of the instrument, and the reason the speeds and constants must be fitted rather than guessed ([[hammond-organ-12-fitting-to-recordings|page 12]]). The rotor angle $\theta$ is the integral of $\Omega$, kept continuous across changes and across blocks; with *stop*, each rotor halts at wherever it is, which changes the static tone.
 
+The exponential form is confirmed by two public-domain recordings of a Leslie starting from rest: 0.02 and 0.04 Hz rms from the fit, over 0 to 5.9 Hz. Its cabinet is not named and its rotor is slower (time constant 8–9 s), so its constants are not used.
+
 ## What is recorded: microphones
 
 A Hammond on a record is almost always the Leslie **close-miked**: one or two microphones on the horn compartment (left and right of the cabinet, for stereo) and one on the bass compartment, mixed. What these hear differs from a listener in the room — more Doppler and beam, less room. The model therefore offers **virtual microphones**, as the pipe organ does ([[pipe-organ-11-placement-radiation-and-room|Pipe organ 11]]):

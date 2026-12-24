@@ -16,7 +16,7 @@ $$
 T(t) = T_0 + \frac{E A}{2L}\int_0^L \big(\partial_x y\big)^2\,dx ,\qquad A = \pi d^2/4 .
 $$
 
-Large vibrations raise the tension and with it the pitch: a loud note starts slightly **sharp and glides down** as it decays. On a piano this *pitch glide* is small (piano strings are already under high tension) but measurable in the bass at *ff*.
+Large vibrations raise the tension and with it the pitch: a loud note starts slightly **sharp and glides down** as it decays. On a piano this *pitch glide* is small (piano strings are already under high tension) but measurable in the bass at *ff*. In the Salamander recordings it is under 1 cent at the loudest layer ([[t-131-duplex-scale-and-pitch-glide|T-131]]), so no model has it.
 
 ## Longitudinal waves
 

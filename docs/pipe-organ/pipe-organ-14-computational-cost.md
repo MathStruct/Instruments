@@ -6,6 +6,10 @@ title: "Pipe organ 14 — Computational cost: where the effort lies, where it ca
 > [!important] What this page is for
 > A first **cost model** of the physical organ, before anything is built or measured: which parts cost CPU, which savings cost little quality, and a draft of **quality levels**. The per-pipe costs are flop counts of the structures on [[pipe-organ-13-real-time-implementation|page 13]]; the times are scaled from the piano's measurements ([[piano-14-computational-cost|Piano 14]], [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]) and are **estimates** until a spike measures a pipe kernel. Whoever measures replaces the numbers here.
 
+## First measurement
+
+The first version takes about 0.1 % of a 2.1 GHz Xeon core per sounding pipe at 48 kHz, plus about 1 % for the room. Details: [[o-004-organ-engine|O-004]]. The estimates below stay until the Pi 3 is measured ([[o-010-timing-on-the-raspberry-pi-3|O-010]]); the quality levels are not built.
+
 ## The unit of cost: the pipe-sample
 
 One physical pipe advanced by one sample, in flops (rough counts):

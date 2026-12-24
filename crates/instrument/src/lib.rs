@@ -6,6 +6,7 @@ use instruments_dsp::{Processor, parallel::ExternalPoolHandle, room::RoomTail};
 use instruments_params::{EditLimits, ParamStore, ParamTable, PresetFormat, Snapshot};
 
 pub mod editor_notes;
+pub mod exchange;
 pub mod midi_map_file;
 pub mod models;
 pub mod presets;
@@ -49,6 +50,12 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     const ROOM: Option<usize> = None;
     /// Index of the room engine parameter (0 convolution, 1 SSM), when present.
     const ROOM_ENGINE: Option<usize> = None;
+    /// Index of the parameter the expression pedal (MIDI controller 11) moves, when present. A
+    /// learned mapping of that controller replaces it.
+    const EXPRESSION: Option<usize> = None;
+    /// The same for the modulation wheel (MIDI controller 1). An on/off parameter switches at
+    /// the middle of the wheel's way.
+    const MODULATION: Option<usize> = None;
 
     type Engine: Engine<Instrument = Self>;
 
@@ -119,6 +126,11 @@ pub trait Instrument: Send + Sync + Sized + 'static {
     /// Apply a snapshot on the main thread. An error leaves the instrument unchanged.
     fn apply(&self, snapshot: &Snapshot) -> Result<(presets::ApplyReport, Vec<String>), String>;
     fn set_offline(&self, offline: bool, wait: Duration);
+    /// Whether the thread that prepares changed settings for an active engine has died: they
+    /// arrive only after the next activation. For the control thread.
+    fn worker_failed(&self) -> bool {
+        false
+    }
     /// Select the convolution room's tail for the next activation.
     fn set_room_tail(&self, _tail: RoomTail) -> Result<(), String> {
         Err(format!("{} has no room", Self::INFO.name))
@@ -138,6 +150,17 @@ pub trait Instrument: Send + Sync + Sized + 'static {
         played
             .checked_add_signed(transpose)
             .filter(|&key| key < 128 && self.accepts_key(key))
+    }
+    /// As [`Self::sounding_key`], for a key played on a MIDI channel (0-based). An instrument
+    /// with several keyboards gives each its own codes, up to 254 (255 means no key); they are
+    /// opaque to the front ends (O-005).
+    fn route_key(&self, _channel: u8, played: u8, transpose: i8) -> Option<u8> {
+        self.sounding_key(played, transpose)
+    }
+    /// The MIDI channel (0-based) and key that play the key code `code`, the inverse of
+    /// [`Self::route_key`] without transposition. A remote's on-screen keys go this way.
+    fn midi_address(&self, code: u8) -> Option<(u8, u8)> {
+        (code < 128).then_some((0, code))
     }
     /// Called on the audio thread, without allocation or locking.
     fn shape_velocity(&self, velocity: f32) -> f32;
@@ -209,6 +232,23 @@ pub trait Engine: Processor + Send {
 /// A pedal controller's value as travel 0…1.
 pub fn travel(value: u8) -> f32 {
     f32::from(value.min(127)) / 127.0
+}
+
+/// The parameter and value the expression pedal (MIDI controller 11) or the modulation wheel
+/// (controller 1) asks for, on an instrument that has one. Front ends use it for messages that no
+/// learned mapping takes.
+pub fn expression<I: Instrument>(
+    message: instruments_params::midi_map::Message,
+) -> Option<(usize, f32)> {
+    use instruments_params::midi_map::Source;
+    let index = match message.source {
+        Source::Cc(11) => I::EXPRESSION,
+        Source::Cc(1) => I::MODULATION,
+        _ => None,
+    }?;
+    let desc = &I::PARAMETERS.entries()[index];
+    let travel = f32::from(message.value.min(127)) / 127.0;
+    Some((index, desc.clamp(desc.min + (desc.max - desc.min) * travel)))
 }
 
 /// MIDI's high-resolution velocity prefix (CC 88, T-119): the low seven bits of the velocity

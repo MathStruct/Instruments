@@ -123,6 +123,17 @@ impl<'a> TensorFile<'a> {
             .collect()
     }
 
+    /// The file holds exactly the tensors of the manifest's `[tensors]` table.
+    pub fn check_header(&self, tensors: &BTreeMap<String, TensorEntry>) -> Result<()> {
+        if &self.header() != tensors {
+            return invalid!(
+                "the manifest's [tensors] table does not match {}",
+                self.file
+            );
+        }
+        Ok(())
+    }
+
     /// The tensor names in the file.
     pub fn names(&self) -> Vec<&str> {
         self.st.names()
