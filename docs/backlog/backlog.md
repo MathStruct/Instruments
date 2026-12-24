@@ -49,7 +49,11 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-hammond-organ|Hammond organ]]
 
-- **T-032** Hammond organ: spec, fitting, model, engine, plugin (series done: [[hammond-organ-00-overview|Hammond organ 00]]–14, T-072) — after all piano tasks
+- Tasks **H-001** to **H-009** (they replace T-032), started before the piano is finished at the maintainer's request (2026-12-23): engine stage 1 built, review pending. See [[backlog-hammond-organ|the category page]].
+
+## [[backlog-combo-organ|Combo organ]]
+
+- Tasks **C-001** to **C-004**, started at the maintainer's request (2026-12-23): two transistor organs from their circuit diagrams, with spring reverberation and a guitar amplifier, built, review pending. See [[backlog-combo-organ|the category page]].
 
 ## [[backlog-organ-pipes|Organ pipes (pipe organ)]]
 

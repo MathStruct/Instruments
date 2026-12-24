@@ -41,7 +41,7 @@ The pickups of the higher wheels pass through small **resonant LC filters** in t
 phase φ (shared per wheel, from page 01)
    │
    ├─▶ waveform w(φ): fundamental + a few harmonics with fitted amplitudes and phases
-   │     (or a wavetable for complex wheels; eccentricity as a slow AM at the rotation rate)
+   │     (or a wavetable for complex wheels; eccentricity as a slow AM and PM at the rotation rate)
    │
    └─▶ × wheel level (fitted)  ──▶  wheel output  e_i(t)
 ```

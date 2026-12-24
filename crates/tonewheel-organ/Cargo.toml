@@ -1,0 +1,14 @@
+[package]
+name = "instruments-tonewheel-organ"
+description = "Tonewheel organ engine: generator, contacts, percussion, scanner, valves and rotary speaker (H-002)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+instruments-dsp = { workspace = true }
+
+[dev-dependencies]
+assert_no_alloc = { workspace = true }

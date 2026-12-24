@@ -18,7 +18,7 @@ Each manual drawbar set has nine drawbars, named by footage like organ stops ([[
 | Wheel offset from the 8′ (semitones) | −12 | +7 | 0 | +12 | +19 | +24 | +28 | +31 | +36 |
 | Drawbar colour on a B-3 | brown | brown | white | white | black | white | black | black | white |
 
-The 8′ of a key with wheel number $n$ uses wheel $n$; the other drawbars use wheels $n + \text{offset}$. A manual of 61 keys (C2–C7 at 8′) thus reaches from wheel 1 (C1, 16′ of the lowest key) up.
+The 8′ of a key with wheel number $n$ uses wheel $n$; the other drawbars use wheels $n + \text{offset}$. A manual of 61 keys (C2–C7 at 8′) therefore starts at wheel 13. Its lowest octave would need wheels 1–12 for the 16′, but on the console those wheels serve only the pedals: the 16′ **folds back** there and repeats the 8′ (the lowest C takes wheel 13 on both, as published from the service manual's table).
 
 ## Tempered harmonics
 
@@ -63,6 +63,8 @@ with $G_c$ the conductance of contact $c$'s wire and $w(c)$ its wheel. Two effec
 - **Chords compress.** Every additional closed contact adds to the denominator, so each note gets slightly quieter as more keys are held. Whether this is audible depends on $G_\text{load}$ against $\sum G_c$ — a measurement for the spec's instrument; the model handles it with one division per busbar per sample (or per block, since it changes only at contact events).
 
 The network is **linear** in the wheel signals; only its coefficients change, and only when a contact opens or closes. That keeps the mix cheap ([[hammond-organ-14-computational-cost|page 14]]): per busbar, a running sum over closed contacts and one normalising gain.
+
+**Levels.** The wires are not alike: 10, 15, 24, 34, 50 or 100 Ω by key and drawbar (*tapering*). The low footages are weak at the bottom of the keyboard and strong at the top, the high ones the other way round, which keeps the drawbars in balance over five octaves. From wheel 44 up the generator's transformers and filters add about 6 Ω of their own. The open wheels of ten consoles rise by 5 dB from the middle to wheel 67 and stay there; wires and preamplifier turn that into a fall of about 11 dB at the top, as measured through the keys. The service manual's Table V is no measure of the high wheels: it was taken without the wires, where the busbar loads the filters. Sources and check: [[h-009-key-resistances|H-009]].
 
 ## What we have now
 
