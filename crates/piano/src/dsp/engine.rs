@@ -467,7 +467,7 @@ impl PianoEngine {
         requests: Arc<SettingsRequests>,
     ) -> std::io::Result<()> {
         self.stop_worker();
-        let generation = requests.generation();
+        let registration = requests.register();
         let settings = requests.build_settings();
         let targets = requests.targets(&settings);
         let edits = requests.note_edits();
@@ -496,7 +496,7 @@ impl PianoEngine {
             let rate = sample_rate;
             let (worker, exchange) = Worker::start(
                 requests,
-                generation,
+                registration,
                 settings,
                 targets,
                 edits,
@@ -516,7 +516,7 @@ impl PianoEngine {
                         worker.prepare(next.engine_rate, next.rate_factor, next.oversample);
                     }
                     next.offline = req.offline;
-                    Arc::new(next)
+                    next
                 },
             )?;
             core.worker = Some(worker);
@@ -526,7 +526,7 @@ impl PianoEngine {
             let rate = sample_rate;
             let (worker, exchange) = Worker::start(
                 requests,
-                generation,
+                registration,
                 settings,
                 targets,
                 edits,
@@ -540,7 +540,7 @@ impl PianoEngine {
                     {
                         next.drop_probe = Some(DropProbe::build(req.stats));
                     }
-                    Arc::new(next)
+                    next
                 },
             )?;
             self.worker = Some(worker);

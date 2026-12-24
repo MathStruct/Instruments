@@ -6,6 +6,8 @@
 #   julia --project=training -t 4 training/scripts/t130_strikes.jl compare NAME…  # the strikes that recordings and all renders share → training/results/maestro/t130_spread.csv
 #   julia --project=training training/scripts/t130_strikes.jl effect CONTROL VARIED  # what the variation itself did to the same strikes
 #
+#   julia --project=training training/scripts/t130_strikes.jl check CONTROL VARIED  # target and engine by one estimator on the same pairs, four ways
+#
 #   julia --project=training training/scripts/t130_strikes.jl listen DIR  # blinded pack: trills and repeated notes without and with variation (scripts/listening-test.py DIR)
 #
 # A render without variation is the control: the spread it shows comes from the measurement (notes
@@ -207,6 +209,70 @@ function effect130(control, varied)
     end
 end
 
+"""
+Target and engine by one estimator on one set of pairs: the recordings' spread beyond the control's,
+and the spread of what the variation itself changed (the same strike in two renders, so that the
+measurement's own error cancels). With pairs of equal velocity only (no slope to take out), with the
+slope of each partial taken out on its own, and with partials that nothing else rings under.
+"""
+function check130(control, varied)
+    A, B, C = rows130("strikes"), rows130(control), rows130(varied)
+    ks = sort!([k for k in keys(A) if haskey(B, k) && haskey(C, k)])
+    soft = soft130(control, unique(first.(ks)))
+    softat(p, t) = (v = soft[p]; v[findlast(x -> x[1] <= t + 1e-3, v)][2])
+    filter!(k -> softat(k[1], parse(Float64, k[4])) <= 0.02, ks)
+    group, strike = Dict{Any,Int}(), Dict{Any,Int}()
+    ids = [(get!(group, k[1:2], length(group) + 1), get!(strike, (k[1], k[2], k[4]), length(strike) + 1)) for k in ks]
+    lev(r) = 10log10(parse(Float64, r.post) - parse(Float64, r.pre))
+    ratio(r) = parse(Float64, r.pre) / parse(Float64, r.post)
+    part, u = [parse(Int, A[k].n) for k in ks], [parse(Float64, A[k].u) for k in ks]
+    a, b, c = [lev.(getindex.(Ref(T), ks)) for T in (A, B, C)]
+    ra, rb = ratio.(getindex.(Ref(A), ks)), ratio.(getindex.(Ref(B), ks))
+    "Each partial's own slope over velocity within its keys, taken out of `y`."
+    function flat(y)
+        out = copy(y)
+        for h in unique(part)
+            i = findall(==(h), part)
+            num = den = 0.0
+            for g in unique(first.(ids[i]))
+                j = filter(q -> ids[q][1] == g, i)
+                du, dy = u[j] .- sum(u[j]) / length(j), y[j] .- sum(y[j]) / length(j)
+                near = abs.(du) .<= 8
+                num += sum(du[near] .* dy[near]); den += sum(du[near] .^ 2)
+            end
+            den > 0 && (out[i] .-= num / den .* u[i])
+        end
+        return out
+    end
+    println("| pairs | n | target common | target own | engine common | engine own |\n|---|---|---|---|---|---|")
+    for (name, du, keep, f) in (("as fitted: within $MAX_DU130 steps", MAX_DU130, trues(length(ks)), identity),
+                                ("each partial's own slope", MAX_DU130, trues(length(ks)), flat),
+                                ("equal velocity", 0, trues(length(ks)), identity),
+                                ("nothing ringing under it (below -17 dB)", MAX_DU130, max.(ra, rb) .< 0.02, identity),
+                                ("the same, equal velocity", 0, max.(ra, rb) .< 0.02, identity))
+        i = findall(keep)
+        made(y, r) = [StrikeLevel(ids[q]..., part[q], u[q], y[q], r[q]) for q in i]
+        rng = Xoshiro(130)
+        spread(y, r, pick) = begin
+            xs = made(y, r)
+            pick === nothing || (xs = [StrikeLevel(m, x.strike + 100_000m, x.partial, x.u, x.level, x.r)
+                                       for (m, g) in enumerate(pick) for x in xs if x.group == g])
+            s = strike_spread(strike_pairs(xs; max_du = du))
+            (s.common_db^2, s.own_db^2, s.n)
+        end
+        function both(pick)
+            x, y, z = spread(f(a), ra, pick), spread(f(b), rb, pick), spread(c .- b, zero(rb), pick)
+            s(v) = sign(v) * sqrt(abs(v))
+            return (s(x[1] - y[1]), s(x[2] - y[2]), s(z[1]), s(z[2])), x[3]
+        end
+        (v, n) = both(nothing)
+        gs = unique(first.(ids[i]))
+        draws = [first(both(rand(rng, gs, length(gs)))) for _ in 1:60]
+        q(j, p) = (w = sort(getindex.(draws, j)); w[clamp(ceil(Int, p * length(w)), 1, length(w))])
+        println("| $name | $n | ", join(["$(fmt48(v[j])) ($(fmt48(q(j, 0.16)))–$(fmt48(q(j, 0.84))))" for j in 1:4], " | "), " |")
+    end
+end
+
 "Even trills and repeated notes in four registers at one velocity: what a sequencer plays."
 function phrases130()
     out = Tuple{String,Vector{Note}}[]
@@ -250,6 +316,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     cmd == "measure" ? measure130() :
     cmd == "render" ? render130(ARGS[2:end]...) :
     cmd == "effect" ? effect130(ARGS[2:3]...) :
+    cmd == "check" ? check130(ARGS[2:3]...) :
     cmd == "listen" ? listen130(ARGS[2]) :
-    cmd == "compare" ? compare130(ARGS[2:end]) : error("use: measure | render NAME [AMOUNT] | compare NAME… | effect CONTROL VARIED | listen DIR")
+    cmd == "compare" ? compare130(ARGS[2:end]) : error("use: measure | render NAME [AMOUNT] | compare NAME… | effect CONTROL VARIED | check CONTROL VARIED | listen DIR")
 end

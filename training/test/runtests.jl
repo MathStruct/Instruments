@@ -109,6 +109,8 @@ end
     include("pianomodelfile.jl")
     include("velocityfit.jl")
     include("strikevariation.jl")
+    include("dampers.jl")
+    include("pitchglide.jl")
     include("soundboard.jl")
     include("performanceerror.jl")
     include("attack.jl")

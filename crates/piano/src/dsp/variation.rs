@@ -61,13 +61,14 @@ pub(super) struct StrikeDraw {
 
 impl StrikeDraw {
     /// The strike's MIDI velocity with the hammer speed's jitter. It stays a strike: at least 1,
-    /// or the velocity itself if that is softer.
+    /// or the velocity itself if that is softer. Near the ends the jitter gets smaller in both
+    /// directions alike, so that the strongest strike does not get softer on average.
     pub fn velocity(&self, velocity: f64) -> f64 {
         if self.amount == 0.0 {
             return velocity;
         }
-        (velocity + self.amount * SPEED_STEPS * self.normal(0))
-            .clamp(velocity.min(1.0), velocity.max(127.0))
+        let room = (velocity - 1.0).min(127.0 - velocity).max(0.0);
+        velocity + (self.amount * SPEED_STEPS).min(room / LIMIT) * self.normal(0)
     }
 
     /// The level change of partial `p` (from 1) in dB, the same for all its strings.
@@ -162,7 +163,17 @@ mod tests {
         for d in draws(2.0, 5_000) {
             assert!(d.velocity(1.0) >= 1.0);
             assert_eq!(d.velocity(0.4).min(0.4), 0.4);
-            assert!(d.velocity(127.0) <= 127.0);
+            assert_eq!(d.velocity(127.0), 127.0);
+        }
+        // close to the ends the mean stays, too
+        for velocity in [3.0, 64.0, 124.0] {
+            let d = draws(2.0, 20_000);
+            let mean = d.iter().map(|d| d.velocity(velocity)).sum::<f64>() / d.len() as f64;
+            assert!((mean - velocity).abs() < 0.12, "{velocity}: {mean}");
+            assert!(
+                d.iter()
+                    .all(|d| (1.0..=127.0).contains(&d.velocity(velocity)))
+            );
         }
     }
 

@@ -27,8 +27,8 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[t-106-neural-latent-codec-piano\|T-106]] | Plan: real-time neural latent / codec piano (RAVE-style causal multiband PQMF autoencoder) | julia, rust, piano | ADR-0010, T-093 | open (planning, D1–D5 proposed) |
 | [[t-115-literature-pianos-listening-and-scores\|T-115]] | Literature pianos (T-096): listening clips and acceptance per design, the hybrid's T-022/T-066 scores against Salamander | julia, piano, docs | T-096, T-116 (done), T-022, T-066 | open (clips & scores ready; listening verdict pending) |
 | [[t-126-bridge-and-radiation-per-key\|T-126]] | The bridge and the radiation of each key: a place on the soundboard | julia, rust, piano | T-099 or measured data for the shapes (to decide) | open (proposed) |
-| [[t-127-damper-motion-and-release-velocity\|T-127]] | Dampers that move: release speed, position and felt | julia, rust, piano | T-123 (release velocity) | open (proposed) |
+| [[t-127-damper-motion-and-release-velocity\|T-127]] | Dampers that move: release speed, position and felt | julia, rust, piano | T-123 (release velocity) | measured in part, nothing built |
 | [[t-128-lid-and-microphone-position\|T-128]] | Lid and microphone position (Spec 001's missing controls) | julia, rust, gui, piano | T-126, T-077 | open (proposed) |
 | [[t-129-exact-block-wise-bridge\|T-129]] | Solve the bridge per block instead of per sample | rust, dsp, piano | T-091, T-092 (done) | open (proposed) |
 | [[t-130-strike-to-strike-variation\|T-130]] | No two strikes alike | rust, julia, piano | — | in progress (built; review and listening pending) |
-| [[t-131-duplex-scale-and-pitch-glide\|T-131]] | Duplex scale and pitch glide: measure, then decide | julia, piano, docs | — | open (proposed) |
+| [[t-131-duplex-scale-and-pitch-glide\|T-131]] | Duplex scale and pitch glide: measure, then decide | julia, piano, docs | — | measured, review pending (proposal: model neither) |

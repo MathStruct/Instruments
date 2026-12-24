@@ -6,9 +6,9 @@
 //! blocks: it takes the newest set, and gives the old one back to the worker, which frees it.
 
 use std::io;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, TryRecvError};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -21,9 +21,19 @@ const POLL_INTERVAL: Duration = Duration::from_millis(5);
 #[derive(Debug, Default)]
 pub struct Signal {
     generation: AtomicUsize,
-    /// Per worker, the generation it has handed over; `None` for a free slot.
-    progress: Mutex<Vec<Option<usize>>>,
+    progress: Mutex<Vec<Progress>>,
     wake: Condvar,
+}
+
+/// How far one worker is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Progress {
+    /// No worker has this slot.
+    Free,
+    /// It has handed over what it built for this generation.
+    Delivered(usize),
+    /// Its thread panicked: nothing more will come.
+    Failed,
 }
 
 impl Signal {
@@ -36,26 +46,36 @@ impl Signal {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// Runs `publish` (which announces a change) and waits until every worker has handed over
-    /// what it built for it: the next block takes it. `false` after `timeout`. For the control
-    /// thread.
-    pub fn publish_sync(&self, timeout: Duration, publish: impl FnOnce()) -> bool {
-        let progress = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
-        publish();
+    /// Waits until every worker has handed over what it built for all changes published so far:
+    /// the next block takes it. `false` after `timeout`, or as soon as a worker has failed. For
+    /// the control thread.
+    pub fn wait_delivered(&self, timeout: Duration) -> bool {
         let generation = self.generation();
+        let progress = self.lock();
         self.wake.notify_all();
         let (progress, _) = self
             .wake
             .wait_timeout_while(progress, timeout, |p| {
-                p.iter()
-                    .flatten()
-                    .any(|&g| !generation_reached(g, generation))
+                !p.contains(&Progress::Failed) && !p.iter().all(|p| p.reached(generation))
             })
             .unwrap_or_else(PoisonError::into_inner);
-        progress
-            .iter()
-            .flatten()
-            .all(|&g| generation_reached(g, generation))
+        progress.iter().all(|p| p.reached(generation))
+    }
+
+    /// The slots. They stay consistent if a thread panics with the lock held, so a poisoned
+    /// lock is taken as it is.
+    fn lock(&self) -> MutexGuard<'_, Vec<Progress>> {
+        self.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Progress {
+    fn reached(self, generation: usize) -> bool {
+        match self {
+            Self::Free => true,
+            Self::Delivered(own) => generation_reached(own, generation),
+            Self::Failed => false,
+        }
     }
 }
 
@@ -138,34 +158,56 @@ impl<T> AudioExchange<T> {
     }
 }
 
-// Active and prepared engines share a signal. Offline mode must wait for
-// every registered builder, even while the previous engine is retiring.
-struct Registration {
+/// A place among those a [`Signal::wait_delivered`] waits for, held from before an engine reads
+/// its first settings until its worker ends. Active and prepared engines share a signal, and
+/// offline mode must wait for each of them, also for one that is still being prepared and while
+/// the previous engine is retiring.
+#[derive(Debug)]
+pub struct Registration {
     signal: Arc<Signal>,
     index: usize,
+    seen: usize,
 }
 impl Registration {
-    fn new(signal: Arc<Signal>, seen: usize) -> Self {
-        let mut slots = signal.progress.lock().unwrap();
+    /// Take it first, then read what the set is built from: a change in between is seen by the
+    /// worker and holds up the barrier until it is built.
+    pub fn new(signal: Arc<Signal>) -> Self {
+        let seen = signal.generation();
+        let mut slots = signal.lock();
         let index = slots
             .iter()
-            .position(Option::is_none)
+            .position(|&p| p == Progress::Free)
             .unwrap_or(slots.len());
         if index == slots.len() {
-            slots.push(None)
+            slots.push(Progress::Free)
         }
-        slots[index] = Some(seen);
+        slots[index] = Progress::Delivered(seen);
         drop(slots);
-        Self { signal, index }
+        Self {
+            signal,
+            index,
+            seen,
+        }
     }
-    fn publish(&self, progress: Option<usize>) {
-        self.signal.progress.lock().unwrap()[self.index] = progress;
+    fn publish(&self, progress: Progress) {
+        self.signal.lock()[self.index] = progress;
         self.signal.wake.notify_all();
     }
 }
 impl Drop for Registration {
     fn drop(&mut self) {
-        self.publish(None)
+        self.publish(Progress::Free)
+    }
+}
+
+/// Marks the slot while the worker's thread unwinds, so that nobody takes the silence of a dead
+/// worker for a delivery.
+struct MarkFailure<'a>(&'a Registration);
+impl Drop for MarkFailure<'_> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.0.publish(Progress::Failed)
+        }
     }
 }
 
@@ -174,7 +216,7 @@ pub trait Builder: Send + 'static {
     type Set: Send + Sync + 'static;
 
     /// The set for the latest requests, or `None` if they give the set built last.
-    fn rebuild(&mut self) -> Option<Arc<Self::Set>>;
+    fn rebuild(&mut self) -> Option<Self::Set>;
 
     /// Whether something outside the [`Signal`] can change (an external tuning): the worker then
     /// asks [`Self::rebuild`] at every poll.
@@ -186,7 +228,9 @@ pub trait Builder: Send + 'static {
 /// The thread that builds the sets.
 #[derive(Debug)]
 pub struct Worker<T> {
-    signal: Arc<Signal>,
+    /// Kept here, not by the thread: a failed worker's slot stays marked until it is stopped.
+    registration: Arc<Registration>,
+    stopping: Arc<AtomicBool>,
     shutdown: Sender<Shutdown<T>>,
     thread: JoinHandle<()>,
 }
@@ -200,32 +244,38 @@ struct Shutdown<T> {
 }
 
 impl<T: Send + Sync + 'static> Worker<T> {
-    /// Starts the thread `name`, which looks every 5 ms whether `signal` has moved on from
-    /// `seen`, the generation the engine's current set was built for. The engine keeps the
-    /// returned exchange.
+    /// Starts the thread `name`, which looks every 5 ms whether the signal has moved on since
+    /// `registration` was taken, before the engine's current set was built. The engine keeps
+    /// the returned exchange.
     pub fn start(
         name: &str,
-        signal: Arc<Signal>,
-        mut seen: usize,
+        registration: Registration,
         mut builder: impl Builder<Set = T>,
     ) -> io::Result<(Self, AudioExchange<T>)> {
         let (exchange, mut incoming, mut retired) = AudioExchange::new();
         let (shutdown, quit) = mpsc::channel::<Shutdown<T>>();
-        let watched = Arc::clone(&signal);
-        let registration = Registration::new(Arc::clone(&signal), seen);
+        let watched = Arc::clone(&registration.signal);
+        let mut seen = registration.seen;
+        let registration = Arc::new(registration);
+        let own = Arc::clone(&registration);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&stopping);
         // A finished build the incoming ring had no room for (the audio thread is not taking
         // sets, e.g. the host paused callbacks), paired with the generation it satisfies; a
         // newer build replaces it here, on the worker, and progress is published only once the
         // build actually enters `incoming` (review M1).
         let mut unsent: Option<(usize, Arc<T>)> = None;
         let thread = thread::Builder::new().name(name.into()).spawn(move || {
+            let registration = own;
+            let _failure = MarkFailure(&registration);
             loop {
-                let progress = watched.progress.lock().unwrap();
-                let _wait = watched
+                let wait = watched
                     .wake
-                    .wait_timeout_while(progress, POLL_INTERVAL, |_| watched.generation() == seen)
-                    .unwrap();
-                drop(_wait);
+                    .wait_timeout_while(watched.lock(), POLL_INTERVAL, |_| {
+                        watched.generation() == seen && !stop.load(Ordering::Acquire)
+                    })
+                    .unwrap_or_else(PoisonError::into_inner);
+                drop(wait);
                 match quit.try_recv() {
                     Ok(Shutdown {
                         mut exchange,
@@ -249,7 +299,7 @@ impl<T: Send + Sync + 'static> Worker<T> {
                     drop(old);
                 }
                 if let Some(delivered) = send(&mut incoming, &mut unsent) {
-                    registration.publish(Some(delivered));
+                    registration.publish(Progress::Delivered(delivered));
                 }
                 let generation = watched.generation();
                 if generation == seen && !builder.polls() {
@@ -260,20 +310,21 @@ impl<T: Send + Sync + 'static> Worker<T> {
                     if let Some((pending_gen, _)) = &mut unsent {
                         *pending_gen = seen;
                     } else {
-                        registration.publish(Some(seen));
+                        registration.publish(Progress::Delivered(seen));
                     }
                     continue;
                 };
                 // A superseded unsent build is freed here, on the worker.
-                drop(unsent.replace((seen, next)));
+                drop(unsent.replace((seen, Arc::new(next))));
                 if let Some(delivered) = send(&mut incoming, &mut unsent) {
-                    registration.publish(Some(delivered));
+                    registration.publish(Progress::Delivered(delivered));
                 }
             }
         })?;
         Ok((
             Self {
-                signal,
+                registration,
+                stopping,
                 shutdown,
                 thread,
             },
@@ -281,11 +332,17 @@ impl<T: Send + Sync + 'static> Worker<T> {
         ))
     }
 
-    /// Ends the thread, which frees every set. Call off the audio thread, after rendering.
-    pub fn stop(self, exchange: AudioExchange<T>, current: Arc<T>) {
+    /// Ends the thread, which frees every set. `false` if it had panicked. Call off the audio
+    /// thread, after rendering.
+    pub fn stop(self, exchange: AudioExchange<T>, current: Arc<T>) -> bool {
         let _ = self.shutdown.send(Shutdown { exchange, current });
-        self.signal.wake.notify_all();
-        let _ = self.thread.join();
+        {
+            // Under the lock, or the worker could check the flag just before and sleep on.
+            let _slots = self.registration.signal.lock();
+            self.stopping.store(true, Ordering::Release);
+        }
+        self.registration.signal.wake.notify_all();
+        self.thread.join().is_ok()
     }
 }
 
@@ -308,28 +365,34 @@ mod tests {
     #[test]
     fn publish_sync_handles_generation_wraparound() {
         let signal = Arc::new(Signal::default());
-        let refresh = |timeout| signal.publish_sync(timeout, || signal.publish());
+        let refresh = |timeout| {
+            signal.publish();
+            signal.wait_delivered(timeout)
+        };
         signal.generation.store(usize::MAX, Ordering::Release);
-        let reg = Registration::new(Arc::clone(&signal), usize::MAX);
+        let reg = Registration::new(Arc::clone(&signal));
         // Publishing wraps generation from usize::MAX to 0; a worker still at usize::MAX is
-        // behind generation 0, so publish_sync must NOT treat usize::MAX >= 0 as complete.
+        // behind generation 0, so the barrier must NOT treat usize::MAX >= 0 as complete.
         assert!(
             !refresh(Duration::ZERO),
             "wrapped generation 0 was falsely satisfied by stale worker progress usize::MAX"
         );
-        reg.publish(Some(0));
+        reg.publish(Progress::Delivered(0));
         assert!(!refresh(Duration::ZERO));
         // After a second refresh (gen = 1), publishing 1 satisfies it.
-        reg.publish(Some(signal.generation()));
-        assert!(signal.publish_sync(Duration::ZERO, || {}));
+        reg.publish(Progress::Delivered(signal.generation()));
+        assert!(signal.wait_delivered(Duration::ZERO));
     }
 
     #[test]
     fn retiring_one_builder_keeps_the_barrier_for_the_other() {
         let signal = Arc::new(Signal::default());
-        let refresh = || signal.publish_sync(Duration::ZERO, || signal.publish());
-        let old = Registration::new(Arc::clone(&signal), signal.generation());
-        let next = Registration::new(Arc::clone(&signal), signal.generation());
+        let refresh = || {
+            signal.publish();
+            signal.wait_delivered(Duration::ZERO)
+        };
+        let old = Registration::new(Arc::clone(&signal));
+        let next = Registration::new(Arc::clone(&signal));
         drop(old);
         assert!(!refresh());
         drop(next);
@@ -345,9 +408,9 @@ mod tests {
 
     impl Builder for Number {
         type Set = usize;
-        fn rebuild(&mut self) -> Option<Arc<usize>> {
+        fn rebuild(&mut self) -> Option<usize> {
             let latest = self.latest.load(Ordering::Acquire);
-            (std::mem::replace(&mut self.built, latest) != latest).then(|| Arc::new(latest))
+            (std::mem::replace(&mut self.built, latest) != latest).then_some(latest)
         }
         fn polls(&self) -> bool {
             self.polls
@@ -365,15 +428,17 @@ mod tests {
                 polls,
             };
             let (worker, mut exchange) =
-                Worker::start("test", Arc::clone(&signal), signal.generation(), number).unwrap();
+                Worker::start("test", Registration::new(Arc::clone(&signal)), number).unwrap();
             let mut current = Arc::new(0);
             let wait = Duration::from_secs(5);
             // Announced, but nothing changed: handed over at once, and no set comes.
-            assert!(signal.publish_sync(wait, || signal.publish()));
+            signal.publish();
+            assert!(signal.wait_delivered(wait));
             assert!(exchange.pending().is_none());
             // Changed and announced.
             latest.store(1, Ordering::Release);
-            assert!(signal.publish_sync(wait, || signal.publish()));
+            signal.publish();
+            assert!(signal.wait_delivered(wait));
             assert_eq!(exchange.pending(), Some(&1));
             assert!(exchange.swap(&mut current, |_, _| {}));
             assert_eq!(*current, 1);
@@ -384,7 +449,79 @@ mod tests {
                 thread::sleep(POLL_INTERVAL);
             }
             assert_eq!(exchange.pending(), polls.then_some(&2));
-            worker.stop(exchange, current);
+            assert!(worker.stop(exchange, current));
         }
+    }
+
+    /// A builder that panics at its first call.
+    struct Broken;
+    impl Builder for Broken {
+        type Set = usize;
+        fn rebuild(&mut self) -> Option<usize> {
+            panic!("a builder's fault, on purpose")
+        }
+    }
+
+    #[test]
+    fn the_barrier_waits_for_an_engine_in_preparation() {
+        let signal = Arc::new(Signal::default());
+        let latest = Arc::new(AtomicUsize::new(0));
+        let registration = Registration::new(Arc::clone(&signal));
+        let read = latest.load(Ordering::Acquire);
+        // The request changes while the engine prepares with what it has read.
+        latest.store(1, Ordering::Release);
+        signal.publish();
+        assert!(!signal.wait_delivered(Duration::from_millis(20)));
+        let number = Number {
+            latest,
+            built: read,
+            polls: false,
+        };
+        let (worker, mut exchange) = Worker::start("test", registration, number).unwrap();
+        assert!(signal.wait_delivered(Duration::from_secs(5)));
+        assert_eq!(exchange.pending(), Some(&1));
+        assert!(worker.stop(exchange, Arc::new(0)));
+    }
+
+    #[test]
+    fn a_dead_worker_is_no_delivery() {
+        let signal = Arc::new(Signal::default());
+        let (worker, exchange) =
+            Worker::start("test", Registration::new(Arc::clone(&signal)), Broken).unwrap();
+        signal.publish();
+        let start = std::time::Instant::now();
+        assert!(!signal.wait_delivered(Duration::from_secs(20)));
+        assert!(!signal.wait_delivered(Duration::from_secs(20)));
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "it waited for a dead worker"
+        );
+        assert!(!worker.stop(exchange, Arc::new(0)));
+        // Its slot is free again and does not block the next worker's barrier.
+        assert!(signal.wait_delivered(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_poisoned_lock_does_not_end_the_worker() {
+        let signal = Arc::new(Signal::default());
+        let latest = Arc::new(AtomicUsize::new(0));
+        let number = Number {
+            latest: Arc::clone(&latest),
+            built: 0,
+            polls: false,
+        };
+        let (worker, exchange) =
+            Worker::start("test", Registration::new(Arc::clone(&signal)), number).unwrap();
+        let poisoned = Arc::clone(&signal);
+        let _ = thread::spawn(move || {
+            let _slots = poisoned.progress.lock();
+            panic!("on purpose, with the lock held")
+        })
+        .join();
+        assert!(signal.progress.is_poisoned());
+        latest.store(1, Ordering::Release);
+        signal.publish();
+        assert!(signal.wait_delivered(Duration::from_secs(5)));
+        assert!(worker.stop(exchange, Arc::new(0)));
     }
 }
