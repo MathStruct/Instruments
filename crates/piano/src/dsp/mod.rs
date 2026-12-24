@@ -10,6 +10,7 @@
 
 pub mod attack;
 mod coeffs;
+mod core;
 mod edits;
 mod engine;
 mod exchange;
@@ -18,6 +19,7 @@ pub use quality::{
     EngineRateCap, PhantomKeyCap, QualityLevel, QualityProfile, QualitySettings, SympatheticRate,
 };
 mod key;
+mod measured;
 mod measured_tasks;
 mod model;
 pub mod physical;
@@ -26,6 +28,7 @@ mod room;
 mod sympathetic;
 mod tuning;
 pub mod variant;
+mod variation;
 
 pub use attack::NoisesModel;
 pub use coeffs::Settings;

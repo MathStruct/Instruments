@@ -4,7 +4,7 @@ title: "Hammond organ 14 — Computational cost: a flat cost that hardly depends
 # Hammond organ 14 — Computational cost: a flat cost that hardly depends on the notes, and quality levels
 
 > [!important] What this page is for
-> A first **cost model** of the Hammond, before anything is built or measured: which parts cost CPU, which savings cost little quality, and a draft of **quality levels**. The numbers are flop counts of the structures on [[hammond-organ-13-real-time-implementation|page 13]], scaled to time with the piano's measurements ([[piano-14-computational-cost|Piano 14]], [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]); they are **estimates** until a spike measures the engine. Whoever measures replaces the numbers here.
+> A first **cost model** of the Hammond, before anything is built or measured: which parts cost CPU, which savings cost little quality, and a draft of **quality levels**. The numbers are flop counts of the structures on [[hammond-organ-13-real-time-implementation|page 13]], scaled to time with the piano's measurements ([[piano-14-computational-cost|Piano 14]], [[t-011-spike-cpu-benchmark-of-the-modal-strings|T-011]]); they are **estimates** until a spike measures the engine. Whoever measures replaces the numbers here. First measurement of the whole engine, on a cloud x86-64 core only: 3–4 % while playing, 11 % with every key down ([[h-002-engine-stage-1|H-002]]).
 
 ## The cost does not follow the notes
 

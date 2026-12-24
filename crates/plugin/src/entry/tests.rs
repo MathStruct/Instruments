@@ -1,7 +1,10 @@
-use std::{path::Path, time::Duration};
+use std::{cell::Cell, path::Path, time::Duration};
 
 use clack_extensions::{
-    gui::PluginGui, params::PluginParams, preset_discovery::prelude::PresetDiscoveryFactory,
+    gui::PluginGui,
+    params::PluginParams,
+    preset_discovery::prelude::PresetDiscoveryFactory,
+    render::{PluginRender, RenderMode},
     state::PluginState,
 };
 use clack_host::{
@@ -21,6 +24,12 @@ use clack_plugin::entry::prelude::{Entry, EntryFactories, EntryLoadError};
 use std::ffi::CStr;
 
 pub(crate) struct Sine(ParamStore);
+
+thread_local! {
+    /// The mode the host's thread last set, and whether the instrument says its worker died.
+    static OFFLINE: Cell<bool> = const { Cell::new(false) };
+    static WORKER_FAILED: Cell<bool> = const { Cell::new(false) };
+}
 
 impl Instrument for Sine {
     const INFO: InstrumentInfo = InstrumentInfo {
@@ -99,7 +108,12 @@ impl Instrument for Sine {
         self.store().apply_snapshot(snapshot);
         Ok((ApplyReport::default(), Vec::new()))
     }
-    fn set_offline(&self, _offline: bool, _wait: Duration) {}
+    fn set_offline(&self, offline: bool, _wait: Duration) {
+        OFFLINE.set(offline);
+    }
+    fn worker_failed(&self) -> bool {
+        WORKER_FAILED.get()
+    }
     fn validate_preset(_snapshot: &Snapshot) -> Result<(), String> {
         Ok(())
     }
@@ -246,6 +260,27 @@ impl HostHandlers for Host {
     type Shared<'a> = ();
     type MainThread<'a> = ();
     type AudioProcessor<'a> = ();
+}
+
+/// A bounce must not run on live settings unnoticed.
+#[test]
+fn a_dead_worker_refuses_the_bounce_and_keeps_the_mode() {
+    let entry = PluginEntry::load_from_clack::<TestEntry>(c"").unwrap();
+    let host = HostInfo::new("instruments-test", "", "", "").unwrap();
+    let id = c"org.mathstruct.instruments.sine";
+    let mut plugin =
+        clack_host::plugin::PluginInstance::<Host>::new(|_| (), |_| (), &entry, id, &host).unwrap();
+    let handle = plugin.plugin_handle();
+    let render = handle.get_extension::<PluginRender>().unwrap();
+    render.set(&handle, RenderMode::Offline).unwrap();
+    assert!(OFFLINE.get());
+    render.set(&handle, RenderMode::Realtime).unwrap();
+    WORKER_FAILED.set(true);
+    assert!(render.set(&handle, RenderMode::Offline).is_err());
+    assert!(!OFFLINE.get());
+    WORKER_FAILED.set(false);
+    render.set(&handle, RenderMode::Offline).unwrap();
+    assert!(OFFLINE.get());
 }
 
 #[test]

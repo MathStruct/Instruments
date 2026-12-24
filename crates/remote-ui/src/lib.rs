@@ -2,6 +2,7 @@
 
 mod setup;
 mod texts;
+mod views;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -14,20 +15,23 @@ use std::sync::Arc;
 use egui::Ui;
 use instruments_gui::meter::Meter;
 use instruments_gui::{
-    EditorHost, Frame, InstrumentEditor, Tab, describe, eyebrow, finish_gestures, palette::Palette,
-    pill, repaint_interval, size::WidthClass, theme_toggle, wordmark::Wordmark,
+    EditorHost, Frame, Tab, describe, eyebrow, finish_gestures, palette::Palette, pill,
+    repaint_interval, size::WidthClass, theme_toggle, wordmark::Wordmark,
 };
 use instruments_instrument::editor_notes::{EditorCursor, EditorNotes};
 use instruments_params::Theme;
 use instruments_params::midi_map::{InvertedPedals, Pedal, PedalPolarity};
-use instruments_piano::editor::{EditorState, PianoEditor};
-use instruments_piano::model_file::KEYS;
 
 // std's Instant::now panics in the browser (T-027); web-time is std's Instant on native.
 use web_time::Instant;
 
 /// The canvas `index.html` gives the editor (see [`web`]).
 pub const CANVAS_ID: &str = "instruments_canvas";
+
+/// Whether the remote can show the instrument with this id.
+pub fn has_editor(instrument_id: &str) -> bool {
+    KNOWN.iter().any(|known| known.id == instrument_id)
+}
 
 struct RemoteHost {
     outgoing: mirror::Queue,
@@ -54,7 +58,8 @@ impl EditorHost for RemoteHost {
 mod mirror;
 use instruments_gui::i18n::{self, Language};
 use instruments_remote_protocol::{ClientMessage as C, PROTOCOL_VERSION, ServerMessage as S};
-pub use mirror::{RemoteParamStore, RemotePianoBackend};
+pub use mirror::RemoteParamStore;
+use views::{KNOWN, Keys, Known, View};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionStatus {
@@ -76,11 +81,11 @@ pub struct RemoteApp {
     models_open: bool,
     host: Arc<RemoteHost>,
     params: RemoteParamStore,
-    backend: Arc<RemotePianoBackend>,
-    state: Arc<EditorState>,
+    /// The instrument the view is for, by its id in [`KNOWN`].
+    instrument: &'static str,
+    view: Box<dyn View>,
     notes: Arc<EditorNotes>,
     cursor: EditorCursor,
-    editor: PianoEditor,
     meters: [Meter; 2],
     latest_peaks: [f32; 2],
     transpose: i8,
@@ -111,34 +116,25 @@ impl Default for RemoteApp {
 }
 impl RemoteApp {
     pub fn new() -> Self {
-        let queue = mirror::Queue::default();
-        let params = RemoteParamStore::new(queue.clone());
-        let backend = Arc::new(RemotePianoBackend::new(queue.clone()));
-        let state = Arc::new(EditorState::new_local([false; KEYS]));
+        let first = &KNOWN[0];
+        let params = RemoteParamStore::new(first.params, mirror::Queue::default());
         let notes = Arc::new(EditorNotes::default());
         let host = Arc::new(RemoteHost {
-            outgoing: queue,
+            outgoing: params.outgoing.clone(),
             pedals: PedalPolarity::default(),
         });
-        let editor = PianoEditor::with_backend(
-            backend.clone(),
-            state.clone(),
-            notes.clone(),
-            host.clone(),
-            "Piano".into(),
-            String::new(),
-            None,
-            0,
-            0,
-        );
+        let view = (first.open)(views::Context {
+            outgoing: params.outgoing.clone(),
+            notes: notes.clone(),
+            host: host.clone(),
+        });
         Self {
             host,
             params,
-            backend,
-            state,
+            instrument: first.id,
+            view,
             notes,
             cursor: EditorCursor::default(),
-            editor,
             meters: Default::default(),
             latest_peaks: [0.; 2],
             transpose: 0,
@@ -171,7 +167,25 @@ impl RemoteApp {
     fn pair(&mut self, ok: bool) {
         self.paired = ok;
         self.params.set_paired(ok);
-        self.backend.state.lock().unwrap().paired = ok;
+        self.view.set_paired(ok);
+    }
+    /// Shows the editor of `known`, unless it is there already: a client that reconnects may
+    /// find another instrument playing.
+    fn show(&mut self, known: &'static Known) {
+        if known.id == self.instrument {
+            return;
+        }
+        self.view.editor_mut().release_notes();
+        self.notes.release_all();
+        self.cursor = self.notes.cursor();
+        let outgoing = self.params.outgoing.clone();
+        self.params = RemoteParamStore::new(known.params, outgoing.clone());
+        self.view = (known.open)(views::Context {
+            outgoing,
+            notes: self.notes.clone(),
+            host: self.host.clone(),
+        });
+        self.instrument = known.id;
     }
     fn push(&self, msg: C) {
         self.params.outgoing.lock().unwrap().push(msg)
@@ -183,12 +197,11 @@ impl RemoteApp {
         self.status = status;
         if status != ConnectionStatus::Connected {
             self.pair(false);
-            self.editor.release_notes();
+            self.view.editor_mut().release_notes();
             self.notes.release_all();
             self.cursor = self.notes.cursor();
             self.take_outgoing();
-            self.backend.state.lock().unwrap().reset_physical();
-            self.state.publish_remote([0; 2], [0; 2], 0, false, 0);
+            self.view.disconnect();
             self.latest_peaks = [0.; 2];
         }
     }
@@ -199,44 +212,20 @@ impl RemoteApp {
     }
     pub fn handle_server_message(&mut self, msg: S) {
         match msg {
-            S::PhysicalValues { note, values } => {
-                let mut state = self.backend.state.lock().unwrap();
-                state.physical_received += 1;
-                if state.physical_received >= state.physical_valid_from
-                    && state
-                        .physical_request
-                        .is_some_and(|(requested, _)| requested == note)
-                {
-                    state.physical = serde_json::from_value(values).ok();
-                }
+            msg @ (S::PhysicalValues { .. } | S::PianoEditsChanged { .. }) => {
+                self.view.message(msg)
             }
             S::DisabledReasonsChanged { disabled_reasons } => {
                 self.params.disabled_reasons = disabled_reasons
             }
             S::ModelsChanged {
                 models,
+                title,
                 attribution,
                 piano_init,
                 disabled_reasons,
             } => {
-                let init = piano_init.unwrap_or_default();
-                self.state.set_undamped(init.undamped);
-                let title = models.active().map_or_else(
-                    || self.editor.title().to_owned(),
-                    |m| format!("Piano · {}", m.display_name),
-                );
-                self.editor.update_model(
-                    title,
-                    attribution,
-                    init.string_counts
-                        .as_deref()
-                        .and_then(|v| v.try_into().ok()),
-                );
-                {
-                    let mut state = self.backend.state.lock().unwrap();
-                    state.init = init;
-                    state.invalidate_physical(true);
-                }
+                self.view.set_model(title, attribution, piano_init);
                 self.models = models;
                 self.params.disabled_reasons = disabled_reasons;
             }
@@ -244,6 +233,8 @@ impl RemoteApp {
                 models,
                 disabled_reasons,
                 protocol_version,
+                instrument_id,
+                instrument_name,
                 title,
                 attribution,
                 paired,
@@ -259,6 +250,13 @@ impl RemoteApp {
                     self.pairing_error = Some("Incompatible remote protocol".into());
                     return;
                 }
+                let Some(known) = KNOWN.iter().find(|known| known.id == instrument_id) else {
+                    self.pair(false);
+                    self.pairing_error =
+                        Some(format!("This remote has no editor for {instrument_name}"));
+                    return;
+                };
+                self.show(known);
                 self.models = models;
                 self.params.disabled_reasons = disabled_reasons;
                 self.status = ConnectionStatus::Connected;
@@ -269,29 +267,7 @@ impl RemoteApp {
                 for v in values {
                     self.params.apply_server_value(v.id, v.value);
                 }
-                let init = piano.unwrap_or_default();
-                self.state.set_undamped(init.undamped);
-                let counts = init
-                    .string_counts
-                    .as_deref()
-                    .and_then(|v| v.try_into().ok());
-                {
-                    let mut state = self.backend.state.lock().unwrap();
-                    state.init = init;
-                    state.connected = true;
-                    state.invalidate_physical(true);
-                }
-                self.editor = PianoEditor::with_backend(
-                    self.backend.clone(),
-                    self.state.clone(),
-                    self.notes.clone(),
-                    self.host.clone(),
-                    title,
-                    attribution,
-                    counts,
-                    0,
-                    0,
-                );
+                self.view.connect(title, attribution, piano);
             }
             S::Paired { ok, error, .. } => {
                 self.pair(ok);
@@ -301,27 +277,14 @@ impl RemoteApp {
             S::SetupChanged { setup } => self.setup.update(setup),
             S::ParamChanged { id, value } => {
                 self.params.apply_server_value(id, value);
-                if mirror::affects_physical_readouts(id) {
-                    self.backend
-                        .state
-                        .lock()
-                        .unwrap()
-                        .invalidate_physical(false);
-                }
+                self.view.params_changed(&[id]);
             }
             S::ParamsChanged { values } => {
-                let mut affects = false;
-                for v in values {
+                for v in &values {
                     self.params.apply_server_value(v.id, v.value);
-                    affects |= mirror::affects_physical_readouts(v.id);
                 }
-                if affects {
-                    self.backend
-                        .state
-                        .lock()
-                        .unwrap()
-                        .invalidate_physical(false);
-                }
+                let ids: Vec<u32> = values.iter().map(|v| v.id).collect();
+                self.view.params_changed(&ids);
             }
             S::TransposeChanged { transpose } => self.transpose = transpose,
             S::InvertedPedalsChanged { inverted_pedals } => self.host.pedals.store(inverted_pedals),
@@ -337,6 +300,7 @@ impl RemoteApp {
                 sostenuto,
                 soft,
                 peaks,
+                rotor_hz,
             } => {
                 self.telemetry = TelemetryView {
                     active_voices,
@@ -345,8 +309,15 @@ impl RemoteApp {
                     sample_rate_hz,
                     cpu_load_percent,
                 };
-                self.state
-                    .publish_remote(held, sounding, sustain, sostenuto, soft);
+                self.view.keys(&Keys {
+                    held,
+                    sounding,
+                    sustain,
+                    sostenuto,
+                    soft,
+                    active_voices,
+                    rotor_hz,
+                });
                 for (peak, v) in self.latest_peaks.iter_mut().zip(peaks) {
                     *peak = peak.max(v);
                 }
@@ -356,40 +327,6 @@ impl RemoteApp {
                     self.pair(false)
                 }
                 self.pairing_error = Some(message);
-            }
-            S::PianoEditsChanged {
-                note_edits,
-                string_edits,
-                mts_has_master,
-                mts_scale_name,
-                scala_name,
-                scala_description,
-                scala_has_mapping,
-            } => {
-                let mut state = self.backend.state.lock().unwrap();
-                let init = &mut state.init;
-                if let Some(v) = note_edits {
-                    init.note_edits = v;
-                }
-                if let Some(v) = string_edits {
-                    init.string_edits = v;
-                }
-                if let Some(v) = mts_has_master {
-                    init.mts_has_master = v;
-                }
-                if let Some(v) = mts_scale_name {
-                    init.mts_scale_name = v;
-                }
-                if let Some(v) = scala_name {
-                    init.scala_name = v;
-                }
-                if let Some(v) = scala_description {
-                    init.scala_description = v;
-                }
-                if let Some(v) = scala_has_mapping {
-                    init.scala_has_mapping = v;
-                }
-                state.invalidate_physical(false);
             }
         }
     }
@@ -415,7 +352,7 @@ impl RemoteApp {
         ctx.request_repaint();
     }
     fn release_notes(&mut self) {
-        self.editor.release_notes();
+        self.view.editor_mut().release_notes();
         self.notes.release_all();
         self.cursor = self.notes.cursor();
         if self.paired {
@@ -451,7 +388,7 @@ impl RemoteApp {
         for (meter, peak) in self.meters.iter_mut().zip(peaks) {
             meter.update(peak, now);
         }
-        let instrument_active = self.editor.update();
+        let instrument_active = self.view.editor_mut().update();
         let focused = ui.input(|i| i.focused);
         if self.focused && !focused {
             self.release_notes();
@@ -483,7 +420,7 @@ impl RemoteApp {
         };
 
         let tab = self.tab;
-        let dock_height = self.editor.dock_height();
+        let dock_height = self.view.editor().dock_height();
         egui::Panel::top("editor_header")
             .resizable(false)
             .frame(frame())
@@ -526,7 +463,7 @@ impl RemoteApp {
             }
         });
         self.drain_notes();
-        if let Some(tab) = self.editor.take_tab_request() {
+        if let Some(tab) = self.view.editor_mut().take_tab_request() {
             let previous = self.view();
             self.select_tab(tab);
             self.finish_view_change(previous);
@@ -544,7 +481,7 @@ impl RemoteApp {
             meters: &mut self.meters,
             params: &self.params,
         };
-        self.editor.dock(ui, frame);
+        self.view.editor_mut().dock(ui, frame);
     }
 
     /// The current tab's panel with its meters.
@@ -558,8 +495,8 @@ impl RemoteApp {
             params: &self.params,
         };
         match tab {
-            Tab::Play => self.editor.play(ui, frame),
-            Tab::Edit => self.editor.edit(ui, frame),
+            Tab::Play => self.view.editor_mut().play(ui, frame),
+            Tab::Edit => self.view.editor_mut().edit(ui, frame),
         }
     }
 
@@ -582,7 +519,7 @@ impl RemoteApp {
                 Wordmark::show(&mut self.wordmark, ui, 26., palette.ink);
             }
             if ui.available_width() > 850. {
-                ui.label(eyebrow(self.editor.title(), palette));
+                ui.label(eyebrow(self.view.editor().title(), palette));
             }
             for (tab, label) in [(Tab::Play, &texts::PLAY), (Tab::Edit, &texts::EDIT)] {
                 if describe(
@@ -731,7 +668,7 @@ impl RemoteApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.label(eyebrow("MODEL", palette));
             models::telemetry_section(ui, self.models.active(), &self.telemetry);
-            ui.label(self.editor.details());
+            ui.label(self.view.editor().details());
             ui.separator();
             if !self.local {
                 ui.label(self.status_label());
@@ -826,7 +763,7 @@ impl RemoteApp {
         if previous != self.view() {
             finish_gestures(&self.params, self.host.as_ref());
             self.release_notes();
-            self.editor.view_changed();
+            self.view.editor_mut().view_changed();
         }
     }
 }

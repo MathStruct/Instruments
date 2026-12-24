@@ -173,6 +173,9 @@ pub struct CoeffSet {
     /// Per mode, dB per velocity step below the first layer: the level slope plus the mode's
     /// tilt (format v4, T-035), so that there `E = E[0] + d · below_db` with `d ≤ 0`.
     pub below_db: Vec<f32>,
+    /// Per mode, its partial number (0 for padding): the variation of a strike (T-130) moves all
+    /// modes of a partial together.
+    pub partial: Vec<u16>,
     /// Per mode, the larger of its two output gains' magnitudes (for the activity bound).
     pub gain_abs: Vec<f32>,
     /// Modes retained by the layout but muted by the current tuning.
@@ -225,6 +228,7 @@ impl Default for CoeffSet {
             rest_modes: Vec::new(),
             excite_db: Vec::new(),
             below_db: Vec::new(),
+            partial: Vec::new(),
             gain_abs: Vec::new(),
             muted: Vec::new(),
             breath_amp: Vec::new(),
@@ -267,6 +271,7 @@ impl Clone for CoeffSet {
             rest_modes: self.rest_modes.clone(),
             excite_db: self.excite_db.clone(),
             below_db: self.below_db.clone(),
+            partial: self.partial.clone(),
             gain_abs: self.gain_abs.clone(),
             muted: self.muted.clone(),
             breath_amp: self.breath_amp.clone(),
@@ -388,6 +393,7 @@ impl CoeffSet {
         let mut bank = Bank::zeros(total);
         let mut excite_db = vec![0.0; layers * total];
         let mut below_db = vec![0.0; total];
+        let mut partial_of = vec![0u16; total];
         let mut gain_abs = vec![0.0; total];
         let mut muted = vec![false; total];
         let mut breath_amp = vec![0.0; total];
@@ -507,6 +513,7 @@ impl CoeffSet {
                     .get(i)
                     .map_or(0.0, |&t| f64::from(t));
                 below_db[b] = (model.below_first_db_per_velocity + tilt) as f32;
+                partial_of[b] = key.partial.get(i).copied().unwrap_or(1);
                 level_modes.push(LevelMode {
                     bank: b,
                     partial: key.partial.get(i).copied().unwrap_or(1),
@@ -535,6 +542,7 @@ impl CoeffSet {
             rest_modes: kept.iter().map(|(_, rest)| rest.len()).collect(),
             excite_db,
             below_db,
+            partial: partial_of,
             gain_abs,
             muted,
             breath_amp,

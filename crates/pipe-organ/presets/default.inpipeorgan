@@ -1,0 +1,18 @@
+format = "instruments-pipe-organ-preset"
+format_version = 1
+
+[preset]
+name = "Default"
+creator = "Instruments"
+description = "Principals 8 and 4 on the Great, a flute on the Swell, subbass in the Pedal."
+
+[model]
+name = "small-organ"
+version = "2026-12-23"
+
+[params]
+"1" = 0.0 # Gain
+"10" = 1.0 # Great Principal 8'
+"12" = 1.0 # Great Octave 4'
+"17" = 1.0 # Swell Flute 8'
+"22" = 1.0 # Pedal Subbass 16'

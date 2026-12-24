@@ -96,16 +96,26 @@ impl<I: Editor> PluginRenderImpl for InstrumentMainThread<'_, I> {
     fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
         // The mode is committed (and the worker woken) whether or not the worker finishes the
         // build within the wait; reporting a timeout as an error would leave the host believing
-        // the old mode while the plugin already follows the new one (review L1).
-        self.shared
-            .offline
-            .store(mode == RenderMode::Offline, Ordering::Release);
-        self.shared.instrument.set_offline(
-            mode == RenderMode::Offline,
-            std::time::Duration::from_millis(250),
-        );
+        // the old mode while the plugin already follows the new one (review L1). A bounce waits
+        // longer than a return to real time: its first blocks are in the file.
+        let offline = mode == RenderMode::Offline;
+        let wait = std::time::Duration::from_millis(if offline { 2_000 } else { 250 });
+        self.shared.offline.store(offline, Ordering::Release);
+        self.shared.instrument.set_offline(offline, wait);
+        // Without its worker the engine cannot change the mode at all.
+        if self.shared.instrument.worker_failed() {
+            if offline {
+                self.shared.offline.store(false, Ordering::Release);
+                self.shared
+                    .instrument
+                    .set_offline(false, std::time::Duration::ZERO);
+            }
+            return Err(PluginError::Message(
+                "The render mode cannot change before the plugin is activated again",
+            ));
+        }
         // A bounce starts on the chosen model, if it can be prepared in time.
-        if mode == RenderMode::Offline {
+        if offline {
             self.shared
                 .model_manager
                 .wait_pending(std::time::Duration::from_millis(250));

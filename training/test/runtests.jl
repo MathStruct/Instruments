@@ -108,6 +108,9 @@ end
     include("releasefit.jl")
     include("pianomodelfile.jl")
     include("velocityfit.jl")
+    include("strikevariation.jl")
+    include("dampers.jl")
+    include("pitchglide.jl")
     include("soundboard.jl")
     include("performanceerror.jl")
     include("attack.jl")
@@ -125,4 +128,8 @@ end
     include("uncoupled_spec.jl")
     include("hammer_pulse_spec.jl")
     include("modalteacher_spec.jl")
+    include("pipeorgan_spec.jl")
+    include("bar_analysis.jl")
+    include("tonewheelorgan_spec.jl")
+    include("clavinet_string.jl")
 end

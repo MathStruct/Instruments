@@ -1,0 +1,15 @@
+format = "instruments-drawbar-combo-organ-preset"
+format_version = 1
+
+[preset]
+name = "Sixteen foot"
+creator = "Instruments"
+description = "The deep footage with a little of the mixture."
+
+[params]
+"10" = 8.0 # Drawbar 16'
+"11" = 0.0 # Drawbar 8'
+"12" = 4.0 # Drawbar 4'
+"13" = 4.0 # Drawbar Mixture
+"14" = 8.0 # Drawbar Flute
+"15" = 7.0 # Drawbar Reed

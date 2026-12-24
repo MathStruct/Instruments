@@ -26,7 +26,7 @@ An unamplified Rhodes or Wurlitzer is quiet but not silent. The tines or reeds a
 
 ## Stereo
 
-A Rhodes Stage and a Wurlitzer are **mono** instruments: the pickups' sum is one signal. The Suitcase is stereo only through its vibrato and its two speaker pairs ([[electric-piano-09-tremolo-and-stereo-vibrato|page 09]]). Stereo width in sample libraries usually comes from two microphones on the speaker cabinet, or from added effects. So:
+A Rhodes Stage and a Wurlitzer are **mono** instruments: the pickups' sum is one signal. The Suitcase is stereo only through its vibrato and its two speaker channels ([[electric-piano-09-tremolo-and-stereo-vibrato|page 09]]). Stereo width in sample libraries usually comes from two microphones on the speaker cabinet, or from added effects. So:
 
 - The **core** is mono, so the engine computes one pickup sum.
 - **Stereo** comes from the Suitcase's pan into a stereo speaker model, from two microphone positions on a speaker model (two impulse responses), or from the user's own effects.

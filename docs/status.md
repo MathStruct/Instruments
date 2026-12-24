@@ -8,25 +8,36 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-Closed [[t-109-missing-string-energy|T-109]] (2026-12-23): replaced `CoeffSet::levels`'s incoherent $t = 0$ sum (`crates/piano/src/dsp/coeffs.rs`) with the coherent 0.1 s modal-energy integral per partial on an adaptively bisected velocity grid (55 knots on `2026-12-18`, 0.027 dB worst interpolation error across all 88 keys × 498 velocities, linear-power interpolation/exact inverse across `−∞` knots), fixing the T-062/T-109 soft-pedal depth side effect across A1–C8 (`−2.95…−3.03 dB` full, `−9.06 dB` at C4 depth 9) and tightening `piano.rs`/`host.rs` back to `< 0.5 dB`. Diagnosed C8's remaining −3.0 dB whole-note gap (82% sub-3.5 kHz knock/4-layer soft-velocity extrapolation; 72–93% `< 100 Hz` room rumble at 0.3–1 s) and A0 2–3 kHz (partials +0.0 dB median; 54–59% between-partial energy), keeping `2026-12-18` unchanged. Completed Gemini Neon's second-family review of prior T-109 commits (`09cc1d0..c0b35c7`) and dual-family reviews/rechecks of the `CoeffSet` fix by Codex (`gpt-6.3-astra`/`gpt-6.2-sol`) and Claude 5.6 (`opus`/`sonnet`); all gates green.
+**Five instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`: piano, pipe organ, tonewheel organ, drawbar and tab combo organ, each with its editor in the plugin, the window and the web remote, in English, German and Chinese, and fitting a phone. The electric piano has an accepted spec and no engine yet. Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
 
-Also [[t-132-green-gates-on-every-machine|T-132]] closed and the packages of [[t-113-distribution-packages|T-113]] checked (2026-12-23): CI was green on `main` for `6176fa5`, `c669cb5` and `dc62db9` in a row; one more random test failure (thread comparisons culling by wall-clock load) is fixed. The first full `release-test` run failed at `lintian` for unstripped binaries, so release builds now strip symbols (no function names in release backtraces); the second run passed for every archive, `.deb` and the Arch package. Both changes are in [pull request 32](https://github.com/MathStruct/Instruments/pull/32), merged without an independent review.
+**Engine structure:** one core per kind of piano behind one engine (step 1); the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], steps 1, 2 and 4: also one reader per kind of piano model).
+
+**Piano:** [[t-130-strike-to-strike-variation|T-130]] built, reviewed by one other family. Measured, nothing built: [[t-127-damper-motion-and-release-velocity|T-127]] (real dampers are about three times faster than ours), [[t-131-duplex-scale-and-pitch-glide|T-131]] (glide under 1 cent, duplex 30 dB down or more).
+
+**Not done:** the second review of T-130 and T-122, any review of the organ engines by two families; all listening; Pi 3 and DAW checks.
 
 ## Next task
 
 **T-142 first** ([[t-142-standalone-crackle-under-load|T-142]], formerly T-133 and T-118 locally): RealtimeKit priority and a 2-thread default are implemented and committed, **not pushed**. A first review found that the overload fallback could not work and the app could be killed; fixed, reviewed by Codex, reworked after it, reviewed by Codex again and tested with real overruns (2026-12-24). The last small fixes wait for two reviewing families. The maintainer heard no crackle at *Medium* but still some at *Ultra* (2026-12-23). [[t-143-midi-assignment-in-the-standalone|T-143]] step A (invert a pedal: right click in the dock) is implemented and committed too, its review findings fixed, and waits for the same review; the maintainer's pedal works with it (2026-12-24). Then decide T-143 B and C (MIDI learn in the standalone, more targets).
 
+**Assembly:** merge what the instrument sessions push next, and wire in the electric piano when it has an engine. **Piano:** the damper decision below, then T-122 step 3 with [[t-121-reverb-crate|T-121]]. **Read for that** — T-133, T-127 (*What follows*), T-122.
+
 **Maintainer:**
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]) and choose the next open proposed task from [[backlog|Backlog]] (e.g. [[t-120-standalone-midi-timing|T-120]], [[t-122-engine-structure-before-new-kinds|T-122]]/[[t-121-reverb-crate|T-121]], or [[t-129-exact-block-wise-bridge|T-129]]).
-4. Decide [[t-144-dull-literature-pianos|T-144]] (the literature pianos sound dull; cause measured). Switching models while notes ring works in the standalone (maintainer, 2026-12-23).
-5. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
+4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
+5. Decide on the dampers: listen to `data/t127/listening/` (`t127_dampers.jl listen`), choose an option in T-127. Accept or change ADR-0011. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
+6. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
+7. Decide [[t-144-dull-literature-pianos|T-144]] (the literature pianos sound dull; cause measured). Switching models while notes ring works in the standalone (maintainer, 2026-12-23).
 
-**Read for that** — [[t-109-missing-string-energy|T-109]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
+**Electric piano:** [[spec-006-electric-pianos|Spec 006]] is accepted (2026-12-24); next is [[e-008-model-file-formats|E-008]]. The handover is on [[backlog-electric-piano|its category page]].
+
+**Read for that** (piano) — [[t-130-strike-to-strike-variation|T-130]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 
 ## Hints for the next session
 
+- After a change to `training/src/organ/PipeOrgan.jl`: `o002_pipe_organ.jl report` (15 s) shows tuning, speech and spectrum; `export VERSION` (30 s) writes the model file. Commit the Julia code first, since the manifest records the commit.
 - On the desktop the standalone is the Nix profile's `instruments` (update with `nix profile upgrade instruments`); push over SSH (`git push git@github.com:MathStruct/Instruments.git main`), the HTTPS remote has no credentials there.
 - `t022_eval.jl objective` writes `<dataset>_<name>.*`, while committed runs are named `t022_<name>.*`: rename after a run (or fix the driver).
 - The Pi 3 builds `instruments-standalone` with `--no-default-features` (ALSA only, no window, T-112 D3); the Linux archive with `--no-default-features --features window,pulseaudio,jack` (`xtask package`).
@@ -35,3 +46,4 @@ Also [[t-132-green-gates-on-every-machine|T-132]] closed and the packages of [[t
 - `cargo xtask bundle --release` builds both `target/bundled/Instruments.clap` and `target/bundled/Instruments.vst3`; validate with `clap-validator` and `vst3-validator`.
 - Pre-existing T-029 note surfaced during T-109 review: in `Medium` quality (`symp_rate_div = 4`), `QuarterRateUpsampler` adds a 31.5-sample delay to the sympathetic prefix relative to undelayed `slow`/`fast` rest modes.
 - Live hardware/CI/DAW checks pending with the maintainer: T-118/T-119 DAW listen/bounce; T-113 installed package on a desktop & first AUR upload; T-115 (`2026-12-21-r2` MIT + `2026-12-21` hybrid); T-095 physical units editor; T-112 window + *Setup*; T-111 live MIDI re-record; T-079 *Room engine*; T-107 Models/A-B/telemetry; T-110 VST3 DAW; T-109/T-108 bass listening; T-027 phone + Pi web remote; listening packs T-094, T-091, T-092, T-070; DAW checks T-090, T-082, T-080/081, T-046/047, T-030, T-029.
+- Faster full test run with the same checks (debug assertions stay on): `CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo nextest run`, 4 instead of 31 minutes on four cores.

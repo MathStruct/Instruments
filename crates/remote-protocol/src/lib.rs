@@ -4,7 +4,10 @@ use instruments_params::midi_map::{InvertedPedals, Pedal};
 use instruments_params::{Class, ParamDesc, Scale};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
+/// A bit for each key code, 0 to 255. Codes up to 127 are MIDI keys; an instrument with several
+/// keyboards names the keys of the others with the codes above (ADR-0011).
+pub type KeySet = [u64; 4];
 pub const MAX_MESSAGE_BYTES: usize = 262_144;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -169,7 +172,7 @@ pub enum ClientMessage {
     SetTranspose {
         transpose: i8,
     },
-    /// Turn a pedal's polarity round (T-143, protocol 5).
+    /// Turn a pedal's polarity round (T-143, protocol 6).
     SetPedalInverted {
         pedal: PedalWire,
         inverted: bool,
@@ -180,6 +183,7 @@ pub enum ClientMessage {
     SetStringEdits {
         edits: Vec<StringEditWire>,
     },
+    /// `key` is a key code, see [`KeySet`].
     NoteOn {
         key: u8,
         velocity: u8,
@@ -217,6 +221,7 @@ pub enum ServerMessage {
     },
     ModelsChanged {
         models: ModelsStateWire,
+        title: String,
         attribution: String,
         piano_init: Option<PianoInit>,
         disabled_reasons: Vec<(u32, String)>,
@@ -287,12 +292,15 @@ pub enum ServerMessage {
         latency_samples: u32,
         sample_rate_hz: u32,
         cpu_load_percent: f32,
-        held: [u64; 2],
-        sounding: [u64; 2],
+        held: KeySet,
+        sounding: KeySet,
         sustain: u8,
         sostenuto: bool,
         soft: u8,
         peaks: [f32; 2],
+        /// Turns per second of a rotary speaker's horn and drum, for an instrument with one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotor_hz: Option<[f32; 2]>,
     },
     Error {
         code: String,
@@ -407,6 +415,7 @@ mod tests {
         let value = ParamValue { id: 1, value: 1. };
         for msg in [
             ModelsChanged {
+                title: "Piano · Grand".into(),
                 models: ModelsStateWire {
                     status: ModelSwitchStatusWire::Fallback("lost".into(), "current".into()),
                     models: vec![ModelEntryWire::default()],
@@ -471,12 +480,13 @@ mod tests {
                 latency_samples: 0,
                 sample_rate_hz: 48000,
                 cpu_load_percent: 0.,
-                held: [u64::MAX, 1],
-                sounding: [0, 1],
+                held: [u64::MAX, 1, 0, 1],
+                sounding: [0, 1, 0, 0],
                 sustain: 50,
                 sostenuto: true,
                 soft: 10,
                 peaks: [0.1, 0.2],
+                rotor_hz: Some([6.6, 5.7]),
             },
             Error {
                 code: "bad_code".into(),

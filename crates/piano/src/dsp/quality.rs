@@ -284,34 +284,3 @@ impl QualitySettings {
         }
     }
 }
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct AdaptiveController {
-    pub enabled: bool,
-    pub externally_timed: bool,
-    ema_load: f32,
-    pub boost_db: f32,
-    below_low_s: f32,
-    /// Observations taken (for tests: one per host block, review M5).
-    pub observations: u64,
-}
-impl AdaptiveController {
-    pub fn observe(&mut self, load: f32, seconds: f32) {
-        if !self.enabled || !load.is_finite() || !seconds.is_finite() || seconds <= 0. {
-            return;
-        }
-        self.observations = self.observations.wrapping_add(1);
-        let load = load.max(0.);
-        self.ema_load = 0.25 * load + 0.75 * self.ema_load;
-        if load >= 1. || self.ema_load > 0.70 {
-            self.boost_db = (self.boost_db + 3.).min(30.);
-            self.below_low_s = 0.;
-        } else if self.ema_load < 0.45 {
-            self.below_low_s += seconds;
-            if self.below_low_s >= 0.25 {
-                self.boost_db = (self.boost_db - 6. * seconds).max(0.);
-            }
-        } else {
-            self.below_low_s = 0.;
-        }
-    }
-}

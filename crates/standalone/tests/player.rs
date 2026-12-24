@@ -94,6 +94,7 @@ fn output_matches_engine() {
     params.apply_pedal_settings(&mut engine);
     params.apply_sympathetic(&mut engine);
     params.apply_noises(&mut engine);
+    params.apply_strike_variation(&mut engine);
     for channels in [2, 1, 6] {
         // With hardest touch 104 and curve -50%, MIDI 52 strikes at (52/104)^2.
         if channels == 6 {

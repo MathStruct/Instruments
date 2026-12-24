@@ -423,6 +423,117 @@ fn editor_embeds_in_a_parent_window_and_draws() {
     assert!(gone.is_some(), "destroy must remove the editor window");
 }
 
+/// The organs' editors (O-006, T-133): each draws in a host window, and a press on its middle
+/// keyboard sounds until the release. `GUI_SMOKE_ORGAN_PPM` captures the pipe organ with a chord
+/// held, the others beside it with their id in the name; `GUI_SMOKE_TAB=edit` on Edit.
+#[test]
+#[ignore = "needs an X server with OpenGL; run scripts/gui-smoke-test.sh"]
+fn organ_editors_draw_and_their_keyboards_sound() {
+    organ_editor(1, "pipe-organ", "Pipe Organ", 58);
+    organ_editor(2, "tonewheel-organ", "Tonewheel Organ", 58);
+    organ_editor(3, "drawbar-combo-organ", "Drawbar Combo Organ", 20);
+    organ_editor(4, "tab-combo-organ", "Tab Combo Organ", 20);
+}
+
+/// `key`: a white key's front in the middle of the window, in pixels above its lower edge.
+fn organ_editor(index: u32, id: &str, name: &str, key: i16) {
+    const SIZE: (u16, u16) = (720, 400);
+    let (conn, screen_num) = x11rb::connect(None).expect("X server (DISPLAY)");
+    let screen = &conn.setup().roots[screen_num];
+    let parent = conn.generate_id().unwrap();
+    conn.create_window(
+        screen.root_depth,
+        parent,
+        screen.root,
+        0,
+        0,
+        SIZE.0,
+        SIZE.1,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        0,
+        &CreateWindowAux::new().background_pixel(screen.black_pixel),
+    )
+    .unwrap();
+    conn.map_window(parent).unwrap();
+    conn.flush().unwrap();
+    let edit = std::env::var("GUI_SMOKE_TAB").as_deref() == Ok("edit");
+    instruments_plugin::testing::open_editor_on(edit, 0);
+    let (_entry, mut plugin) = common::load_at(
+        index,
+        &format!("org.mathstruct.instruments.{id}"),
+        &format!("Instruments {name}"),
+    );
+    let handle = plugin.plugin_handle();
+    let gui = handle.get_extension::<PluginGui>().expect("gui extension");
+    let config = GuiConfiguration {
+        api_type: GuiApiType::X11,
+        is_floating: false,
+    };
+    gui.create(&handle, config).expect("create");
+    // SAFETY: `parent` is a live X11 window we created and keep alive until after `destroy`.
+    unsafe { gui.set_parent(&handle, Window::from_x11_handle(parent as _)) }.expect("set_parent");
+    gui.show(&handle).expect("show");
+    let child = wait_for(Duration::from_secs(5), || {
+        let tree = conn.query_tree(parent).ok()?.reply().ok()?;
+        tree.children.first().copied()
+    })
+    .expect("the editor window must become a child of the host's window");
+    let capture = || {
+        let image = conn
+            .get_image(ImageFormat::Z_PIXMAP, child, 0, 0, SIZE.0, SIZE.1, !0)
+            .ok()?
+            .reply()
+            .ok()?;
+        let pixels = image.data.as_chunks::<4>().0.iter();
+        Some(pixels.map(|p| [p[2], p[1], p[0]]).collect::<Vec<_>>())
+    };
+    let drawn = wait_for(Duration::from_secs(5), || {
+        let mut colours = capture()?;
+        colours.sort_unstable();
+        colours.dedup();
+        (colours.len() > 8).then_some(())
+    });
+    assert!(drawn.is_some(), "the editor draws text and keys");
+    let processor = play_chord(&mut plugin);
+    if let Ok(path) = std::env::var("GUI_SMOKE_ORGAN_PPM") {
+        std::thread::sleep(Duration::from_secs(1));
+        let mut ppm = format!("P6\n{} {}\n255\n", SIZE.0, SIZE.1).into_bytes();
+        ppm.extend(capture().unwrap().iter().flatten());
+        let path = match index {
+            1 => path,
+            _ => path.replace(".ppm", &format!("-{id}.ppm")),
+        };
+        std::fs::write(path, ppm).unwrap();
+    }
+    plugin.deactivate(processor.stop_processing());
+
+    let mut processor = plugin
+        .activate(|_, _| HostAudio, chord_config())
+        .unwrap()
+        .start_processing()
+        .unwrap();
+    // The tonewheel organ's generator is never quite silent.
+    let idle = process(&mut processor, 10);
+    let at = (SIZE.0 as i16 / 2, SIZE.1 as i16 - key);
+    pointer(&conn, child, at, Some(true));
+    process(&mut processor, 30);
+    let sounding = process(&mut processor, 30);
+    pointer(&conn, child, at, Some(false));
+    process(&mut processor, 300);
+    let tail = process(&mut processor, 10);
+    eprintln!("{id} click: peak {sounding} over {idle}, three seconds after release {tail}");
+    assert!(sounding > 0.001_f32.max(10.0 * idle), "a held key sounds");
+    assert!(tail < 0.1 * sounding, "the release ends the note");
+    plugin.deactivate(processor.stop_processing());
+    gui.destroy(&plugin.plugin_handle());
+    let gone = wait_for(Duration::from_secs(5), || {
+        let tree = conn.query_tree(parent).ok()?.reply().ok()?;
+        tree.children.is_empty().then_some(())
+    });
+    assert!(gone.is_some(), "destroy must remove the editor window");
+}
+
 const BLOCK: usize = 480;
 
 /// Cleans the Presets smoke view's temporary preset directory and testing hooks (T-030).

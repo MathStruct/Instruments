@@ -3,11 +3,23 @@
 use std::{ffi::CStr, sync::Arc};
 
 use clack_plugin::{entry::prelude::*, prelude::PluginError};
+use instruments_combo_organ::{
+    editor::{ComboEditor, EditorState as ComboState},
+    instrument::{Combo, DrawbarCombo, Kind, TabCombo},
+};
 use instruments_gui::{EditorHost, InstrumentEditor};
 use instruments_piano::{
     Piano,
     editor::{EditorState, PianoEditor},
     params::SharedParams,
+};
+use instruments_pipe_organ::{
+    PipeOrgan,
+    editor::{EditorState as OrganState, PipeOrganEditor},
+};
+use instruments_tonewheel_organ::{
+    Tonewheel,
+    editor::{EditorState as TonewheelState, TonewheelEditor},
 };
 
 use crate::{
@@ -38,7 +50,13 @@ pub type PianoEntry = InstrumentsEntry;
 
 impl Entry for InstrumentsEntry {
     fn new(_bundle_path: Option<&CStr>) -> Result<Self, EntryLoadError> {
-        Ok(Self(Factories::new([Registration::of::<Piano>()])))
+        Ok(Self(Factories::new([
+            Registration::of::<Piano>(),
+            Registration::of::<PipeOrgan>(),
+            Registration::of::<Tonewheel>(),
+            Registration::of::<DrawbarCombo>(),
+            Registration::of::<TabCombo>(),
+        ])))
     }
 
     fn declare_factories<'a>(&'a self, builder: &mut EntryFactories<'a>) {
@@ -91,6 +109,82 @@ impl Editor for Piano {
             host,
             zoom,
             testing::editor_scope(),
+        ))
+    }
+}
+
+impl Editor for PipeOrgan {
+    const HAS_EDITOR: bool = true;
+
+    type EditorState = OrganState;
+
+    fn editor_state(&self) -> OrganState {
+        OrganState::default()
+    }
+
+    fn publish_editor_state(state: &OrganState, engine: &Self::Engine) {
+        state.publish(engine);
+    }
+
+    fn create_editor(
+        shared: &InstrumentShared<Self>,
+        host: Arc<dyn EditorHost>,
+    ) -> Box<dyn InstrumentEditor> {
+        Box::new(PipeOrganEditor::new(
+            &shared.instrument,
+            Arc::clone(&shared.editor_state),
+            Arc::clone(&shared.editor_notes),
+            host,
+        ))
+    }
+}
+
+impl Editor for Tonewheel {
+    const HAS_EDITOR: bool = true;
+
+    type EditorState = TonewheelState;
+
+    fn editor_state(&self) -> TonewheelState {
+        TonewheelState::default()
+    }
+
+    fn publish_editor_state(state: &TonewheelState, engine: &Self::Engine) {
+        state.publish(engine);
+    }
+
+    fn create_editor(
+        shared: &InstrumentShared<Self>,
+        host: Arc<dyn EditorHost>,
+    ) -> Box<dyn InstrumentEditor> {
+        Box::new(TonewheelEditor::new(
+            Arc::clone(&shared.editor_state),
+            Arc::clone(&shared.editor_notes),
+            host,
+        ))
+    }
+}
+
+impl<K: Kind> Editor for Combo<K> {
+    const HAS_EDITOR: bool = true;
+
+    type EditorState = ComboState;
+
+    fn editor_state(&self) -> ComboState {
+        ComboState::default()
+    }
+
+    fn publish_editor_state(state: &ComboState, engine: &Self::Engine) {
+        state.publish(engine);
+    }
+
+    fn create_editor(
+        shared: &InstrumentShared<Self>,
+        host: Arc<dyn EditorHost>,
+    ) -> Box<dyn InstrumentEditor> {
+        Box::new(ComboEditor::<K>::new(
+            Arc::clone(&shared.editor_state),
+            Arc::clone(&shared.editor_notes),
+            host,
         ))
     }
 }

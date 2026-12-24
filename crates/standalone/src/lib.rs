@@ -39,15 +39,39 @@ pub mod window;
 #[derive(Default)]
 pub struct RemoteTelemetry {
     pub engine: TelemetryMeters,
-    pub held: [AtomicU64; 2],
-    pub sounding: [AtomicU64; 2],
+    /// Bits by key code ([`instruments_remote_protocol::KeySet`]).
+    pub held: [AtomicU64; 4],
+    pub sounding: [AtomicU64; 4],
     pub sustain: AtomicU8,
     pub sostenuto: AtomicBool,
     pub soft: AtomicU8,
     pub peak_left: AtomicU32,
     pub peak_right: AtomicU32,
+    /// Whether the instrument has a rotary speaker; `rotor_hz` counts only then.
+    has_rotors: AtomicBool,
+    rotor_hz: [AtomicU32; 2],
 }
 impl RemoteTelemetry {
+    /// Rounded to 0.01 Hz, so that rotors at a steady speed send no messages.
+    pub fn publish_rotors(&self, hz: [f32; 2]) {
+        for (stored, hz) in self.rotor_hz.iter().zip(hz) {
+            stored.store(((hz * 100.0).round() / 100.0).to_bits(), Relaxed);
+        }
+        self.has_rotors.store(true, Relaxed);
+    }
+    pub fn rotor_hz(&self) -> Option<[f32; 2]> {
+        let hz = self.rotor_hz.each_ref();
+        self.has_rotors
+            .load(Relaxed)
+            .then(|| hz.map(|hz| f32::from_bits(hz.load(Relaxed))))
+    }
+    pub fn publish_keys(&self, held: KeySet, sounding: KeySet) {
+        for (stored, keys) in [(&self.held, held), (&self.sounding, sounding)] {
+            for (word, bits) in stored.iter().zip(keys) {
+                word.store(bits, Relaxed);
+            }
+        }
+    }
     pub fn take_peaks(&self) -> [f32; 2] {
         [&self.peak_left, &self.peak_right].map(|p| f32::from_bits(p.swap(0, Relaxed)))
     }
@@ -55,6 +79,7 @@ impl RemoteTelemetry {
 use instruments_instrument::midi_map_file::{self, UserPedals};
 use instruments_instrument::{Engine, Instrument};
 use instruments_params::midi_map::MidiMap;
+use instruments_remote_protocol::KeySet;
 pub use midi::{Input, MAX_PORTS, Ports};
 
 /// The user's MIDI map and pedal polarities, shared with the plugin.

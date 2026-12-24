@@ -1,0 +1,11 @@
+[package]
+name = "pickup-map"
+description = "Spike E-006: aliasing and cost of the electric pianos' pickup map per key (not shipped)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pulp = { workspace = true }

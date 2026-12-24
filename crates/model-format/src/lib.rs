@@ -11,9 +11,16 @@
 use std::path::PathBuf;
 
 mod error;
+mod golden;
+mod manifest;
 mod tensors;
 
 pub use error::Error;
+pub use golden::{EventKind, GoldenEvent, GoldenVectors};
+pub use manifest::{
+    Fit, GoldenSpec, Source, check_golden_file, check_sources, finite_nonneg, finite_pos, nonempty,
+    read_manifest,
+};
 pub use tensors::{Array, Element, TensorEntry, TensorFile};
 
 /// `Result` with this crate's [`Error`].

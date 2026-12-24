@@ -16,7 +16,7 @@ with $N$ turns and $\Phi(x)$ the flux as a function of the tip's displacement $x
 
 ## The flux is bell-shaped
 
-The flux is largest when the tip is centred on the pole piece and falls off as it moves aside, so $\Phi(x)$ is a **bell-shaped** curve about the pole's axis, a few millimetres wide (*about*; it depends on pole size and gap). Its slope $\Phi'(x)$ is zero at the centre, largest on the flanks, and falls back towards zero far out.
+The flux is largest when the tip is centred on the pole piece and falls off as it moves aside, so $\Phi(x)$ is a **bell-shaped** curve about the pole's axis. Neither its width nor a measured curve was found ([[electric-piano-15-parameters-and-sources|page 15]]). Its slope $\Phi'(x)$ is zero at the centre, largest on the flanks, and falls back towards zero far out.
 
 ## Voicing: where the tine rests
 
@@ -30,7 +30,7 @@ For a tine moving sinusoidally at $f$, the first term is at $f$, the second at $
 
 - **Centred** ($x_0$ on the axis, $\Phi'(x_0)=0$). The fundamental vanishes at small amplitude and the **second harmonic** dominates: a thin, glassy, bell-like tone.
 - **Offset** ($x_0$ on a flank). A strong **fundamental** with a few harmonics: the round, warm tone most Rhodes are voiced for.
-- **Large amplitude.** The tip swings beyond the flank, where the slope falls and then changes sign, and the output fills with harmonics: the **bark**. How early bark starts is a voicing decision: closer and more centred pickups bark sooner.
+- **Large amplitude.** The tip swings beyond the flank, where the slope falls and then changes sign, and the output fills with harmonics: the **bark**. Where the tip sweeps quickly through the steep part of the curve and beyond it, as may happen in the bass, each pass gives a pulse. How early bark starts is a voicing decision: closer and more centred pickups bark sooner.
 
 This is why velocity changes a Rhodes' timbre so much ([[electric-piano-03-the-hammer-and-the-strike|page 03]]): the higher terms grow with the second, third and higher powers of the amplitude. It is also why **the bark decays faster than the note**. As the tine's amplitude falls, the tone glides from barking back to round within the same note. The pickup scans its own curve as the note dies, and [[electric-piano-12-fitting-to-recordings|page 12]] uses that to fit it.
 
@@ -39,7 +39,7 @@ The upper tine modes (the ping) pass through the same curve. Mixed with the fund
 ## Choosing a form for $\Phi$
 
 1. **A field model** from the magnet's geometry (Falaize & Hélie 2017 derive one, and use it in an energy-consistent model of hammer, tine and pickup). It is physical, but its parameters, such as pole size, gap and magnetisation, are hard to measure on an instrument.
-2. **A fitted smooth function per key**, from a family with few parameters, for example a Lorentzian bell $\Phi(x) = \Phi_0/(1 + ((x - x_0)/w)^2)$ with width $w$ and voicing $x_0$, or a low-order rational function. It is differentiable for fitting and cheap to evaluate, and it can be chosen so that its **antiderivative is cheap too**, for anti-aliasing (below).
+2. **A fitted smooth function per key**, from a family with few parameters, for example a Lorentzian bell $\Phi(x) = \Phi_0/(1 + ((x - x_0)/w)^2)$ with width $w$ and voicing $x_0$, or a low-order rational function. It is differentiable for fitting and cheap to evaluate. A close relative, $(1 + u^2)^{-3/2}$ with $u = (x - x_0)/w$, is the field of a small loop along its axis; it costs the same and has the cheaper antiderivative ([[e-006-spike-pickup-map|E-006]]).
 3. **A table or spline per key**: the most flexible, and the most data-hungry.
 
 The likely start is (2), checked against (1) for plausibility.
@@ -54,13 +54,13 @@ $$
 v(t) = -N\,\frac{d}{dt}\sum_k \Phi_k\big(x_k(t)\big) .
 $$
 
-Per key, then, the cost is one static nonlinear function of one signal. Static maps are exactly what **antiderivative anti-aliasing** (ADAA) handles well ([[hammond-organ-08-preamp-expression-and-overdrive|Hammond organ 08]]), and this matters: a treble note at 2.6 kHz barking up to its ninth harmonic reaches 23 kHz and would alias at 48 kHz. The options, first-order ADAA on $\Phi_k$ or 2× oversampling for the keys that need it, are weighed on [[electric-piano-13-real-time-implementation|page 13]].
+Per key, then, the cost is one static nonlinear function of one signal. Harmonics above Nyquist alias, but a smooth bell makes few strong ones; [[electric-piano-13-real-time-implementation|page 13]] has the measured levels and the remedy.
 
 The pickup also attracts the tine a little: the magnet's force acts as a small extra spring, which shifts the pitch slightly and depends on voicing. It is expected to be small, but measuring a tine with and without its pickup would show it.
 
 ## The electrical side
 
-The pickups are wired together across the harp in series–parallel groups (*about*; the arrangement differs between models), and each coil has inductance. With the cable's capacitance and the amplifier's input impedance, the harp forms a **resonant low-pass** in the low kilohertz (*about*). Its peak and roll-off are part of the Rhodes' brightness and change with the cable and the amplifier. Because the network is linear and shared, it belongs after the sum, with the passive tone control, on [[electric-piano-08-preamp-amplifier-and-speaker|page 08]].
+The pickups are wired in parallel groups of three, with the groups in series (early instruments: groups of about six), and each coil has inductance. With the volume control, the cable's capacitance and the amplifier's input impedance, the harp forms a **low-pass**. For the one harp whose inductance was found (0.85 H), a 10 kΩ volume control puts its corner near 2 kHz, while a resonance with the cable, at 5–10 kHz, appears only into a very light load ([[electric-piano-15-parameters-and-sources|page 15]]). Its peak and roll-off are part of the Rhodes' brightness and change with the cable and the amplifier. Because the network is linear and shared, it belongs after the sum, with the passive tone control, on [[electric-piano-08-preamp-amplifier-and-speaker|page 08]].
 
 ## What we have now
 
