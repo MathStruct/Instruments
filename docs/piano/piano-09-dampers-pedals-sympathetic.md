@@ -20,7 +20,7 @@ The right pedal lifts **all** dampers. Every string on the piano is then free to
 
 **Half-pedalling**: pianists use intermediate pedal positions where the dampers touch lightly; this damps high partials more than low ones.
 
-**Built ([[t-010-pedals|T-010]]):** CC64 is the pedal's travel; inside a half-pedal zone (default 35–65 % of the travel, two parameters) a released key's decay blends linearly from its damped to its free rate. The zone is a placeholder: no recording we may ship shows half-pedalling, and the blend is the same for all partials, because T-039 found the damped rates independent of frequency.
+**Built ([[t-010-pedals|T-010]]):** CC64 is the pedal's travel; inside a half-pedal zone (default 35–65 % of the travel, two parameters) a released key's decay blends linearly from its damped to its free rate. The zone is a placeholder: no recording we may ship shows half-pedalling, and the blend is the same for all partials, because T-039 found the damped rates independent of frequency. The damped rates themselves are about three times slower than on two other recorded pianos ([[t-127-damper-motion-and-release-velocity|T-127]]).
 
 ## The other pedals
 
@@ -32,7 +32,7 @@ The right pedal lifts **all** dampers. Every string on the piano is then free to
 
 ## Duplex scaling
 
-The string sections beyond the speaking length (between bridge and hitch pins, and on some pianos specially tuned *duplex* or *aliquot* lengths) are free to vibrate too. Excited through the bridge, they add a faint high shimmer in the treble.
+The string sections beyond the speaking length (between bridge and hitch pins, and on some pianos specially tuned *duplex* or *aliquot* lengths) are free to vibrate too. Excited through the bridge, they add a faint high shimmer in the treble. In the Salamander recordings a few fixed lines between 1.7 and 2.2 kHz ring on after any treble note, 30 to 56 dB below it ([[t-131-duplex-scale-and-pitch-glide|T-131]]); no model has them.
 
 ## Modelling sympathetic resonance
 

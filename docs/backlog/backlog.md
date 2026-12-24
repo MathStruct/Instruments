@@ -37,11 +37,11 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
 - [[t-115-literature-pianos-listening-and-scores|T-115]] Literature pianos (T-096): listening acceptance per design and the hybrid's T-022/T-066 scores (clips and scores in place after T-116; awaiting maintainer listening verdict)
 - [[t-126-bridge-and-radiation-per-key|T-126]] The bridge and the radiation of each key: a place on the soundboard (proposed)
-- [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (proposed)
+- [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (measured in part)
 - [[t-128-lid-and-microphone-position|T-128]] Lid and microphone position (Spec 001's missing controls) (proposed)
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
 - [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, review pending)
-- [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
+- [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (measured, review pending)
 
 ## [[backlog-electric-piano|Electric piano]]
 
