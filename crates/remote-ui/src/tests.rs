@@ -105,6 +105,7 @@ fn round_trip() {
         sostenuto: false,
         soft: 12,
         peaks: [0.5, 0.2],
+        rotor_hz: None,
     });
     assert_eq!(a.latest_peaks, [0.5, 0.2]);
     a.set_connection_status(ConnectionStatus::Disconnected { retry_in_secs: 1 });
@@ -276,6 +277,7 @@ fn model_change_replaces_piano_metadata_reasons_and_telemetry() {
         sostenuto: false,
         soft: 0,
         peaks: [0.; 2],
+        rotor_hz: None,
     });
     assert_eq!(a.telemetry.active_partials, 270);
     assert_eq!(a.telemetry.cpu_load_percent, 12.5);
@@ -514,6 +516,7 @@ fn hello_shows_the_editor_of_the_instrument_that_plays() {
         sostenuto: false,
         soft: 0,
         peaks: [0.; 2],
+        rotor_hz: None,
     });
     assert!(a.view.editor_mut().update(), "a key is down");
 
@@ -593,6 +596,7 @@ fn electric_organs_draw_and_play() {
             sostenuto: false,
             soft: 0,
             peaks: [0.; 2],
+            rotor_hz: Some([6.6, 5.7]),
         };
         a.handle_server_message(telemetry(held));
         assert!(a.view.editor_mut().update(), "{id}: a key is down");

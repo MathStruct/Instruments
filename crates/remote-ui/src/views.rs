@@ -32,7 +32,7 @@ pub(crate) struct Context {
     pub host: Arc<dyn EditorHost>,
 }
 
-/// The keys, pedals and voices of one telemetry message. Keys are bits by key code.
+/// The keys, pedals, voices and rotors of one telemetry message. Keys are bits by key code.
 #[derive(Default)]
 pub(crate) struct Keys {
     pub held: KeySet,
@@ -41,6 +41,7 @@ pub(crate) struct Keys {
     pub sostenuto: bool,
     pub soft: u8,
     pub active_voices: u32,
+    pub rotor_hz: Option<[f32; 2]>,
 }
 
 /// An instrument's editor and the state it mirrors from the server.

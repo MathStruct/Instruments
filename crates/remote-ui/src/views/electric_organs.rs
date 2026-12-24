@@ -37,7 +37,7 @@ impl View for TonewheelView {
     fn set_model(&mut self, _: String, _: String, _: Option<PianoInit>) {}
     fn keys(&mut self, keys: &Keys) {
         let held = Keyboard::ALL.map(|keyboard| keyboard.held_in(&keys.held));
-        self.state.publish_remote(held);
+        self.state.publish_remote(held, keys.rotor_hz);
     }
 }
 

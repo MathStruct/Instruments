@@ -16,7 +16,7 @@ title: "T-133 — Assemble the instruments built on separate branches into one p
 | Pipe organ | `claude/confident-hawking-ylervj` | merged up to 732efc9: engine, editor in three languages, plugin, app with window and web remote, microtuning | 005 |
 | Electric piano, Clavinet (two instruments) | `claude/electric-piano` | merged up to 68517a6: survey, spikes, Julia models of a bar and of the Clavinet's string, draft of Spec 006; no engine yet, the spec waits for the maintainer | 006 (proposed) |
 
-**In `Instruments.clap`, the VST3 and `instruments-standalone --instrument ID`:** `piano`, `pipe-organ`, `tonewheel-organ`, `drawbar-combo-organ`, `tab-combo-organ`. In the standalone app every one has a window and a web remote (O-008): one view per instrument in `crates/remote-ui/src/views/`. The remote shows no rotor speeds for the tonewheel organ, since the telemetry has none. The two electric organs' texts are not in Chinese yet. Host tests: `crates/plugin/tests/pipe_organ.rs` and `electric_organs.rs`; the editors in `gui_x11.rs`.
+**In `Instruments.clap`, the VST3 and `instruments-standalone --instrument ID`:** `piano`, `pipe-organ`, `tonewheel-organ`, `drawbar-combo-organ`, `tab-combo-organ`. In the standalone app every one has a window and a web remote (O-008): one view per instrument in `crates/remote-ui/src/views/`. Host tests: `crates/plugin/tests/pipe_organ.rs` and `electric_organs.rs`; the editors in `gui_x11.rs`.
 
 ## Rules the sessions were asked to follow
 
