@@ -12,11 +12,11 @@ title: "T-133 — Assemble the instruments built on separate branches into one p
 | Instrument | Branch | State on 2026-12-24 | Spec |
 | --- | --- | --- | --- |
 | Piano | `claude/pensive-pascal-1ow2lu` | shipped; T-130 in review; the others are merged here | 001, 003 |
-| Tonewheel organ, two combo organs | `claude/eager-shannon-lc7fgc` | merged up to 51d5bd4: engines, parameters, presets, editors; **in the plugin and the app** | 004 |
-| Pipe organ | `claude/confident-hawking-ylervj` | merged up to c092b14: engine, editor, plugin, MIDI in the standalone app, microtuning; window and web remote open (O-008) | 005 |
-| Electric piano, Clavinet (two instruments) | `claude/electric-piano` | merged up to 20ed96c: survey, spikes, Julia model of one key, draft of Spec 006; no engine yet, the spec waits for the maintainer | 006 (proposed) |
+| Tonewheel organ, two combo organs | `claude/eager-shannon-lc7fgc` | merged up to 0a3640b: engines, parameters, presets, editors; **in the plugin and the app** | 004 |
+| Pipe organ | `claude/confident-hawking-ylervj` | merged up to 732efc9: engine, editor in three languages, plugin, app with window and web remote, microtuning | 005 |
+| Electric piano, Clavinet (two instruments) | `claude/electric-piano` | merged up to 68517a6: survey, spikes, Julia models of a bar and of the Clavinet's string, draft of Spec 006; no engine yet, the spec waits for the maintainer | 006 (proposed) |
 
-**In `Instruments.clap`, the VST3 and `instruments-standalone --instrument ID`:** `piano`, `pipe-organ`, `tonewheel-organ`, `drawbar-combo-organ`, `tab-combo-organ`. In the standalone app the four organs play from MIDI without a window or web remote until O-008. Host tests: `crates/plugin/tests/pipe_organ.rs` and `electric_organs.rs`; the editors in `gui_x11.rs`.
+**In `Instruments.clap`, the VST3 and `instruments-standalone --instrument ID`:** `piano`, `pipe-organ`, `tonewheel-organ`, `drawbar-combo-organ`, `tab-combo-organ`. In the standalone app every one has a window and a web remote (O-008): one view per instrument in `crates/remote-ui/src/views/`. The remote shows no rotor speeds for the tonewheel organ, since the telemetry has none. The two electric organs' texts are not in Chinese yet. Host tests: `crates/plugin/tests/pipe_organ.rs` and `electric_organs.rs`; the editors in `gui_x11.rs`.
 
 ## Rules the sessions were asked to follow
 

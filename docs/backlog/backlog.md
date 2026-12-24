@@ -94,10 +94,11 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[o-005-keyboards-by-midi-channel|O-005]] Three keyboards on three MIDI channels (built, independent review pending)
 - [[o-006-organ-in-plugin-and-standalone|O-006]] The organ in the plugin and the standalone app (built, independent review pending)
 - [[o-007-compare-with-real-pipes|O-007]] Compare the pipes with recordings of real ones (open)
-- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (open)
-- [[o-009-chinese-texts|O-009]] Chinese texts for the organ (open)
+- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (built, independent review pending)
+- [[o-009-chinese-texts|O-009]] Chinese texts for the organ (built, needs a reader of Chinese who knows organs)
 - [[o-010-timing-on-the-raspberry-pi-3|O-010]] Timing on the Raspberry Pi 3 (open)
 - [[o-011-microtuning|O-011]] Scala and MTS-ESP tuning for the organ (open)
+- [[o-012-even-out-the-room|O-012]] Spread the room's work over the buffers (waits for a measurement on the Pi 3)
 
 ## [[backlog-synthesizer|Synthesizer]]
 

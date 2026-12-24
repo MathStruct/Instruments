@@ -46,12 +46,23 @@ Fitted with the same `fit_landing` as above (62 and 53 notes), the fall is 144 t
 
 **What follows.** The engine's damped rate (T-039: T60 1.1–2.7 s, about 42 dB/s here) is about three times too slow against two recorded pianos. T-039 took it from Salamander's `harm*` files, which that library calls *string resonance releases*. A likely reason, not proven: those files hold what is left ringing after a release (other strings, body, room), not the struck string's own damping. That library has no recording of a held note being released, so it cannot settle it.
 
+**Do faster dampers fit the performances?** Not shown. The same MIDI of 50 MAESTRO pieces, rendered with the damped rates ×1, ×2 and ×3 and compared with the recordings by T-066's method (regression over 202 709 frames, dB over one note sounding):
+
+| Context | | ×1 | ×2 | ×3 |
+| --- | --- | --- | --- | --- |
+| after a release (69 334 frames) | cost | −1.08 | −1.05 | −0.92 |
+| | signed | +1.90 | +1.65 | +1.43 |
+| silent, nothing held (3 905 frames) | cost | 0.88 | 0.94 | 1.31 |
+| | signed | +0.31 | −1.32 | −2.54 |
+
+After a release the engine is less too loud with faster dampers, but the error itself does not fall, and with nothing held it becomes too quiet. T-066's per-piece table looks better for ×2, but only one piece has enough isolated frames, so it says nothing. The case for faster dampers is therefore the decay rate measured on single releases, not this comparison. A likely reason for the silent frames, not checked: the recordings' room and what other strings hold.
+
 **Decision for the maintainer** (default sound and golden vectors change, so a new model version either way):
 
 | | Option | For | Against |
 | --- | --- | --- | --- |
 | a | A *Damper* control: a factor on the damped rates, default 1 | no licence question, no new model, the player decides | the default stays too slow |
-| b | **Recommended:** (a), and a new default of about 3 | matches both recordings; the factor is one rounded number, stated as an estimate | whether one number read from CC BY-NC-SA recordings may be compiled in is a question of [[adr-0007-licences-of-data-and-fitted-parameters\|ADR-0007]] |
+| b | **Recommended:** (a), and a new default of about 3 | matches the decay rate of single releases in both recordings (not the comparison above); the factor is one rounded number, stated as an estimate | whether one number read from CC BY-NC-SA recordings may be compiled in is a question of [[adr-0007-licences-of-data-and-fitted-parameters\|ADR-0007]] |
 | c | Leave it until there is a free recording of releases | nothing to decide on licences | releases stay audibly long |
 
 **To hear it:** `t127_dampers.jl listen` writes four phrases to `data/t127/listening/`, each with today's dampers, then 2 and 3 times as fast. In the detached chords the level 0.1 s after the release is 6, 11 and 16 dB below that at the release. With the factor 3 the engine falls at about 126 dB/s and is 10 dB down after 80 ms, as MAESTRO's pianos are and MAPS' after 80 to 120 ms.

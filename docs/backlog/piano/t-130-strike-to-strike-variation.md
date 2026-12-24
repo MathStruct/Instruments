@@ -98,7 +98,7 @@ Whole-piece renders at amount 0 are identical in every byte to those of the vers
 | Shared ringing counts as *common* | partials with nothing ringing under them (below −17 dB) | right: the target there is 0.57 / 0.63 dB, and the engine gives 0.58 / 0.57 |
 | A strike repeated after a quality change draws again | code | true and kept: the old strike fades out within 20 ms, and a bounce has no such fade |
 | Clipping at velocities 1 and 127 makes the strongest strike softer on average | code, new test | fixed: the jitter shrinks evenly towards both ends, 127 stays 127 |
-| The physical model's position spread was not measured on the performances | — | right, open |
+| The physical model's position spread was not measured on the performances | the same pieces rendered with the physical model, table below | closed: 0.68 / 0.56 dB against a target of 0.77 / 0.45 dB; the target's own part is poorly known there. Sizes kept |
 
 | Pairs | Number | Target common | Target own | Engine common | Engine own |
 | --- | --- | --- | --- | --- | --- |
@@ -107,4 +107,13 @@ Whole-piece renders at amount 0 are identical in every byte to those of the vers
 | equal velocity | 119 | 0.81 (0.66–0.97) | 0.63 (0.41–0.84) | 0.39 (0.33–0.43) | 0.55 (0.39–0.64) |
 | nothing ringing under them | 529 | 0.57 (0.43–0.69) | 0.63 (0.43–0.70) | 0.58 (0.50–0.64) | 0.57 (0.48–0.66) |
 
-dB, 16–84 % from drawing keys of a piece; target is the recordings' variance minus the control's. With equal velocities only 119 pairs are left, too few to decide anything. So the sizes are right to about 0.2 dB, not better.
+The slopes are taken out of the engine's strikes too (they were not at first; the numbers did not move by more than 0.01 dB). The physical model:
+
+| Pairs | Number | Target common | Target own | Engine common | Engine own |
+| --- | --- | --- | --- | --- | --- |
+| within 4 velocity steps | 968 | 0.77 (0.64–0.91) | 0.45 (−0.11–0.63) | 0.68 (0.63–0.74) | 0.56 (0.51–0.61) |
+| each partial's own slope | 968 | 0.76 (0.61–0.90) | 0.44 (−0.18–0.59) | 0.68 (0.63–0.74) | 0.56 (0.51–0.61) |
+| equal velocity | 109 | 0.88 (0.72–1.05) | 0.47 (−0.11–0.67) | 0.53 (0.44–0.64) | 0.56 (0.37–0.66) |
+| nothing ringing under them | 468 | 0.37 (−0.38–0.66) | 0.69 (0.49–0.80) | 0.56 (0.48–0.61) | 0.45 (0.35–0.51) |
+
+A negative number means that the control's variance is the larger one. Both tables: dB, 16–84 % from drawing keys of a piece; target is the recordings' variance minus the control's. With equal velocities only 119 pairs are left, too few to decide anything. So the sizes are right to about 0.2 dB, not better.
