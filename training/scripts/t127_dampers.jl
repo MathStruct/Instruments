@@ -5,6 +5,7 @@
 #
 #   julia --project=training -t 4 training/scripts/t127_dampers.jl releases [STEP]  # MAESTRO: levels around lone note-offs, recording and render → data/t127/
 #   julia --project=training training/scripts/t127_dampers.jl landing   # when and how fast the damper bites
+#   julia --project=training training/scripts/t127_dampers.jl listen    # today's dampers, 2 and 3 times as fast → data/t127/listening/
 #
 # `nodes` reads T-039's table of damped rates (Salamander, CC BY 4.0) and prints; no audio needed.
 # `releases` takes every STEP-th piece and needs what t130_strikes.jl needs. Its output is derived
@@ -211,8 +212,43 @@ function landing127()
     end
 end
 
+"""
+Phrases with clear releases, each three times in one file with a second of silence between: the
+default model, then copies of it with the damped rates of the keys that have a damper times 2 and
+3 (`models`: data/t127/damper-x2 and -x3, made by hand from the default's tensors, not committed).
+"""
+function listen127()
+    bin = joinpath(ROOT, "target", "release", "instruments-demos")
+    line(keys, step, held; vel = 72, from = 0.2) = [Note(from + (i - 1) * step, from + (i - 1) * step + held, k, vel) for (i, k) in pairs(keys)]
+    chords(cs, step, held; vel = 72) = [Note(0.2 + (i - 1) * step, 0.2 + (i - 1) * step + held, k, vel) for (i, c) in pairs(cs) for k in c]
+    phrases = ["1-detached-chords" => chords([(48, 60, 64, 67), (53, 60, 65, 69), (43, 59, 62, 67), (48, 60, 64, 72)], 0.9, 0.3),
+               "2-staccato-melody" => line([67, 69, 71, 72, 74, 72, 71, 69, 67, 64, 62, 60], 0.3, 0.1),
+               "3-staccato-bass" => line([36, 43, 40, 43, 36, 43, 41, 43], 0.45, 0.15),
+               "4-fast-scale" => line([60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83, 84], 0.11, 0.1)]
+    out = mkpath(joinpath(OUT127, "listening"))
+    models = [nothing, joinpath(OUT127, "damper-x2"), joinpath(OUT127, "damper-x3")]
+    for (name, notes) in phrases
+        mktempdir() do tmp
+            mid = joinpath(tmp, "phrase.mid")
+            write_smf(mid, notes, Tuple{Float64,Bool}[])
+            stop = maximum(n -> n.off, notes) + 1.5
+            clips = map(enumerate(models)) do (i, model)
+                option = model === nothing ? `` : `--model $model`
+                run(pipeline(`$bin measure $mid $(joinpath(tmp, string(i))) --strike-variation 0 $option`; stdout = devnull))
+                x, fs = read_wav(joinpath(tmp, string(i), "render.wav"))
+                (x[1:min(end, round(Int, stop * fs)), :], fs)
+            end
+            fs = clips[1][2]
+            gap = zeros(eltype(clips[1][1]), round(Int, fs), 2)
+            y = reduce(vcat, [[x; gap] for (x, _) in clips])
+            write_wav(joinpath(out, "$name.wav"), 0.9 .* y ./ maximum(abs, y), fs)
+        end
+    end
+    println(out)
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
     cmd = get(ARGS, 1, "")
     cmd == "nodes" ? nodes() : cmd == "releases" ? releases127(ARGS[2:end]...) :
-    cmd == "landing" ? landing127() : error("use: nodes | releases [STEP] | landing")
+    cmd == "landing" ? landing127() : cmd == "listen" ? listen127() : error("use: nodes | releases [STEP] | landing | listen")
 end

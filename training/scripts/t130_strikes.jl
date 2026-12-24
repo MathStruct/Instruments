@@ -12,7 +12,8 @@
 #
 # A render without variation is the control: the spread it shows comes from the measurement (notes
 # still ringing, the attack's noise, curvature of the velocity law), not from the strikes. Only what
-# the recordings show beyond it is variation. `T130_BIN` selects another renderer.
+# the recordings show beyond it is variation. `T130_BIN` selects another renderer,
+# `T130_MODEL` another model directory.
 #
 # Needs `download.jl maestro` and t048's midi/ and partials.csv. The outputs are derived from
 # MAESTRO: CC BY-NC-SA 4.0 (ADR-0007), never compiled into the plugin.
@@ -99,6 +100,7 @@ function render130(name, amount = nothing)
         dir = joinpath(OUT130, name, string(j))
         mkpath(dir)
         extra = amount === nothing ? `` : `--strike-variation $amount`
+        haskey(ENV, "T130_MODEL") && (extra = `$extra --model $(ENV["T130_MODEL"])`)
         run(pipeline(`$bin measure $(ps[j][3]) $dir --curve $(p["4"]) --hardest $(p["9"]) $extra`; stdout = devnull))
         res[j] = strikes130(joinpath(dir, "render.wav"), ps[j][3], F, partials)
         rm(joinpath(dir, "render.wav"))
@@ -261,7 +263,7 @@ function check130(control, varied)
             (s.common_db^2, s.own_db^2, s.n)
         end
         function both(pick)
-            x, y, z = spread(f(a), ra, pick), spread(f(b), rb, pick), spread(c .- b, zero(rb), pick)
+            x, y, z = spread(f(a), ra, pick), spread(f(b), rb, pick), spread(f(c .- b), zero(rb), pick)
             s(v) = sign(v) * sqrt(abs(v))
             return (s(x[1] - y[1]), s(x[2] - y[2]), s(z[1]), s(z[2])), x[3]
         end

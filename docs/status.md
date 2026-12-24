@@ -8,22 +8,24 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**The instruments come together** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`. Merged: the pipe organ (plugin, editor, MIDI in the standalone app), the engines of the tonewheel and combo organs (not wired yet), the electric piano's checked figures and tasks. Channels choose keyboards (`Instrument::route_key`), controllers 11 and 1 move a parameter the instrument names (`EXPRESSION`, `MODULATION`): [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
+**Five instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`: piano, pipe organ, tonewheel organ, drawbar and tab combo organ. The electric piano has a draft spec and no engine yet. Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
 
-**Piano:** [[t-130-strike-to-strike-variation|T-130]] built: equal strikes differ a little, sized by MAESTRO recordings; parameter *Strike variation*, default 100 %.
+**Engine structure:** the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], step 2).
 
-**Not done:** the review by two other model families for T-130 and every organ engine; all listening; Pi 3 and DAW checks.
+**Piano:** [[t-130-strike-to-strike-variation|T-130]] built, reviewed by one other family. Measured, nothing built: [[t-127-damper-motion-and-release-velocity|T-127]] (real dampers are about three times faster than ours), [[t-131-duplex-scale-and-pitch-glide|T-131]] (glide under 1 cent, duplex 30 dB down or more).
+
+**Not done:** the second review of T-130 and T-122, any review of the organ engines by two families; all listening; Pi 3 and DAW checks.
 
 ## Next task
 
-**Assembly:** wire the tonewheel and combo organs once their session has pushed `Instrument` and `Engine` (H-005, C-003), then [[t-122-engine-structure-before-new-kinds|T-122]], which the electric piano waits for. **Read for that** — T-133, ADR-0011, T-122.
+**Assembly:** O-008 (window and web remote for every instrument) comes from the pipe organ's session; merge it, then the organs' next pushes. **Piano:** the damper decision below, then T-122 step 1. **Read for that** — T-133, T-127 (*What follows*), T-122.
 
 **Maintainer:**
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]) and choose the next open proposed task from [[backlog|Backlog]] (e.g. [[t-120-standalone-midi-timing|T-120]], [[t-122-engine-structure-before-new-kinds|T-122]]/[[t-121-reverb-crate|T-121]], or [[t-129-exact-block-wise-bridge|T-129]]).
 4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
-5. Accept or change ADR-0011. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
+5. Decide on the dampers: listen to `data/t127/listening/` (`t127_dampers.jl listen`), choose an option in T-127. Accept or change ADR-0011 and [[spec-006-electric-pianos|Spec 006]]. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
 6. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
 
 **Read for that** (piano) — [[t-130-strike-to-strike-variation|T-130]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
