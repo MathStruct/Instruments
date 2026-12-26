@@ -1,0 +1,191 @@
+format = "electric-piano"
+format_version = 1
+hammer = "half-sine"
+license = "CC-BY-4.0"
+max_modes = 4
+model = "bar-pickup"
+model_version = "2026-12-26"
+name = "tine-piano-jrhodes3d"
+pickup = "bell-3/2"
+units = "SI"
+
+[fit]
+commit = "f45d4bda196adb439b31101196ad5b585d12b708"
+julia_manifest_sha256 = "d6aa4cb42b3828c3a721578879a9c8c89ef4400c841bf13d5244b4213c5feb6e"
+tasks = ["E-015", "E-016"]
+
+[golden]
+block_sizes = [1, 64, 256, 1000]
+max_abs_error_rel_peak = 0.0002
+rate_hz = 48000
+seconds = 3.0
+
+[keys]
+count = 73
+first_midi = 28
+
+[[sources]]
+attribution = "jRhodes3d by Jeff Learman (CC BY 4.0), commit 4508215. Changes: decays, rest positions, swings and upper modes were estimated from the recordings and smoothed over the keys; no audio is included."
+author = "Jeff Learman"
+license = "CC-BY-4.0"
+name = "jRhodes3d"
+url = "https://github.com/sfzinstruments/jlearman.jRhodes3d"
+[[sources]]
+attribution = "Used for: range, strike line, tip hardness, pickup gaps and voicing."
+license = "published law or value, cited"
+name = "Rhodes Service Manual, CBS Musical Instruments (1979)"
+[[sources]]
+attribution = "Used for: displacement of the longest and the shortest tine."
+license = "published law or value, cited"
+name = "G. Shear & M. Wright, Proc. NIME (2011)"
+[[sources]]
+attribution = "Used for: tine lengths, for the strike point of the third mode."
+license = "published law or value, cited"
+name = "G. Shear, master's thesis, University of California, Santa Barbara (2011)"
+[[sources]]
+attribution = "Used for: inductance and resistance of a Stage piano's pickups."
+license = "published law or value, cited"
+name = "D. Morrin, repair notes on the Rhodes"
+
+[[stages]]
+corner_hz = 2265.61742519051
+kind = "one-pole-lowpass"
+
+[tensors."bar.amp"]
+dtype = "F64"
+shape = [73, 4]
+
+[tensors."bar.freq_hz"]
+dtype = "F64"
+shape = [73, 4]
+
+[tensors."bar.n_modes"]
+dtype = "U8"
+shape = [73]
+
+[tensors."bar.t60_s"]
+dtype = "F64"
+shape = [73, 4]
+
+[tensors."damper.rate"]
+dtype = "F64"
+shape = [73]
+
+[tensors."hammer.contact_s"]
+dtype = "F64"
+shape = [73]
+
+[tensors."hammer.impulse"]
+dtype = "F64"
+shape = [73]
+
+[tensors."pickup.gain"]
+dtype = "F64"
+shape = [73]
+
+[tensors."pickup.rest"]
+dtype = "F64"
+shape = [73]
+
+[tensors."pickup.width"]
+dtype = "F64"
+shape = [73]
+
+[tensors."pickup.width_far"]
+dtype = "F64"
+shape = [73]
+
+[[values]]
+name = "range"
+source = "[RSM ch. 6]"
+status = "sourced"
+value = "E1–E7"
+[[values]]
+name = "tuning"
+source = "not stretched at the factory [RSM ch. 5]"
+status = "sourced"
+value = "equal temperament, A4 = 440 Hz"
+[[values]]
+name = "decay of the fundamental"
+source = "jRhodes3d, 15 keys in up to 5 strokes; one 1977 Stage 73 after an unknown equaliser"
+status = "fitted"
+value = "28.7 to 1.71 s, by equal ratios between recorded keys"
+[[values]]
+name = "rest position"
+source = "jRhodes3d, 15 keys in up to 5 strokes; one 1977 Stage 73 after an unknown equaliser; its sign cannot be known"
+status = "fitted"
+value = "0.287 to 1.14 widths, straight between recorded keys up to B4, then as there"
+[[values]]
+name = "tip swing at the hardest strike, E1–D4"
+source = "jRhodes3d, 15 keys in up to 5 strokes; one 1977 Stage 73 after an unknown equaliser; it assumes an equaliser held down by a penalty with a scale of 6 dB"
+status = "fitted"
+value = "5.25 to 0.599 widths of the bell"
+[[values]]
+name = "tip swing at the hardest strike, above D4"
+source = "continues the line through the lower keys: there the recordings do not tell swing from equaliser"
+status = "estimate"
+value = "falling to 0.0197 widths"
+[[values]]
+name = "velocity"
+source = "the swings of four layers over the middle of the velocities to which the sampler's author gave them, not over measured hammer speeds"
+status = "fitted"
+value = "impulse ∝ (velocity/127)^1.48; the swing follows it but for the contact, which grows as strikes get softer"
+[[values]]
+name = "second line of the bar"
+source = "jRhodes3d, 15 keys in up to 5 strokes; one 1977 Stage 73 after an unknown equaliser; not a mode of a clamped bar, perhaps one of tine and tone bar together"
+status = "fitted"
+value = "1.71 to 1.41 times the fundamental, up to B4"
+[[values]]
+name = "upper mode"
+source = "jRhodes3d, 15 keys in up to 5 strokes; one 1977 Stage 73 after an unknown equaliser"
+status = "fitted"
+value = "7.15 to 7.42 times the fundamental"
+[[values]]
+name = "levels and decays of both"
+source = "jRhodes3d, 15 keys in up to 5 strokes; one 1977 Stage 73 after an unknown equaliser; levels above 1.5 kHz depend on the assumed equaliser by 10 dB and more"
+status = "fitted"
+value = "straight lines over the keys, robust"
+[[values]]
+name = "third mode"
+source = "tip mass 0.28 bar masses, which fits the upper mode's ratio; not measured"
+status = "derived"
+value = "from beam theory, relative to the second; half its decay"
+[[values]]
+name = "contact time at the hardest strike"
+source = "as in tine-piano-published, but at most 0.3 periods of the fundamental: with longer ones very soft strikes in the top octaves would sound louder than less soft ones"
+status = "estimate"
+value = "2.5 to 0.11 ms"
+[[values]]
+name = "contact over velocity"
+source = "contact time by Hertz's law"
+status = "estimate"
+value = "contact ∝ swing^(-1/5)"
+[[values]]
+name = "shape of the pickup's curve"
+source = "axial field of a point pole seen from a fixed distance"
+status = "derived"
+value = "(1 + u²)^(-3/2)"
+[[values]]
+name = "width of the pickup's curve"
+source = "unit of swing and rest position: only their ratio to it can be known"
+status = "derived"
+value = "1"
+[[values]]
+name = "level of each key"
+source = "the recordings are normalised: they do not tell levels between keys"
+status = "estimate"
+value = "RMS of the hardest strike as in tine-piano-published, without the upper modes"
+[[values]]
+name = "damper"
+source = "no figure published"
+status = "estimate"
+value = "60 to 150 per second"
+[[values]]
+name = "passive network"
+source = "0.85 H and 2.1 kΩ into the 10 kΩ volume control [MOR]; no cable"
+status = "derived"
+value = "one pole at 2.27 kHz"
+
+[velocity]
+contact_exponent = 0.2
+exponent = 1.480716167872185

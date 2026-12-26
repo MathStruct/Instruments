@@ -67,7 +67,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
   - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)
 - *Fitting*
   - [[e-015-note-analysis-bars-and-pickups|E-015]] Note analysis that tells bar modes from pickup harmonics (proposed)
-  - [[e-016-fit-the-rhodes|E-016]] Fit the Rhodes (proposed)
+  - [[e-016-fit-the-rhodes|E-016]] Fit the Rhodes (in progress: fitted, model written; listening and second review open)
   - [[e-017-fit-the-wurlitzer|E-017]] Fit the Wurlitzer (proposed)
   - [[e-018-fit-the-clavinet|E-018]] Fit the Clavinet (proposed)
 - *Amplifiers and effects*

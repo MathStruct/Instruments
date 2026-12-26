@@ -500,7 +500,7 @@ fn models_from_a_folder_load() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/electric-piano");
     let catalog = ModelCatalog::scan_only_dirs::<ElectricPiano>(std::slice::from_ref(&root));
     assert!(catalog.warnings.is_empty(), "{:?}", catalog.warnings);
-    assert_eq!(catalog.entries.len(), 4);
+    assert_eq!(catalog.entries.len(), 5); // two built in, three in the folder
     let piano = ElectricPiano::new().unwrap();
     for entry in &catalog.entries[2..] {
         assert!(matches!(entry.source, ModelSource::UserDir(_)));

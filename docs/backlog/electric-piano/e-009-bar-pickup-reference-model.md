@@ -54,4 +54,6 @@ The hammer does not feel the bar, so a repeated note adds its pulse to the motio
 
 **Found after the models were made:** the manual's chart of tine lengths implies a tip mass that falls from about 0.18 bar masses in the bass to almost none in the treble ([[electric-piano-21-what-the-sources-contain|Electric piano 21]]), where the model assumes 0.21 everywhere. A better first model would use it; it changes the ratios of the upper modes.
 
-**Open:** listening; the tip mass per key; a hammer that feels the bar (repeated notes, treble); a second reviewing family.
+**Defect, found in [[e-016-fit-the-rhodes|E-016]]:** in the top two octaves of both models a very soft strike can sound louder than a less soft one (E7: below velocity 27), since the estimated contact time passes a zero of the pulse's spectrum. To mend it, a new version with contacts under 0.3 periods, as in `FittedPianos.jl`.
+
+**Open:** listening; the defect above; a hammer that feels the bar (repeated notes, treble); a second reviewing family.

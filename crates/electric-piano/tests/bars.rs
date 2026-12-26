@@ -12,12 +12,15 @@ use instruments_model_format::{EventKind, GoldenVectors};
 #[global_allocator]
 static ALLOC: AllocDisabler = AllocDisabler;
 
-const PIANOS: [&str; 2] = ["tine-piano", "reed-piano"];
+const PIANOS: [&str; 3] = ["tine-piano", "reed-piano", "fitted-tine-piano"];
 
 fn load(name: &str) -> (BarModel, GoldenVectors) {
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/electric-piano");
-    let (model, golden) =
-        BarModel::load(&models.join(format!("{name}-published/2026-12-24"))).unwrap();
+    let directory = match name {
+        "fitted-tine-piano" => "tine-piano-jrhodes3d/2026-12-26".to_owned(),
+        _ => format!("{name}-published/2026-12-24"),
+    };
+    let (model, golden) = BarModel::load(&models.join(directory)).unwrap();
     (model, golden.unwrap())
 }
 
@@ -94,7 +97,7 @@ fn simple(change: impl Fn(&mut Bar)) -> BarModel {
 }
 
 #[test]
-fn both_pianos_follow_the_reference() {
+fn all_pianos_follow_the_reference() {
     for name in PIANOS {
         let (model, golden) = load(name);
         let events: Vec<_> = golden

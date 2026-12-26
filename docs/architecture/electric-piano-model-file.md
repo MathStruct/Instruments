@@ -95,4 +95,4 @@ As the piano's ([[piano-model-file|Piano model file]]), with one channel and eve
 
 ## Models
 
-`models/electric-piano/tine-piano-published/` and `…/reed-piano-published/`: from published values and estimates, MIT, not fitted to any recording ([[e-009-bar-pickup-reference-model|E-009]]). A committed model never changes in place; a new one gets a new directory.
+`models/electric-piano/tine-piano-published/` and `…/reed-piano-published/`: from published values and estimates, MIT, not fitted to any recording ([[e-009-bar-pickup-reference-model|E-009]]). `…/tine-piano-jrhodes3d/`: fitted to recordings, CC BY 4.0, not built into the plugin ([[e-016-fit-the-rhodes|E-016]]). A committed model never changes in place; a new one gets a new directory.

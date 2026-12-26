@@ -28,7 +28,7 @@ title: "Status — handover: what was last done and what comes next"
 5. Decide on the dampers: listen to `data/t127/listening/` (`t127_dampers.jl listen`), choose an option in T-127. Accept or change ADR-0011. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
 6. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
 
-**Electric piano** (branch `claude/electric-piano`, which contains the piano branch): Tine Piano and Reed Piano play in plugin, app and web remote ([[e-013-choose-the-instrument|E-013]]). What can come next is on [[backlog-electric-piano|its category page]]; the sources need not be read again.
+**Electric piano** (branch `claude/electric-piano`, which contains the piano branch): Tine Piano and Reed Piano play in plugin, app and web remote ([[e-013-choose-the-instrument|E-013]]); a Tine Piano fitted to recordings waits for the maintainer's ears ([[e-016-fit-the-rhodes|E-016]]). What can come next is on [[backlog-electric-piano|its category page]]; the sources need not be read again.
 
 **Read for that** (piano) — [[t-130-strike-to-strike-variation|T-130]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 
