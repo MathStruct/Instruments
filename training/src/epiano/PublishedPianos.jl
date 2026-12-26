@@ -20,7 +20,7 @@ using ..BarPiano: clamped_bar, BarKey, pickup, pulse_integral
 
 export Value, BarModel, PlayedNote, tine_piano, reed_piano, strike, strike_motion, render_notes
 
-"One entry of a model's table. `status` is `:sourced`, `:derived` or `:estimate`."
+"One entry of a model's table. `status` is `:sourced`, `:derived`, `:estimate` or `:fitted`."
 struct Value
     name::String
     value::String
@@ -92,15 +92,20 @@ function build(name, range; tip_mass, strike_at, t60, upper_t60, contact, swing,
     return BarModel(name, first(range), keys, impulse, rates, 1.6, 1 / 5, corner, fill(gain, length(keys)), values)
 end
 
+"A key's place between tone bar 1 (A0, 0) and 88 (C8, 1)."
+tone_bar(m) = (m - 21) / 87
+
+"Where the hammer strikes the tine of MIDI key `m`, over its length."
+tine_strike(m) = between(57.0, 3.2, tone_bar(m)) / between(157.0, 18.0, tone_bar(m))
+
 """
     tine_piano() -> BarModel
 
 73 keys, E1–E7. Sources in square brackets are those of Electric piano 15.
 """
 function tine_piano()
-    bar(m) = (m - 21) / 87                                    # tone bars 1–88 are A0–C8
     # Swing over width: 50 mm (read as peak to peak) to 1 mm over 88 keys, bell 5 to 2 mm wide.
-    ratio(s) = (m = 28 + 72s; between(25.0, 0.5, bar(m)) / between(5.0, 2.0, bar(m)))
+    ratio(s) = (b = tone_bar(28 + 72s); between(25.0, 0.5, b) / between(5.0, 2.0, b))
     inductance, coil, pot = 0.85, 2.1e3, 10e3
     values = [
         Value("range", "E1–E7", :sourced, "[RSM ch. 6]"),
@@ -119,7 +124,7 @@ function tine_piano()
         Value("velocity", "swing ∝ (velocity/127)^1.6, contact ∝ swing^(-1/5)", :estimate, "contact time by Hertz's law"),
     ]
     return build("tine-piano-published", 28:100; tip_mass = 0.21,
-        strike_at = m -> between(57.0, 3.2, bar(m)) / between(157.0, 18.0, bar(m)),
+        strike_at = tine_strike,
         t60 = m -> 9.35 * exp(-0.462 * (m - 63) / 12),
         upper_t60 = s -> between(0.5, 0.1, s), contact = s -> between(2.5e-3, 0.35e-3, s),
         swing = ratio, rest = 0.3, width_far = 1.0, damping = s -> between(60.0, 150.0, s),

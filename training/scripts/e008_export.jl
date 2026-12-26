@@ -1,13 +1,15 @@
 # E-008: write the electric pianos' model files.
 #
 #   julia -t auto --project=training training/scripts/e008_export.jl export VERSION
+#   julia -t auto --project=training training/scripts/e008_export.jl fitted VERSION
 #   julia --project=training training/scripts/e008_export.jl fixtures
 #
-# `export` writes the two pianos of E-009, made from published values, to models/electric-piano/.
+# `export` writes the two pianos of E-009, made from published values, to models/electric-piano/;
+# `fitted` the Tine Piano of E-016, from the tables that e016_fit.jl wrote.
 # Commit the code first: the manifest names the commit. `fixtures` writes the small made-up models
 # that the Rust reader is tested with; they describe no instrument.
 
-using InstrumentsTraining.PublishedPianos, InstrumentsTraining.EPianoModelFile, InstrumentsTraining.ClavinetString
+using InstrumentsTraining.FittedPianos, InstrumentsTraining.PublishedPianos, InstrumentsTraining.EPianoModelFile, InstrumentsTraining.ClavinetString
 using SHA
 
 const ROOT = normpath(joinpath(@__DIR__, "..", ".."))
@@ -37,18 +39,29 @@ const REED_SOURCES = [
     source("groupdiy.com, thread \"Wurlitzer 200A preamp\"", "capacitance of the reeds"),
     source("G. Shear, master's thesis, University of California, Santa Barbara (2011)", "Q of five tines, halved for the reeds")]
 
-function export_models(version)
-    isempty(readchomp(`git -C $ROOT status --porcelain -- training/src training/scripts training/Manifest.toml`)) ||
+# The recordings, and what the fitted model keeps of the published one.
+const FITTED_SOURCES = [
+    Dict{String,Any}("name" => "jRhodes3d", "author" => "Jeff Learman", "license" => "CC-BY-4.0",
+        "url" => "https://github.com/sfzinstruments/jlearman.jRhodes3d",
+        "attribution" => "jRhodes3d by Jeff Learman (CC BY 4.0), commit 4508215. Changes: decays, rest positions, swings and upper modes were estimated from the recordings and smoothed over the keys; no audio is included."),
+    TINE_SOURCES[1], TINE_SOURCES[3], source("G. Shear, master's thesis, University of California, Santa Barbara (2011)", "tine lengths, for the strike point of the third mode"),
+    TINE_SOURCES[6]]
+
+table(name) = read_table(joinpath(ROOT, "training", "results", "epiano", name))
+fitted_tines() = fitted_tine_piano(table("e016_keys.csv"), table("e016_strokes.csv"))
+
+"`models` holds (model, sources, licence, tasks, largest error over the peak)."
+function export_models(version, models)
+    isempty(readchomp(`git -C $ROOT status --porcelain -- training/src training/scripts training/results/epiano training/Manifest.toml`)) ||
         error("commit training/ first: the manifest names the commit")
-    fit = Dict{String,Any}("commit" => readchomp(`git -C $ROOT rev-parse HEAD`),
-        "julia_manifest_sha256" => bytes2hex(open(sha256, joinpath(ROOT, "training", "Manifest.toml"))),
-        "tasks" => ["E-008", "E-009"])
-    for (model, sources) in ((tine_piano(), TINE_SOURCES), (reed_piano(), REED_SOURCES))
+    for (model, sources, license, tasks, max_abs_error_rel_peak) in models
+        fit = Dict{String,Any}("commit" => readchomp(`git -C $ROOT rev-parse HEAD`),
+            "julia_manifest_sha256" => bytes2hex(open(sha256, joinpath(ROOT, "training", "Manifest.toml"))), "tasks" => tasks)
         dir = joinpath(ROOT, "models", "electric-piano", model.name, version)
         ispath(dir) && error("$dir exists; a committed model never changes in place")
-        spec, golden = golden_vectors(model, NOTES, PEDAL; seconds = 3.0, max_abs_error_rel_peak = 1e-3,
+        spec, golden = golden_vectors(model, NOTES, PEDAL; seconds = 3.0, max_abs_error_rel_peak,
             block_sizes = [1, 64, 256, 1000])
-        manifest = bar_manifest(model; model_version = version, license = "MIT", sources, fit, golden = spec)
+        manifest = bar_manifest(model; model_version = version, license, sources, fit, golden = spec)
         println(write_epiano(dir; manifest, tensors = bar_tensors(model), golden))
     end
 end
@@ -75,9 +88,12 @@ function export_fixtures()
 end
 
 if get(ARGS, 1, "") == "export" && length(ARGS) == 2
-    export_models(ARGS[2])
+    tasks = ["E-008", "E-009"]
+    export_models(ARGS[2], [(tine_piano(), TINE_SOURCES, "MIT", tasks, 1e-3), (reed_piano(), REED_SOURCES, "MIT", tasks, 1e-3)])
+elseif get(ARGS, 1, "") == "fitted" && length(ARGS) == 2
+    export_models(ARGS[2], [(fitted_tines(), FITTED_SOURCES, "CC-BY-4.0", ["E-015", "E-016"], 2e-4)])
 elseif ARGS == ["fixtures"]
     export_fixtures()
 else
-    error("usage: e008_export.jl export VERSION | fixtures")
+    error("usage: e008_export.jl export VERSION | fitted VERSION | fixtures")
 end

@@ -174,6 +174,8 @@ export PipeOrgan
 include("epiano/BarPiano.jl")
 include("epiano/PublishedPianos.jl")
 include("epiano/BarAnalysis.jl")
+include("epiano/BarFit.jl")
+include("epiano/FittedPianos.jl")
 include("organ/TonewheelOrgan.jl")
 export TonewheelOrgan
 include("epiano/ClavinetString.jl")
