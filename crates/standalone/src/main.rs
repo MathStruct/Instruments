@@ -2,6 +2,7 @@
 mod inputs;
 mod output;
 use instruments_combo_organ::instrument::{DrawbarCombo, TabCombo};
+use instruments_electric_piano::ElectricPiano;
 use instruments_instrument::{
     Instrument,
     presets::{factory_key, read_factory_preset, read_preset_file},
@@ -34,7 +35,8 @@ const HELP: &str =
        [--quality ultra|high|medium|low] [--room off|on|full|60db|40db|ssm] [--stats SECONDS]
        [--list] [--help] [--version]
 
-Instruments: piano, pipe-organ, tonewheel-organ, drawbar-combo-organ, tab-combo-organ
+Instruments: piano, pipe-organ, tonewheel-organ, drawbar-combo-organ, tab-combo-organ,
+             electric-piano
 
 \
 The web remote (--web auto) starts when there is no screen or over SSH, or when --port,
@@ -89,6 +91,7 @@ fn run(cli: &Cli) -> Result<()> {
         InstrumentChoice::Tonewheel => play::<Tonewheel>(&settings, cli.stats, saved),
         InstrumentChoice::DrawbarCombo => play::<DrawbarCombo>(&settings, cli.stats, saved),
         InstrumentChoice::TabCombo => play::<TabCombo>(&settings, cli.stats, saved),
+        InstrumentChoice::ElectricPiano => play::<ElectricPiano>(&settings, cli.stats, saved),
     }
 }
 

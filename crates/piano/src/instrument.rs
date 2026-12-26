@@ -81,6 +81,7 @@ fn describe(
         mechanical_noises: m.noises.is_some(),
         sympathetic_resonance: true,
         live_capable: true,
+        key_range: None,
         live_latency_samples: 0,
         offline_latency_samples: if m.is_physical() {
             instruments_dsp::resample::Decimator::LATENCY_HOST_SAMPLES as u32

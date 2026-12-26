@@ -643,14 +643,16 @@ fn apply<I: RemoteInstrument>(
                 });
             }
         }
-        C::NoteOn { key, .. } | C::NoteOff { key } => {
+        C::NoteOn { key, velocity } if velocity > 0 => {
             let address = s.instrument.midi_address(key).ok_or("Unknown key")?;
-            match msg {
-                C::NoteOn { velocity, .. } if velocity > 0 => {
-                    notes.on(&s.ports, key, address, velocity)?;
-                }
-                _ => notes.off(key),
+            notes.on(&s.ports, key, address, velocity)?;
+        }
+        // Ends at the address it was played at: another model may lack the key by now.
+        C::NoteOn { key, .. } | C::NoteOff { key } => {
+            if !notes.held.contains_key(&key) {
+                s.instrument.midi_address(key).ok_or("Unknown key")?;
             }
+            notes.off(key);
         }
         C::ReleaseAllNotes => notes.release(),
         _ => return Err("Invalid message".into()),

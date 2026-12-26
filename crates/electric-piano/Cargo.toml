@@ -7,9 +7,16 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+editor = ["dep:egui", "dep:instruments-gui"]
+
 [dependencies]
+egui = { workspace = true, optional = true }
+instruments-gui = { workspace = true, optional = true, default-features = false }
 instruments-dsp = { workspace = true }
+instruments-instrument = { workspace = true }
 instruments-model-format = { workspace = true }
+instruments-params = { workspace = true }
 pulp = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 

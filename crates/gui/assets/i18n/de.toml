@@ -976,3 +976,14 @@
 "ui.combo_organ.circuit" = "Schaltung"
 "ui.combo_organ.springs" = "Federn"
 "ui.combo_organ.amplifier_circuit" = "Verstärkerschaltung"
+
+# The electric piano (E-013)
+"param.electric_piano_gain.short" = "Gain"
+"param.electric_piano_gain.description" = "Stellt den Ausgangspegel von -60 bis +6 dB ein."
+"param.electric_piano_a4.short" = "A4"
+"param.electric_piano_a4.description" = "Stimmt den Kammerton A auf 415 bis 466 Hz."
+"ui.electric_piano.keyboard.short" = "Klaviatur"
+"ui.electric_piano.keyboard.description" = "Tasten anklicken und darüber gleiten, um Töne zu spielen. Das Tine Piano hat die Tasten E1 bis E7, das Reed Piano A1 bis C7."
+"ui.electric_piano.keys" = "Tasten"
+"ui.electric_piano.output" = "Ausgang"
+"ui.electric_piano.tuning" = "Stimmung"

@@ -155,6 +155,40 @@ impl BarEngine {
         }
     }
 
+    /// Whether the key of MIDI key `midi` is down.
+    pub fn held(&self, midi: u8) -> bool {
+        self.index(midi).is_some_and(|k| self.keys[k].held)
+    }
+
+    /// Whether the bar of MIDI key `midi` moves.
+    pub fn sounds(&self, midi: u8) -> bool {
+        self.index(midi).is_some_and(|k| self.keys[k].active)
+    }
+
+    /// Whether the bar of MIDI key `midi` can ring on, wholly or partly, with its key up and the
+    /// pedals as they are now.
+    pub fn rings_released(&self, midi: u8) -> bool {
+        self.index(midi).is_some_and(|k| {
+            self.keys[k].caught || self.rest < 1.0 || self.model.bars[k].damper_rate == 0.0
+        })
+    }
+
+    /// Stops the bar of MIDI key `midi` at once and lets its key go. The pedals stay.
+    pub fn choke(&mut self, midi: u8) {
+        let Some(k) = self.index(midi) else {
+            return;
+        };
+        let key = &mut self.keys[k];
+        (key.held, key.caught) = (false, false);
+        if key.active {
+            key.active = false;
+            self.pulses[k] = None;
+            self.groups[k / LANES].clear(k % LANES);
+            // What it fed into the filters dies away.
+            self.tail = self.chain.tail + 64;
+        }
+    }
+
     /// Keys that sound.
     pub fn active_keys(&self) -> usize {
         self.keys.iter().filter(|k| k.active).count()
@@ -364,12 +398,14 @@ impl Processor for BarEngine {
     /// The soft pedal is ignored: neither instrument has one.
     fn event(&mut self, event: Event) {
         match event {
-            Event::NoteOn { key, velocity } => {
+            Event::NoteOn { key, velocity } if velocity > 0.0 => {
                 if let Some(k) = self.index(key) {
                     self.strike(k, velocity);
                 }
             }
-            Event::NoteOff { key } => {
+            // A note-on without velocity is a note-off, as in MIDI; one with NaN is nothing.
+            Event::NoteOn { velocity, .. } if velocity.is_nan() => {}
+            Event::NoteOff { key } | Event::NoteOn { key, .. } => {
                 if let Some(k) = self.index(key) {
                     self.keys[k].held = false;
                     self.stale = true;

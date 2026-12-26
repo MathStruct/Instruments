@@ -435,6 +435,13 @@ fn organ_editors_draw_and_their_keyboards_sound() {
     organ_editor(4, "tab-combo-organ", "Tab Combo Organ", 20);
 }
 
+/// The electric piano's editor the same way (E-013).
+#[test]
+#[ignore = "needs an X server with OpenGL; run scripts/gui-smoke-test.sh"]
+fn electric_piano_editor_draws_and_its_keyboard_sounds() {
+    organ_editor(5, "electric-piano", "Electric Piano", 20);
+}
+
 /// `key`: a white key's front in the middle of the window, in pixels above its lower edge.
 fn organ_editor(index: u32, id: &str, name: &str, key: i16) {
     const SIZE: (u16, u16) = (720, 400);

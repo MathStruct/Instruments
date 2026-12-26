@@ -60,7 +60,8 @@ pub fn render_control(
          \x20Grand Piano with presets, microtuning and an interactive editor. The\n\
          \x20second is a small pipe organ of physically modelled pipes. Two electric\n\
          \x20organs follow: a tonewheel organ with a rotary speaker, and combo organs\n\
-         \x20with drawbars or tabs, computed from their circuits.\n"
+         \x20with drawbars or tabs, computed from their circuits. An electric piano\n\
+         \x20has struck tines or reeds, computed from published values.\n"
     )
 }
 

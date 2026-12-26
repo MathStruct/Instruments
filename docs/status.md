@@ -8,7 +8,7 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
-**Five instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`: piano, pipe organ, tonewheel organ, drawbar and tab combo organ, each with its editor in the plugin, the window and the web remote. The electric piano has an engine since 2026-12-26, but is not in the plugin. Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
+**Five instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]], 2026-12-24), on branch `claude/pensive-pascal-1ow2lu`, not on `main`: piano, pipe organ, tonewheel organ, drawbar and tab combo organ, each with its editor in the plugin, the window and the web remote. A sixth, the *Electric Piano*, since 2026-12-26 on branch `claude/electric-piano` ([[e-013-choose-the-instrument|E-013]]). Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
 
 **Engine structure:** one core per kind of piano behind one engine (step 1); the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], steps 1, 2 and 4: also one reader per kind of piano model).
 
@@ -24,11 +24,11 @@ title: "Status — handover: what was last done and what comes next"
 1. Install a package on a real desktop (window and sound), decide on the next release tag, then the first AUR upload of `mathstruct-instruments-bin` ([[t-113-distribution-packages|T-113]]).
 2. Record per-design verdicts for the refreshed literature pianos (`2026-12-21-r2` MIT + `2026-12-21` hybrid, including `noises.wav`) in [[t096-literature-pianos|the evaluation page]]'s *Listening acceptance* table and close [[t-115-literature-pianos-listening-and-scores|T-115]].
 3. Take at least one prepared blinded listening test ([[testing-and-evaluation|Testing and evaluation]]) and choose the next open proposed task from [[backlog|Backlog]] (e.g. [[t-120-standalone-midi-timing|T-120]], [[t-122-engine-structure-before-new-kinds|T-122]]/[[t-121-reverb-crate|T-121]], or [[t-129-exact-block-wise-bridge|T-129]]).
-4. Live DAW checks for T-118 (swap under pedal) and T-119 (CLAP/VST3 bounce tail).
+4. Live DAW checks for T-118 (swap under pedal), T-119 (CLAP/VST3 bounce tail) and the *Electric Piano* ([[e-013-choose-the-instrument|E-013]]).
 5. Decide on the dampers: listen to `data/t127/listening/` (`t127_dampers.jl listen`), choose an option in T-127. Accept or change ADR-0011. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
 6. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
 
-**Electric piano** (branch `claude/electric-piano`, which contains the piano branch): the engine of the Tine Piano and the Reed Piano is built ([[e-011-bar-pickup-engine|E-011]]), next is putting it into the plugin and app ([[e-013-choose-the-instrument|E-013]]). The handover is on [[backlog-electric-piano|its category page]]; the sources need not be read again.
+**Electric piano** (branch `claude/electric-piano`, which contains the piano branch): Tine Piano and Reed Piano play in plugin, app and web remote ([[e-013-choose-the-instrument|E-013]]). What can come next is on [[backlog-electric-piano|its category page]]; the sources need not be read again.
 
 **Read for that** (piano) — [[t-130-strike-to-strike-variation|T-130]], [[repository-audit-2026-12-22|Audit 2026-12-22]] (*In short*), [[backlog|Backlog]]; for pending releases/listening also [[t-113-distribution-packages|T-113]] and [[t-115-literature-pianos-listening-and-scores|T-115]].
 

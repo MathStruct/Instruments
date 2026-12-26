@@ -19,6 +19,7 @@ instruments-piano.workspace = true
 instruments-pipe-organ.workspace = true
 instruments-tonewheel-organ.workspace = true
 instruments-combo-organ.workspace = true
+instruments-electric-piano.workspace = true
 cpal = { version = "0.18" }
 midir = "0.11"
 rtrb = "0.4"

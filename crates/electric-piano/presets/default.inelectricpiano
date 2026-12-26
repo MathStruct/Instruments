@@ -1,0 +1,11 @@
+format = "instruments-electric-piano-preset"
+format_version = 1
+
+[preset]
+name = "Default"
+creator = "Instruments"
+description = "The model as it is, tuned to 440 Hz."
+
+[params]
+"1" = 0.0 # Gain
+"2" = 440.0 # A4

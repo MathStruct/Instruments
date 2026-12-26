@@ -1,5 +1,6 @@
 use axum::extract::ConnectInfo;
 use futures_util::{SinkExt, StreamExt};
+use instruments_electric_piano::ElectricPiano;
 use instruments_instrument::Instrument;
 use instruments_params::midi_map::{Mapping, MidiMap, Source};
 use instruments_piano::{Piano, params::*};
@@ -939,6 +940,67 @@ async fn paired_model_switch_and_ab_broadcast_to_other_clients() {
         reply(&mut observer).await,
         S::ModelsChanged { .. }
     ));
+}
+
+/// E-013: a key held on the remote is let go though the model that came lacks it.
+#[tokio::test]
+async fn a_key_the_new_model_lacks_is_still_released() {
+    const LOWEST_TINE: u8 = 28;
+    let mut r = Rig::with_instrument(None, ElectricPiano::new().unwrap());
+    let (mut ws, _) = r.connect().await;
+    assert!(pair(&mut ws, "123456").await);
+    let manager = r.player.model_manager.clone();
+    let entries = ElectricPiano::embedded_models();
+    let held = |r: &Rig<ElectricPiano>| r.player.telemetry().held[0].load(Relaxed);
+    let on = C::NoteOn {
+        key: LOWEST_TINE,
+        velocity: 90,
+    };
+    send(&mut ws, on.clone()).await;
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while held(&r) == 0 {
+        assert!(std::time::Instant::now() < until, "the key goes down");
+        r.render();
+        sleep(Duration::from_millis(2)).await;
+    }
+    for (target, message) in [(1, Some(C::NoteOff { key: LOWEST_TINE })), (0, None)] {
+        manager.request_switch(&entries[target].key).unwrap();
+        while manager.active_entry().key != entries[target].key {
+            assert!(std::time::Instant::now() < until, "{:?}", manager.status());
+            r.render();
+            sleep(Duration::from_millis(2)).await;
+        }
+        if let Some(message) = message {
+            send(&mut ws, message).await;
+            // Answered after the release; the reeds refuse the key itself.
+            send(&mut ws, on.clone()).await;
+            loop {
+                match reply(&mut ws).await {
+                    S::Error { code, .. } => break assert_eq!(code, "invalid"),
+                    S::ModelsChanged { .. } => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+            send(&mut ws, C::SetTranspose { transpose: 1 }).await;
+            loop {
+                match reply(&mut ws).await {
+                    S::TransposeChanged { .. } => break,
+                    S::ModelsChanged { .. } => {}
+                    other => panic!("only one refusal: {other:?}"),
+                }
+            }
+            send(&mut ws, C::SetTranspose { transpose: 0 }).await;
+        }
+    }
+    while !matches!(reply(&mut ws).await, S::TransposeChanged { transpose: 0 }) {}
+    // Nothing holds the key any more: a keyboard's release ends it.
+    let mut keyboard = r.ports.lock().unwrap().add().unwrap();
+    keyboard.send(&[0x90, LOWEST_TINE, 90]);
+    r.render();
+    assert_eq!(held(&r), 1 << LOWEST_TINE);
+    keyboard.send(&[0x80, LOWEST_TINE, 0]);
+    r.render();
+    assert_eq!(held(&r), 0);
 }
 
 /// The window's in-process client (T-112 B): no web server needed, paired from the start,

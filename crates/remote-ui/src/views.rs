@@ -4,10 +4,12 @@
 //! in its view; the shell ([`crate::RemoteApp`]) knows no instrument.
 
 mod electric_organs;
+mod electric_piano;
 mod piano;
 mod pipe_organ;
 
 use electric_organs::{ComboView, TonewheelView};
+use electric_piano::ElectricPianoView;
 pub(crate) use piano::PianoView;
 #[cfg(test)]
 pub(crate) use piano::RemotePianoBackend;
@@ -15,12 +17,13 @@ use pipe_organ::PipeOrganView;
 
 use crate::mirror::Queue;
 use instruments_combo_organ::instrument::{DrawbarCombo, Drawbars, TabCombo, Tabs};
+use instruments_electric_piano::ElectricPiano;
 use instruments_gui::{EditorHost, InstrumentEditor};
 use instruments_instrument::{Instrument, editor_notes::EditorNotes};
 use instruments_params::ParamTable;
 use instruments_piano::Piano;
 use instruments_pipe_organ::PipeOrgan;
-use instruments_remote_protocol::{KeySet, PianoInit, ServerMessage};
+use instruments_remote_protocol::{KeySet, ModelEntryWire, PianoInit, ServerMessage};
 use instruments_tonewheel_organ::Tonewheel;
 use std::sync::Arc;
 
@@ -52,6 +55,8 @@ pub(crate) trait View: std::any::Any {
         self.set_model(title, attribution, piano);
     }
     fn set_model(&mut self, title: String, attribution: String, piano: Option<PianoInit>);
+    /// The model that plays, as the list of models has it. Follows [`Self::set_model`].
+    fn model_entry(&mut self, _model: &ModelEntryWire) {}
     fn keys(&mut self, keys: &Keys);
     fn disconnect(&mut self) {
         self.keys(&Keys::default());
@@ -94,6 +99,11 @@ pub(crate) const KNOWN: &[Known] = &[
         id: TabCombo::INFO.id,
         params: TabCombo::PARAMETERS,
         open: |context| Box::new(ComboView::<Tabs>::new(context)),
+    },
+    Known {
+        id: ElectricPiano::INFO.id,
+        params: ElectricPiano::PARAMETERS,
+        open: |context| Box::new(ElectricPianoView::new(context)),
     },
 ];
 

@@ -1300,6 +1300,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
         .chain(instruments_piano::editor::text_pairs())
         .chain(texts::text_pairs())
         .chain(organ_texts())
+        .chain(instruments_electric_piano::editor::text_pairs())
     {
         assert!(catalogue.insert(key.clone(), text).is_none(), "{key}");
         let parts: Vec<_> = key.split('.').collect();
@@ -1315,7 +1316,8 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
         let field = match parts.as_slice() {
             [
                 "ui",
-                "gui" | "piano" | "plugin" | "pipe_organ" | "tonewheel_organ" | "combo_organ",
+                "gui" | "piano" | "plugin" | "pipe_organ" | "tonewheel_organ" | "combo_organ"
+                | "electric_piano",
                 _,
                 field @ ("short" | "description"),
             ]
@@ -1328,7 +1330,8 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
             | ["ui", "gui", _]
             | [
                 "ui",
-                "piano" | "plugin" | "pipe_organ" | "tonewheel_organ" | "combo_organ",
+                "piano" | "plugin" | "pipe_organ" | "tonewheel_organ" | "combo_organ"
+                | "electric_piano",
                 ..,
             ]
             | ["unit", _] => {

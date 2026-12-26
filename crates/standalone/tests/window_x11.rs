@@ -17,14 +17,15 @@ fn window_opens_and_a_signal_closes_it() {
 
 #[test]
 #[ignore = "needs an X server; run scripts/gui-smoke-test.sh"]
-fn the_organs_have_a_window_too() {
-    for organ in [
+fn the_other_instruments_have_a_window_too() {
+    for instrument in [
         "pipe-organ",
         "tonewheel-organ",
         "drawbar-combo-organ",
         "tab-combo-organ",
+        "electric-piano",
     ] {
-        open_and_interrupt(organ);
+        open_and_interrupt(instrument);
     }
 }
 

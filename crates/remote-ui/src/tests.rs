@@ -603,6 +603,63 @@ fn electric_organs_draw_and_play() {
     }
 }
 
+/// E-013: the electric piano's keyboard has the keys of the model that plays, from the greeting
+/// on and after a switch.
+#[test]
+fn the_electric_piano_shows_the_keys_of_its_model() {
+    use instruments_remote_protocol::{ModelEntryWire, ModelsStateWire};
+    let models = |active: &str| {
+        let model = |key: &str, keys| {
+            let mut entry = ModelEntryWire {
+                key: key.into(),
+                ..Default::default()
+            };
+            entry.capabilities.key_range = Some(keys);
+            entry
+        };
+        ModelsStateWire {
+            active_key: active.into(),
+            models: vec![model("tine", (28, 73)), model("reed", (33, 64))],
+            ..Default::default()
+        }
+    };
+    let mut a = app();
+    let mut greeting = hello("electric-piano", "Electric Piano");
+    if let S::Hello { models: list, .. } = &mut greeting {
+        *list = models("reed");
+    }
+    a.handle_server_message(greeting);
+    a.pair(true);
+    assert_eq!(a.view.editor().title(), "Electric Piano · Test");
+    lowest_key_plays(&mut a, 33);
+    a.handle_server_message(S::ModelsChanged {
+        models: models("tine"),
+        title: "Electric Piano · Tine Piano".into(),
+        attribution: String::new(),
+        piano_init: None,
+        disabled_reasons: vec![],
+    });
+    assert_eq!(a.view.editor().title(), "Electric Piano · Tine Piano");
+    lowest_key_plays(&mut a, 28);
+    let telemetry = |held| S::Telemetry {
+        active_voices: 1,
+        active_partials: 0,
+        latency_samples: 7,
+        sample_rate_hz: 48000,
+        cpu_load_percent: 0.,
+        held,
+        sounding: held,
+        sustain: 0,
+        sostenuto: false,
+        soft: 0,
+        peaks: [0.; 2],
+    };
+    a.handle_server_message(telemetry([0, 1 << (100 - 64), 0, 0]));
+    assert!(a.view.editor_mut().update(), "the highest key is down");
+    a.handle_server_message(telemetry([0; 4]));
+    assert!(!a.view.editor_mut().update());
+}
+
 #[test]
 fn an_instrument_without_an_editor_is_refused_by_name() {
     let mut a = app();

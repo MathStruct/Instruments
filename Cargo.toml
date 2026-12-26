@@ -18,6 +18,7 @@ instruments-piano = { path = "crates/piano" }
 instruments-pipe-organ = { path = "crates/pipe-organ" }
 instruments-tonewheel-organ = { path = "crates/tonewheel-organ" }
 instruments-combo-organ = { path = "crates/combo-organ" }
+instruments-electric-piano = { path = "crates/electric-piano" }
 instruments-dsp = { path = "crates/dsp" }
 instruments-convolution = { path = "crates/convolution" }
 instruments-model-format = { path = "crates/model-format" }

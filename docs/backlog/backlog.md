@@ -63,7 +63,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - *Engine and product*
   - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (in progress: built)
   - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Electric Clavichord (proposed)
-  - [[e-013-choose-the-instrument|E-013]] Choose the instrument in the plugin, the standalone app and the web remote (proposed)
+  - [[e-013-choose-the-instrument|E-013]] The Electric Piano in the plugin, the standalone app and the web remote (in progress: built)
   - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)
 - *Fitting*
   - [[e-015-note-analysis-bars-and-pickups|E-015]] Note analysis that tells bar modes from pickup harmonics (proposed)

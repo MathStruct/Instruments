@@ -10,6 +10,9 @@ pub struct ModelCapabilitiesWire {
     pub live_latency_samples: u32,
     pub offline_latency_samples: u32,
     pub live_capable: bool,
+    /// Lowest MIDI key and number of keys, where the models of one instrument differ in them.
+    #[serde(default)]
+    pub key_range: Option<(u8, u8)>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelEntryWire {
@@ -144,6 +147,7 @@ mod native {
                                 live_latency_samples: c.live_latency_samples,
                                 offline_latency_samples: c.offline_latency_samples,
                                 live_capable: c.live_capable,
+                                key_range: c.key_range,
                             },
                         }
                     })

@@ -11,18 +11,18 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, the Wurlitzer and the Clavinet. In the product they are called **Tine Piano**, **Reed Piano** and **Electric Clavichord** ([[spec-006-electric-pianos|Spec 006]], *Names*); the tasks keep the real names for the real instruments. **T-031** is the whole of them; it is done when the last one is. [[spec-006-electric-pianos|Spec 006]] is accepted; each task still starts only when the maintainer says so. An engine needs [[t-122-engine-structure-before-new-kinds|T-122]] first.
 
-**Shortest way to something playable:** E-013: the engine (E-011) plays a Rhodes and a Wurlitzer from published values through a DI, without any recordings, but is not in the plugin. E-010 and E-012 add the Clavinet.
+**Playable since E-013:** the *Electric Piano* with Tine Piano and Reed Piano, from published values, without amplifier. E-010 and E-012 add the Clavinet.
 
-## Handover (2026-12-24)
+## Handover (2026-12-26)
 
 **Start here; the papers and manuals need not be read again.** Everything taken from them is in the vault: every figure with its verdict on [[electric-piano-15-parameters-and-sources|page 15]], every component value on [[electric-piano-20-circuits-and-component-values|page 20]], and on [[electric-piano-21-what-the-sources-contain|page 21]] what each source holds, the tine lengths, the Clavinet's figures and what is still unread.
 
-- **Last done** on branch `claude/electric-piano`: [[e-011-bar-pickup-engine|E-011]], the engine of the Tine Piano and the Reed Piano (`crates/electric-piano/src/bars.rs`), with its measurements. Still open there: the Raspberry Pi 3 and a second reviewing family.
-- **Next:** [[e-013-choose-the-instrument|E-013]], so that it can be played: wrap `BarEngine` as an `Instrument` (the combo organ's `instrument.rs` is the shortest example) and register it in plugin, app and remote. Five instruments can already be chosen since [[t-133-assemble-the-instruments|T-133]], so E-013's page needs rewriting first; the first parameters are volume, tuning and the model. In parallel: [[e-010-clavinet-reference-model|E-010]], a whole keyboard of the Clavinet from page 21 and estimates.
+- **Last done** on branch `claude/electric-piano`: [[e-013-choose-the-instrument|E-013]], the *Electric Piano* in plugin, app and web remote, on the engine of [[e-011-bar-pickup-engine|E-011]]. Still open: a DAW check, the Raspberry Pi 3 and a second reviewing family.
+- **Next, one of:** [[e-010-clavinet-reference-model|E-010]], a whole keyboard of the Clavinet from page 21 and estimates, then [[e-012-clavinet-engine|E-012]]; or [[e-016-fit-the-rhodes|E-016]], fitting the Tine Piano to jRhodes3d; or [[e-019-circuit-stages-and-wurlitzer-amplifier|E-019]], the first amplifier and tremolo. [[e-014-parameters-editor-and-presets|E-014]] is better after these, since they decide which controls there are.
 - **A better first model:** the tip mass per key from page 21 instead of 0.21 everywhere ([[e-009-bar-pickup-reference-model|E-009]]); written as a new version, the committed one stays.
 - **Data on disk** is not in the repository: `julia --project=training training/scripts/download.jl` fetches the free sets (`jrhodes3d`, `sullivan_ep200`, `sullivan_cp80`).
 - **Waiting for the maintainer:** listening to the first Tine Piano and Reed Piano (clips: `e009_clips.jl`); a run of `cargo run --release -p pickup-map --bin cost` `cargo run --release -p clavinet-string` and `cargo run --release -p instruments-electric-piano --example cost` on the Raspberry Pi 3. The maintainer cannot record instruments, so everything comes from freely available sources (E-005).
-- **Review gap:** the numerical work of E-006 to E-011 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`. The merged piano branch has reviews of its own open. The plugin gates (bundle, `clap-validator`, `vst3-validator`, GUI smoke test) passed on 9f09956, after the merge.
+- **Review gap:** the work of E-006 to E-011, E-013 and E-015 was reviewed by at most one other model family (Codex); the project asks for two before `main`. The merged piano branch has reviews of its own open. The plugin gates (bundle, `clap-validator`, `vst3-validator`, GUI smoke test) passed with E-013.
 - **Hints:** a pickup width is only ever known relative to the swing; quote both in widths. The Clavinet as one set of modes of the whole string follows the reference best in most cases (E-010); in the spikes it costs 9 to 14 times E-007's released modes. The contact is needed only while the key moves or the string lifts off under a weak finger; how hard a key presses is unknown (E-005).
 
 ## Groundwork
@@ -44,7 +44,7 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 | --- | --- | --- | --- | --- |
 | [[e-011-bar-pickup-engine\|E-011]] | Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI | rust, dsp, epiano | E-006, E-009, T-122 | in progress: built; Raspberry Pi 3 and second review open |
 | [[e-012-clavinet-engine\|E-012]] | Rust engine stage 1: a playable Electric Clavichord | rust, dsp, epiano | E-010, E-011, T-122 | open (proposed) |
-| [[e-013-choose-the-instrument\|E-013]] | Choose the instrument in the plugin, the standalone app and the web remote | rust, plugin, standalone, gui, epiano | E-011, T-122 | open (proposed) |
+| [[e-013-choose-the-instrument\|E-013]] | The Electric Piano in the plugin, the standalone app and the web remote | rust, plugin, standalone, gui, epiano | E-011, T-122 | in progress: built; DAW check, listening and second review open |
 | [[e-014-parameters-editor-and-presets\|E-014]] | Parameters, editor and presets for the electric pianos | rust, gui, epiano | E-004, E-012, E-013 | open (proposed) |
 
 ## Fitting

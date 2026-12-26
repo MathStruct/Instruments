@@ -4,4 +4,12 @@
 #![deny(unsafe_code)]
 
 pub mod bars;
+#[cfg(feature = "editor")]
+pub mod editor;
+mod instrument;
+pub mod model;
 pub mod model_file;
+pub mod params;
+mod presets;
+
+pub use instrument::{ElectricPiano, ElectricPianoEngine};

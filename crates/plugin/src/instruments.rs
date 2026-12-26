@@ -7,6 +7,10 @@ use instruments_combo_organ::{
     editor::{ComboEditor, EditorState as ComboState},
     instrument::{Combo, DrawbarCombo, Kind, TabCombo},
 };
+use instruments_electric_piano::{
+    ElectricPiano,
+    editor::{EditorState as ElectricPianoState, ElectricPianoEditor},
+};
 use instruments_gui::{EditorHost, InstrumentEditor};
 use instruments_piano::{
     Piano,
@@ -56,6 +60,7 @@ impl Entry for InstrumentsEntry {
             Registration::of::<Tonewheel>(),
             Registration::of::<DrawbarCombo>(),
             Registration::of::<TabCombo>(),
+            Registration::of::<ElectricPiano>(),
         ])))
     }
 
@@ -157,6 +162,32 @@ impl Editor for Tonewheel {
         host: Arc<dyn EditorHost>,
     ) -> Box<dyn InstrumentEditor> {
         Box::new(TonewheelEditor::new(
+            Arc::clone(&shared.editor_state),
+            Arc::clone(&shared.editor_notes),
+            host,
+        ))
+    }
+}
+
+impl Editor for ElectricPiano {
+    const HAS_EDITOR: bool = true;
+
+    type EditorState = ElectricPianoState;
+
+    fn editor_state(&self) -> ElectricPianoState {
+        ElectricPianoState::default()
+    }
+
+    fn publish_editor_state(state: &ElectricPianoState, engine: &Self::Engine) {
+        state.publish(engine);
+    }
+
+    fn create_editor(
+        shared: &InstrumentShared<Self>,
+        host: Arc<dyn EditorHost>,
+    ) -> Box<dyn InstrumentEditor> {
+        Box::new(ElectricPianoEditor::new(
+            &shared.instrument,
             Arc::clone(&shared.editor_state),
             Arc::clone(&shared.editor_notes),
             host,

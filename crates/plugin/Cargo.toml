@@ -18,6 +18,7 @@ instruments-piano = { workspace = true, features = ["editor"] }
 instruments-pipe-organ = { workspace = true, features = ["editor"] }
 instruments-tonewheel-organ = { workspace = true, features = ["editor"] }
 instruments-combo-organ = { workspace = true, features = ["editor"] }
+instruments-electric-piano = { workspace = true, features = ["editor"] }
 instruments-dsp = { workspace = true }
 instruments-params = { workspace = true }
 instruments-tuning = { workspace = true }

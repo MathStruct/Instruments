@@ -13,7 +13,7 @@ title: "E-011 — Rust engine stage 1: a playable Tine Piano and Reed Piano thro
 
 ## Outcome (2026-12-26)
 
-`instruments_electric_piano::bars::BarEngine` (`crates/electric-piano/src/bars.rs`), a `Processor` that plays both models as the direct signal. It is **not in the plugin or the app yet**: that is [[e-013-choose-the-instrument|E-013]], with the parameters of [[e-014-parameters-editor-and-presets|E-014]].
+`instruments_electric_piano::bars::BarEngine` (`crates/electric-piano/src/bars.rs`), a `Processor` that plays both models as the direct signal. In the plugin and the app since [[e-013-choose-the-instrument|E-013]].
 
 **How it differs from the plan**
 

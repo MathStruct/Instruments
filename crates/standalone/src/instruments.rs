@@ -1,4 +1,5 @@
 use instruments_combo_organ::instrument::{Combo, DrawbarCombo, Kind, TabCombo};
+use instruments_electric_piano::ElectricPiano;
 use instruments_instrument::{Instrument, InstrumentInfo};
 use instruments_piano::Piano;
 use instruments_pipe_organ::{PipeOrgan, keys::Division};
@@ -11,6 +12,7 @@ pub enum InstrumentChoice {
     Tonewheel,
     DrawbarCombo,
     TabCombo,
+    ElectricPiano,
 }
 
 impl InstrumentChoice {
@@ -21,6 +23,7 @@ impl InstrumentChoice {
         Self::Tonewheel,
         Self::DrawbarCombo,
         Self::TabCombo,
+        Self::ElectricPiano,
     ];
 
     pub fn from_id(id: &str) -> Result<Self, String> {
@@ -45,6 +48,7 @@ impl InstrumentChoice {
             Self::Tonewheel => Tonewheel::INFO,
             Self::DrawbarCombo => DrawbarCombo::INFO,
             Self::TabCombo => TabCombo::INFO,
+            Self::ElectricPiano => ElectricPiano::INFO,
         }
     }
 }
@@ -221,6 +225,16 @@ impl<K: Kind> RemoteInstrument for Combo<K> {
     }
 }
 
+impl RemoteInstrument for ElectricPiano {
+    fn title(&self) -> String {
+        Self::title(self)
+    }
+    fn publish_telemetry(&self, engine: &Self::Engine, t: &RemoteTelemetry) {
+        let set = |keys: u128| [keys as u64, (keys >> 64) as u64, 0, 0];
+        t.publish_keys(set(engine.held_keys()), set(engine.sounding_keys()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,11 +252,12 @@ mod tests {
     }
 
     #[test]
-    fn organ_key_codes_and_midi_agree() {
+    fn key_codes_and_midi_agree() {
         keys_lead_back::<PipeOrgan>(56 + 56 + 30);
         keys_lead_back::<Tonewheel>(61 + 61 + 25);
         keys_lead_back::<DrawbarCombo>(49);
         keys_lead_back::<TabCombo>(49 + 12);
+        keys_lead_back::<ElectricPiano>(73);
     }
 
     #[test]

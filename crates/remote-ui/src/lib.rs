@@ -209,6 +209,9 @@ impl RemoteApp {
                 disabled_reasons,
             } => {
                 self.view.set_model(title, attribution, piano_init);
+                if let Some(model) = models.active() {
+                    self.view.model_entry(model);
+                }
                 self.models = models;
                 self.params.disabled_reasons = disabled_reasons;
             }
@@ -249,6 +252,9 @@ impl RemoteApp {
                     self.params.apply_server_value(v.id, v.value);
                 }
                 self.view.connect(title, attribution, piano);
+                if let Some(model) = self.models.active() {
+                    self.view.model_entry(model);
+                }
             }
             S::Paired { ok, error, .. } => {
                 self.pair(ok);
