@@ -32,6 +32,16 @@ From recordings (list, licences and method: [[hammond-organ-12-fitting-to-record
 
 These rest on one or two wheels of one spinet organ; a console may differ.
 
+**Checked against measurements, 2026-12-26** (nothing had to change):
+
+| Value | Engine | Measured |
+| --- | --- | --- |
+| noise below one 8′ drawbar at middle C | 49 dB at the default *Noise* of 30 %, 38 dB at 100 %; 40 to 80 % covers the measured range | 40 to 46 dB on a B-3 at its preamplifier, pedal down: 24 mV before a repair, 13 mV after it, against 2.5 V ([M. Michalzik](https://www.bymm.de/documents/24/De_Humming_a_B3_V1_12b.pdf)) |
+| noise with the pedal closed | unchanged | only 8.5 dB less (the same, before the repair) |
+| percussion soft against normal | half | 1.5–2.8 V against 3.0–5.5 V, L-100 ([service manual of the L series](https://archive.org/details/hammond_lseries-sm)) |
+
+The L-100's manual also gives its percussion as 1.5 to 3.4 times the level of its lowest key with one drawbar. That is another preamplifier and another wheel, so it says little about the consoles.
+
 **Contradiction resolved 2026-12-23:** a C-3's preamplifier was measured brighter than the circuit computed here. Other measurements show why: it depends on what feeds the preamplifier and on the tone control ([[hammond-organ-08-preamp-expression-and-overdrive|08]]). The circuit stays; the tone control is new.
 
 **Wheel levels again, 2026-12-23:** from the generators of ten consoles and with each contact's wire, instead of Table V for wheels 13 and up; this also replaces the estimate for wheels 44–70 ([[h-009-key-resistances|H-009]]).
@@ -51,9 +61,9 @@ These rest on one or two wheels of one spinet organ; a console may differ.
 
 **Still estimates**, because no source found gives them:
 
-- *Console:* the busbars' load; the pedal choke; percussion level, soft level and how far the drawbars go down; the contacts' release and the pedals' contacts.
+- *Console:* the busbars' load; the pedal choke; percussion level and how far the drawbars go down; the contacts' release and the pedals' contacts.
 - *Generator:* second harmonic, the pedal wheels' profile, how much leakage grows with age, the wobble at the main shaft's rate (measured, not modelled).
-- *Amplifiers and Leslie:* valve bias and sag, the expression pedal between its ends, hum, drum directivity, voicing of horn and woofer, cabinet walls.
+- *Amplifiers and Leslie:* valve bias and sag, the expression pedal between its ends, how hum and hiss share the noise, drum directivity, voicing of horn and woofer, cabinet walls.
 
 They need a real organ or recordings that pass [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]. Fitted values then go into a model file ([[adr-0003-julia-trains-rust-infers-via-safetensors|ADR-0003]]); until then there is none. Not compared with Julia: generator, contacts, percussion envelope, expression pedal.
 

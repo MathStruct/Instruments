@@ -15,7 +15,9 @@ use instruments_dsp::DenormalGuard;
 const WHEEL_LEVEL: f32 = 0.1;
 /// Output at *gain* 1: full organ with both amplifiers saturated peaks near 1.
 const OUTPUT: f32 = 0.4;
-/// Hum at full *noise*: −60 dB in the same units.
+/// Hum at full *noise*, −60 dB in the same units. M. Michalzik measured a B-3 at its preamplifier's
+/// output, pedal down: 13 to 24 mV of noise, as he repaired it, against 2.5 V from one 8′ drawbar at
+/// 262 Hz. *Noise* from 0.4 to 0.8 gives that; closing the pedal took only 8.5 dB off it.
 const HUM: f32 = 0.001;
 
 /// Samples between two steps of the shaft's speed while it changes.
@@ -411,7 +413,7 @@ impl TonewheelOrgan {
             let line = self.preamp.line_input(u * s.upper[k] + l * lower);
             let shaken = self.scanner.process(line);
             let still = (1.0 - u) * s.upper[k] + (1.0 - l) * lower;
-            // Hum at the mains frequency and twice it, and hiss (levels estimated).
+            // Hum at the mains frequency and twice it, and hiss (their shares are estimates).
             let noise = self.noise.next();
             let hum = sine(self.hum) + 0.6 * sine(self.hum.wrapping_mul(2));
             self.hum = self.hum.wrapping_add(self.hum_step);

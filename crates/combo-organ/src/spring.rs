@@ -28,9 +28,10 @@ const WIDTH: f64 = 0.004;
 const SIGMA: f64 = 3.0;
 const PHI: f64 = 5.0e-9;
 
-/// Lengths of the wires of a tank's springs. The paper's spring is the first; that the others
-/// differ, so that their echoes do not fall together, is known, by how much is an estimate.
-const LENGTHS: [f64; 3] = [1.0, 1.13, 0.89];
+/// Lengths of the wires of a tank's springs, from the delays in the tables for Accutronics tanks:
+/// 33 and 41 ms with two springs, a third of 37 ms with three. The paper's spring, from such a
+/// tank with three, answers after 31.5 ms at 2.5 kHz and is taken as the shortest.
+const LENGTHS: [f64; 3] = [1.0, 41.0 / 33.0, 37.0 / 33.0];
 
 /// Modes above are left out: nothing of the springs is left there.
 const HIGHEST_HZ: f64 = 7_000.0;
@@ -397,6 +398,28 @@ mod tests {
                 (10.0 * (w * sr / 48_000.0 / whole[1]).log10()).abs() < 0.5,
                 "{whole:?}"
             );
+        }
+    }
+
+    #[test]
+    fn echoes_come_when_the_maker_says() {
+        // 33 and 41 ms for a tank with two springs. A Fisher K-10 of the 1960s (recording under
+        // CC0) answers in the band around 2.5 kHz after 32 to 33.5 and 42.5 ms.
+        let sr = 48_000.0;
+        let answer = |count| {
+            let mut t = Tank::new(count, sr);
+            (0..(0.06 * sr) as usize)
+                .map(|n| t.process(if n == 0 { 1.0 } else { 0.0 }))
+                .collect::<Vec<f32>>()
+        };
+        let (one, two) = (answer(1), answer(2));
+        // Each of two springs gives its part of the power.
+        let second: Vec<f32> = (two.iter().zip(&one))
+            .map(|(b, a)| b * core::f32::consts::SQRT_2 - a)
+            .collect();
+        for (x, want) in [(&one, 0.033), (&second, 0.041)] {
+            let at = arrival(x, sr, 2_500.0, 0.05);
+            assert!((at / want - 1.0).abs() < 0.08, "{at} {want}");
         }
     }
 }

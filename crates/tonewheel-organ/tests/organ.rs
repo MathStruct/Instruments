@@ -199,6 +199,23 @@ fn a_shared_wheel_does_not_double_and_wires_weigh_the_contacts() {
 }
 
 #[test]
+fn noise_is_as_strong_as_on_a_real_organ() {
+    // Measured by M. Michalzik on a B-3: 2.5 V from middle C with the 8′ drawbar, and 24 mV of noise
+    // before the repair, 13 mV after it: 40 to 46 dB.
+    let apart = |noise: f32| {
+        let mut h = dry(SR);
+        h.event(Event::Noise(noise));
+        render(&mut h, 0.2, SR);
+        let idle = rms(&render(&mut h, 0.5, SR));
+        down(&mut h, 24);
+        render(&mut h, 0.2, SR);
+        20.0 * (rms(&render(&mut h, 0.5, SR)) / idle).log10()
+    };
+    let (worst, best) = (apart(1.0), apart(0.3));
+    assert!(worst < 40.0 && best > 46.0 && best < 50.0, "{worst} {best}");
+}
+
+#[test]
 fn percussion_is_single_triggered_and_mutes_the_top_drawbar() {
     let third = wheel_hz(wheel_for(24, Footage::F2_2_3 as usize));
     let mut h = dry(SR);

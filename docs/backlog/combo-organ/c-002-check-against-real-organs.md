@@ -20,7 +20,7 @@ The estimates of the amplifier and the springs are listed in [[c-004-guitar-ampl
 
 **Not built:** the organs' own transistors and valves do not distort (the guitar amplifier's do); no second manual, percussion or preset tabs of the larger models.
 
-**Recordings:** none of either organ under a usable licence was found on Freesound, Wikimedia Commons or Musical Artifacts (2026-12-23). A dry recording of single notes, one voice at a time, with vibrato on and off, would settle most of the list.
+**Recordings:** none of either organ under a usable licence was found on Freesound, Wikimedia Commons or Musical Artifacts (2026-12-23), nor on the Internet Archive (2026-12-26). Wikimedia has a file `Vox_Continental.ogg`; the site refused every visit that day, so its licence and content are not known. A dry recording of single notes, one voice at a time, with vibrato on and off, would settle most of the list.
 
 ## Listening
 
