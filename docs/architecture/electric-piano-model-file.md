@@ -85,7 +85,7 @@ The speaking length's pitch without stiffness must lie within 10 Hz and 20 kHz. 
 
 ## Golden vectors
 
-As the piano's ([[piano-model-file|Piano model file]]), with one channel and event kinds 1–4: note-on, note-off, pedal down, pedal up. The output is that of the whole chain, `stages` included, at 48 kHz. At one sample, strikes come after everything else; pedal events have key 0, and all but strikes velocity 0. A note ends where its key is struck again, and events beyond the output are left out, so that the output follows from the events alone. The two published models state a tolerance of 10⁻³ of the peak, set before there was an engine. The engine in f32 stays below 6·10⁻⁵ ([[e-011-bar-pickup-engine|E-011]]); its tests allow 2·10⁻⁴, and new models should state that.
+As the piano's ([[piano-model-file|Piano model file]]), with one channel and event kinds 1–4: note-on, note-off, pedal down, pedal up. The output is that of the whole chain, `stages` included, at 48 kHz. At one sample, strikes come after everything else; pedal events have key 0, and all but strikes velocity 0. A note ends where its key is struck again, and events beyond the output are left out, so that the output follows from the events alone. The first versions of the two published models (2026-12-24) state a tolerance of 10⁻³ of the peak, set before there was an engine. The engine in f32 stays below 10⁻⁴ ([[e-011-bar-pickup-engine|E-011]]); its tests allow 2·10⁻⁴, and models since then state that.
 
 ## Not in version 1
 

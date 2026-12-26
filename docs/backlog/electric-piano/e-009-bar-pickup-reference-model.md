@@ -50,10 +50,18 @@ The hammer does not feel the bar, so a repeated note adds its pulse to the motio
 
 **Clips:** `julia -t4 --project=training training/scripts/e009_clips.jl` writes six WAV files to `data/e009/`: keyboard, loudness and chords for each instrument. The maintainer has them; the verdict is open.
 
-**Model files:** `models/electric-piano/tine-piano-published/2026-12-24/` and `…/reed-piano-published/2026-12-24/` with golden vectors, written by `training/scripts/e008_export.jl` ([[e-008-model-file-formats|E-008]]).
+**Model files:** `models/electric-piano/tine-piano-published/2026-12-26/` and `…/reed-piano-published/2026-12-26/` (the first were of 2026-12-24) with golden vectors, written by `training/scripts/e008_export.jl` ([[e-008-model-file-formats|E-008]]).
 
 **Found after the models were made:** the manual's chart of tine lengths implies a tip mass that falls from about 0.18 bar masses in the bass to almost none in the treble ([[electric-piano-21-what-the-sources-contain|Electric piano 21]]), where the model assumes 0.21 everywhere. A better first model would use it; it changes the ratios of the upper modes.
 
-**Defect, found in [[e-016-fit-the-rhodes|E-016]]:** in the top two octaves of both models a very soft strike can sound louder than a less soft one (E7: below velocity 27), since the estimated contact time passes a zero of the pulse's spectrum. To mend it, a new version with contacts under 0.3 periods, as in `FittedPianos.jl`.
+## Very soft notes in the top octaves (2026-12-26)
 
-**Open:** listening; the defect above; a hammer that feels the bar (repeated notes, treble); a second reviewing family.
+**Defect** of the versions of 2026-12-24, found in [[e-016-fit-the-rhodes|E-016]]: in the top two octaves a very soft strike could sound louder than a less soft one, and in between a note nearly vanished (Tine Piano E7: a dip around velocity 28, somewhat softer strikes louder). The contact time is an estimate that grows as strikes get softer. At 1.5 periods of the note a half-sine pulse leaves the undamped fundamental without any swing (the upper modes still sound), and the estimates passed that place.
+
+**Mended** in the versions of 2026-12-26: the hardest strike touches the bar for at most 0.3 periods of the fundamental, so the softest stays at 1.41 periods. That limit is an estimate as well, chosen for this reason and not from a measurement; no contact time of either instrument is published. It takes effect from E4 up in the Tine Piano and from F4 up in the Reed Piano. The swing at the hardest strike, and with it the level there, is as before (within 0.1 dB); softer notes up there are louder than they were: at velocity 60 by 0.2 dB at A4, 1.3 dB at C6 and 6 dB at E7, at velocity 30 by 0.5, 3.5 and 27 dB (Tine Piano). A hammer that feels the bar would replace the limit.
+
+Tests: every key and velocity in Julia (`published_pianos.jl`), four keys and thirteen velocities through the Rust engine (`bars.rs`); both fail with the old versions. Reviewed by one other model family (Codex): no error in the code; one overstatement on this page and on E-016's, corrected.
+
+The old versions stay in the repository, but the plugin carries only the new ones. No release had the *Electric Piano*; a project saved from the branch before names the old version and opens with the Tine Piano and a notice.
+
+**Open:** listening; a hammer that feels the bar (repeated notes, treble); a second reviewing family.

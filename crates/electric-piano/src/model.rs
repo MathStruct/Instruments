@@ -34,8 +34,8 @@ macro_rules! built_in {
 
 /// The first one plays when nothing else is chosen.
 pub(crate) static BUILT_IN: [BuiltIn; 2] = [
-    built_in!("Tine Piano", "tine-piano-published/2026-12-24"),
-    built_in!("Reed Piano", "reed-piano-published/2026-12-24"),
+    built_in!("Tine Piano", "tine-piano-published/2026-12-26"),
+    built_in!("Reed Piano", "reed-piano-published/2026-12-26"),
 ];
 
 impl BuiltIn {

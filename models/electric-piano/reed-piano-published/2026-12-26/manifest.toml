@@ -1,0 +1,160 @@
+format = "electric-piano"
+format_version = 1
+hammer = "half-sine"
+license = "MIT"
+max_modes = 3
+model = "bar-pickup"
+model_version = "2026-12-26"
+name = "reed-piano-published"
+pickup = "bell-3/2"
+units = "SI"
+
+[fit]
+commit = "8ca236327262c70bb9a5f13ce869a3b91ccc6491"
+julia_manifest_sha256 = "d6aa4cb42b3828c3a721578879a9c8c89ef4400c841bf13d5244b4213c5feb6e"
+tasks = ["E-008", "E-009"]
+
+[golden]
+block_sizes = [1, 64, 256, 1000]
+max_abs_error_rel_peak = 0.0002
+rate_hz = 48000
+seconds = 3.0
+
+[keys]
+count = 64
+first_midi = 33
+
+[[sources]]
+attribution = "Used for: range, load of the reeds' supply."
+license = "published law or value, cited"
+name = "Wurlitzer 200/200A service manual, The Wurlitzer Company"
+[[sources]]
+attribution = "Used for: unequal fall of the capacitance on both sides."
+license = "published law or value, cited"
+name = "F. Pfeifle & M. Münster, DAGA 2017, pp. 556-559"
+[[sources]]
+attribution = "Used for: capacitance of the reeds."
+license = "published law or value, cited"
+name = "groupdiy.com, thread \"Wurlitzer 200A preamp\""
+[[sources]]
+attribution = "Used for: Q of five tines, halved for the reeds."
+license = "published law or value, cited"
+name = "G. Shear, master's thesis, University of California, Santa Barbara (2011)"
+
+[[stages]]
+corner_hz = 1052.089020438882
+kind = "one-pole-lowpass"
+
+[tensors."bar.amp"]
+dtype = "F64"
+shape = [64, 3]
+
+[tensors."bar.freq_hz"]
+dtype = "F64"
+shape = [64, 3]
+
+[tensors."bar.n_modes"]
+dtype = "U8"
+shape = [64]
+
+[tensors."bar.t60_s"]
+dtype = "F64"
+shape = [64, 3]
+
+[tensors."damper.rate"]
+dtype = "F64"
+shape = [64]
+
+[tensors."hammer.contact_s"]
+dtype = "F64"
+shape = [64]
+
+[tensors."hammer.impulse"]
+dtype = "F64"
+shape = [64]
+
+[tensors."pickup.gain"]
+dtype = "F64"
+shape = [64]
+
+[tensors."pickup.rest"]
+dtype = "F64"
+shape = [64]
+
+[tensors."pickup.width"]
+dtype = "F64"
+shape = [64]
+
+[tensors."pickup.width_far"]
+dtype = "F64"
+shape = [64]
+
+[[values]]
+name = "range"
+source = "[WSM p. 1]"
+status = "sourced"
+value = "A1–C7"
+[[values]]
+name = "tuning"
+source = "no stretch assumed"
+status = "estimate"
+value = "equal temperament, A4 = 440 Hz"
+[[values]]
+name = "tip mass"
+source = "solder, mass unknown; page 05 supposes a few tenths"
+status = "estimate"
+value = "0.3 bar masses"
+[[values]]
+name = "strike point"
+source = "adjustable; no figure published"
+status = "estimate"
+value = "0.4 of the length"
+[[values]]
+name = "decay of the fundamental"
+source = "no tonebar; no figure published"
+status = "estimate"
+value = "half of the tine's at the same pitch"
+[[values]]
+name = "decay of the upper modes"
+source = "no figure published"
+status = "estimate"
+value = "0.3 to 0.06 s; the third in half the time"
+[[values]]
+name = "contact time at the hardest strike"
+source = "felt; no figure published; the limit as for the tine piano"
+status = "estimate"
+value = "2 to 0.14 ms: by equal ratios towards 0.4 ms, but at most 0.3 periods of the fundamental"
+[[values]]
+name = "tip swing at the hardest strike"
+source = "no figure published"
+status = "estimate"
+value = "2.5 to 0.15 widths"
+[[values]]
+name = "shape of the pickup's curve"
+source = "falls unequally on both sides [PM17b, without scale]"
+status = "estimate"
+value = "(1 + u²)^(-3/2), 1.4 times wider beyond its middle"
+[[values]]
+name = "rest position"
+source = "maximum near, not at, the rest position [PM17b]"
+status = "estimate"
+value = "0.25 widths"
+[[values]]
+name = "damper"
+source = "no figure published"
+status = "estimate"
+value = "80 to 200 per second"
+[[values]]
+name = "passive network"
+source = "240 pF [GDIY] and 220 pF into 1 MΩ ∥ 490 kΩ [WSM 200A schematic]; rough, see page 15"
+status = "derived"
+value = "one pole at 1.05 kHz"
+[[values]]
+name = "velocity"
+source = "contact time by Hertz's law"
+status = "estimate"
+value = "swing ∝ (velocity/127)^1.6, contact ∝ swing^(-1/5)"
+
+[velocity]
+contact_exponent = 0.2
+exponent = 1.6

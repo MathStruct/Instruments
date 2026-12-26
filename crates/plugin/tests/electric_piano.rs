@@ -104,7 +104,7 @@ fn preset(plugin: &mut PluginInstance<Host>, name: &str) {
     let text = format!(
         "format = \"instruments-electric-piano-preset\"\nformat_version = 1\n\n\
          [preset]\nname = \"{name}\"\ncreator = \"\"\ndescription = \"\"\n\n\
-         [model]\nname = \"{name}\"\nversion = \"2026-12-24\"\n\n[params]\n"
+         [model]\nname = \"{name}\"\nversion = \"2026-12-26\"\n\n[params]\n"
     );
     std::fs::write(&path, text).unwrap();
     let handle = plugin.plugin_handle();

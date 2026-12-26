@@ -18,7 +18,7 @@ fn load(name: &str) -> (BarModel, GoldenVectors) {
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/electric-piano");
     let directory = match name {
         "fitted-tine-piano" => "tine-piano-jrhodes3d/2026-12-26".to_owned(),
-        _ => format!("{name}-published/2026-12-24"),
+        _ => format!("{name}-published/2026-12-26"),
     };
     let (model, golden) = BarModel::load(&models.join(directory)).unwrap();
     (model, golden.unwrap())
@@ -126,13 +126,34 @@ fn all_pianos_follow_the_reference() {
                 .fold(0.0_f64, |m, (a, b)| m.max(f64::from((a - b).abs())));
             let rel = off / peak(expected);
             println!("{name}, blocks of {block}: {rel:.2e} of the peak");
-            // The files allow 1e-3, set before there was an engine. Measured: under 6e-5.
+            // What the files allow. Measured: under 1e-4.
             assert!(rel < 2e-4, "{name}: {rel:.2e}");
             // Blocks change nothing at all.
             assert!(
                 first.get_or_insert_with(|| got.clone()) == &got,
                 "{name}, blocks of {block}"
             );
+        }
+    }
+}
+
+/// The first versions of the published pianos (2026-12-24) had contacts so long in the top octaves
+/// that some soft strikes nearly vanished and still softer ones were louder.
+#[test]
+fn no_softer_strike_is_louder_in_the_top_octaves() {
+    for name in PIANOS {
+        let (model, _) = load(name);
+        let keys = model.manifest.keys;
+        let top = keys.first_midi + u8::try_from(keys.count).unwrap() - 1;
+        for key in [72, 84, 90, top] {
+            let mut last = 0.0;
+            for velocity in [1, 4, 8, 12, 16, 20, 24, 28, 34, 40, 60, 90, 127] {
+                let mut e = engine(model.clone(), 48_000.0);
+                let x = play(&mut e, 9600, &[(0, on(key, velocity as f32))], 256);
+                let rms = x.iter().map(|y| f64::from(*y).powi(2)).sum::<f64>().sqrt();
+                assert!(rms > last, "{name}, key {key}, velocity {velocity}");
+                last = rms;
+            }
         }
     }
 }

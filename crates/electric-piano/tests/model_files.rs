@@ -326,7 +326,7 @@ fn golden_events_that_no_electric_piano_has_are_refused() {
 fn the_published_pianos_load_with_their_golden_vectors() {
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/electric-piano");
     for (name, first, count) in [("tine-piano", 28, 73), ("reed-piano", 33, 64)] {
-        let dir = models.join(format!("{name}-published/2026-12-24"));
+        let dir = models.join(format!("{name}-published/2026-12-26"));
         let (model, golden) = BarModel::load(&dir).unwrap();
         let keys = model.manifest.keys;
         assert_eq!((keys.first_midi, keys.count), (first, count));

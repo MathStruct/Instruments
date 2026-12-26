@@ -21,7 +21,7 @@ fn main() {
     );
     println!("| --- | --- | --- | --- | --- | --- | --- | --- |");
     for name in ["tine-piano", "reed-piano"] {
-        let dir = models.join(format!("{name}-published/2026-12-24"));
+        let dir = models.join(format!("{name}-published/2026-12-26"));
         let (model, _) = BarModel::load(&dir).unwrap();
         for (rate, block, quality) in [
             (48_000, 64, Quality::High),

@@ -41,7 +41,7 @@ Median error of a stroke in dB, averaged over the strokes. The whole model, with
 | --- | --- | --- | --- | --- |
 | **Unseen strokes**, F1–A2 | 2.1 | 5.6 | 3.2 | 7.0 |
 | D3–F4 | 1.5 | 8.6 | 2.6 | 9.2 |
-| B4–C7 | 1.1 | 8.3 | 1.3 | 8.2 |
+| B4–C7 | 1.1 | 8.3 | 1.3 | 8.3 |
 | all | **1.5** | **7.6** | **2.4** | **8.2** |
 | **Unseen keys**, F1–A2 | 4.0 | 6.6 | 5.9 | 6.9 |
 | D3–F4 | 3.4 | 8.7 | 4.8 | 9.5 |
@@ -50,7 +50,7 @@ Median error of a stroke in dB, averaged over the strokes. The whole model, with
 
 - *Unseen strokes*: one layer of every key left out in turn. *Unseen keys*: rest and decay read between the neighbours. Neighbouring keys are voiced differently, so this is much worse, and it is what the model does on the 58 keys nobody recorded.
 - The velocities are the middles of the ranges to which the sampler's author gave the strokes, not measured ones; for the softest range (1–47) that is a guess.
-- **Rendered sound** of the finished model against all strokes, which were in the fit (`e016_clips.jl`; harmonics 1 to 5, first two seconds, through each model's equaliser): 3.2 dB, the first model 5.4.
+- **Rendered sound** of the finished model against all strokes, which were in the fit (`e016_clips.jl`; harmonics 1 to 5, first two seconds, through each model's equaliser): 3.2 dB, the first model (its version of 2026-12-26) 5.5.
 - The same instrument serves for fit and test. Another Rhodes would differ by its voicing alone.
 - **Chords cannot be tested:** the set holds single notes only.
 
@@ -59,14 +59,14 @@ Median error of a stroke in dB, averaged over the strokes. The whole model, with
 `models/electric-piano/tine-piano-jrhodes3d/2026-12-26/`, **CC BY 4.0** (J. Learman), built by `FittedPianos.jl`; Rust follows its golden vectors to $4.1\cdot10^{-5}$ of the peak. Its `[[values]]` list every figure as fitted, sourced, derived or estimate:
 
 - **Fitted:** decay, rest position (to B4), swing (to D4), the law impulse ∝ velocity^1.48 (from the velocities the sampler's author chose, not from hammer speeds), both other modes (straight lines over the keys for level and decay).
-- **Still estimated:** swing above D4 (it continues the lower keys' line), hammer contact times (in the treble shorter than in the first model, see below), damper, the levels between keys (the files are normalised; each key is as loud as in the first model), the third mode (beam theory).
+- **Still estimated:** swing above D4 (it continues the lower keys' line), hammer contact times (as in the first model since its version of 2026-12-26, see below), damper, the levels between keys (the files are normalised; each key is as loud as in the first model), the third mode (beam theory).
 - **Not in it:** the recordings' equaliser. It belongs to the recording, so the model sounds darker than jRhodes3d.
 
 **To play it:** `instruments-standalone --instrument electric-piano --model models/electric-piano/tine-piano-jrhodes3d/2026-12-26` starts with it; `--models-dir models/electric-piano` puts it into the list under *Models* beside the built-in ones. It is **not built into the plugin**: whether it replaces the first Tine Piano is the maintainer's decision after listening. **To compare:** `training/scripts/e016_clips.jl` writes pairs of recording and model, and one phrase on both models, to `data/e016/`.
 
 **Licence note.** The set's `LICENSE` file says CC BY 4.0 since 2026-11-22; a comment in its older `.sfz` files still says share-alike. The `LICENSE` file is the later and explicit one.
 
-**Found on the way: very soft notes in the top octaves of both built-in pianos.** The estimated contact lasts longer the softer the strike. At about 1.5 periods of the note a half-sine pulse moves the bar not at all, so at E7 the Tine Piano nearly vanishes around velocity 28, and still softer notes are louder again; from C5 up some velocity shows it, below 10 up to E6. The Reed Piano does the same. The fitted model keeps the contact under 0.3 periods at the hardest strike and has no such place (tested for every key and velocity). The built-in ones need new versions ([[e-009-bar-pickup-reference-model|E-009]]).
+**Found on the way: very soft notes in the top octaves of both built-in pianos, as they were then.** The estimated contact lasted longer the softer the strike. At about 1.5 periods of the note a half-sine pulse leaves the undamped fundamental without any swing, so at E7 the Tine Piano nearly vanished around velocity 28, and somewhat softer notes were louder again; from C5 up some velocity showed it, below 10 up to E6. The Reed Piano did the same. The fitted model keeps the contact under 0.3 periods at the hardest strike and has no such place (tested for every key and velocity). The built-in ones have the same limit since their versions of 2026-12-26 ([[e-009-bar-pickup-reference-model|E-009]]).
 
 ## Questions of page 12, for the Rhodes
 
