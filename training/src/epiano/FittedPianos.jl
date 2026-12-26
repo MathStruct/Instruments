@@ -43,13 +43,6 @@ const TOLD = 62
 # The highest key with a rest position that the recordings tell.
 const REST_TOLD = 71
 
-"""
-The longest contact at the hardest strike, in periods of the fundamental. A softer strike lasts longer
-(by 4 times at velocity 1), and a half-sine pulse of 1.5 periods moves a mode not at all: with the
-estimates of `tine_piano` the top octaves nearly vanish at some soft velocity and sound louder below it.
-"""
-const LONGEST_CONTACT = 0.3
-
 "The exponent of `swing ∝ velocity^p`: the median over keys and neighbouring layers."
 function velocity_law(strokes)
     swing = Dict((s["key"], s["layer"]) => s["swing"] for s in strokes if s["key"] <= TOLD)
@@ -99,7 +92,7 @@ function fitted_tine_piano(tones, strokes; name = "tine-piano-jrhodes3d")
     for (i, old) in enumerate(base.keys)
         m = base.first + i - 1
         f0 = 440 * 2^((m - 69) / 12)
-        contact = min(old.contact, LONGEST_CONTACT / f0)
+        contact = old.contact
         freq, t60, amp = [f0], [exp(through(decays[1], log.(decays[2]), m))], [1.0]
         # `level` dB of the first mode's swing: a mode's swing is amp/ω times what the pulse gives it.
         add(f, level, seconds) = f < 20_000 && (push!(freq, f); push!(t60, seconds);
@@ -133,7 +126,7 @@ function fitted_tine_piano(tones, strokes; name = "tine-piano-jrhodes3d")
         Value("upper mode", "$(text(minimum(high[2]))) to $(text(maximum(high[2]))) times the fundamental", :fitted, set),
         Value("levels and decays of both", "straight lines over the keys, robust", :fitted, set * "; levels above 1.5 kHz depend on the assumed equaliser by 10 dB and more"),
         Value("third mode", "from beam theory, relative to the second; half its decay", :derived, "tip mass $(text(tip_mass)) bar masses, which fits the upper mode's ratio; not measured"),
-        Value("contact time at the hardest strike", "2.5 to 0.11 ms", :estimate, "as in tine-piano-published, but at most 0.3 periods of the fundamental: with longer ones very soft strikes in the top octaves would sound louder than less soft ones"),
+        Value("contact time at the hardest strike", "2.5 to 0.11 ms", :estimate, "as in tine-piano-published: at most 0.3 periods of the fundamental"),
         Value("contact over velocity", "contact ∝ swing^(-1/5)", :estimate, "contact time by Hertz's law"),
         kept("shape of the pickup's curve"),
         Value("width of the pickup's curve", "1", :derived, "unit of swing and rest position: only their ratio to it can be known"),

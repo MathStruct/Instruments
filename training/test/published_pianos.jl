@@ -41,6 +41,13 @@ using InstrumentsTraining.BarPiano, InstrumentsTraining.PublishedPianos
         @test_throws ArgumentError strike(model, 20, 64)
         @test_throws ArgumentError strike(model, 60, 0)
         @test strike(model, 60, 0.5) == strike(model, 60, 1)
+        # Contacts in periods stay clear of 1.5, where a half-sine pulse moves the mode not at all:
+        # no softer strike swings wider, on any key.
+        for (i, key) in enumerate(model.keys)
+            m = model.first + i - 1
+            @test strike(model, m, 1)[2] * key.freq[1] < 1.45
+            @test issorted([(q = strike(model, m, v); q[1] * PublishedPianos.unit_swing(key.freq[1], q[2])) for v in 1:127])
+        end
     end
 
     @testset "$(model.name): the render" for model in models

@@ -89,7 +89,7 @@ end
 
 if get(ARGS, 1, "") == "export" && length(ARGS) == 2
     tasks = ["E-008", "E-009"]
-    export_models(ARGS[2], [(tine_piano(), TINE_SOURCES, "MIT", tasks, 1e-3), (reed_piano(), REED_SOURCES, "MIT", tasks, 1e-3)])
+    export_models(ARGS[2], [(tine_piano(), TINE_SOURCES, "MIT", tasks, 2e-4), (reed_piano(), REED_SOURCES, "MIT", tasks, 2e-4)])
 elseif get(ARGS, 1, "") == "fitted" && length(ARGS) == 2
     export_models(ARGS[2], [(fitted_tines(), FITTED_SOURCES, "CC-BY-4.0", ["E-015", "E-016"], 2e-4)])
 elseif ARGS == ["fixtures"]

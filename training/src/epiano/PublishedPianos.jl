@@ -58,6 +58,13 @@ struct PlayedNote
     off::Float64
 end
 
+"""
+The longest contact at the hardest strike, in periods of the fundamental. A softer strike lasts longer
+(4.7 times at velocity 1), and a half-sine pulse of 1.5 periods leaves an undamped mode without any swing: with longer
+contacts the top octaves nearly vanish at some soft velocity and sound louder below it.
+"""
+const LONGEST_CONTACT = 0.3
+
 "`a` at `s = 0`, `b` at `s = 1`, by equal ratios between."
 between(a, b, s) = a * (b / a)^s
 
@@ -82,8 +89,9 @@ function build(name, range; tip_mass, strike_at, t60, upper_t60, contact, swing,
         f0 = 440 * 2^((m - 69) / 12)
         freq, amp = bar_modes(f0, tip_mass, strike_at(m))
         decay = [i == 1 ? t60(m) : upper_t60(s) / (i - 1) for i in eachindex(freq)]
-        push!(keys, BarKey(; freq, t60 = decay, amp, contact = contact(s), rest, width = 1.0, width_far))
-        push!(impulse, swing(s) / unit_swing(f0, contact(s)))
+        touch = min(contact(s), LONGEST_CONTACT / f0)
+        push!(keys, BarKey(; freq, t60 = decay, amp, contact = touch, rest, width = 1.0, width_far))
+        push!(impulse, swing(s) / unit_swing(f0, touch))
         push!(rates, damping(s))
     end
     # One gain for the whole instrument: the loudest harmonic-free swing of the middle key gives 0.1.
@@ -114,7 +122,7 @@ function tine_piano()
         Value("strike point", "0.36 to 0.18 of the length over 88 keys", :derived, "strike line [RSM ch. 4] over length [SH11]; equal ratios between the ends"),
         Value("decay of the fundamental", "9.3 s at E♭4, divided by 1.59 per octave", :derived, "least-squares line through five keys' Q [SH11]"),
         Value("decay of the upper modes", "0.5 to 0.1 s; the third in half the time", :estimate, "called quick or extremely short, without figures [SH11, PM17b]"),
-        Value("contact time at the hardest strike", "2.5 to 0.35 ms", :estimate, "tip hardness rises from 30 to over 90 durometer [RSM ch. 4]; no time published"),
+        Value("contact time at the hardest strike", "2.5 to 0.11 ms: by equal ratios towards 0.35 ms, but at most 0.3 periods of the fundamental", :estimate, "tip hardness rises from 30 to over 90 durometer [RSM ch. 4]; no time published; with longer contacts very soft strikes in the top octaves would sound louder than less soft ones"),
         Value("tip swing at the hardest strike", "25 to 0.5 mm over 88 keys", :estimate, "[SW11]: up to 50 mm to under 1 mm; read as peak to peak, which it does not say"),
         Value("shape of the pickup's curve", "(1 + u²)^(-3/2)", :derived, "axial field of a point pole seen from a fixed distance"),
         Value("width of the pickup's curve", "5 to 2 mm over 88 keys", :estimate, "for a point pole the width is its distance: the gap, 0.5–3.2 mm [RSM ch. 4], plus its depth in the pole piece"),
@@ -145,7 +153,7 @@ function reed_piano()
         Value("strike point", "0.4 of the length", :estimate, "adjustable; no figure published"),
         Value("decay of the fundamental", "half of the tine's at the same pitch", :estimate, "no tonebar; no figure published"),
         Value("decay of the upper modes", "0.3 to 0.06 s; the third in half the time", :estimate, "no figure published"),
-        Value("contact time at the hardest strike", "2 to 0.4 ms", :estimate, "felt; no figure published"),
+        Value("contact time at the hardest strike", "2 to 0.14 ms: by equal ratios towards 0.4 ms, but at most 0.3 periods of the fundamental", :estimate, "felt; no figure published; the limit as for the tine piano"),
         Value("tip swing at the hardest strike", "2.5 to 0.15 widths", :estimate, "no figure published"),
         Value("shape of the pickup's curve", "(1 + u²)^(-3/2), 1.4 times wider beyond its middle", :estimate, "falls unequally on both sides [PM17b, without scale]"),
         Value("rest position", "0.25 widths", :estimate, "maximum near, not at, the rest position [PM17b]"),
