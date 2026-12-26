@@ -61,7 +61,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
   - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (in progress)
   - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (proposed)
 - *Engine and product*
-  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (proposed)
+  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (in progress: built)
   - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Electric Clavichord (proposed)
   - [[e-013-choose-the-instrument|E-013]] Choose the instrument in the plugin, the standalone app and the web remote (proposed)
   - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)

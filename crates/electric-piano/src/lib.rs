@@ -1,5 +1,7 @@
-//! The electric pianos (Spec 006). So far their model files; the engines follow (E-011, E-012).
+//! The electric pianos (Spec 006). Their model files, and the engine of the
+//! struck bars (E-011); the electric clavichord's follows (E-012).
 
 #![deny(unsafe_code)]
 
+pub mod bars;
 pub mod model_file;

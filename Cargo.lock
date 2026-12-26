@@ -1989,7 +1989,10 @@ dependencies = [
 name = "instruments-electric-piano"
 version = "20261216.2.0"
 dependencies = [
+ "assert_no_alloc",
+ "instruments-dsp",
  "instruments-model-format",
+ "pulp",
  "safetensors",
  "serde",
 ]

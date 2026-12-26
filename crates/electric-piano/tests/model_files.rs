@@ -211,6 +211,10 @@ fn faults_of_bars_are_refused() {
     set("pickup.width", "pickup.width", 2, 0.0);
     // Far above the first mode's 2π · 262 Hz.
     set("key 60: the damper", "damper.rate", 0, 5000.0);
+    // Every contact grows with the soft strike's exponents.
+    refused(&model, Model::read_bars, "key 60: at velocity 1", |m| {
+        m.replace("contact_exponent = 0.2", "contact_exponent = 0.9");
+    });
     count("key 61 has 0 modes", 0);
     count("key 61 has 9 modes", 9);
     count("key 61: values beyond its modes", 1);
@@ -221,6 +225,8 @@ fn faults_of_bars_are_refused() {
     replaced("rate_hz", "rate_hz = 48000", "rate_hz = 44100");
     replaced("other", "bell-3/2", "other");
     replaced("fuzz", "one-pole-lowpass", "fuzz");
+    let many = "[[stages]]\ncorner_hz = 100.0\nkind = \"one-pole-highpass\"\n\n".repeat(16);
+    replaced("16 stages", "[[stages]]", &format!("{many}[[stages]]"));
     replaced("corner", "corner_hz = ", "corner_hz = 1000");
 }
 

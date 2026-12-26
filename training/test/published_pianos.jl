@@ -40,6 +40,7 @@ using InstrumentsTraining.BarPiano, InstrumentsTraining.PublishedPianos
         @test strike(model, 60, 40)[2] > strike(model, 60, 90)[2]
         @test_throws ArgumentError strike(model, 20, 64)
         @test_throws ArgumentError strike(model, 60, 0)
+        @test strike(model, 60, 0.5) == strike(model, 60, 1)
     end
 
     @testset "$(model.name): the render" for model in models

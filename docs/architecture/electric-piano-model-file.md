@@ -22,7 +22,7 @@ The electric pianos' instances of the general model file of [[model-pipeline|Mod
 | `name`, `model_version` | not empty |
 | `units` | `"SI"` |
 | `[keys]` `first_midi`, `count` | the range, within MIDI 0–127 |
-| `stages` | linear stages after the sum of all keys, in order: `kind` `one-pole-lowpass` or `one-pole-highpass`, `corner_hz` 1 Hz to 100 kHz. May be empty |
+| `stages` | linear stages after the sum of all keys, in order: `kind` `one-pole-lowpass` or `one-pole-highpass`, `corner_hz` 1 Hz to 100 kHz. None to 16 |
 | `license`, `[[sources]]` | [[adr-0007-licences-of-data-and-fitted-parameters\|ADR-0007]]; at least one source |
 | `[[values]]` | `name`, `value`, `status`, `source`: where each value comes from, in words. `status` is `sourced`, `derived`, `estimate` or `fitted`. At least one |
 | `[fit]` | `commit`, `julia_manifest_sha256`, `tasks`, optional `loss` |
@@ -52,7 +52,7 @@ K keys, M = `max_modes`:
 
 **The sound of one key**, as `BarPiano.jl` and `PublishedPianos.jl` compute it:
 
-1. A strike of MIDI velocity $v$ has $r = (v/127)^{e}$, the impulse $r\,I$ and the contact time $r^{-c}\,T$, with $e$ = `exponent`, $c$ = `contact_exponent`. The force is half a sine over the contact time.
+1. A strike of MIDI velocity $v$ (below 1 it counts as 1) has $r = (v/127)^{e}$, the impulse $r\,I$ and the contact time $r^{-c}\,T$, with $e$ = `exponent`, $c$ = `contact_exponent`. The force is half a sine over the contact time.
 2. The force drives the modes, which add: $\ddot q_i + 2\sigma_i\dot q_i + (\omega_i^2 + \sigma_i^2)\,q_i = a_i F$ with $\omega_i = 2\pi f_i$, $\sigma_i = \ln(1000)/T_{60,i}$. The tip is at $x = \sum q_i$. A new strike adds to the motion.
 3. The damper adds its rate to $\sigma_i$ and leaves $\omega_i^2 + \sigma_i^2$ as it was. It must not stop a mode's swing: $\omega_i^2 + \sigma_i^2 > (\sigma_i + d)^2$, or the file is refused. It acts when neither key nor pedal is down and the hammer has left.
 4. The pickup sees $\Phi = (1 + u^2)^{-3/2}$, $u = (x - \text{rest})/\text{width}$, with `width_far` where $x$ is above `rest`. The output is `gain` times $\mathrm d\Phi/\mathrm dt$.
@@ -85,7 +85,7 @@ The speaking length's pitch without stiffness must lie within 10 Hz and 20 kHz. 
 
 ## Golden vectors
 
-As the piano's ([[piano-model-file|Piano model file]]), with one channel and event kinds 1–4: note-on, note-off, pedal down, pedal up. The output is that of the whole chain, `stages` included, at 48 kHz. At one sample, strikes come after everything else; pedal events have key 0, and all but strikes velocity 0. A note ends where its key is struck again, and events beyond the output are left out, so that the output follows from the events alone. The tolerance of the two published models, 10⁻³ of the peak, is provisional: [[e-011-bar-pickup-engine|E-011]] measures what an engine in f32 reaches and sets it.
+As the piano's ([[piano-model-file|Piano model file]]), with one channel and event kinds 1–4: note-on, note-off, pedal down, pedal up. The output is that of the whole chain, `stages` included, at 48 kHz. At one sample, strikes come after everything else; pedal events have key 0, and all but strikes velocity 0. A note ends where its key is struck again, and events beyond the output are left out, so that the output follows from the events alone. The two published models state a tolerance of 10⁻³ of the peak, set before there was an engine. The engine in f32 stays below 6·10⁻⁵ ([[e-011-bar-pickup-engine|E-011]]); its tests allow 2·10⁻⁴, and new models should state that.
 
 ## Not in version 1
 

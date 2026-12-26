@@ -8,8 +8,11 @@ license.workspace = true
 publish = false
 
 [dependencies]
+instruments-dsp = { workspace = true }
 instruments-model-format = { workspace = true }
+pulp = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
+assert_no_alloc = { workspace = true }
 safetensors = "0.7"

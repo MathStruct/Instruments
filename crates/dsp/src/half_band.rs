@@ -31,6 +31,9 @@ impl Default for HalfBand {
 }
 
 impl HalfBand {
+    /// What [`Self::down`] delays the signal by, in samples of the lower rate.
+    pub const DOWN_DELAY: u32 = SIDE as u32 - 1;
+
     pub fn new() -> Self {
         Self {
             h: taps(),

@@ -22,6 +22,7 @@ pub use strings::{Key, Pickup, StringModel};
 pub const FORMAT_VERSION: u32 = 1;
 /// The rate of the golden vectors.
 pub const GOLDEN_RATE: u32 = 48_000;
+const MAX_STAGES: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +105,9 @@ impl Common<'_> {
             return invalid!("units must be SI, name and model_version not empty");
         }
         self.keys.check()?;
+        if self.stages.len() > MAX_STAGES {
+            return invalid!("at most {MAX_STAGES} stages");
+        }
         if !self
             .stages
             .iter()

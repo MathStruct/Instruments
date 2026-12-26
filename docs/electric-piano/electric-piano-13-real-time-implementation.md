@@ -24,6 +24,9 @@ EpKeyState
 
 A repeated note strikes a **moving** tine and continues from its state. That matters even more here than on the piano: the pickup's output depends on the bar's total amplitude, so two strikes that add up push the note further into bark.
 
+> [!info] As built
+> [[e-011-bar-pickup-engine|E-011]] built stage 1 with three simplifications: each key's output is the map's slope times the tip's speed, so no differentiator follows the sum; the modes are real pairs of place and speed, stepped exactly; and pedal and tuning are computed on the audio thread for the sounding keys, a few numbers each, without a worker.
+
 ## The per-key pickup
 
 Per sample and active key, the engine computes $x_k$ from the modes and evaluates the static map $P_k(x_k)$ (flux $\Phi_k$ or capacitance $C_k$). The maps are **summed**, and one **differentiator** after the sum turns flux or charge into voltage or current ([[electric-piano-04-the-rhodes-pickup|page 04]]). The map cannot move after the sum, because it is nonlinear per key: summing first would make chords intermodulate in the pickup, which a real Rhodes does not do.

@@ -94,6 +94,9 @@ pub struct BarModel {
     pub bars: Vec<Bar>,
 }
 
+/// Longest contact of a strike with velocity 1, s.
+const SOFTEST_CONTACT: f64 = 1.0;
+
 const MODES: &str = "bar.n_modes";
 const RULES: &[Rule] = &[
     rule("bar.freq_hz", 0.0, 20_000.0),
@@ -202,6 +205,10 @@ impl BarModel {
                 width_far: row("pickup.width_far")[0],
                 gain: row("pickup.gain")[0],
             };
+            let v = manifest.velocity;
+            if bar.contact_s * 127_f64.powf(v.exponent * v.contact_exponent) > SOFTEST_CONTACT {
+                return invalid!("key {midi}: at velocity 1 the hammer touches for over a second");
+            }
             if let Some(fault) = bar.fault() {
                 return invalid!("key {midi}: {fault}");
             }
@@ -217,10 +224,11 @@ impl BarModel {
         Ok((model, golden))
     }
 
-    /// Impulse and contact time (s) of a strike on key `index` with MIDI velocity in `(0, 127]`.
+    /// Impulse and contact time (s) of a strike on key `index` with MIDI velocity up to 127. Below
+    /// 1 it counts as 1: the contact would grow without end.
     pub fn strike(&self, index: usize, velocity: f64) -> (f64, f64) {
         let v = self.manifest.velocity;
-        let r = (velocity / 127.0).powf(v.exponent);
+        let r = (velocity.max(1.0) / 127.0).powf(v.exponent);
         let bar = &self.bars[index];
         (bar.impulse * r, bar.contact_s * r.powf(-v.contact_exponent))
     }

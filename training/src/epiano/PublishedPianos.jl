@@ -31,7 +31,7 @@ end
 """
 A bar piano. `keys[m - first + 1]` is MIDI key `m` with `contact` at the hardest strike; `impulse` is
 that strike's; a strike with velocity `v` has `(v/127)^velocity_exponent` of it, `r`, and its contact
-lasts `r^(-contact_exponent)` times as long. `corner` (Hz) is the pole of the passive network,
+lasts `r^(-contact_exponent)` times as long. Velocities below 1 count as 1. `corner` (Hz) is the pole of the passive network,
 `damping` the damper's rate (1/s), `gain` each key's level.
 """
 struct BarModel
@@ -160,7 +160,7 @@ function strike(model::BarModel, m, velocity)
     i = m - model.first + 1
     checkbounds(Bool, model.keys, i) || throw(ArgumentError("$(model.name) has no key $m"))
     0 < velocity <= 127 || throw(ArgumentError("velocity above 0 and up to 127, not $velocity"))
-    r = (velocity / 127)^model.velocity_exponent
+    r = (max(velocity, 1) / 127)^model.velocity_exponent      # softer, the contact would grow without end
     return model.impulse[i] * r, model.keys[i].contact * r^-model.contact_exponent
 end
 

@@ -70,7 +70,8 @@ using InstrumentsTraining.PublishedPianos, InstrumentsTraining.EPianoModelFile, 
             (m, t) -> m["typo"] = 1, (m, t) -> delete!(m, "units"), (m, t) -> m["license"] = " ",
             (m, t) -> empty!(m["sources"]), (m, t) -> m["values"][1]["status"] = "guess", (m, t) -> m["keys"]["count"] += 1,
             (m, t) -> m["keys"]["first_midi"] = 126, (m, t) -> m["velocity"]["exponent"] = 0,
-            (m, t) -> m["stages"] = [Dict("kind" => "fuzz", "corner_hz" => 100.0)], (m, t) -> t["extra"] = [1.0],
+            (m, t) -> m["stages"] = [Dict("kind" => "fuzz", "corner_hz" => 100.0)],
+            (m, t) -> m["stages"] = fill(Dict{String,Any}("kind" => "one-pole-lowpass", "corner_hz" => 100.0), 17), (m, t) -> t["extra"] = [1.0],
             (m, t) -> delete!(t, "pickup.gain"), (m, t) -> t["pickup.gain"] = Float32.(t["pickup.gain"]),
             (m, t) -> t["pickup.gain"][1] = NaN)
             @test refused(model, change!)
@@ -78,7 +79,8 @@ using InstrumentsTraining.PublishedPianos, InstrumentsTraining.EPianoModelFile, 
         for change! in ((m, t) -> t["bar.freq_hz"][1, 2] = 1.0, (m, t) -> t["bar.n_modes"][1] = 9,
             (m, t) -> t["bar.n_modes"][1] = 1, (m, t) -> t["bar.t60_s"][1, 1] = 0, (m, t) -> t["bar.amp"][1, 1] = 0,
             (m, t) -> t["pickup.width"][3] = 0, (m, t) -> t["damper.rate"][1] = 400, (m, t) -> delete!(m, "golden"),
-            (m, t) -> m["golden"]["seconds"] = 0.2, (m, t) -> m["pickup"] = "other")
+            (m, t) -> m["golden"]["seconds"] = 0.2, (m, t) -> m["pickup"] = "other",
+            (m, t) -> m["velocity"]["contact_exponent"] = 0.9)
             @test refused(bars, change!)
         end
         for change! in ((m, t) -> t["string.anvil_m"][1] = 0.6, (m, t) -> t["yarn.to_m"][1] = 0.09,

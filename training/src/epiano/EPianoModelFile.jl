@@ -25,6 +25,7 @@ const BARS = "electric-piano"
 const STRINGS = "electric-clavichord"
 const VERSION = 1
 const MAX_MODES = 8
+const MAX_STAGES = 16
 const STATUS = ("sourced", "derived", "estimate", "fitted")
 const STAGES = ("one-pole-lowpass", "one-pole-highpass")
 
@@ -55,7 +56,7 @@ list(spec; empty = false) = x -> x isa AbstractVector && (empty || !isempty(x)) 
 const COMMON = Dict(
     "format" => (true, text), "format_version" => (true, whole), "model" => (true, text), "name" => (true, text),
     "model_version" => (true, text), "units" => (true, x -> x == "SI"), "keys" => (true, table(KEYS)),
-    "stages" => (true, list(STAGE; empty = true)), "license" => (true, text), "sources" => (true, list(SOURCE)),
+    "stages" => (true, x -> list(STAGE; empty = true)(x) && length(x) <= MAX_STAGES), "license" => (true, text), "sources" => (true, list(SOURCE)),
     "values" => (true, list(VALUE)), "fit" => (true, table(FIT)), "golden" => (false, table(GOLDEN)),
     "tensors" => (true, x -> x isa AbstractDict))
 const MANIFEST = Dict(
@@ -115,6 +116,8 @@ function check_bars(m, t)
         t["bar.amp"][k, 1] > 0 || invalid("$where_: the first mode is not struck")
         all(iszero, t[name][k, i] for name in ("bar.freq_hz", "bar.t60_s", "bar.amp"), i in spare) ||
             invalid("$where_: values beyond its modes must be 0")
+        t["hammer.contact_s"][k] * 127.0^(m["velocity"]["exponent"] * m["velocity"]["contact_exponent"]) <= 1 ||
+            invalid("$where_: at velocity 1 the hammer touches for over a second")
         σ = 3log(10) ./ t60
         all((2π .* f) .^ 2 .+ σ .^ 2 .> (σ .+ t["damper.rate"][k]) .^ 2) ||
             invalid("$where_: the damper stops a mode without a swing")
