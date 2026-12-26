@@ -59,7 +59,7 @@ This cloud machine, 48 kHz, blocks of 64, all keys, reverberation and amplifier 
 | speakers' response, 200 Hz to 10 kHz | a peak at 2.7 kHz, up to 10 dB off below 8 kHz | dip at 1.4 kHz, plateau from 2 to 4 kHz; 0.8 dB off on average | curve in the [data sheet of the Celestion Blue](https://www.parts-express.com/pedocs/specs/294-2208--g12-blue-spec-sheet.pdf), 8 Ω, today's production |
 | the organs' springs | 1 and 1.13; with three also 0.89 | 33 and 41 ms; with three also 37 ms | table for Accutronics tanks of types 4 and 9 at Amplified Parts, known from search results only (the page refuses automated visits); the maker's own page says 34 and 41 ms |
 
-The sound is brighter through the amplifier, and with two springs the echoes lie further apart. The amplifier's level was set so that the presets peak as high as before.
+The sound is brighter through the amplifier, and with two springs the echoes lie further apart. The amplifier's level was set so that the presets peak as high as before. The maintainer compared both and decided to keep the new sound (2026-12-26).
 
 **Check of the springs:** an [impulse response of a Fisher K-10](https://freesound.org/people/derickgtwk/sounds/528139/), a valve reverberation unit of the 1960s (derickgtwk, CC0, analysed as Freesound's MP3 preview). Its two springs answer after 30.5 and 39 ms at 1 kHz, 32 to 33.5 and 42.5 ms at 2.5 kHz, and again after three and five times that. The model: 26 and 32 ms at 1 kHz, 31.5 and 39 ms at 2.5 kHz. Decay in 1/s:
 
