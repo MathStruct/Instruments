@@ -69,7 +69,7 @@ end
 
 `keys` and `strokes` are the tables `e016_keys.csv` and `e016_strokes.csv` ([`read_table`](@ref)).
 """
-function fitted_tine_piano(tones, strokes; name = "tine-piano-jrhodes3d")
+function fitted_tine_piano(tones, strokes; name = "tine-piano-fitted")
     base = tine_piano()
     column(c; upto = 127) = ([t["key"] for t in tones if haskey(t, c) && t["key"] <= upto], [t[c] for t in tones if haskey(t, c) && t["key"] <= upto])
     exponent = velocity_law(strokes)

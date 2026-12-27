@@ -12,6 +12,7 @@ using InstrumentsTraining.BarPiano, InstrumentsTraining.FittedPianos, Instrument
     @test through([1.0, 3.0], [0.0, 4.0], 2.0) == 2.0 && through([1.0, 3.0], [0.0, 4.0], 9.0) == 4.0
     @test velocity_law([Dict("key" => 40.0, "layer" => Float64(l), "swing" => v^1.3) for (l, v) in ((1, 119.5), (2, 103.5), (3, 84.0), (4, 60.0))]) ≈ 1.3
 
+    @test model.name == "tine-piano-fitted"                    # shown to users: no maker's name (Spec 006)
     @test length(model.keys) == 73 && model.first == 28
     for (i, k) in enumerate(model.keys)
         @test k.freq[1] ≈ base.keys[i].freq[1]
