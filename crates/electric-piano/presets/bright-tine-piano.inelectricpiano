@@ -1,0 +1,15 @@
+format = "instruments-electric-piano-preset"
+format_version = 1
+
+[preset]
+name = "Bright Tine Piano"
+creator = "Instruments"
+description = "Many overtones when struck hard, shorter notes. Computed from published values."
+
+[model]
+name = "tine-piano-published"
+version = "2026-12-26"
+
+[params]
+"1" = 0.0 # Gain
+"2" = 440.0 # A4

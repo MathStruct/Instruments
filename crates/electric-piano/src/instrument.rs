@@ -160,10 +160,12 @@ impl Instrument for ElectricPiano {
     const INFO: InstrumentInfo = InstrumentInfo {
         id: "electric-piano",
         name: Self::TITLE,
-        description: "Electric pianos with struck tines or reeds, computed from published values (work in progress)",
+        description: "Electric pianos with struck tines or reeds, computed from published values and recordings (work in progress)",
         preset_extension: "inelectricpiano",
         factory_presets: presets::FACTORY_PRESETS,
     };
+    /// The two Tine Pianos are sounds to choose, not settings of one.
+    const FACTORY_PRESETS_CHOOSE_MODEL: bool = true;
     const GAIN: usize = params::GAIN;
     const PARAMETERS: ParamTable = params::PARAMETERS;
     const EDIT_LIMITS: EditLimits = EditLimits {

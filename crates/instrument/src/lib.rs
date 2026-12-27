@@ -37,6 +37,9 @@ impl InstrumentInfo {
 /// One instance shared by the front end and its audio processor.
 pub trait Instrument: Send + Sync + Sized + 'static {
     const INFO: InstrumentInfo;
+    /// Whether a factory preset that names a model brings it. By default a factory preset changes
+    /// settings and leaves the player's choice of model alone.
+    const FACTORY_PRESETS_CHOOSE_MODEL: bool = false;
     /// Index of the smoothed output gain, in decibels.
     const GAIN: usize;
     const PARAMETERS: ParamTable;

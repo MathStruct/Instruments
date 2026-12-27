@@ -12,7 +12,14 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const APP: &str = "instruments-standalone";
-const MODEL: &str = "models/piano/salamander-c5/2026-12-18";
+/// The built-in models that need their licence and attribution beside them, and the folder for it.
+pub const LICENSED_MODELS: [(&str, &str); 2] = [
+    ("piano-model", "models/piano/salamander-c5/2026-12-18"),
+    (
+        "warm-tine-piano-model",
+        "models/electric-piano/tine-piano-fitted/2026-12-27",
+    ),
+];
 
 pub fn check_tag(tag: &str, version: &str, today: u32) -> Result<(), String> {
     let (date, _) = release_parts(tag).ok_or_else(|| {
@@ -347,10 +354,12 @@ pub fn package(args: &[String]) -> Result<PathBuf, Box<dyn Error>> {
             "warning: omitting THIRD-PARTY-LICENSES.txt (supply --third-party FILE for release)"
         );
     }
-    let model = stage.join("licenses/piano-model");
-    fs::create_dir_all(&model)?;
-    for file in ["LICENSE", "ATTRIBUTION.md"] {
-        fs::copy(root.join(MODEL).join(file), model.join(file))?;
+    for (folder, model) in LICENSED_MODELS {
+        let to = stage.join("licenses").join(folder);
+        fs::create_dir_all(&to)?;
+        for file in ["LICENSE", "ATTRIBUTION.md"] {
+            fs::copy(root.join(model).join(file), to.join(file))?;
+        }
     }
     stage_font_licences(&root, &stage)?;
 

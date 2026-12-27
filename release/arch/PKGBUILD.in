@@ -44,6 +44,10 @@ package() {
         "${pkgdir}/usr/share/licenses/${pkgname}/piano-model/LICENSE"
     install -Dm644 licenses/piano-model/ATTRIBUTION.md \
         "${pkgdir}/usr/share/licenses/${pkgname}/piano-model/ATTRIBUTION.md"
+    install -Dm644 licenses/warm-tine-piano-model/LICENSE \
+        "${pkgdir}/usr/share/licenses/${pkgname}/warm-tine-piano-model/LICENSE"
+    install -Dm644 licenses/warm-tine-piano-model/ATTRIBUTION.md \
+        "${pkgdir}/usr/share/licenses/${pkgname}/warm-tine-piano-model/ATTRIBUTION.md"
     local font_license
     for font_license in licenses/fonts/*.txt; do
         install -Dm644 "${font_license}" \

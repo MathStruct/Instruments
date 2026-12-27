@@ -33,8 +33,9 @@ macro_rules! built_in {
 }
 
 /// The first one plays when nothing else is chosen.
-pub(crate) static BUILT_IN: [BuiltIn; 2] = [
-    built_in!("Tine Piano", "tine-piano-published/2026-12-26"),
+pub(crate) static BUILT_IN: [BuiltIn; 3] = [
+    built_in!("Bright Tine Piano", "tine-piano-published/2026-12-26"),
+    built_in!("Warm Tine Piano", "tine-piano-fitted/2026-12-27"),
     built_in!("Reed Piano", "reed-piano-published/2026-12-26"),
 ];
 
@@ -55,12 +56,27 @@ impl BuiltIn {
 /// What the model is and what it was made from.
 pub fn attribution(model: &BarModel) -> String {
     let m = &model.manifest;
-    let sources: Vec<_> = m.sources.iter().map(|s| s.name.as_str()).collect();
+    // A licence such as CC BY asks for the author, the licence, what was changed, and the links.
+    let sources: Vec<_> = m
+        .sources
+        .iter()
+        .map(|s| match (&s.author, &s.attribution) {
+            (Some(_), Some(credit)) => {
+                let link = s.url.as_deref().unwrap_or_default();
+                format!("{} {link}", credit.trim_end())
+            }
+            _ => s.name.clone(),
+        })
+        .collect();
+    let license = match m.license.as_str() {
+        "CC-BY-4.0" => "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+        other => other,
+    };
     format!(
         "Model {} {} ({}). Sources: {}. This project is not affiliated with any maker of electric pianos.",
         m.name,
         m.model_version,
-        m.license,
+        license,
         sources.join("; ")
     )
 }

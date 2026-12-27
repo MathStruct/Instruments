@@ -951,6 +951,10 @@ async fn a_key_the_new_model_lacks_is_still_released() {
     assert!(pair(&mut ws, "123456").await);
     let manager = r.player.model_manager.clone();
     let entries = ElectricPiano::embedded_models();
+    let reeds = entries
+        .iter()
+        .position(|e| e.id.name == "reed-piano-published")
+        .unwrap();
     let held = |r: &Rig<ElectricPiano>| r.player.telemetry().held[0].load(Relaxed);
     let on = C::NoteOn {
         key: LOWEST_TINE,
@@ -963,7 +967,7 @@ async fn a_key_the_new_model_lacks_is_still_released() {
         r.render();
         sleep(Duration::from_millis(2)).await;
     }
-    for (target, message) in [(1, Some(C::NoteOff { key: LOWEST_TINE })), (0, None)] {
+    for (target, message) in [(reeds, Some(C::NoteOff { key: LOWEST_TINE })), (0, None)] {
         manager.request_switch(&entries[target].key).unwrap();
         while manager.active_entry().key != entries[target].key {
             assert!(std::time::Instant::now() < until, "{:?}", manager.status());

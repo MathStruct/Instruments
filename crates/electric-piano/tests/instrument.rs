@@ -18,6 +18,7 @@ static ALLOC: AllocDisabler = AllocDisabler;
 
 const RATE: f64 = 48_000.0;
 const TINE: &str = "tine-piano-published";
+const WARM: &str = "tine-piano-fitted";
 const REED: &str = "reed-piano-published";
 
 fn catalog() -> ModelCatalog {
@@ -95,20 +96,25 @@ fn cents(a: f64, b: f64) -> f64 {
 }
 
 #[test]
-fn both_models_are_built_in_under_neutral_names() {
+fn the_models_are_built_in_under_neutral_names() {
     let entries = catalog().entries;
     let names: Vec<_> = entries.iter().map(|e| e.display_name.as_str()).collect();
     assert_eq!(
         names,
-        ["Tine Piano", "Reed Piano"],
+        ["Bright Tine Piano", "Warm Tine Piano", "Reed Piano"],
         "the first is the default"
     );
     let active = ElectricPiano::new().unwrap().active_model();
     assert_eq!(active, entries[0]);
     assert_eq!(catalog().default_entry(), Some(&active));
-    for (entry, keys) in entries.iter().zip([(28, 73), (33, 64)]) {
+    let expected = [
+        ((28, 73), "MIT"),
+        ((28, 73), "CC-BY-4.0"),
+        ((33, 64), "MIT"),
+    ];
+    for (entry, (keys, license)) in entries.iter().zip(expected) {
         assert_eq!(entry.source, ModelSource::Embedded);
-        assert_eq!(entry.license, "MIT");
+        assert_eq!(entry.license, license);
         assert_eq!(entry.capabilities.key_range, Some(keys));
         assert!(entry.capabilities.live_capable && entry.size_bytes > 5_000);
         // names of other makers' products (Spec 006, Names)
@@ -119,6 +125,18 @@ fn both_models_are_built_in_under_neutral_names() {
     }
     let text = ElectricPiano::new().unwrap().attribution().unwrap();
     assert!(text.contains("not affiliated"), "{text}");
+    // The licence of the recordings asks for this.
+    let text = piano(WARM).attribution().unwrap();
+    for part in [
+        "Jeff Learman",
+        "CC BY 4.0",
+        "Changes: ",
+        "https://github.com/sfzinstruments/jlearman.jRhodes3d",
+        "https://creativecommons.org/licenses/by/4.0/",
+        "not affiliated",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
 }
 
 /// The parameters at their defaults leave the engine as it is.
@@ -398,11 +416,12 @@ fn scala_files_are_refused_by_name() {
     assert!(one.apply(&snapshot).is_err());
 }
 
-/// Factory presets change settings, not the player's choice of model.
+/// *Default* keeps the player's choice of model, the others bring the one they are named after.
 #[test]
-fn factory_presets_load_on_both_models() {
+fn factory_presets_load_on_every_model() {
+    let mut chosen = Vec::new();
     for (name, text) in ElectricPiano::INFO.factory_presets {
-        let (snapshot, _) = Snapshot::from_preset(
+        let (snapshot, metadata) = Snapshot::from_preset(
             ElectricPiano::INFO.preset_format(),
             ElectricPiano::EDIT_LIMITS,
             text,
@@ -410,21 +429,29 @@ fn factory_presets_load_on_both_models() {
             ElectricPiano::STRING_FIELDS,
         )
         .unwrap_or_else(|e| panic!("{name:?}: {e}"));
-        assert_eq!(snapshot.model, None);
-        for model in [TINE, REED] {
+        // named by a version that is not built in, it would fall back to another model
+        let brings = snapshot.model.as_ref().map(|id| {
+            let entry = catalog().find_by_id(id).expect("built in").clone();
+            assert_eq!(entry.display_name, metadata.name);
+            entry.id.name
+        });
+        chosen.push(brings.clone());
+        for model in [TINE, WARM, REED] {
             let manager = ModelManager::new(Arc::new(piano(model)), catalog());
             manager.instrument().store().cells()[params::A4].set_from_host(450.0);
             let (report, warnings) = manager.apply_preset_snapshot(&snapshot).unwrap();
             assert!(warnings.is_empty(), "{name:?}: {warnings:?}");
             assert!(report.model_mismatch.is_none());
             assert_eq!(manager.status(), ModelSwitchStatus::Idle);
-            assert_eq!(manager.active_entry().id.name, model);
+            let expected = brings.as_deref().unwrap_or(model);
+            assert_eq!(manager.active_entry().id.name, expected);
             assert_eq!(
                 manager.instrument().store().cells()[params::A4].value(),
                 440.0
             );
         }
     }
+    assert_eq!(chosen, [None, Some(TINE.into()), Some(WARM.into())]);
 }
 
 fn block(slot: &mut AudioEngineSlot<ElectricPiano>, out: &mut Vec<f32>) {
@@ -500,9 +527,9 @@ fn models_from_a_folder_load() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/electric-piano");
     let catalog = ModelCatalog::scan_only_dirs::<ElectricPiano>(std::slice::from_ref(&root));
     assert!(catalog.warnings.is_empty(), "{:?}", catalog.warnings);
-    assert_eq!(catalog.entries.len(), 7); // two built in, five in the folder
+    assert_eq!(catalog.entries.len(), 8); // three built in, five in the folder
     let piano = ElectricPiano::new().unwrap();
-    for entry in &catalog.entries[2..] {
+    for entry in &catalog.entries[3..] {
         assert!(matches!(entry.source, ModelSource::UserDir(_)));
         assert!(entry.display_name.ends_with(&entry.id.version));
         piano.set_loaded_model(piano.load_model(entry).unwrap());
@@ -516,7 +543,7 @@ fn models_from_a_folder_load() {
     ));
     assert!(!own.accepts_key(28));
     // one that changed on disk after the scan is not what the player chose
-    let mut other = catalog.entries[2].clone();
+    let mut other = catalog.entries[3].clone();
     other.id.version = "2".into();
     assert!(piano.load_model(&other).is_err());
     let strings = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/synthetic-strings");

@@ -56,13 +56,15 @@ Median error of a stroke in dB, averaged over the strokes. The whole model, with
 
 ## The model
 
-`models/electric-piano/tine-piano-jrhodes3d/2026-12-26/`, **CC BY 4.0** (J. Learman), built by `FittedPianos.jl`; Rust follows its golden vectors to $4.1\cdot10^{-5}$ of the peak. Its `[[values]]` list every figure as fitted, sourced, derived or estimate:
+`models/electric-piano/tine-piano-fitted/2026-12-27/`, **CC BY 4.0** (J. Learman), built by `FittedPianos.jl`; Rust follows its golden vectors to $4.1\cdot10^{-5}$ of the peak. Its `[[values]]` list every figure as fitted, sourced, derived or estimate:
 
 - **Fitted:** decay, rest position (to B4), swing (to D4), the law impulse ∝ velocity^1.48 (from the velocities the sampler's author chose, not from hammer speeds), both other modes (straight lines over the keys for level and decay).
 - **Still estimated:** swing above D4 (it continues the lower keys' line), hammer contact times (as in the first model since its version of 2026-12-26, see below), damper, the levels between keys (the files are normalised; each key is as loud as in the first model), the third mode (beam theory).
 - **Not in it:** the recordings' equaliser. It belongs to the recording, so the model sounds darker than jRhodes3d.
 
-**To play it:** `instruments-standalone --instrument electric-piano --model models/electric-piano/tine-piano-jrhodes3d/2026-12-26` starts with it; `--models-dir models/electric-piano` puts it into the list under *Models* beside the built-in ones. It is **not built into the plugin**: whether it replaces the first Tine Piano is the maintainer's decision after listening. **To compare:** `training/scripts/e016_clips.jl` writes pairs of recording and model, and one phrase on both models, to `data/e016/`.
+**In the product since 2026-12-27** (the maintainer wanted both Tine Pianos): built in as *Warm Tine Piano*, beside the one from published values, now *Bright Tine Piano* and still the default. Each has a factory preset of its name that brings its model ([[e-013-choose-the-instrument|E-013]]). The names follow a measurement of both: at velocity 120 the centre of the spectrum in the first 50 ms is at 660 Hz against 280 Hz at C4, 980 against 530 Hz at C5; between 0.1 and 2.9 s C4 falls by 15 dB against 9 dB. In the lowest octave both are alike, and at C7 the warm one fades faster. The model was first called `tine-piano-jrhodes3d` (2026-12-26); in the product no maker's name may appear ([[spec-006-electric-pianos|Spec 006]], *Names*), so it was exported again as `tine-piano-fitted`, equal but for rounding. Its attribution is in the app's details, `NOTICE` and the packages.
+
+**To play it:** `instruments-standalone --instrument electric-piano --preset warm-tine-piano`, or choose it under *Models* (plugin, app and web remote) or under *Presets* (plugin).
 
 **Licence note.** The set's `LICENSE` file says CC BY 4.0 since 2026-11-22; a comment in its older `.sfz` files still says share-alike. The `LICENSE` file is the later and explicit one.
 

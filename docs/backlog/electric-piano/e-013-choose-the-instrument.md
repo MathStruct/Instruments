@@ -15,12 +15,14 @@ title: "E-013 — The Electric Piano in the plugin, the standalone app and the w
 
 Plugin *Instruments Electric Piano* (`org.mathstruct.instruments.electric-piano`), `instruments-standalone --instrument electric-piano`, and a view on the web remote. Code: `crates/electric-piano/src/{instrument,editor,params,model,presets}.rs`.
 
-- **One instrument, two models** (Spec 006). Both published models are compiled in and appear in the list of models as *Tine Piano* (the default) and *Reed Piano*; the A/B button at the top switches between them. Model files in the user's folder `Instruments/models/electric-piano` appear below them. The piano's `ModelManager` does the work: the new engine is built off the audio thread and fades in; what sounded ends, and pedal, gain and tuning go over.
+- **One instrument, two models** (Spec 006; three since 2026-12-27, see below). Both published models were compiled in and appeared in the list of models as *Tine Piano* (the default) and *Reed Piano*; the A/B button at the top switches between them. Model files in the user's folder `Instruments/models/electric-piano` appear below them. The piano's `ModelManager` does the work: the new engine is built off the audio thread and fades in; what sounded ends, and pedal, gain and tuning go over.
 - **Parameters:** 1 *Gain* (−60 to +6 dB) and 2 *A4* (415 to 466 Hz; a sounding note moves along). The other controls are [[e-014-parameters-editor-and-presets|E-014]].
 - **Keys:** those of the model, E1–E7 or A1–C7. The keyboard in the editor and on the remote changes with the model; for the remote, an entry in the list of models carries its key range (an optional field, so the protocol's version stays).
-- **State:** projects and preset files of the user's keep the model with its version. A factory preset never changes the model, as on the piano, so there is only one, *Default*.
+- **State:** projects and preset files of the user's keep the model with its version. The factory preset *Default* leaves the model alone, as all of the piano's do.
 - **Engine:** a key can be choked, and a note-on without velocity is a note-off. Below 22.05 kHz it runs at a multiple of the rate, as the organs do.
 - **Models built in** now keep the order that their instrument gives them; before, the list was sorted by name and the first one served as the replacement for a missing model.
+
+**Since 2026-12-27** three models are built in: *Bright Tine Piano* (the default, before *Tine Piano*), *Warm Tine Piano* ([[e-016-fit-the-rhodes|E-016]]) and *Reed Piano*. The factory presets *Bright Tine Piano* and *Warm Tine Piano* bring their model; an instrument says with `FACTORY_PRESETS_CHOOSE_MODEL` that its factory presets may. A preset names the exact version, so a new version of a model needs the new version in its preset (a test checks it). Reviewed by one other model family (Codex): four findings, all fixed. A test of the remote switched to the wrong model, the credits lacked the links, and two pages were out of date.
 
 **Level:** a chord of ten notes at velocity 100 peaks at 0.46 (Tine Piano) and 0.25 (Reed Piano) of full scale at 0 dB. The two are not matched in loudness.
 
@@ -30,4 +32,4 @@ Plugin *Instruments Electric Piano* (`org.mathstruct.instruments.electric-piano`
 
 **Checked:** all Rust (1447) and Julia (176,636) tests, `clap-validator` 193 passed, 0 failed, 36 skipped, `vst3-validator` 282 passed, 0 failed, the GUI smoke test for the plugin's editor and the app's window, and the build of the web remote. Not checked: a real DAW, a phone, sound by ear, the Raspberry Pi 3.
 
-**For the maintainer:** load *Instruments Electric Piano* in a DAW (CLAP and VST3), switch the model while holding the pedal, save and reopen the project, and listen: the models come from published values and have not been compared with recordings yet.
+**For the maintainer:** load *Instruments Electric Piano* in a DAW (CLAP and VST3), switch the model while holding the pedal, save and reopen the project, and listen: *Bright Tine Piano* and *Reed Piano* come from published values, *Warm Tine Piano* is fitted to recordings.

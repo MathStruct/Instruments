@@ -17,7 +17,7 @@ const PIANOS: [&str; 3] = ["tine-piano", "reed-piano", "fitted-tine-piano"];
 fn load(name: &str) -> (BarModel, GoldenVectors) {
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/electric-piano");
     let directory = match name {
-        "fitted-tine-piano" => "tine-piano-jrhodes3d/2026-12-26".to_owned(),
+        "fitted-tine-piano" => "tine-piano-fitted/2026-12-27".to_owned(),
         _ => format!("{name}-published/2026-12-26"),
     };
     let (model, golden) = BarModel::load(&models.join(directory)).unwrap();

@@ -253,10 +253,10 @@ mod tests {
         let mut cursor = notes.cursor();
         let host = Arc::new(instruments_gui::testing::SilentHost);
         let mut editor = ElectricPianoEditor::new(&piano, Arc::default(), Arc::clone(&notes), host);
-        assert_eq!(editor.title(), "Electric Piano · Tine Piano");
+        assert_eq!(editor.title(), "Electric Piano · Bright Tine Piano");
         assert_eq!(editor.keys, (28, 73));
         editor.play_key(Some(28));
-        let reeds = &ElectricPiano::embedded_models()[1];
+        let reeds = &ElectricPiano::embedded_models()[2];
         piano.set_loaded_model(piano.load_model(reeds).unwrap());
         editor.update();
         assert_eq!(editor.title(), "Electric Piano · Reed Piano");

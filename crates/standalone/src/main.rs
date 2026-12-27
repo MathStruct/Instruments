@@ -5,7 +5,7 @@ use instruments_combo_organ::instrument::{DrawbarCombo, TabCombo};
 use instruments_electric_piano::ElectricPiano;
 use instruments_instrument::{
     Instrument,
-    presets::{factory_key, read_factory_preset, read_preset_file},
+    presets::{factory_key, read_factory_preset, read_preset_file, settle_factory_model},
 };
 use instruments_piano::Piano;
 use instruments_pipe_organ::PipeOrgan;
@@ -868,8 +868,7 @@ fn parameters_with_models<I: Instrument>(
         let snapshot = if let Some(key) = factory_key(&I::INFO, preset) {
             let (mut snapshot, _) =
                 read_factory_preset::<I>(key).map_err(|error| error.to_string())?;
-            // A factory preset changes settings, not the player's choice of model.
-            snapshot.model = None;
+            settle_factory_model::<I>(&mut snapshot);
             snapshot
         } else {
             read_preset_file::<I>(preset.as_ref())

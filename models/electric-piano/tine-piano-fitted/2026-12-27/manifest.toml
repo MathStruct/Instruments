@@ -4,13 +4,13 @@ hammer = "half-sine"
 license = "CC-BY-4.0"
 max_modes = 4
 model = "bar-pickup"
-model_version = "2026-12-26"
-name = "tine-piano-jrhodes3d"
+model_version = "2026-12-27"
+name = "tine-piano-fitted"
 pickup = "bell-3/2"
 units = "SI"
 
 [fit]
-commit = "f45d4bda196adb439b31101196ad5b585d12b708"
+commit = "14c42259ce92da8047d4c59341137297c570c584"
 julia_manifest_sha256 = "d6aa4cb42b3828c3a721578879a9c8c89ef4400c841bf13d5244b4213c5feb6e"
 tasks = ["E-015", "E-016"]
 
@@ -152,7 +152,7 @@ status = "derived"
 value = "from beam theory, relative to the second; half its decay"
 [[values]]
 name = "contact time at the hardest strike"
-source = "as in tine-piano-published, but at most 0.3 periods of the fundamental: with longer ones very soft strikes in the top octaves would sound louder than less soft ones"
+source = "as in tine-piano-published: at most 0.3 periods of the fundamental"
 status = "estimate"
 value = "2.5 to 0.11 ms"
 [[values]]

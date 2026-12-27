@@ -194,3 +194,38 @@ fn presets_change_the_model_and_the_project_keeps_it() {
     assert!(run(&mut processor, &low, 0.3) > 1e-3, "back to the tines");
     other.deactivate(processor.stop_processing());
 }
+
+/// The factory presets named after a piano bring it, unlike those of the other instruments;
+/// *Default* leaves the one that plays. The project keeps the choice.
+#[test]
+fn factory_presets_choose_between_the_tine_pianos() {
+    let (_entry, mut plugin) = load();
+    let model = |plugin: &mut PluginInstance<Host>| {
+        let saved = String::from_utf8_lossy(&save(plugin)).into_owned();
+        let known = [
+            "tine-piano-published",
+            "tine-piano-fitted",
+            "reed-piano-published",
+        ];
+        let found: Vec<_> = known.into_iter().filter(|n| saved.contains(n)).collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0]
+    };
+    preset(&mut plugin, "reed-piano-published");
+    for (key, expected) in [
+        (c"default", "reed-piano-published"),
+        (c"warm-tine-piano", "tine-piano-fitted"),
+        (c"default", "tine-piano-fitted"),
+        (c"bright-tine-piano", "tine-piano-published"),
+    ] {
+        let handle = plugin.plugin_handle();
+        let presets = handle.get_extension::<PluginPresetLoad>().unwrap();
+        presets
+            .load_from_location(&handle, Location::Plugin, Some(key))
+            .unwrap();
+        assert_eq!(model(&mut plugin), expected, "{key:?}");
+    }
+    let mut processor = start(&mut plugin);
+    assert!(run(&mut processor, &[[0x90, LOWEST_TINE, 100]], 0.3) > 1e-3);
+    plugin.deactivate(processor.stop_processing());
+}

@@ -8,6 +8,13 @@ Fitting changed the source material into model parameters. The model files
 are licensed under CC BY 4.0. No recordings are included. See
 licenses/piano-model/ for the model license and attribution.
 
+The Warm Tine Piano of the Electric Piano was fitted from "jRhodes3d" by
+Jeff Learman (CC BY 4.0, https://github.com/sfzinstruments/jlearman.jRhodes3d).
+Fitting changed the source material into model parameters. The model files
+are licensed under CC BY 4.0. No recordings are included. See
+licenses/warm-tine-piano-model/ for the model license and attribution. This
+project is not affiliated with any maker of electric pianos.
+
 The editor includes Liberation Serif and Noto Music under the SIL Open Font
 License. egui's default fonts include Hack, Noto Emoji, Ubuntu Light and
 glyphs from the emoji icon font. See licenses/fonts/ and

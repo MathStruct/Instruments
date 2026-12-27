@@ -42,6 +42,7 @@ Rhodes, Wurlitzer and Clavinet are names of other makers' products. As for the T
 | Wurlitzer | **Reed Piano**, a model of the *Electric Piano* | `ReedPiano` |
 | Clavinet | **Electric Clavichord**, an instrument of its own | `ElectricClavichord` |
 
+- Since 2026-12-27 there are two Tine Pianos (maintainer): *Bright Tine Piano*, from published values, and *Warm Tine Piano*, fitted to recordings ([[e-016-fit-the-rhodes|E-016]]).
 - This holds for product, plugin, instrument and model names, presets, parameter labels, translations, model files, crates and types of the engines, logo and web address. It also rules out nicknames and model names of the originals (*Wurly*, *Clav*, *Stage 73*, *Suitcase*, *200A*, *D6*).
 - The explanatory pages, tasks, sources and reference code keep the real names where they describe the real instruments, and so does this spec.
 - Texts for users name the originals at most in a description, with a note that the project is not affiliated with their owners.

@@ -32,7 +32,10 @@ use clack_extensions::thread_pool::{PluginThreadPool, PluginThreadPoolImpl};
 use clack_plugin::entry::DefaultPluginFactory;
 use clack_plugin::prelude::*;
 use instruments_dsp::parallel::{ExternalPoolHandle, MAX_THREADS};
-use instruments_instrument::{Instrument, presets::ApplyReport};
+use instruments_instrument::{
+    Instrument,
+    presets::{ApplyReport, settle_factory_model},
+};
 use instruments_instrument::{ModelCatalog, ModelManager, swap::TelemetryMeters};
 use instruments_params::{Snapshot, Theme};
 
@@ -284,9 +287,8 @@ impl<'a, I: Editor> PluginMainThread<'a, InstrumentShared<I>> for InstrumentMain
         // dropped before `apply_snapshot`, so host callbacks during it can queue imports.
         let pending = self.shared.pending_import.lock().unwrap().take();
         if let Some(mut pending) = pending {
-            // A factory preset changes settings, not the player's choice of model.
             if matches!(pending.origin, Some(PresetOrigin::Factory(_))) {
-                pending.snapshot.model = None;
+                settle_factory_model::<I>(&mut pending.snapshot);
             }
             let result = self.apply_snapshot(&pending.snapshot, false);
             if result.is_ok() {

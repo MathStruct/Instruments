@@ -1,0 +1,15 @@
+format = "instruments-electric-piano-preset"
+format_version = 1
+
+[preset]
+name = "Warm Tine Piano"
+creator = "Instruments"
+description = "Rounder from the middle up, and most notes ring longer. Fitted to recordings of one instrument."
+
+[model]
+name = "tine-piano-fitted"
+version = "2026-12-27"
+
+[params]
+"1" = 0.0 # Gain
+"2" = 440.0 # A4
