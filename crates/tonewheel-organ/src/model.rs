@@ -307,8 +307,9 @@ pub const PERCUSSION_TAU_FAST: f64 =
 pub const PERCUSSION_RECHARGE: f64 = PERCUSSION_C31 * (82e3 + 22e3);
 /// Fast percussion starts "about 50 %" louder (service manual).
 pub const PERCUSSION_FAST_LEVEL: f32 = 1.5;
-/// Level against a drawbar at 8 at 500 Hz, for the volume tablet at normal and soft (estimates:
-/// the transformers' ratios are not published).
+/// Level against a drawbar at 8 at 500 Hz, for the volume tablet at normal (estimate: the
+/// transformers' ratios are not published) and soft: half, as the L-100's service manual demands
+/// (3 to 5.5 V and 1.5 to 2.8 V at the speakers).
 pub const PERCUSSION_NORMAL: f32 = 1.4;
 pub const PERCUSSION_SOFT: f32 = 0.7;
 /// Drawbars while percussion is on at normal volume (estimate. Documented is that R1 lowers them so

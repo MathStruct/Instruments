@@ -34,6 +34,8 @@ No free set of single notes over a whole console, and no free Leslie impulse res
 | [H series and Leslie](https://freesound.org/people/MrAuralization/sounds/158628/), MrAuralization | CC BY 4.0 | the same |
 | [M-111 motor](https://freesound.org/people/Olichite/sounds/238890/), Olichite | CC0 | mechanical noise, start and stop |
 
+A second search on 2026-12-26 (Freesound, Internet Archive, Zenodo) found nothing better for the console or the Leslie. J. Herrera, C. Hanson and J. Abel, *Discrete Time Emulation of the Leslie Speaker* (AES 127, 2009), tabulated horn and drum of a 44W over their angles; only the abstract could be found.
+
 Freesound's files were analysed as its public MP3 previews; the originals need an account. Rejected: a pack of B3 notes (CC0, but 1 s, 32 kHz, through a rotor), a "Hammond C" without leaks or wobble that is probably an emulation, FreePats' organ (rendered from an emulator), Jon Hammond's recordings (no derivatives).
 
 **Method.** The strongest wheel serves as the clock: the recording is resampled to constant shaft angle, after which each wheel is one line, 0.06 Hz wide in a minute. Wheels, third harmonics (1.3 cents beside the wheel a twelfth up) and sidebands separate. Second harmonics do not: an octave is exact.

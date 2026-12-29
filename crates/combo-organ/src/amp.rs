@@ -42,8 +42,8 @@ const LOAD_OHM: f64 = 4e3 / 4.0;
 /// Loss of the transformer (estimated).
 const TRANSFORMER: f32 = 0.93;
 
-/// Speaker: resistance of the coil and resonance (printed); inductance and its loss, electrical and mechanical
-/// Q (estimated).
+/// Speaker: resistance of the coil and resonance (data sheet); inductance and its loss, electrical and
+/// mechanical Q (estimated).
 const COIL_OHM: f64 = 6.4;
 const NOMINAL_OHM: f64 = 8.0;
 const COIL_H: f64 = 0.5e-3;
@@ -208,14 +208,17 @@ impl Section {
 const BACK_HZ: f64 = 160.0;
 const BACK_REST: f32 = 0.25;
 
-/// What the cones of two 12″ speakers make of their acceleration, on their axis: they break up
-/// around 2.7 kHz (estimated) and end at 5 kHz (printed).
-fn speaker_sections(rate: f64) -> [Section; 3] {
-    let peak = 10f64.powf(7.0 / 20.0);
+/// What the cone of a 12″ speaker makes of its acceleration, on its axis. Fitted to the frequency
+/// response in the maker's data sheet (Celestion Blue, 8 Ω), 200 Hz to 10 kHz, together with the
+/// coil of [`draw_speaker`]: 0.8 dB off on average, 3.5 dB at most, at a small peak at 10 kHz. A dip at 1.4 kHz, more from 2 to 4 kHz.
+/// `LEVEL` is free: the presets peak as high as before the fit.
+fn speaker_sections(rate: f64) -> [Section; 4] {
+    const LEVEL: f64 = 0.53;
     [
-        Section::new([1.0, peak / 1.3, 1.0], [1.0 / 1.3, 1.0], 2_700.0, rate),
-        Section::new([0.0, 0.0, 1.0], [0.77, 1.0], 5_000.0, rate),
-        Section::new([0.0, 0.0, 1.0], [1.85, 1.0], 5_800.0, rate),
+        Section::new([LEVEL, LEVEL * 0.202, LEVEL], [0.710, 1.0], 1_389.3, rate),
+        Section::new([1.0, 3.767, 1.0], [0.950, 1.0], 2_080.8, rate),
+        Section::new([0.0, 0.0, 1.0], [0.442, 1.0], 4_254.1, rate),
+        Section::new([0.0, 0.0, 1.0], [0.604, 1.0], 12_851.0, rate),
     ]
 }
 
@@ -253,7 +256,7 @@ pub(crate) struct Amplifier {
     load_tap: f32,
     back: f32,
     back_coef: f32,
-    sections: [Section; 3],
+    sections: [Section; 4],
     /// Share of the speakers in the output; the remainder is the voltage at their terminals.
     pub speaker: Smooth,
     pub sag: f32,
@@ -603,6 +606,39 @@ mod tests {
         for k in [0, 2] {
             let off = 20.0 * ((got[k] / got[1]) / (want[k] / want[1])).abs().log10();
             assert!(off.abs() < 0.5, "{k}: {off}");
+        }
+    }
+
+    #[test]
+    fn speakers_answer_as_in_the_makers_data_sheet() {
+        // Sound over terminal voltage, without what the open back takes away. In decibels, read
+        // from the printed curve.
+        let gain = |hz: f64| {
+            let [sound, volts] = [1.0, 0.0].map(|share| {
+                let mut a = line(0.5);
+                a.speaker.target = share;
+                a.speaker.snap();
+                level(&sine(&mut a, 1e-3, hz), hz)
+            });
+            // 1 − (1 − BACK_REST) / (1 + i r)
+            let (r, take) = (hz / BACK_HZ, 1.0 - f64::from(BACK_REST));
+            let back = (1.0 - take + r * r).hypot(r * take) / (1.0 + r * r);
+            20.0 * (sound / volts / back).log10()
+        };
+        let at = gain(400.0);
+        for (hz, want) in [
+            (200.0, 97.5),
+            (1_000.0, 100.3),
+            (1_450.0, 95.2),
+            (2_000.0, 104.6),
+            (3_000.0, 105.5),
+            (4_000.0, 105.1),
+            (5_000.0, 100.0),
+            (6_000.0, 91.2),
+            (8_000.0, 83.6),
+        ] {
+            let off = gain(hz) - at - (want - 99.1);
+            assert!(off.abs() < 2.0, "{hz} Hz: {off} dB");
         }
     }
 
