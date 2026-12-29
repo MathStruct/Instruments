@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use instruments_model_format::{
-    Array, Error, Result, Source, TensorEntry, TensorFile, check_sources, decode_manifest,
+    Array, Error, Result, Source, TensorEntry, TensorFile, check_sources, decode_manifest, is_label,
 };
 use serde::Deserialize;
 
@@ -303,6 +303,9 @@ impl OrganModel {
     }
 
     fn check(&self) -> Result<()> {
+        if !is_label(&self.manifest.name) || !is_label(&self.manifest.model_version) {
+            return invalid("the model's name or version is empty or too long");
+        }
         // The engine numbers its pipes in 16 bits.
         let pipes = self
             .manifest
@@ -396,8 +399,9 @@ mod tests {
     #[test]
     fn values_that_would_break_the_engine_are_refused() {
         altered(|_| ()).unwrap();
+        altered(|m| m.manifest.name = "é".repeat(512)).unwrap();
         type Change = fn(&mut OrganModel);
-        let changes: [(&str, Change); 11] = [
+        let changes: [(&str, Change); 13] = [
             ("admittance", |m| m.flue[1][0].admittance = 1e-100),
             ("half", |m| m.flue[0][3].jet_half = 1e-300),
             ("flue foot", |m| m.flue[0][0].foot_coef = -0.5),
@@ -408,6 +412,8 @@ mod tests {
             ("pole", |m| m.flue[0][0].loop_pole = 1.0 - 1e-12),
             ("reed foot", |m| m.reed[0][0].foot_coef = 1.5),
             ("slit", |m| m.reed[0][0].slit = -1.0),
+            ("name", |m| m.manifest.name = "é".repeat(513)),
+            ("version", |m| m.manifest.model_version = " ".into()),
             ("ranks", |m| {
                 let rank = m.manifest.ranks[0].clone();
                 m.manifest.ranks.extend(vec![rank; 3_000]);

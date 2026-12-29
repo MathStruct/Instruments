@@ -242,12 +242,14 @@ impl BarEngine {
         let ratio = self.keys[k].ratio;
         for (to, m) in self.keys[k].modes.iter_mut().zip(&self.model.bars[k].modes) {
             if to.w != 0.0 {
-                *to = Oscillator::new(m.freq_hz * ratio, m.t60_s, m.amp, limit);
+                // A mode that the last strike left out of its push stays out of it.
+                *to = Oscillator::new(m.freq_hz * ratio, m.t60_s, to.amp, limit);
             }
         }
     }
 
-    /// The modes of key `k` for a new strike at its tuning. What still moves goes on.
+    /// The modes of key `k` for a new strike at its tuning. A mode that still moves goes on past the
+    /// limit, but the hammer no longer pushes it there, so that it dies away.
     fn voice(&mut self, k: usize) {
         let mut limit = LIMIT * self.rate;
         if self.quality == Quality::Low {
@@ -256,12 +258,12 @@ impl BarEngine {
         let ratio = self.keys[k].ratio;
         let sounds = self.keys[k].active;
         for (to, m) in self.keys[k].modes.iter_mut().zip(&self.model.bars[k].modes) {
-            let limit = if sounds && to.w != 0.0 {
-                HELD_LIMIT * self.rate
+            let hz = m.freq_hz * ratio;
+            *to = if sounds && to.w != 0.0 && hz >= limit {
+                Oscillator::new(hz, m.t60_s, 0.0, HELD_LIMIT * self.rate)
             } else {
-                limit
+                Oscillator::new(hz, m.t60_s, m.amp, limit)
             };
-            *to = Oscillator::new(m.freq_hz * ratio, m.t60_s, m.amp, limit);
         }
     }
 

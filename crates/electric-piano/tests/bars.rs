@@ -612,6 +612,38 @@ fn a_new_strike_does_not_cut_a_mode_past_the_highest_frequency() {
     assert!(change.abs() < 2.0, "{change} dB");
 }
 
+/// It goes on, but the new hammer does not push it: it would never leave.
+#[test]
+fn a_new_strike_does_not_push_a_mode_past_the_highest_frequency() {
+    let again = |amp: f64| {
+        let mut e = BarEngine::new(simple(|b| {
+            let low = Mode {
+                freq_hz: 200.0,
+                t60_s: 20.0,
+                ..b.modes[0]
+            };
+            let high = Mode {
+                freq_hz: 11_900.0,
+                t60_s: 0.05,
+                amp: amp * low.amp,
+            };
+            b.modes = vec![low, high];
+        }));
+        e.set_quality(Quality::Low);
+        e.prepare(44_100.0, 4096);
+        play(&mut e, 200, &[(0, on(60, 127.0))], 64);
+        e.tune(60, 20.0);
+        // The high mode dies out while the low one keeps the key sounding.
+        play(&mut e, 22_050, &[], 64);
+        play(&mut e, 2_048, &[(0, on(60, 127.0))], 64)
+    };
+    // As if the bar had no such mode.
+    let (with, without) = (again(1.0), again(0.0));
+    let off = with.iter().zip(&without).map(|(a, b)| (a - b).abs());
+    let off = f64::from(off.fold(0.0, f32::max)) / peak(&without);
+    assert!(off < 1e-5, "{off:.2e} of the peak");
+}
+
 /// The Tine Piano, the key with the highest mode below 12 kHz, where [`Quality::Low`] ends, and
 /// that mode's frequency.
 fn below_12_khz() -> (BarModel, u8, f64) {

@@ -2,7 +2,7 @@
 //! experiment with in Edit, three keyboards below.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use egui::Ui;
 use instruments_gui::drawbars::{Handle, drawbars};
@@ -91,8 +91,8 @@ pub fn text_pairs() -> impl Iterator<Item = (String, &'static str)> {
 #[derive(Default)]
 pub struct EditorState {
     held: [AtomicU64; 3],
-    /// Speeds of horn and drum in hertz, as bits.
-    speeds: [AtomicU32; 2],
+    /// Speeds of horn and drum in hertz, as the two halves of one word, so that they belong together.
+    speeds: AtomicU64,
 }
 
 impl EditorState {
@@ -101,9 +101,7 @@ impl EditorState {
         for keyboard in Keyboard::ALL {
             self.held[keyboard as usize].store(engine.held_keys(keyboard), Relaxed);
         }
-        for (shown, speed) in self.speeds.iter().zip(engine.rotary_speeds()) {
-            shown.store((speed as f32).to_bits(), Relaxed);
-        }
+        self.set_speeds(engine.rotary_speeds().map(|hz| hz as f32));
     }
 
     /// The held keys of each [`Keyboard`] and the rotor speeds from a remote's telemetry. Without
@@ -112,9 +110,17 @@ impl EditorState {
         for (stored, held) in self.held.iter().zip(held) {
             stored.store(held, Relaxed);
         }
-        for (shown, speed) in self.speeds.iter().zip(speeds.unwrap_or([f32::NAN; 2])) {
-            shown.store(speed.to_bits(), Relaxed);
-        }
+        self.set_speeds(speeds.unwrap_or([f32::NAN; 2]));
+    }
+
+    fn speeds(&self) -> [f32; 2] {
+        let both = self.speeds.load(Relaxed);
+        [both >> 32, both].map(|hz| f32::from_bits(hz as u32))
+    }
+
+    fn set_speeds(&self, hz: [f32; 2]) {
+        let [horn, drum] = hz.map(|hz| u64::from(hz.to_bits()));
+        self.speeds.store(horn << 32 | drum, Relaxed);
     }
 }
 
@@ -176,11 +182,7 @@ impl InstrumentEditor for TonewheelEditor {
     fn update(&mut self) -> bool {
         let speeds = self.speeds;
         self.held = self.state.held.each_ref().map(|bits| bits.load(Relaxed));
-        self.speeds = self
-            .state
-            .speeds
-            .each_ref()
-            .map(|bits| f32::from_bits(bits.load(Relaxed)));
+        self.speeds = self.state.speeds();
         self.held != [0; 3] || self.speeds.map(f32::to_bits) != speeds.map(f32::to_bits)
     }
 

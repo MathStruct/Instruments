@@ -121,8 +121,9 @@ impl Tuning {
         }
     }
 
-    /// Reads the scale in force as a whole. It never waits for the writer; it reads again only if
-    /// two more scales were parsed and loaded during these few hundred loads.
+    /// Reads the scale in force as a whole. It never waits for a writer that is under way; it reads
+    /// again if another scale came into force during these few hundred loads. A person loads scales
+    /// one at a time, each parsed first, so one more round is the most to expect.
     fn read<T>(&self, get: impl Fn(&Slot) -> T) -> T {
         let mut epoch = self.epoch.load(Acquire);
         loop {
