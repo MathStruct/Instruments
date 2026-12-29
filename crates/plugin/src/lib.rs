@@ -103,16 +103,14 @@ impl<I: Editor> PluginRenderImpl for InstrumentMainThread<'_, I> {
         // longer than a return to real time: its first blocks are in the file.
         let offline = mode == RenderMode::Offline;
         let wait = std::time::Duration::from_millis(if offline { 2_000 } else { 250 });
-        self.shared.offline.store(offline, Ordering::Release);
+        let before = self.shared.offline.swap(offline, Ordering::AcqRel);
         self.shared.instrument.set_offline(offline, wait);
         // Without its worker the engine cannot change the mode at all.
         if self.shared.instrument.worker_failed() {
-            if offline {
-                self.shared.offline.store(false, Ordering::Release);
-                self.shared
-                    .instrument
-                    .set_offline(false, std::time::Duration::ZERO);
-            }
+            self.shared.offline.store(before, Ordering::Release);
+            self.shared
+                .instrument
+                .set_offline(before, std::time::Duration::ZERO);
             return Err(PluginError::Message(
                 "The render mode cannot change before the plugin is activated again",
             ));

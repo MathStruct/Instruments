@@ -517,3 +517,83 @@ fn stays_in_bounds_at_the_extreme_rates() {
         }
     }
 }
+
+fn reverb(model: Model) -> ComboOrgan {
+    organ(model, &[Event::Reverb(true), Event::ReverbDepth(1.0)])
+}
+
+fn peak(x: &[f32]) -> f32 {
+    x.iter().fold(0.0, |m, x| m.max(x.abs()))
+}
+
+#[test]
+fn springs_ring_out_while_their_depth_is_at_zero() {
+    let after = |quiet: bool| {
+        let mut o = reverb(Model::Drawbars);
+        o.event(down(24));
+        play(&mut o, 0.5);
+        o.event(Event::KeyUp { key: 24 });
+        play(&mut o, 0.1);
+        o.event(Event::ReverbDepth(if quiet { 0.0 } else { 1.0 }));
+        play(&mut o, 2.0);
+        o.event(Event::ReverbDepth(1.0));
+        play(&mut o, 0.1);
+        peak(&play(&mut o, 0.2))
+    };
+    let (muted, open) = (after(true), after(false));
+    assert!((muted / open - 1.0).abs() < 0.1, "{muted}, not {open}");
+}
+
+/// The drawbar organ's springs fade out. The tab organ's switch breaks the circuit itself: they
+/// stop at once there, as the diagram has it, and what remains is the tone network's.
+#[test]
+fn switching_the_springs_off_ends_their_tail() {
+    for model in BOTH {
+        let tail = |off: bool| {
+            let mut o = reverb(model);
+            o.event(down(24));
+            play(&mut o, 0.5);
+            o.event(Event::KeyUp { key: 24 });
+            play(&mut o, 0.6);
+            if off {
+                o.event(Event::Reverb(false));
+            }
+            let x = play(&mut o, 0.1);
+            play(&mut o, 1.0);
+            assert_eq!(o.is_active(), !off, "{model:?}");
+            x
+        };
+        let (on, off) = (tail(false), tail(true));
+        if model == BOTH[0] {
+            let apart = |r: std::ops::Range<usize>| {
+                let steps = r.map(|i| (on[i] - off[i]).abs());
+                steps.fold(0f32, f32::max)
+            };
+            assert!(apart(0..24) < 0.1 * peak(&on[..24]), "{model:?}");
+        }
+        assert!(peak(&off[2_400..]) < 0.01 * peak(&on[2_400..]), "{model:?}");
+    }
+}
+
+/// A host may stop calling as soon as the organ says that it is silent.
+#[test]
+fn a_silent_organ_has_already_forgotten_the_last_note() {
+    for model in BOTH {
+        let mut o = organ(model, &[]);
+        o.event(down(24));
+        play(&mut o, 0.2);
+        o.event(Event::KeyUp { key: 24 });
+        for _ in 0..(3.0 * SR) as usize {
+            if !o.is_active() {
+                break;
+            }
+            // Controls that add no sound do not keep the organ awake.
+            o.event(Event::Reverb(false));
+            o.event(Event::Set(Setting::SpringSpeed, 1.1));
+            o.event(Event::Set(Setting::SpringSpeed, 0.9));
+            play(&mut o, 1.0 / SR);
+        }
+        assert!(!o.is_active(), "{model:?}");
+        assert!(o.hushed(), "{model:?}");
+    }
+}

@@ -122,3 +122,19 @@ fn a_master_comes_before_scala_and_scala_before_the_temperament() {
     organ.apply(&snapshot).unwrap();
     check(415.0, "unloaded");
 }
+
+#[test]
+fn a_saved_state_and_every_preset_find_the_built_in_model() {
+    use instruments_instrument::{ModelCatalog, ModelManager, ModelSwitchStatus};
+    let organ = PipeOrgan::with_master(Arc::new(Stand::default())).unwrap();
+    let active = organ.active_model();
+    let saved = organ.snapshot();
+    assert_eq!(Some(&active.id), saved.model.as_ref());
+    assert!(!active.license.is_empty());
+    let manager = ModelManager::new(
+        Arc::new(organ),
+        ModelCatalog::scan_only_dirs::<PipeOrgan>(&[]),
+    );
+    manager.apply_snapshot(&saved).unwrap();
+    assert_eq!(manager.status(), ModelSwitchStatus::Idle);
+}

@@ -12,9 +12,11 @@ title: "Status — handover: what was last done and what comes next"
 
 **Engine structure:** one core per kind of piano behind one engine (step 1); the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], steps 1, 2 and 4: also one reader per kind of piano model).
 
-**Piano:** [[t-130-strike-to-strike-variation|T-130]] built, reviewed by one other family. Measured, nothing built: [[t-127-damper-motion-and-release-velocity|T-127]] (real dampers are about three times faster than ours), [[t-131-duplex-scale-and-pitch-glide|T-131]] (glide under 1 cent, duplex 30 dB down or more).
+**Review:** two other model families read everything new compared with `main`; findings, fixes and open points are in [[t-133-assemble-the-instruments|T-133]] (*Review*).
 
-**Not done:** the second review of T-130 and T-122, any review of the organ engines by two families; all listening; Pi 3 and DAW checks.
+**Piano:** [[t-130-strike-to-strike-variation|T-130]] built and reviewed. Measured, nothing built: [[t-127-damper-motion-and-release-velocity|T-127]] (real dampers are about three times faster than ours), [[t-131-duplex-scale-and-pitch-glide|T-131]] (glide under 1 cent, duplex 30 dB down or more).
+
+**Not done:** the overdriven tonewheel organ's aliases at 48 kHz (T-133, *Open*); all listening; Pi 3 and DAW checks.
 
 ## Next task
 

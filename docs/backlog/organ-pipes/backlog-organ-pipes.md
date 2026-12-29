@@ -24,14 +24,14 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [[o-002-flue-pipes\|O-002]] | Flue pipes that sound by themselves | julia, rust, dsp | O-001 | built, review pending |
-| [[o-003-reed-pipes\|O-003]] | Reed pipes with a beating tongue | julia, rust, dsp | O-001 | built, review pending |
-| [[o-004-organ-engine\|O-004]] | The organ engine: wind, swell box, room | rust, dsp | O-002, O-003 | built, review pending |
-| [[o-005-keyboards-by-midi-channel\|O-005]] | Three keyboards on three MIDI channels | rust, plugin, standalone | O-004 | built, review pending |
-| [[o-006-organ-in-plugin-and-standalone\|O-006]] | The organ in the plugin and the standalone app | rust, plugin, standalone, gui | O-004, O-005 | built, review pending |
+| [[o-002-flue-pipes\|O-002]] | Flue pipes that sound by themselves | julia, rust, dsp | O-001 | built, reviewed |
+| [[o-003-reed-pipes\|O-003]] | Reed pipes with a beating tongue | julia, rust, dsp | O-001 | built, reviewed |
+| [[o-004-organ-engine\|O-004]] | The organ engine: wind, swell box, room | rust, dsp | O-002, O-003 | built, reviewed |
+| [[o-005-keyboards-by-midi-channel\|O-005]] | Three keyboards on three MIDI channels | rust, plugin, standalone | O-004 | built, reviewed |
+| [[o-006-organ-in-plugin-and-standalone\|O-006]] | The organ in the plugin and the standalone app | rust, plugin, standalone, gui | O-004, O-005 | built, reviewed |
 | [[o-007-compare-with-real-pipes\|O-007]] | Compare the pipes with recordings of real ones | julia, evaluation | O-002, O-003 | in progress |
-| [[o-008-organ-in-the-window-and-web-remote\|O-008]] | The organ in the standalone's window and the web remote | rust, standalone, remote | O-006 | built, review pending |
-| [[o-009-chinese-texts\|O-009]] | Chinese texts for the organ | gui, docs | O-006 | built, review pending |
+| [[o-008-organ-in-the-window-and-web-remote\|O-008]] | The organ in the standalone's window and the web remote | rust, standalone, remote | O-006 | built, reviewed |
+| [[o-009-chinese-texts\|O-009]] | Chinese texts for the organ | gui, docs | O-006 | built, reviewed |
 | [[o-010-timing-on-the-raspberry-pi-3\|O-010]] | Timing on the Raspberry Pi 3 | rust, ops | O-004 | open |
-| [[o-011-microtuning\|O-011]] | Scala and MTS-ESP tuning for the organ | rust | O-006 | built, review pending |
+| [[o-011-microtuning\|O-011]] | Scala and MTS-ESP tuning for the organ | rust | O-006 | built, reviewed |
 | [[o-012-even-out-the-room\|O-012]] | Even out the room's work | rust, dsp | O-004 | open, waits for O-010 |

@@ -40,7 +40,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (measured in part)
 - [[t-128-lid-and-microphone-position|T-128]] Lid and microphone position (Spec 001's missing controls) (proposed)
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
-- [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, review pending)
+- [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, reviewed; listening pending)
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (measured, review pending)
 - *Electric grand (Yamaha CP-70/80), a variant of the piano*
   - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
@@ -59,15 +59,15 @@ The tasks still to do, by category. Read only your category's page (linked in ea
   - [[e-005-values-from-published-sources|E-005]] Missing values from published sources, instead of own measurements (proposed)
 - *Reference models*
   - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (in progress)
-  - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (proposed)
+  - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (in progress)
 - *Engine and product*
   - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (in progress: built)
   - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Electric Clavichord (proposed)
   - [[e-013-choose-the-instrument|E-013]] The Electric Piano in the plugin, the standalone app and the web remote (in progress: built)
   - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)
 - *Fitting*
-  - [[e-015-note-analysis-bars-and-pickups|E-015]] Note analysis that tells bar modes from pickup harmonics (proposed)
-  - [[e-016-fit-the-rhodes|E-016]] Fit the Rhodes (in progress: fitted and built in; listening and second review open)
+  - [[e-015-note-analysis-bars-and-pickups|E-015]] Note analysis that tells bar modes from pickup harmonics (in progress)
+  - [[e-016-fit-the-rhodes|E-016]] Fit the Rhodes (in progress: fitted and built in; listening open)
   - [[e-017-fit-the-wurlitzer|E-017]] Fit the Wurlitzer (proposed)
   - [[e-018-fit-the-clavinet|E-018]] Fit the Clavinet (proposed)
 - *Amplifiers and effects*
@@ -86,24 +86,24 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 ## [[backlog-hammond-organ|Hammond organ]]
 
-- Tasks **H-001** to **H-009** (they replace T-032), started before the piano is finished at the maintainer's request (2026-12-23): engine stage 1 built, review pending. See [[backlog-hammond-organ|the category page]].
+- Tasks **H-001** to **H-009** (they replace T-032), started before the piano is finished at the maintainer's request (2026-12-23): engine stage 1 built and reviewed. See [[backlog-hammond-organ|the category page]].
 
 ## [[backlog-combo-organ|Combo organ]]
 
-- Tasks **C-001** to **C-004**, started at the maintainer's request (2026-12-23): two transistor organs from their circuit diagrams, with spring reverberation and a guitar amplifier, built, review pending. See [[backlog-combo-organ|the category page]].
+- Tasks **C-001** to **C-004**, started at the maintainer's request (2026-12-23): two transistor organs from their circuit diagrams, with spring reverberation and a guitar amplifier, built and reviewed. See [[backlog-combo-organ|the category page]].
 
 ## [[backlog-organ-pipes|Organ pipes (pipe organ)]]
 
-- [[o-002-flue-pipes|O-002]] Flue pipes that sound by themselves (built, independent review pending)
-- [[o-003-reed-pipes|O-003]] Reed pipes with a beating tongue (built, independent review pending)
-- [[o-004-organ-engine|O-004]] The organ engine: wind, swell box, room (built, independent review pending)
-- [[o-005-keyboards-by-midi-channel|O-005]] Three keyboards on three MIDI channels (built, independent review pending)
-- [[o-006-organ-in-plugin-and-standalone|O-006]] The organ in the plugin and the standalone app (built, independent review pending)
+- [[o-002-flue-pipes|O-002]] Flue pipes that sound by themselves (built, reviewed)
+- [[o-003-reed-pipes|O-003]] Reed pipes with a beating tongue (built, reviewed)
+- [[o-004-organ-engine|O-004]] The organ engine: wind, swell box, room (built, reviewed)
+- [[o-005-keyboards-by-midi-channel|O-005]] Three keyboards on three MIDI channels (built, reviewed)
+- [[o-006-organ-in-plugin-and-standalone|O-006]] The organ in the plugin and the standalone app (built, reviewed)
 - [[o-007-compare-with-real-pipes|O-007]] Compare the pipes with recordings of real ones (in progress: published figures compared; recordings and listening open)
-- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (built, independent review pending)
+- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (built, reviewed)
 - [[o-009-chinese-texts|O-009]] Chinese texts for the organ (built, needs a reader of Chinese who knows organs)
 - [[o-010-timing-on-the-raspberry-pi-3|O-010]] Timing on the Raspberry Pi 3 (open)
-- [[o-011-microtuning|O-011]] Scala and MTS-ESP tuning for the organ (built, independent review pending)
+- [[o-011-microtuning|O-011]] Scala and MTS-ESP tuning for the organ (built, reviewed)
 - [[o-012-even-out-the-room|O-012]] Spread the room's work over the buffers (waits for a measurement on the Pi 3)
 
 ## [[backlog-synthesizer|Synthesizer]]

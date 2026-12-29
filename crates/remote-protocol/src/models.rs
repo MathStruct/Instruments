@@ -87,8 +87,10 @@ mod native {
             let mut catalog = manager.catalog();
             let active = manager.active_entry();
             let active_key = active.key.clone();
-            if catalog.find_by_key(&active_key).is_none() {
-                catalog.entries.push(active)
+            // The model that plays, also when its folder holds another one by now.
+            match catalog.entries.iter_mut().find(|e| e.key == active_key) {
+                Some(entry) => *entry = active,
+                None => catalog.entries.push(active),
             }
             let (slot_a, slot_b) = manager.ab_slots();
             Self {

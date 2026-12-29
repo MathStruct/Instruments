@@ -304,6 +304,21 @@ fn a_key_up_during_the_contact_waits_for_the_hammer() {
     let mut e = engine(model, 48_000.0);
     let x = play(&mut e, 48_000, &[(0, on(52, 100.0)), (5, off(52))], 64);
     assert!(peak(&x[..4800]) > 1e-3 && peak(&x[24_000..]) < 1e-4 * peak(&x));
+
+    // Exactly as if the key were held, until the hammer leaves after 20 ms (960 samples).
+    let model = simple(|b| {
+        b.contact_s = 0.02;
+        b.damper_rate = 100.0;
+    });
+    let play_it = |events: &[(usize, Event)]| {
+        let mut e = engine(model.clone(), 48_000.0);
+        play(&mut e, 2_400, events, 64)
+    };
+    let held = play_it(&[(0, on(52, 127.0))]);
+    let released = play_it(&[(0, on(52, 127.0)), (5, off(52))]);
+    assert!(peak(&held[..960]) > 0.0);
+    assert_eq!(held[..960], released[..960]);
+    assert!(peak(&released[1_900..]) < 0.5 * peak(&held[1_900..]));
 }
 
 #[test]
@@ -555,4 +570,59 @@ fn a_key_without_gain_does_not_keep_the_engine_awake() {
     e.event(on(60, 1.0));
     e.event(Event::Sostenuto(true));
     assert!(!e.is_active() && e.caught(60));
+}
+
+#[test]
+fn a_mode_that_crosses_the_highest_frequency_comes_back() {
+    // In low quality modes from 12 kHz on are left out; this one crosses there and back.
+    let (model, key, hz) = below_12_khz();
+    let away = 1200.0 * (12_010.0 / hz).log2();
+    let play_it = |there: f64| {
+        let mut e = BarEngine::new(model.clone());
+        e.set_quality(Quality::Low);
+        e.prepare(44_100.0, 4096);
+        play(&mut e, 200, &[(0, on(key, 127.0))], 64);
+        e.tune(key, there);
+        play(&mut e, 64, &[], 64);
+        e.tune(key, 0.0);
+        line(&play(&mut e, 2_048, &[], 64), hz, 44_100.0)
+    };
+    let change = db(play_it(away), play_it(-away));
+    assert!(change.abs() < 1.0, "{change} dB");
+}
+
+/// A mode that the tuning has carried past the highest frequency for new strikes goes on through
+/// the next one: cut off, it would leave with a jump.
+#[test]
+fn a_new_strike_does_not_cut_a_mode_past_the_highest_frequency() {
+    let (model, key, hz) = below_12_khz();
+    let there = 12_010.0;
+    let level = |strike: bool| {
+        let mut e = BarEngine::new(model.clone());
+        e.set_quality(Quality::Low);
+        e.prepare(44_100.0, 4096);
+        play(&mut e, 200, &[(0, on(key, 127.0))], 64);
+        e.tune(key, 1200.0 * (there / hz).log2());
+        // The softest strike hardly moves this mode.
+        let again = [(64, on(key, 1.0))];
+        let x = play(&mut e, 2_112, if strike { &again } else { &[] }, 64);
+        line(&x[64..], there, 44_100.0)
+    };
+    let change = db(level(true), level(false));
+    assert!(change.abs() < 2.0, "{change} dB");
+}
+
+/// The Tine Piano, the key with the highest mode below 12 kHz, where [`Quality::Low`] ends, and
+/// that mode's frequency.
+fn below_12_khz() -> (BarModel, u8, f64) {
+    let (model, _) = load("tine-piano");
+    let highest = |modes: &[Mode]| {
+        let below = modes.iter().map(|m| m.freq_hz).filter(|f| *f < 12_000.0);
+        below.fold(0.0, f64::max)
+    };
+    let (k, hz) = (model.bars.iter().map(|b| highest(&b.modes)).enumerate())
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    let key = model.manifest.keys.first_midi + k as u8;
+    (model, key, hz)
 }

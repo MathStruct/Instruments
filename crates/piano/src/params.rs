@@ -689,7 +689,7 @@ pub const DESCRIPTIONS: [ParamDesc; PARAM_COUNT] = [
         max: PianoEngine::STRIKE_VARIATION_MAX * 100.0,
         default: 100.0,
         scale: Scale::Linear,
-        class: Class::Smoothed,
+        class: Class::AtStrike,
         decimals: 0,
         automatable: true,
     },

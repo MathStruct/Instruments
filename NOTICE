@@ -15,6 +15,20 @@ are licensed under CC BY 4.0. No recordings are included. See
 licenses/warm-tine-piano-model/ for the model license and attribution. This
 project is not affiliated with any maker of electric pianos.
 
+The Tonewheel Organ and the Combo Organ contain no recordings. Some of their
+constants were read from published measurements:
+  G. Moro, A. McPherson and M. Sandler, "Dynamic temporal behaviour of the
+  keyboard action on the Hammond organ and its perceptual significance",
+  J. Acoust. Soc. Am. 142 (2017), CC BY 4.0: times of the key contacts, read
+  from figures 4 to 7.
+  M. van Walstijn, "Numerical Calculation of Modal Spring Reverb Parameters",
+  DAFx 2020, CC BY 3.0: equations and parameters of the spring reverb.
+  Recording 244711 on freesound.org by Olichite, CC0: leakage and wobble.
+The circuit data and the remaining sources are listed with their values in
+docs/hammond-organ/, docs/backlog/hammond-organ/ and docs/backlog/combo-organ/
+of the source code (https://github.com/MathStruct/Instruments).
+This project is not affiliated with any maker of organs or speakers.
+
 The editor includes Liberation Serif and Noto Music under the SIL Open Font
 License. egui's default fonts include Hack, Noto Emoji, Ubuntu Light and
 glyphs from the emoji icon font. See licenses/fonts/ and

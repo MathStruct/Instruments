@@ -22,7 +22,7 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 - **Tip mass:** the recordings show the same ratio of the second mode, about 7.3, from A2 to E5. That speaks against the tip mass per key read from the manual's lengths (page 21) as an improvement of [[e-009-bar-pickup-reference-model|E-009]].
 - **Data on disk** is not in the repository: `julia --project=training training/scripts/download.jl` fetches the free sets (`jrhodes3d`, `sullivan_ep200`, `sullivan_cp80`).
 - **Waiting for the maintainer:** listening to the first Tine Piano and Reed Piano (clips: `e009_clips.jl`) and to the fitted one (`e016_clips.jl`); a DAW check; a run of `cargo run --release -p pickup-map --bin cost` `cargo run --release -p clavinet-string` and `cargo run --release -p instruments-electric-piano --example cost` on the Raspberry Pi 3. The maintainer cannot record instruments, so everything comes from freely available sources (E-005).
-- **Review gap:** the work of E-006 to E-011, E-013, E-015 and E-016 was reviewed by at most one other model family (Codex); the project asks for two before `main`. The merged piano branch has reviews of its own open. The plugin gates (bundle, `clap-validator`, `vst3-validator`, GUI smoke test) passed with E-013.
+- **Review:** two other model families read E-006 to E-016 (2026-12-29); findings and open points in [[t-133-assemble-the-instruments|T-133]] (*Review*).
 - **Hints:** a pickup width is only ever known relative to the swing; quote both in widths. The Clavinet as one set of modes of the whole string follows the reference best in most cases (E-010); in the spikes it costs 9 to 14 times E-007's released modes. The contact is needed only while the key moves or the string lifts off under a weak finger; how hard a key presses is unknown (E-005).
 
 ## Groundwork
@@ -42,9 +42,9 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [[e-011-bar-pickup-engine\|E-011]] | Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI | rust, dsp, epiano | E-006, E-009, T-122 | in progress: built; Raspberry Pi 3 and second review open |
+| [[e-011-bar-pickup-engine\|E-011]] | Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI | rust, dsp, epiano | E-006, E-009, T-122 | in progress: built; Raspberry Pi 3 open |
 | [[e-012-clavinet-engine\|E-012]] | Rust engine stage 1: a playable Electric Clavichord | rust, dsp, epiano | E-010, E-011, T-122 | open (proposed) |
-| [[e-013-choose-the-instrument\|E-013]] | The Electric Piano in the plugin, the standalone app and the web remote | rust, plugin, standalone, gui, epiano | E-011, T-122 | in progress: built; DAW check, listening and second review open |
+| [[e-013-choose-the-instrument\|E-013]] | The Electric Piano in the plugin, the standalone app and the web remote | rust, plugin, standalone, gui, epiano | E-011, T-122 | in progress: built; DAW check, listening open |
 | [[e-014-parameters-editor-and-presets\|E-014]] | Parameters, editor and presets for the electric pianos | rust, gui, epiano | E-004, E-012, E-013 | open (proposed) |
 
 ## Fitting
@@ -52,7 +52,7 @@ The tasks are numbered **E-nnn** (next free: **E-029**) and cover the Rhodes, th
 | Task | What | Area | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | [[e-015-note-analysis-bars-and-pickups\|E-015]] | Note analysis that tells bar modes from pickup harmonics | julia, epiano | E-003; to finish E-009, E-010 | in progress: Rhodes part built |
-| [[e-016-fit-the-rhodes\|E-016]] | Fit the Rhodes | julia, data, epiano | E-009, E-015; jRhodes3d | in progress: fitted and built in; listening and second review open |
+| [[e-016-fit-the-rhodes\|E-016]] | Fit the Rhodes | julia, data, epiano | E-009, E-015; jRhodes3d | in progress: fitted and built in; listening open |
 | [[e-017-fit-the-wurlitzer\|E-017]] | Fit the Wurlitzer | julia, data, epiano | E-005, E-009, E-015; Sullivan's EP200 | open (proposed) |
 | [[e-018-fit-the-clavinet\|E-018]] | Fit the Clavinet | julia, data, epiano | E-010, E-015; data that does not exist yet | on hold |
 

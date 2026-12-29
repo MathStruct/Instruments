@@ -45,6 +45,8 @@ impl Input {
 }
 struct Port {
     slot: usize,
+    /// Keys on a screen play what they show; only MIDI is transposed.
+    transposed: bool,
     messages: Consumer<Message>,
     overflow: Arc<AtomicBool>,
 }
@@ -60,6 +62,13 @@ impl Ports {
         }
     }
     pub fn add(&mut self) -> Option<Input> {
+        self.add_port(true)
+    }
+    /// An input whose keys are not transposed, for keys on a screen.
+    pub fn add_screen(&mut self) -> Option<Input> {
+        self.add_port(false)
+    }
+    fn add_port(&mut self, transposed: bool) -> Option<Input> {
         self.collect_retired();
         let slot = self.occupied.iter().position(|v| !v)?;
         let (producer, messages) = RingBuffer::new(CAPACITY);
@@ -67,6 +76,7 @@ impl Ports {
         self.pending
             .push(Port {
                 slot,
+                transposed,
                 messages,
                 overflow: overflow.clone(),
             })
@@ -138,7 +148,8 @@ impl Midi {
             for _ in 0..port.messages.slots() {
                 let Ok(msg) = port.messages.pop() else { break };
                 if !overflow {
-                    self.event(slot, msg, instrument, engine);
+                    let transpose = if port.transposed { self.transpose } else { 0 };
+                    self.event(slot, msg, transpose, instrument, engine);
                 }
             }
             if overflow {
@@ -200,6 +211,7 @@ impl Midi {
         &mut self,
         slot: usize,
         [status, key, value]: Message,
+        transpose: i8,
         instrument: &I,
         engine: &mut AudioEngineSlot<I>,
     ) {
@@ -207,7 +219,7 @@ impl Midi {
         match status & 0xf0 {
             0x90 if value > 0 => {
                 let velocity = self.velocity_prefix[slot].take(status & 15, value);
-                let next = instrument.route_key(status & 15, key, self.transpose);
+                let next = instrument.route_key(status & 15, key, transpose);
                 // A re-strike on the key it already sounds strikes again without a release,
                 // as before; one that moved (a transpose change) releases the old key first.
                 if next != Some(self.sounding[slot][channel][usize::from(key)]) {

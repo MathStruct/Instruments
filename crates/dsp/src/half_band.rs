@@ -1,5 +1,5 @@
 //! A short half-band low-pass for going to twice the sample rate and back, one instance per
-//! direction. Seven samples of delay at the lower rate each way.
+//! direction. Delay at the lower rate: eight samples going up, seven coming down.
 
 /// Non-zero side taps of a half-band low-pass (Blackman-windowed sinc), one side.
 const SIDE: usize = 8;
@@ -93,6 +93,16 @@ mod tests {
         assert!((0.94..1.0).contains(&passed(0.1507)), "{}", passed(0.1507));
         assert!(passed(0.3507) < 0.003, "{}", passed(0.3507));
         assert!(passed(0.4507) < 0.001, "{}", passed(0.4507));
+    }
+
+    #[test]
+    fn delays_are_eight_samples_up_and_seven_down() {
+        let peak = |y: Vec<f32>| (0..y.len()).max_by(|&a, &b| y[a].total_cmp(&y[b])).unwrap();
+        let x = |n: usize| if n == 0 { 1.0 } else { 0.0 };
+        let (mut up, mut down) = (HalfBand::new(), HalfBand::new());
+        assert_eq!(peak((0..20).flat_map(|n| up.up(x(n))).collect()), 2 * 8);
+        let y = (0..20).map(|n| down.down([x(n), 0.0])).collect();
+        assert_eq!(peak(y), HalfBand::DOWN_DELAY as usize);
     }
 
     #[test]

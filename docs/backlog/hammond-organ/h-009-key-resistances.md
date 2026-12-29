@@ -3,7 +3,7 @@ title: "H-009 — The wires of the key contacts, and the high wheels"
 ---
 # H-009 — The wires of the key contacts, and the high wheels
 
-**Status:** in progress: built and tested (2026-12-23), independent review pending ([[h-003-review-and-listening|H-003]]) · **Scope:** rust, data · **Depends on:** H-002
+**Status:** in progress: built and tested (2026-12-23), reviewed ([[h-003-review-and-listening|H-003]]) · **Scope:** rust, data · **Depends on:** H-002
 
 **What:** Through keys and drawbars the engine was 6 to 16 dB too dark from wheel 85 up and about 5 dB too loud at wheels 13–18. Two causes, both removed:
 

@@ -195,10 +195,14 @@ impl TonewheelEngine {
     fn follow(&mut self, instrument: &Tonewheel, index: usize) {
         let cells = instrument.store.cells();
         let value = cells[index].applied_value();
-        if value == self.sent[index] {
-            return;
+        if value != self.sent[index] {
+            self.send_param(instrument, index);
         }
-        self.sent[index] = value;
+    }
+
+    fn send_param(&mut self, instrument: &Tonewheel, index: usize) {
+        let cells = instrument.store.cells();
+        self.sent[index] = cells[index].applied_value();
         if matches!(index, params::ROTARY_SPEED | params::ROTARY_BRAKE) {
             // The switch itself counts from here on, wherever the pedal had put it.
             if index == params::ROTARY_SPEED {
@@ -223,6 +227,7 @@ impl Processor for TonewheelEngine {
 
     fn reset(&mut self) {
         self.held = [0; 3];
+        self.pedal = false;
         if let Some(organ) = &mut self.organ {
             organ.reset();
         }
@@ -233,7 +238,6 @@ impl Processor for TonewheelEngine {
             KeyEvent::NoteOn { key, velocity } => self.key(key, Some(velocity)),
             KeyEvent::NoteOff { key } => self.key(key, None),
             KeyEvent::AllNotesOff => {
-                self.pedal = false;
                 self.reset();
             }
             KeyEvent::Gain(gain) => {
@@ -351,6 +355,12 @@ impl Engine for TonewheelEngine {
     }
 
     fn param_changed(&mut self, instrument: &Tonewheel, index: usize) {
-        self.follow(instrument, index);
+        if index == params::ROTARY_SPEED {
+            // A command to the switch, also where it already stands: the pedal may have turned the
+            // speed over since.
+            self.send_param(instrument, index);
+        } else {
+            self.follow(instrument, index);
+        }
     }
 }

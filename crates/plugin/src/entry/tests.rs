@@ -281,6 +281,12 @@ fn a_dead_worker_refuses_the_bounce_and_keeps_the_mode() {
     WORKER_FAILED.set(false);
     render.set(&handle, RenderMode::Offline).unwrap();
     assert!(OFFLINE.get());
+    WORKER_FAILED.set(true);
+    for mode in [RenderMode::Realtime, RenderMode::Offline] {
+        assert!(render.set(&handle, mode).is_err());
+        assert!(OFFLINE.get());
+    }
+    WORKER_FAILED.set(false);
 }
 
 #[test]

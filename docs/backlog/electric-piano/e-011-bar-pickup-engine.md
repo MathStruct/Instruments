@@ -3,7 +3,7 @@ title: "E-011 — Rust engine stage 1: a playable Tine Piano and Reed Piano thro
 ---
 # E-011 — Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI
 
-**Status:** in progress: built and measured on the desktop; Raspberry Pi 3 and a second reviewing family open (2026-12-26) · **Scope:** rust, dsp, epiano · **Depends on:** [[e-006-spike-pickup-map|E-006]], [[e-009-bar-pickup-reference-model|E-009]], T-122
+**Status:** in progress: built and measured on the desktop; Raspberry Pi 3 open (2026-12-26) · **Scope:** rust, dsp, epiano · **Depends on:** [[e-006-spike-pickup-map|E-006]], [[e-009-bar-pickup-reference-model|E-009]], T-122
 
 **Read for that:** [[electric-piano-model-file|Electric piano model file]], [[electric-piano-13-real-time-implementation|Electric piano 13]], [[e-006-spike-pickup-map|E-006]] (outcome), [[overview|Overview]], [[plugin-formats|Plugin formats]] (audio-thread rules), [[t-016-parameter-changes-and-coefficient-swap|T-016]].
 

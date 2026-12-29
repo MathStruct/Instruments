@@ -15,6 +15,11 @@ using InstrumentsTraining.BarPiano, InstrumentsTraining.PublishedPianos
         a, b = strike_motion(key, [(0.0, 2.0, key.contact)], [(d.at, 1.0)], d.rate, 1e4, 5000)
         @test a ≈ x rtol = 1e-9
         @test b ≈ v rtol = 1e-9
+        # A mode that dies out within the contact stays finite (exp(σt) alone would overflow).
+        short = BarKey(freq = [110.0], t60 = [1e-5], amp = [1.0], contact = 5e-3)
+        c, _ = bar_motion(short, 1.0, t)
+        @test all(isfinite, c) && maximum(abs, c) > 0
+        @test strike_motion(short, [(0.0, 1.0, 5e-3)], [], 0.0, 1e4, 5000)[1] ≈ c rtol = 1e-9
         # Two strikes on an undamped bar add up, whatever the phase.
         two = strike_motion(key, [(0.0, 2.0, 2e-3), (0.1, 1.0, 2e-3)], [], 0.0, 1e4, 5000)[1]
         late = bar_motion(key, 1.0, t .- 0.1)[1]

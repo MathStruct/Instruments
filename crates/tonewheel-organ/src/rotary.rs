@@ -171,11 +171,14 @@ impl RotorState {
                 } else {
                     gain
                 };
+                if gain == 0.0 {
+                    continue;
+                }
                 // The mirrored source turns the other way round.
                 let (dx, dy) = (mx * cos, my * sin);
                 let (px, py) = (mic[0] - (r * dx + sx), mic[1] - (r * dy + sy));
                 let distance = (px * px + py * py).sqrt();
-                let facing = 0.5 + 0.5 * (px * dx + py * dy) / distance;
+                let facing = 0.5 + 0.5 * (px * dx + py * dy) / distance.max(1e-6);
                 let [low, high] = self.read(1.0 + ((distance - near) * per_metre).max(0.0));
                 // The powers follow the measured horn: 3 dB down at 90° below 1 kHz, at 30° above.
                 let wide = facing * facing;
@@ -307,6 +310,12 @@ impl RotarySpeaker {
         self.balance.iter_mut().for_each(Smooth::snap);
     }
 
+    /// The closest a source comes to a microphone (m); the travel time of that way is left out.
+    #[inline]
+    fn nearest(&self, rotor: &Rotor) -> f32 {
+        (self.mic[0].now.hypot(self.mic[1].now) - rotor.radius).max(0.0)
+    }
+
     /// `line` is the console's output, `amplified` the speaker amplifier's.
     #[inline]
     pub fn process(&mut self, line: f32, amplified: f32) -> [f32; 2] {
@@ -315,12 +324,11 @@ impl RotarySpeaker {
         let ring = self.horn_ring.process(-high)[1];
         let treble = self.horn_top.process(-high + 0.35 * ring)[0];
         let bass = low + 0.5 * self.drum_box.process(low)[1];
-        // Constant travel time removed: the closest a source comes to a microphone.
         let distance = self.distance.next();
         let (x, y) = (self.mic[0].next(), self.mic[1].next());
         let mics = [[-x, y], [x, y]];
-        let near = |r: f32| (distance - r).max(0.0);
-        let (near_horn, near_drum) = (near(self.horn.model.radius), near(self.drum.model.radius));
+        let near_horn = self.nearest(&self.horn.model);
+        let near_drum = self.nearest(&self.drum.model);
         let horn = self.horn.process(treble, &mics, near_horn);
         let drum = self.drum.process(bass, &mics, near_drum);
         let (on, h, d) = (
@@ -381,6 +389,7 @@ mod tests {
                 .map(|n| {
                     let x = (TAU * 1_000.0 * n as f64 / sr).sin() as f32;
                     let [a, b] = r.process(x, x);
+                    assert!(a.is_finite() && b.is_finite());
                     a.abs().max(b.abs())
                 })
                 .fold(0.0, f32::max)
@@ -392,6 +401,42 @@ mod tests {
                 let loud = peak(radius, d, s) / usual;
                 assert!(loud < bound, "radius × {radius}, {d} m, spread {s}: {loud}");
             }
+        }
+    }
+
+    /// A source of a side wall's mirror image can pass through a microphone.
+    #[test]
+    fn a_microphone_in_a_mirrored_orbit_stays_finite() {
+        let mut r = RotorState::new(DRUM, 48_000.0);
+        r.hz = 0.0;
+        r.target = 0.0;
+        for &[_, sx, _, sy, _] in r.paths {
+            for turn in 0..64 {
+                r.angle = f64::from(turn) / 64.0;
+                let (sin, cos) = ((r.angle * TAU) as f32).sin_cos();
+                for (x, y) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                    let at = r.model.radius;
+                    let mic = [sx + x * at * cos, sy + y * at * sin];
+                    let out = r.process(1.0, &[mic, mic], 0.0);
+                    assert!(out.iter().all(|x| x.is_finite()), "{mic:?}");
+                }
+            }
+        }
+    }
+
+    /// Turning the microphones moves them on a chord, nearer to the rotors than before and after.
+    #[test]
+    fn the_travel_time_follows_the_microphones_all_the_way() {
+        let mut r = RotarySpeaker::new(48_000.0);
+        r.set_distance(0.3);
+        r.set_spread(0.0);
+        r.set_radius(1.2);
+        r.reset();
+        r.set_spread(1.0);
+        for _ in 0..48_000 {
+            r.process(0.0, 0.0);
+            let near = r.mic[0].now.hypot(r.mic[1].now) - r.drum.model.radius;
+            assert!((r.nearest(&r.drum.model) - near.max(0.0)).abs() < 1e-6);
         }
     }
 

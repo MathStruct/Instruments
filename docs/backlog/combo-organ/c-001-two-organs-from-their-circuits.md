@@ -3,7 +3,7 @@ title: "C-001 — Two combo organs, computed from their circuit diagrams"
 ---
 # C-001 — Two combo organs, computed from their circuit diagrams
 
-**Status:** in progress: built and tested (2026-12-23), review pending ([[c-002-check-against-real-organs|C-002]]) · **Scope:** rust, dsp · **Depends on:** —
+**Status:** in progress: built and tested (2026-12-23), reviewed ([[c-002-check-against-real-organs|C-002]]) · **Scope:** rust, dsp · **Depends on:** —
 
 **What:** `crates/combo-organ` (`instruments-combo-organ`), framework-free, uses only `instruments-dsp`; in neither the plugin nor the app yet. One type, `ComboOrgan`, with two models:
 

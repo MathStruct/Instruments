@@ -317,8 +317,7 @@ impl InstrumentEditor for PipeOrganEditor {
         let white = (area.width() - LABEL_WIDTH) / WHITE_KEYS;
         let origin =
             |row: usize| area.min + vec2(LABEL_WIDTH, row as f32 * (KEY_HEIGHT + KEYBOARD_GAP));
-        let pressed = response.is_pointer_button_down_on()
-            && ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
+        let pressed = instruments_gui::keyboards::is_held_down(ui, &response);
         let code = pressed
             .then(|| response.interact_pointer_pos())
             .flatten()

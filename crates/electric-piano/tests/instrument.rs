@@ -550,3 +550,48 @@ fn models_from_a_folder_load() {
     let refused = ElectricPiano::with_model_directory(&strings).err().unwrap();
     assert!(refused.contains("bar-pickup"), "{refused}");
 }
+
+/// A folder whose manifest has `change` applied to it.
+fn altered(name: &str, change: impl Fn(&str) -> String) -> std::path::PathBuf {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../models/electric-piano/tine-piano-published/2026-12-26");
+    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&to).unwrap();
+    for file in std::fs::read_dir(from).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+    }
+    let manifest = to.join("manifest.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let new = change(&text);
+    assert_ne!(new, text);
+    std::fs::write(manifest, new).unwrap();
+    to
+}
+
+#[test]
+fn a_folder_with_an_impossible_model_is_a_warning() {
+    let long = "x".repeat(1_025);
+    let changes = [
+        ("count = 73", format!("count = {}", i64::MAX)),
+        (
+            "name = \"tine-piano-published\"",
+            format!("name = \"{long}\""),
+        ),
+        (
+            "model_version = \"2026-12-26\"",
+            format!("model_version = \"{long}\""),
+        ),
+    ];
+    for (i, (from, to)) in changes.into_iter().enumerate() {
+        let dir = altered(&format!("impossible-{i}"), |text| {
+            text.replacen(from, &to, 1)
+        });
+        let found = ModelCatalog::scan_only_dirs::<ElectricPiano>(&[dir]);
+        assert_eq!(
+            (found.entries.len(), found.warnings.len()),
+            (3, 1),
+            "{from}"
+        );
+    }
+}

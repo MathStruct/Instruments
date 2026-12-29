@@ -16,7 +16,7 @@ Tremolo, preamp and amplifier are not part of it: the signal is the one at the h
 module PublishedPianos
 
 using FFTW: rfft, irfft
-using ..BarPiano: clamped_bar, BarKey, pickup, pulse_integral
+using ..BarPiano: clamped_bar, BarKey, pickup, pulse_integral, pulse_state
 
 export Value, BarModel, PlayedNote, tine_piano, reed_piano, strike, strike_motion, render_notes
 
@@ -212,7 +212,7 @@ function strike_motion(key::BarKey, strikes, damped, rate, fs, n)
                 e = exp(p * τ)
                 z = free * e
                 push_ == 0 && return real(z), real(p * z)
-                y = push_ * pulse_integral(a, p, τ) * e
+                y = push_ * pulse_state(a, p, τ)
                 (real(z) + imag(y), real(p * z) + imag(p * y))
             end
             for i in max(ceil(Int, from * fs), 0):min(ceil(Int, to * fs) - 1, n - 1)

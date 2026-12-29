@@ -53,20 +53,26 @@ pub enum ReadError {
     TooLarge,
 }
 
-/// Reads one tuning file, refusing anything over the Scala size limit.
+/// Reads one tuning file of `directory`, refusing anything over the Scala size limit.
 pub fn read(directory: &Path, name: &str) -> Result<String, ReadError> {
     use std::io::Read as _;
-    let mut text = String::new();
-    std::fs::File::open(directory.join(name))
+    use std::io::{Error, ErrorKind};
+    let path = directory.join(name);
+    // A bare name of a regular file, as `list` gives it: opening a pipe would wait for ever.
+    if Path::new(name).file_name() != Some(name.as_ref()) || !path.is_file() {
+        return Err(ReadError::Io(ErrorKind::NotFound.into()));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
         .and_then(|file| {
             file.take(TuningFiles::MAX_FILE_BYTES as u64 + 1)
-                .read_to_string(&mut text)
+                .read_to_end(&mut bytes)
         })
         .map_err(ReadError::Io)?;
-    if text.len() > TuningFiles::MAX_FILE_BYTES {
+    if bytes.len() > TuningFiles::MAX_FILE_BYTES {
         return Err(ReadError::TooLarge);
     }
-    Ok(text)
+    String::from_utf8(bytes).map_err(|e| ReadError::Io(Error::new(ErrorKind::InvalidData, e)))
 }
 
 #[cfg(test)]
@@ -93,6 +99,19 @@ mod tests {
         assert_eq!(kbm, ["m.kbm"]);
         assert_eq!(read(&dir, "b.scl").unwrap(), EQUAL);
         assert!(read(&dir, "big.scl").is_err());
+        // A character across the limit is still a file that is too large.
+        let wide = "!".repeat(TuningFiles::MAX_FILE_BYTES) + "ä";
+        std::fs::write(dir.join("wide.scl"), wide).unwrap();
+        assert!(matches!(read(&dir, "wide.scl"), Err(ReadError::TooLarge)));
+        std::fs::remove_file(dir.join("wide.scl")).unwrap();
+        // Only names of files in the folder.
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let absolute = dir.join("b.scl");
+        for name in ["../b.scl", absolute.to_str().unwrap(), "..", ""] {
+            assert!(read(&sub, name).is_err(), "{name}");
+        }
+        assert!(read(&dir, "sub").is_err());
         assert!(read(&dir, "missing.scl").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(list(&dir), (vec![], vec![]));

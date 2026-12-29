@@ -3,7 +3,7 @@ title: "T-130 — No two strikes alike"
 ---
 # T-130 — No two strikes alike
 
-**Status:** in progress: built and measured (2026-12-23), independent review and listening pending · **Scope:** rust, julia, piano · **Depends on:** —
+**Status:** in progress: built and measured (2026-12-23), reviewed by two other model families, listening pending · **Scope:** rust, julia, piano · **Depends on:** —
 
 **Read for that:** [[repository-audit-2026-12-22|Audit 2026-12-22]] (*Repetition*), [[t-063-parametric-attack|T-063]], [[t-066-performance-error-measure|T-066]].
 
@@ -11,7 +11,7 @@ title: "T-130 — No two strikes alike"
 
 Add small random changes per strike: strike position and felt stiffness (physical), level per partial and phase (measured), the noise's seed. Sizes from data, not by taste: MAESTRO has many repeated notes of similar velocity on one instrument; Salamander has only one take per layer.
 
-The seed belongs to the engine and is reset with the transport, so that a bounce is repeatable. Golden vectors run with the variation off.
+The seed belongs to the engine and is reset with it, so that a bounce is repeatable. Golden vectors run with the variation off.
 
 **Done when:** Spread of repeated notes measured in recordings and matched within 20 % per octave band; the same project bounces twice to the same samples; amount 0 is bit-identical to today; blinded comparison of a trill prepared for the maintainer.
 
@@ -59,7 +59,8 @@ dB; 142 strikes in 25 files and 161 strikes in 30 files; script `t130_maps.jl` a
 
 - Parameter **Strike variation** (id 34, group *Resonance & noises* on the Edit tab, 0 to 200 %, default 100 %). A saved project without it gets the default, like every parameter added later.
 - The draws depend only on the number of strikes since the last reset, so a bounce repeats sample by sample. `PianoEngine` alone starts at 0; golden vectors, scores and `measure` run without it, the demo set with 100 %.
-- The noise needs no new seed: its generators run on from strike to strike within a performance and restart only with the transport.
+- The noise needs no new seed: its generators run on from strike to strike within a performance.
+- Draws and noise restart when the host resets or activates the plugin and with *All sound off* (controller 120), not when the host's transport starts or jumps. The noise also restarts when the coefficient layout changes.
 - Not varied: the partials' phases (not measured) and the felt's stiffness (its effect cannot be told from the velocity's in this data).
 
 ## Checked against the recordings
@@ -86,7 +87,6 @@ Whole-piece renders at amount 0 are identical in every byte to those of the vers
 ## Left
 
 - Refresh of the demo renders on the `listening` branch with a line in `demos/CHANGES.md`: they now play with 100 %.
-- Review by two other model families (numerical change, `AGENTS.md`).
 - **Listening (maintainer):** `julia --project=training training/scripts/t130_strikes.jl listen data/t130/listening`, then `python3 scripts/listening-test.py data/t130/listening`: 8 ABX items (0 against 100 %) and 8 rating items (0, 100, 200 %), trills and repeated notes in four registers.
 
 ## Review 1 of 2 (2026-12-24, by another model family, static)
@@ -117,3 +117,15 @@ The slopes are taken out of the engine's strikes too (they were not at first; th
 | nothing ringing under them | 468 | 0.37 (−0.38–0.66) | 0.69 (0.49–0.80) | 0.56 (0.48–0.61) | 0.45 (0.35–0.51) |
 
 A negative number means that the control's variance is the larger one. Both tables: dB, 16–84 % from drawing keys of a piece; target is the recordings' variance minus the control's. With equal velocities only 119 pairs are left, too few to decide anything. So the sizes are right to about 0.2 dB, not better.
+
+## Review 2 (2026-12-29, two other model families, static)
+
+Nothing severe. Codex and Gemini read the whole piano package compared with `main` ([[t-133-assemble-the-instruments|T-133]], *Review*).
+
+| Finding | Result |
+| --- | --- |
+| A model near the format's limit (770 dB) plus variation, voicing or a second strike overflows | fixed: a strike's amplitude ends at 300 dB, test |
+| The parameter is applied at the next strike but is declared *smoothed* | fixed: *at strike* |
+| This page said that draws and noise restart with the transport | page corrected |
+| The physical model shifts the strike position to first order | true and kept: at 200 % and partial 60 up to 0.33 dB too loud, at 100 % about 0.1 dB; less than the sizes are known to |
+| No test varies strikes across a layout change or with several threads | open |

@@ -70,6 +70,6 @@ So how hard a key really presses its string decides the sound of a loosely held 
 
 **Proposal for the engine:** this rule. Not timed yet: the change of basis (two full matrices per key and state) and the peak when many keys move at once or are held loosely. The matrices are badly scaled in SI units (condition about $10^5$) and need scaling before single precision.
 
-**Open:** the hand-over in Rust; the finger's force; the model file, all keys from published values, the mute slider, pickup combinations, tone network, knock, golden vectors, and clips. The energy a moving key puts in was not checked on its own.
+**Open:** strings with overdamped modes, which both model readers accept and the reference refuses to play; the hand-over in Rust; the finger's force; the model file, all keys from published values, the mute slider, pickup combinations, tone network, knock, golden vectors, and clips. The energy a moving key puts in was not checked on its own.
 
 **Review.** Codex (gpt-6.2-sol), two passes. Six findings in the first, all fixed: energy gained when a contact ended, the compliance above, overlapping strokes (now refused), an unfair comparison, a sign error the tests would have missed, rounding at the anvil's edge. The second confirmed the fixes and corrected the comparison's window and several statements here. The port to Rust and the hand-over were reviewed separately; after the latter the rule above replaced a hand-over that had only counted when it was wrong. **Gap:** a second independent family (Gemini's allowance is used up until 2026-12-27).

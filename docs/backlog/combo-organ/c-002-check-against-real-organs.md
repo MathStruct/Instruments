@@ -25,6 +25,6 @@ The estimates of the amplifier and the springs are listed in [[c-004-guitar-ampl
 ## Listening
 
 - 2026-12-23, maintainer, `drawbars.wav` and `tabs.wav` of commit `7747fcd`: "Sounds good!" Not judged one by one yet: vibrato depth, knee lever, bass level.
-- Independent review: still open.
+- Independent review: done 2026-12-29 by two other model families, static; findings, fixes and open points in [[t-133-assemble-the-instruments|T-133]] (*Review*).
 
 **Done when:** Findings are recorded with their regression tests; the verdict of the listening is here.

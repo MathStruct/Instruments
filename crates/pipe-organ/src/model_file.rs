@@ -85,7 +85,8 @@ fn loop_at_step(bore: f64, pole: f64, step: f64) -> (f64, f64) {
 /// A one-pole filter's coefficient at samples `step` times as long. A pipe tuned far up can ask
 /// for more than 1, a filter faster than the samples: it then passes everything.
 fn follow_at_step(coef: f64, step: f64) -> f64 {
-    1.0 - (1.0 - coef).max(0.0).powf(step)
+    // Without the rounding of `1 - (1 - coef)`, which makes a tiny coefficient zero.
+    -(step * (-coef.min(1.0)).ln_1p()).exp_m1()
 }
 
 impl FluePipe {
@@ -104,6 +105,8 @@ impl FluePipe {
             let (re, im) = (1.0 - (1.0 - coef) * cos, (1.0 - coef) * sin);
             (coef / re.hypot(im), im.atan2(re) / w)
         };
+        // As in the engine: a filter faster than the samples passes everything.
+        let one_pole = |coef: f64| one_pole(coef.min(1.0));
         let (m, d) = one_pole(self.jet_coef * speed);
         let (n, e) = one_pole(self.edge_coef * speed);
         (m * m * n, 2.0 * d + e)
@@ -244,8 +247,11 @@ fn pipes<P>(
     from_row: fn(&[f64]) -> P,
 ) -> Result<Vec<Vec<P>>> {
     let tensor: Array<f64> = file.take(name, &[Some(rates), None, Some(fields)])?;
-    if tensor.data().iter().any(|x| !x.is_finite()) {
-        return invalid(format!("tensor `{name}` holds a value that is not finite"));
+    // The engine computes in f32.
+    if tensor.data().iter().any(|&x| !(x as f32).is_finite()) {
+        return invalid(format!(
+            "tensor `{name}` holds a value that is not finite in single precision"
+        ));
     }
     Ok((0..rates)
         .map(|r| {
@@ -297,6 +303,15 @@ impl OrganModel {
     }
 
     fn check(&self) -> Result<()> {
+        // The engine numbers its pipes in 16 bits.
+        let pipes = self
+            .manifest
+            .ranks
+            .iter()
+            .try_fold(0usize, |sum, rank| sum.checked_add(rank.pipes));
+        if pipes.is_none_or(|pipes| pipes > usize::from(u16::MAX)) {
+            return invalid("too many pipes");
+        }
         for rank in &self.manifest.ranks {
             let rows = match rank.kind {
                 PipeKind::Flue => self.flue[0].len(),
@@ -310,24 +325,32 @@ impl OrganModel {
                 return invalid(format!("rank `{}` does not fit its keyboard", rank.stop));
             }
         }
+        // Neither the value nor its reciprocal may leave the range of f32.
+        let divides = |x: f64| x > 0.0 && (x as f32).is_normal() && (1.0 / x as f32).is_normal();
+        let none_negative = |values: &[f64]| values.iter().all(|&x| x >= 0.0);
         let sound = |bore: f64, pole: f64, reflection: f64, frequency: f64, pressure: f64| {
             bore > 4.0
                 && (0.0..1.0).contains(&pole)
+                && pole as f32 != 1.0
                 && reflection.abs() < 1.0
                 && frequency > 0.0
                 && pressure > 0.0
         };
         let flue = self.flue.iter().flatten().all(|p| {
             sound(p.bore, p.loop_pole, p.reflection, p.frequency, p.pressure)
-                && p.admittance > 0.0
-                && p.jet_half > 0.0
-                && p.vortex >= 0.0
+                && divides(p.admittance)
+                && divides(p.jet_half)
+                && (0.0..=1.0).contains(&p.foot_coef)
+                && divides(p.jet_coef)
+                && divides(p.edge_coef)
+                && none_negative(&[p.vortex, p.jet_travel, p.wind_flow])
         });
         let reed = self.reed.iter().flatten().all(|p| {
             sound(p.bore, p.loop_pole, p.reflection, p.frequency, p.pressure)
                 && p.cone >= 0.0
                 && p.stiffness > 0.0
-                && p.damping >= 0.0
+                && (0.0..=1.0).contains(&p.foot_coef)
+                && none_negative(&[p.damping, p.slit, p.inverse_mass, p.contact, p.wind_flow])
         });
         if !flue || !reed {
             return invalid("a pipe's coefficients are out of range");
@@ -357,5 +380,67 @@ impl OrganModel {
 
     pub fn reed(&self, rate: usize) -> &[ReedPipe] {
         &self.reed[rate]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn altered(change: impl FnOnce(&mut OrganModel)) -> Result<()> {
+        let mut model = (**crate::model::model().unwrap()).clone();
+        change(&mut model);
+        model.check()
+    }
+
+    #[test]
+    fn values_that_would_break_the_engine_are_refused() {
+        altered(|_| ()).unwrap();
+        type Change = fn(&mut OrganModel);
+        let changes: [(&str, Change); 11] = [
+            ("admittance", |m| m.flue[1][0].admittance = 1e-100),
+            ("half", |m| m.flue[0][3].jet_half = 1e-300),
+            ("flue foot", |m| m.flue[0][0].foot_coef = -0.5),
+            ("jet", |m| m.flue[0][0].jet_coef = -0.1),
+            ("edge", |m| m.flue[0][0].edge_coef = -0.1),
+            ("no jet", |m| m.flue[0][0].jet_coef = 0.0),
+            ("no edge", |m| m.flue[0][0].edge_coef = 0.0),
+            ("pole", |m| m.flue[0][0].loop_pole = 1.0 - 1e-12),
+            ("reed foot", |m| m.reed[0][0].foot_coef = 1.5),
+            ("slit", |m| m.reed[0][0].slit = -1.0),
+            ("ranks", |m| {
+                let rank = m.manifest.ranks[0].clone();
+                m.manifest.ranks.extend(vec![rank; 3_000]);
+            }),
+        ];
+        for (name, change) in changes {
+            assert!(altered(change).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_tiny_coefficient_survives_another_rate() {
+        assert_eq!(follow_at_step(0.0, 1.5), 0.0);
+        assert_eq!(follow_at_step(1.0, 1.5), 1.0);
+        assert!((follow_at_step(1e-30, 1.5) / 1.5e-30 - 1.0).abs() < 1e-12);
+        assert!((follow_at_step(0.19, 0.5) - 0.1).abs() < 1e-15);
+    }
+
+    #[test]
+    fn a_pipe_tuned_far_up_keeps_a_sound_jet_at_another_rate() {
+        let model = crate::model::model().unwrap();
+        for (p, other) in model.flue(0).iter().zip(model.flue(1)) {
+            let excess = p.excess(model.rate(0), other, model.rate(1));
+            for rate in [32_000.0, 64_000.0] {
+                let speed = (2.0 * p.pressure / AIR_DENSITY).sqrt();
+                let tuned = p.tuned((5.0f64 / 12.0).exp2());
+                let q = tuned.at_rate(model.rate(0), rate, excess);
+                assert!(q.jet_coef * speed <= 1.0 + 1e-9 && q.edge_coef * speed <= 1.0 + 1e-9);
+                let w = std::f64::consts::TAU * tuned.frequency / model.rate(0);
+                let (size, lag) = tuned.jet_response(w, speed);
+                assert!((0.0..=1.0).contains(&size) && lag >= 0.0, "{size} {lag}");
+                assert!(q.jet_gain.is_finite() && q.jet_gain > 0.0);
+            }
+        }
     }
 }

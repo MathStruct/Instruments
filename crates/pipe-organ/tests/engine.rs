@@ -180,7 +180,7 @@ fn the_output_does_not_depend_on_the_block_size() {
         };
         s.stops = [true; STOPS.len()];
         let mut e = engine(s, 96_000.0);
-        let mut out = Vec::new();
+        let mut sides = [Vec::new(), Vec::new()];
         for (step, (division, midi)) in [(Great, 48), (Swell, 67), (Pedal, 36), (Great, 55)]
             .into_iter()
             .enumerate()
@@ -193,18 +193,19 @@ fn the_output_does_not_depend_on_the_block_size() {
             for &n in blocks.iter().cycle() {
                 let n = n.min(left);
                 let [l, r] = render(&mut e, n);
-                out.extend(l);
-                out.extend(r.iter().map(|x| -x).take(0));
+                sides[0].extend(l);
+                sides[1].extend(r);
                 left -= n;
                 if left == 0 {
                     break;
                 }
             }
         }
-        out
+        sides
     };
     let whole = play(&[9_000]);
-    assert!(rms(&whole) > 1e-3);
+    assert!(whole.iter().all(|side| rms(side) > 1e-3));
+    assert!(whole[0] != whole[1]);
     assert_eq!(whole, play(&[1, 63, 17, 256]));
     assert_eq!(whole, play(&[64]));
 }
@@ -328,8 +329,8 @@ fn the_swell_box_quietens_only_the_swell() {
 }
 
 #[test]
-fn flexible_wind_sags_under_a_chord_and_flattens_it() {
-    let pitch = |flexibility: f32| {
+fn flexible_wind_sags_under_a_chord() {
+    let pressure = |flexibility: f32| {
         let mut e = engine(
             Settings {
                 flexibility,
@@ -344,8 +345,8 @@ fn flexible_wind_sags_under_a_chord_and_flattens_it() {
         render(&mut e, 48_000);
         e.chest(Great)
     };
-    assert_eq!(pitch(0.0), 1.0);
-    let sagging = pitch(1.0);
+    assert_eq!(pressure(0.0), 1.0);
+    let sagging = pressure(1.0);
     assert!((0.5..0.95).contains(&sagging), "{sagging}");
 }
 
@@ -529,4 +530,112 @@ fn any_tuning_a_master_can_send_stays_finite_and_bounded() {
             }
         }
     }
+}
+
+#[test]
+fn a_new_strike_chooses_its_pipe_anew_while_the_old_one_dies_away() {
+    let start = dry(&["great_principal_8"]);
+    let mut e = engine(start, 48_000.0);
+    on(&mut e, Great, 60);
+    render(&mut e, 24_000);
+    off(&mut e, Great, 60);
+    render(&mut e, 64);
+    assert_eq!(e.sounding_pipes(), 1);
+    e.set(&Settings {
+        notes: moved(12.0),
+        ..start
+    });
+    on(&mut e, Great, 60);
+    let x = mono(&mut e, 96_000);
+    let level = |midi| phasor(&x, midi_hz(midi), 48_000.0, 48_000, 48_000).0;
+    // Its own pipe could follow only five semitones up.
+    assert!(level(72) > 10.0 * level(65), "{} {}", level(72), level(65));
+    let error = cents(&x, midi_hz(72), 48_000.0);
+    assert!(error.abs() < 3.0, "{error:.2} cents");
+}
+
+#[test]
+fn a_pipe_too_short_for_the_rate_falls_silent_and_speaks_again() {
+    // The top note of the 2' at 32 kHz, five semitones up, has less than the four samples of bore
+    // that the model needs.
+    let start = dry(&["great_superoctave_2"]);
+    let high = Settings {
+        notes: moved(5.0),
+        ..start
+    };
+    let mut e = engine(start, 32_000.0);
+    on(&mut e, Great, 91);
+    let steady = rms(&mono(&mut e, 32_000)[16_000..]);
+    e.set(&high);
+    let after = rms(&mono(&mut e, 32_000)[16_000..]);
+    assert!(after < 1e-3 * steady, "{after} after {steady}");
+    e.set(&start);
+    let again = rms(&mono(&mut e, 32_000)[16_000..]);
+    assert!(
+        (again / steady - 1.0).abs() < 0.05,
+        "{again} after {steady}"
+    );
+
+    let mut e = engine(high, 32_000.0);
+    on(&mut e, Great, 91);
+    assert_eq!(rms(&mono(&mut e, 3_200)), 0.0);
+    e.set(&start);
+    let late = rms(&mono(&mut e, 32_000)[16_000..]);
+    assert!((late / steady - 1.0).abs() < 0.05, "{late} after {steady}");
+}
+
+#[test]
+fn a_pipe_sounds_the_same_after_another_on_its_lane() {
+    for (first, second) in [
+        ("pedal_posaune_16", "swell_oboe_8"),
+        ("pedal_subbass_16", "great_superoctave_2"),
+    ] {
+        let place = |stop: &str| STOPS.iter().find(|s| s.rank == stop).unwrap().division;
+        let settings = dry(&[first, second]);
+        let mut fresh = engine(settings, 48_000.0);
+        on(&mut fresh, place(second), 60);
+        let expected = mono(&mut fresh, 9_600);
+        let mut e = engine(settings, 48_000.0);
+        on(&mut e, place(first), 36);
+        render(&mut e, 24_000);
+        off(&mut e, place(first), 36);
+        while e.is_active() {
+            render(&mut e, 4_800);
+        }
+        on(&mut e, place(second), 60);
+        let got = mono(&mut e, 9_600);
+        let gap = got.iter().zip(&expected).map(|(a, b)| (a - b).abs());
+        assert!(gap.fold(0.0, f32::max) < 1e-9, "{second} after {first}");
+    }
+}
+
+#[test]
+fn choking_a_key_also_cuts_the_pipes_it_pulls_through_a_coupler() {
+    let left = |coupled: bool| {
+        let mut e = engine(
+            Settings {
+                couplers: [coupled, false, false],
+                ..dry(&["swell_oboe_8"])
+            },
+            48_000.0,
+        );
+        let division = if coupled { Great } else { Swell };
+        on(&mut e, division, 60);
+        render(&mut e, 24_000);
+        e.choke(code(division, 60));
+        mono(&mut e, 4_800)
+    };
+    assert_eq!(left(true), left(false));
+}
+
+#[test]
+fn numbers_too_small_for_f32_are_flushed_while_rendering() {
+    // A bass pipe dies away on a lane beside one that is held.
+    let mut e = engine(dry(&["great_principal_8"]), 48_000.0);
+    on(&mut e, Great, 60);
+    on(&mut e, Great, 36);
+    render(&mut e, 24_000);
+    off(&mut e, Great, 36);
+    render(&mut e, 30 * 48_000);
+    assert_eq!(e.subnormals(), 0);
 }

@@ -37,6 +37,12 @@ pub fn nonempty(s: &str) -> bool {
     !s.trim().is_empty()
 }
 
+/// A model's name or version: not empty, and short enough to go into a project's state with the
+/// parameters.
+pub fn is_label(s: &str) -> bool {
+    nonempty(s) && s.len() <= 1024
+}
+
 /// Finite and above zero.
 pub fn finite_pos(x: f64) -> bool {
     x.is_finite() && x > 0.0

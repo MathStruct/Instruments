@@ -3,7 +3,7 @@ title: "O-003 — Reed pipes with a beating tongue"
 ---
 # O-003 — Reed pipes with a beating tongue
 
-**Status:** in progress (built 2026-12-23; independent review by two model families pending) · **Scope:** julia, rust, dsp · **Depends on:** O-001
+**Status:** in progress (built 2026-12-23; reviewed by two other model families 2026-12-29, [[t-133-assemble-the-instruments|T-133]]) · **Scope:** julia, rust, dsp · **Depends on:** O-001
 
 **Read for that:** [[spec-005-pipe-organ|Spec 005]], [[pipe-organ-06-the-reed-pipe|Pipe organ 06]].
 

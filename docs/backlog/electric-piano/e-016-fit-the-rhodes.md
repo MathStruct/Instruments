@@ -3,7 +3,7 @@ title: "E-016 — Fit the Rhodes"
 ---
 # E-016 — Fit the Rhodes
 
-**Status:** in progress: fitted, model written; listening and second review open (2026-12-26) · **Scope:** julia, data, epiano · **Depends on:** [[e-009-bar-pickup-reference-model|E-009]], [[e-015-note-analysis-bars-and-pickups|E-015]], [[e-003-data-survey-and-licences|E-003]] (jRhodes3d); published values from [[e-005-values-from-published-sources|E-005]]
+**Status:** in progress: fitted, model written; listening open (2026-12-26) · **Scope:** julia, data, epiano · **Depends on:** [[e-009-bar-pickup-reference-model|E-009]], [[e-015-note-analysis-bars-and-pickups|E-015]], [[e-003-data-survey-and-licences|E-003]] (jRhodes3d); published values from [[e-005-values-from-published-sources|E-005]]
 
 **Read for that:** [[electric-piano-12-fitting-to-recordings|Electric piano 12]], [[electric-piano-02-the-rhodes-tine-and-tonebar|Electric piano 02]], [[electric-piano-04-the-rhodes-pickup|Electric piano 04]], [[t-037-keyboard-wide-differentiable-fit|T-037]], [[t-036-differentiable-fit-on-real-notes|T-036]].
 
@@ -79,4 +79,4 @@ Median error of a stroke in dB, averaged over the strokes. The whole model, with
 
 **Review.** One other model family (Codex, gpt-6.2-sol): eight findings, all accepted. The two weighty ones: the two families of lines were measured one by one though they overlap, and the treble's soft strikes (above). The others: the comparison did not follow the model file's own rules and never tested the velocity, the rendered comparison pooled values unevenly, some claims went too far, single strokes without data could crash the fit, a source was missing. The recheck found five smaller ones, fixed as well. **A second family has not reviewed it.**
 
-**Open:** listening; the bell's shape; pitch that depends on the swing in the bass ([[electric-piano-15-parameters-and-sources|page 15]]), which the model lacks; the attack in the time domain (contact time); a second reviewing family.
+**Open:** listening; the bell's shape; pitch that depends on the swing in the bass ([[electric-piano-15-parameters-and-sources|page 15]]), which the model lacks; the attack in the time domain (contact time).

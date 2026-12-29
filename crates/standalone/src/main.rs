@@ -920,7 +920,7 @@ fn parameters_with_models<I: Instrument>(
             }
         });
         cell.set_from_host(f32::from(u8::from(enabled)));
-        instrument.set_room_tail(settings.room.convolution_tail())?;
+        settings.room.set_tail(instrument)?;
         // An explicit tail also selects the engine, over the preset's.
         if let Some(tail) = settings.room.tail {
             let ssm = tail == instruments_dsp::room::RoomTail::Ssm;

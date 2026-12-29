@@ -17,7 +17,7 @@ pub(crate) use instruments_model_format::read_manifest;
 use instruments_model_format::{
     Array, GOLDEN_FILE, GoldenVectors, MODEL_FILE, Result, TensorEntry, TensorFile,
     check_golden_file, check_sources, decode_manifest, finite_nonneg, finite_pos, invalid,
-    nonempty, read_file,
+    is_label, nonempty, read_file,
 };
 pub use instruments_model_format::{EventKind, Fit, GoldenEvent, GoldenSpec, Source};
 
@@ -339,8 +339,8 @@ pub fn parse_manifest(text: &str) -> Result<PianoManifest> {
 }
 
 fn check_manifest(m: &PianoManifest) -> Result<()> {
-    if !nonempty(&m.name) || !nonempty(&m.model_version) {
-        return invalid!("name and model_version must be non-empty");
+    if !is_label(&m.name) || !is_label(&m.model_version) {
+        return invalid!("name and model_version must be non-empty and at most 1024 bytes");
     }
     if m.units != "SI" {
         return invalid!("units must be \"SI\", got {:?}", m.units);

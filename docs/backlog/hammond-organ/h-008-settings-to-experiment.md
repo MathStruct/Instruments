@@ -3,7 +3,7 @@ title: "H-008 — Settings to experiment with"
 ---
 # H-008 — Settings to experiment with
 
-**Status:** in progress: built and tested (2026-12-23), independent review pending ([[h-003-review-and-listening|H-003]]) · **Scope:** rust, dsp · **Depends on:** H-002
+**Status:** in progress: built and tested (2026-12-23), reviewed ([[h-003-review-and-listening|H-003]]) · **Scope:** rust, dsp · **Depends on:** H-002
 
 **What:** At the maintainer's request everything uncertain in the organ can be changed by the player. `Event::Set(Setting, value)` in `crates/tonewheel-organ/src/settings.rs`; each setting has a stable name, a range and a default.
 

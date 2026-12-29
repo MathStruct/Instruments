@@ -259,7 +259,13 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
             self.epochs[index] = since;
         }
         instrument.sync_params();
-        emit_gui_changes(instrument, output, |db| self.apply_gain(db));
+        emit_gui_changes(instrument, output, |index, value| {
+            if index == I::GAIN {
+                self.apply_gain(value);
+            } else {
+                self.slot.engine_mut().param_changed(instrument, index);
+            }
+        });
     }
 
     fn strike(&mut self, key: u8, velocity: f32, address: Pckn) {

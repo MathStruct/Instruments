@@ -3,7 +3,7 @@ title: "O-005 — Three keyboards on three MIDI channels"
 ---
 # O-005 — Three keyboards on three MIDI channels
 
-**Status:** in progress (built 2026-12-23; independent review by two model families pending) · **Scope:** rust, plugin, standalone · **Depends on:** O-004
+**Status:** in progress (built 2026-12-23; reviewed by two other model families 2026-12-29, [[t-133-assemble-the-instruments|T-133]]) · **Scope:** rust, plugin, standalone · **Depends on:** O-004
 
 **Read for that:** [[t-123-events-for-the-next-instruments|T-123]] (this is the small part of it the organ needs).
 

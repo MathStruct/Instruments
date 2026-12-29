@@ -93,6 +93,12 @@ fn keyboard(key: usize) -> (usize, usize, usize) {
     }
 }
 
+/// What a busbar passes on, relative to one closed contact, at the conductance `load` (that of the
+/// bar alone is `rest`). The contacts' band-limited edges swing below zero, a conductance cannot.
+fn divider(rest: f32, load: f32) -> f32 {
+    (rest + 1.0) / load.max(rest)
+}
+
 impl Console {
     pub fn new(sample_rate: f64, seed: u64) -> Self {
         let mut rng = Rng(seed ^ 0xc0_7ac7);
@@ -254,13 +260,17 @@ impl Console {
     /// Presses a preset key. The percussion belongs to the drawbars of the upper manual.
     pub fn set_preset(&mut self, manual: Manual, preset: Preset) {
         self.presets[usize::from(manual != Manual::Upper)] = preset;
-        self.set_buses();
         self.set_percussion(self.percussion);
     }
 
     fn set_buses(&mut self) {
+        let percussive = self.percussive();
         for (bus, (drawbar, position)) in self.drawbars.iter_mut().zip(self.positions).enumerate() {
             let (manual, index) = (bus / DRAWBARS, bus % DRAWBARS);
+            if bus == TOP && percussive {
+                drawbar.target = 0.0; // its busbar keys the percussion
+                continue;
+            }
             drawbar.target = drawbar_gain(match self.presets[manual] {
                 Preset::Drawbars => position,
                 Preset::Cancel => 0.0,
@@ -336,6 +346,7 @@ impl Console {
 
     pub fn set_percussion(&mut self, p: Percussion) {
         self.percussion = p;
+        self.set_buses();
         let on = self.percussive();
         let level = match (on, p.soft) {
             (false, _) => 0.0,
@@ -408,12 +419,11 @@ impl Console {
         for bus in 0..BUSES {
             if used[bus] {
                 for (i, l) in current[bus][..n].iter_mut().zip(&load[bus]) {
-                    *i *= (self.bus_load + 1.0) / l;
+                    *i *= divider(self.bus_load, *l);
                 }
             }
         }
 
-        let percussive = self.percussive();
         let decay = self.decay[usize::from(self.percussion.fast)];
         let full = if self.percussion.fast {
             PERCUSSION_FAST_LEVEL
@@ -423,11 +433,7 @@ impl Console {
         for k in 0..n {
             let mut sums = [0.0f32; 3];
             for (bus, gain) in self.drawbars.iter_mut().enumerate() {
-                let mut gain = gain.next();
-                if bus == TOP && percussive {
-                    gain = 0.0; // its busbar keys the percussion
-                }
-                sums[bus / DRAWBARS] += gain * current[bus][k];
+                sums[bus / DRAWBARS] += gain.next() * current[bus][k];
             }
             // The 1′ contacts of the upper manual discharge the envelope; it recharges only when
             // all of them are open.
@@ -445,5 +451,19 @@ impl Console {
             out.pedals[k] = sums[2];
         }
         self.now += n as u64;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_edges_of_many_contacts_never_turn_a_busbar_over() {
+        // -3.2 was measured with a wide spread of the contacts.
+        for load in [-3.2, -0.1, 0.0, 1e-9, 1.0] {
+            assert_eq!(divider(2.0, load), 1.5, "{load}");
+        }
+        assert_eq!(divider(2.0, 3.0), 1.0);
     }
 }

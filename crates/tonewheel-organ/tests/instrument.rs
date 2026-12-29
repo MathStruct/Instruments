@@ -344,3 +344,66 @@ fn odd_rates_play_in_bounds() {
     assert!(engine.activate(&instrument, 0.0, 512).is_err());
     assert!(engine.activate(&instrument, f64::NAN, 512).is_err());
 }
+
+fn settle(engine: &mut TonewheelEngine) -> f64 {
+    run(engine, 5 * 48_000);
+    engine.rotary_speeds()[0]
+}
+
+#[test]
+fn a_command_to_the_speed_switch_wins_over_the_pedal_even_at_the_same_place() {
+    let instrument = Tonewheel::new().unwrap();
+    for (switch, wanted) in [(0.0, 0.8), (1.0, 6.7)] {
+        set(&instrument, params::ROTARY_SPEED, switch);
+        let mut engine = start(&instrument);
+        engine.event(KeyEvent::Sustain(1.0));
+        engine.event(KeyEvent::Sustain(0.0));
+        engine.apply_params(&instrument); // the look at every block leaves the pedal's choice
+        let toggled = settle(&mut engine);
+        assert!((toggled - wanted).abs() > 3.0, "{toggled}");
+        engine.param_changed(&instrument, params::ROTARY_SPEED);
+        let hz = settle(&mut engine);
+        assert!((hz - wanted).abs() < 0.3, "{hz}, not {wanted}");
+    }
+}
+
+#[test]
+fn after_a_reset_the_next_press_of_the_pedal_counts() {
+    let instrument = Tonewheel::new().unwrap();
+    let mut engine = start(&instrument);
+    engine.event(KeyEvent::Sustain(1.0));
+    engine.reset();
+    let before = settle(&mut engine);
+    engine.event(KeyEvent::Sustain(1.0));
+    assert!((settle(&mut engine) - before).abs() > 3.0);
+}
+
+/// The percussion takes the contacts of the upper 1 foot drawbar: neither switching it nor leaving
+/// it lets that drawbar sound for a moment.
+#[test]
+fn the_highest_drawbar_never_leaks_through_the_percussion() {
+    let instrument = Tonewheel::new().unwrap();
+    let find = |name: &str| {
+        let all = params::PARAMETERS.entries();
+        all.iter().position(|d| d.name == name).unwrap()
+    };
+    set(&instrument, params::NOISE, 0.0);
+    set(&instrument, find("Key click"), 0.0);
+    for foot in [
+        "16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'",
+    ] {
+        set(&instrument, find(&format!("Upper {foot}")), 0.0);
+    }
+    set(&instrument, find("Upper 1'"), 8.0);
+    set(&instrument, params::PERCUSSION, 1.0);
+    set(&instrument, find("Percussion level"), 0.0);
+    let mut engine = start(&instrument);
+    note(&mut engine, 60);
+    run(&mut engine, 24_000);
+    let peak = |x: &[f32]| x.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let silent = peak(&run(&mut engine, 4_800));
+    set(&instrument, params::PRESET_UPPER, 1.0); // silence
+    engine.apply_params(&instrument);
+    let after = peak(&run(&mut engine, 4_800));
+    assert!(after < 2.0 * silent + 1e-4, "{after} after {silent}");
+}

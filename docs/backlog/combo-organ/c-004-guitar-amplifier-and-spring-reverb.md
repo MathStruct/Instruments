@@ -3,7 +3,7 @@ title: "C-004 — Guitar amplifier and spring reverberation"
 ---
 # C-004 — Guitar amplifier and spring reverberation
 
-**Status:** in progress: built and tested (2026-12-23), review pending ([[c-002-check-against-real-organs|C-002]]) · **Scope:** rust, dsp · **Depends on:** [[c-001-two-organs-from-their-circuits|C-001]]
+**Status:** in progress: built and tested (2026-12-23), reviewed ([[c-002-check-against-real-organs|C-002]]) · **Scope:** rust, dsp · **Depends on:** [[c-001-two-organs-from-their-circuits|C-001]]
 
 **What:** Two additions to `crates/combo-organ`, for both organs, both off in a new organ:
 

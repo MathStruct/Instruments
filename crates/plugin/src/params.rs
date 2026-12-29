@@ -23,7 +23,7 @@ use instruments_params::{Class, GuiEvent, ParamStore, Scale, Snapshot};
 pub(crate) fn emit_gui_changes<I: Instrument>(
     instrument: &I,
     output: &mut OutputEvents,
-    mut apply_gain: impl FnMut(f32),
+    mut accepted: impl FnMut(usize, f32),
 ) {
     instrument.store().emit_gui_changes(
         |index, event| {
@@ -41,11 +41,10 @@ pub(crate) fn emit_gui_changes<I: Instrument>(
             .is_ok()
         },
         |index, value| {
-            if index == I::GAIN {
-                apply_gain(value);
-            } else {
+            if index != I::GAIN {
                 instrument.param_changed(index);
             }
+            accepted(index, value);
         },
     );
 }
@@ -104,7 +103,7 @@ impl<I: Editor> PluginMainThreadParams for InstrumentMainThread<'_, I> {
     /// Parameter changes while the audio processor is not active.
     fn flush(&self, input: &InputEvents, output: &mut OutputEvents) {
         let instrument = self.shared.instrument.as_ref();
-        emit_gui_changes(instrument, output, |_| {});
+        emit_gui_changes(instrument, output, |_, _| {});
         for event in input {
             if let Some(CoreEventSpace::ParamValue(event)) = event.as_core_event()
                 && let Some(index) = event
@@ -283,13 +282,15 @@ mod tests {
             assert!(cell.set_gesture(true));
             cell.set_from_gui(value);
             let mut events = EventBuffer::new();
-            emit_gui_changes(&piano, &mut events.as_output(), |_| {
-                panic!("unexpected Gain")
+            let mut accepted = Vec::new();
+            emit_gui_changes(&piano, &mut events.as_output(), |i, x| {
+                accepted.push((i, x))
             });
             assert!(cell.set_gesture(false));
-            emit_gui_changes(&piano, &mut events.as_output(), |_| {
-                panic!("unexpected Gain")
+            emit_gui_changes(&piano, &mut events.as_output(), |i, x| {
+                accepted.push((i, x))
             });
+            assert_eq!(accepted, [(index, value)]);
             let id = ClapId::new(id);
             let mut events = events.iter();
             assert_eq!(
@@ -329,6 +330,22 @@ mod tests {
         );
     }
 
+    /// A command to a switch counts also where it already stands (the pedal may have turned it).
+    #[test]
+    fn a_gui_edit_to_the_same_value_reaches_the_engine() {
+        use instruments_tonewheel_organ::{Tonewheel, params::ROTARY_SPEED};
+        let organ = Tonewheel::new().unwrap();
+        let cell = &organ.store().cells()[ROTARY_SPEED];
+        let value = cell.value();
+        cell.set_from_gui(value);
+        let mut events = EventBuffer::new();
+        let mut accepted = Vec::new();
+        emit_gui_changes(&organ, &mut events.as_output(), |i, x| {
+            accepted.push((i, x))
+        });
+        assert_eq!(accepted, [(ROTARY_SPEED, value)]);
+    }
+
     #[test]
     fn state_load_during_a4_emit_keeps_the_loaded_worker_setting() {
         struct LoadDuringPush<'a>(&'a SharedParams);
@@ -351,7 +368,11 @@ mod tests {
         let params = piano.params();
         params.store.cells()[A4].set_from_gui(450.0);
         let mut output = LoadDuringPush(params);
-        emit_gui_changes(&piano, &mut OutputEvents::from_buffer(&mut output), |_| {});
+        emit_gui_changes(
+            &piano,
+            &mut OutputEvents::from_buffer(&mut output),
+            |_, _| {},
+        );
         assert_eq!(params.store.cells()[A4].applied_value(), 435.0);
         assert_eq!(params.recompute.settings().a4_hz, 435.0);
     }

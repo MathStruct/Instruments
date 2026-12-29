@@ -435,6 +435,27 @@ fn stage_font_licences(root: &Path, stage: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    /// The Nix package installs the same licences; its list is written out in the flake.
+    #[test]
+    fn the_flake_installs_every_licensed_model() {
+        let flake = std::fs::read_to_string(crate::workspace_root().join("flake.nix")).unwrap();
+        for (folder, model) in LICENSED_MODELS {
+            assert!(
+                flake.contains(&format!("{model}/{{LICENSE,ATTRIBUTION.md}}")),
+                "{model}"
+            );
+            assert!(flake.contains(&format!("$licenses/{folder}\n")), "{folder}");
+        }
+        // Where NOTICE says they are.
+        for line in [
+            "licenses=$out/share/doc/mathstruct-instruments/licenses\n",
+            "install -Dm644 LICENSE NOTICE -t $licenses/..\n",
+            "install -Dm644 crates/gui/assets/fonts/*.txt -t $licenses/fonts\n",
+        ] {
+            assert!(flake.contains(line), "{line}");
+        }
+    }
+
     #[test]
     fn package_stages_the_chinese_font_licence() {
         let stage = tempfile::tempdir().unwrap();

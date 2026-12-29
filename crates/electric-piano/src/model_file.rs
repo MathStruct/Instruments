@@ -7,7 +7,7 @@ use std::path::Path;
 
 use instruments_model_format::{
     EventKind, Fit, GOLDEN_FILE, GoldenEvent, GoldenSpec, GoldenVectors, MODEL_FILE, Result,
-    Source, TensorEntry, TensorFile, check_golden_file, check_sources, invalid, nonempty,
+    Source, TensorEntry, TensorFile, check_golden_file, check_sources, invalid, is_label, nonempty,
     read_file,
 };
 use serde::Deserialize;
@@ -33,7 +33,8 @@ pub struct Keys {
 
 impl Keys {
     fn check(self) -> Result<()> {
-        if self.count == 0 || usize::from(self.first_midi) + self.count > 128 {
+        let end = self.count.checked_add(usize::from(self.first_midi));
+        if self.count == 0 || end.is_none_or(|end| end > 128) {
             return invalid!("the keys must be 1 to 128 within MIDI 0 to 127");
         }
         Ok(())
@@ -101,8 +102,8 @@ struct Common<'a> {
 
 impl Common<'_> {
     fn check(&self) -> Result<()> {
-        if self.units != "SI" || !self.texts.iter().all(|t| nonempty(t)) {
-            return invalid!("units must be SI, name and model_version not empty");
+        if self.units != "SI" || !self.texts.iter().all(|t| is_label(t)) {
+            return invalid!("units must be SI, name and model_version of 1 to 1024 bytes");
         }
         self.keys.check()?;
         if self.stages.len() > MAX_STAGES {

@@ -87,6 +87,16 @@ function pulse_integral(a, p, t)
 end
 
 """
+`pulse_integral(a, p, t) * exp(p t)`, the mode's state at `t`. In closed form, because `exp(-p t)`
+alone overflows for a mode that dies out many times within the contact.
+"""
+function pulse_state(a, p, t)
+    d = p^2 + a^2
+    abs(d) < 1e-7a^2 && return pulse_integral(a, p, t) * exp(p * t)
+    return (a * exp(p * t) - (p * sin(a * t) + a * cos(a * t))) / d
+end
+
+"""
     bar_motion(key, impulse, t; damper = nothing) -> (x, ẋ)
 
 Displacement and velocity of the tip at times `t` (s, the hammer lands at 0). A damper adds to the
@@ -101,9 +111,9 @@ function bar_motion(key::BarKey, impulse, t::AbstractVector; damper = nothing)
     for (f, t60, amp) in zip(key.freq, key.t60, key.amp)
         σ, ω = 3log(10) / t60, 2π * f
         p = complex(-σ, ω)
-        whole = pulse_integral(a, p, key.contact)
+        whole = pulse_state(a, p, key.contact)          # when the hammer leaves
         if damper !== nothing
-            z = peak * amp / ω * whole * exp(p * damper.at)
+            z = peak * amp / ω * whole * exp(p * (damper.at - key.contact))
             x0, v0 = imag(z), imag(p * z)
             σd = σ + damper.rate
             σ^2 + ω^2 > σd^2 || throw(ArgumentError("the damper stops the mode at $f Hz without a swing"))
@@ -111,7 +121,7 @@ function bar_motion(key::BarKey, impulse, t::AbstractVector; damper = nothing)
         end
         for (i, s) in enumerate(t)
             s <= 0 && continue
-            q = s < key.contact ? pulse_integral(a, p, s) : whole
+            q = s < key.contact ? pulse_state(a, p, s) : whole * exp(p * (s - key.contact))
             if damper !== nothing && s > damper.at
                 τ = s - damper.at
                 e, (sn, cs) = exp(-σd * τ), sincos(ωd * τ)
@@ -120,7 +130,7 @@ function bar_motion(key::BarKey, impulse, t::AbstractVector; damper = nothing)
                 v[i] += e * (v0 * cs - (σd * b + ωd * x0) * sn)
                 continue
             end
-            z = peak * amp / ω * q * exp(p * s)
+            z = peak * amp / ω * q
             x[i] += imag(z)
             v[i] += imag(p * z)
         end

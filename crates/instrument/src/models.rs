@@ -76,6 +76,7 @@ pub struct ModelCatalog {
     pub entries: Vec<ModelEntry>,
     pub warnings: Vec<ModelScanWarning>,
 }
+
 impl ModelCatalog {
     pub fn user_models_dir(id: &str) -> Option<PathBuf> {
         if let Some(dir) = env::var_os("INSTRUMENTS_MODELS_DIR").filter(|s| !s.is_empty()) {

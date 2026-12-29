@@ -837,3 +837,47 @@ fn stays_in_bounds_at_the_extreme_rates() {
         }
     }
 }
+
+/// The band-limited edges of the contacts swing below zero, a conductance cannot.
+#[test]
+fn many_contacts_at_once_never_divide_by_nothing() {
+    for seed in 1..=8 {
+        let mut o = TonewheelOrgan::new(48_000.0, seed);
+        for (setting, x) in [
+            (Setting::BusLoad, 2.0),
+            (Setting::Taper, 1.5),
+            (Setting::ContactSpread, 0.0),
+            (Setting::Bounce, 3.0),
+        ] {
+            o.event(Event::Set(setting, x));
+        }
+        o.event(Event::Click(1.0));
+        for index in 0..9 {
+            o.event(Event::Drawbar {
+                manual: Manual::Upper,
+                index,
+                position: 8.0,
+            });
+        }
+        o.reset();
+        let (mut l, mut r) = (vec![0.0; 4_800], vec![0.0; 4_800]);
+        let mut level = |o: &mut TonewheelOrgan| {
+            o.render(&mut l, &mut r);
+            assert!(l.iter().chain(&r).all(|x| x.is_finite()), "seed {seed}");
+            l.iter().chain(&r).fold(0f32, |m, x| m.max(x.abs()))
+        };
+        for key in 0..24 {
+            o.event(Event::KeyDown {
+                manual: Manual::Upper,
+                key,
+                speed: 1.0,
+            });
+        }
+        let first = level(&mut o);
+        for _ in 0..4 {
+            level(&mut o);
+        }
+        let steady = level(&mut o);
+        assert!(first < 3.0 * steady, "seed {seed}: {first} before {steady}");
+    }
+}

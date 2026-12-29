@@ -3,7 +3,7 @@ title: "E-013 — The Electric Piano in the plugin, the standalone app and the w
 ---
 # E-013 — The Electric Piano in the plugin, the standalone app and the web remote
 
-**Status:** in progress: built (2026-12-26); a DAW check, listening and a second reviewing family open · **Scope:** rust, plugin, standalone, gui, epiano · **Depends on:** [[e-011-bar-pickup-engine|E-011]], T-122
+**Status:** in progress: built (2026-12-26); a DAW check and listening open · **Scope:** rust, plugin, standalone, gui, epiano · **Depends on:** [[e-011-bar-pickup-engine|E-011]], T-122
 
 **Read for that:** [[spec-006-electric-pianos|Spec 006]], [[t-133-assemble-the-instruments|T-133]], [[t-071-one-plugin-for-all-instruments|T-071]] (D2), [[t-107-model-selector-and-comparison-toolbox|T-107]], [[t-118-notes-across-engine-swaps|T-118]].
 

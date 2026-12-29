@@ -30,6 +30,8 @@ const TICK: usize = 64;
 const FULL_RATE: f64 = 88_200.0;
 /// Modes from here up are left out, in shares of the computing rate.
 const LIMIT: f64 = 0.45;
+/// The same for a mode that sounds already: its motion is exact up to half the rate.
+const HELD_LIMIT: f64 = 0.49;
 /// The same at [`Quality::Low`], in Hz (Spec 006, requirement 3).
 const LOW_LIMIT: f64 = 12_000.0;
 /// A key whose signal stays below this is silent (-140 dB of full scale).
@@ -216,7 +218,7 @@ impl BarEngine {
         let ratio = (cents.clamp(-2400.0, 2400.0) / 1200.0 * LN_2).exp();
         if ratio != self.keys[k].ratio {
             self.keys[k].ratio = ratio;
-            self.voice(k);
+            self.revoice(k);
             if let Some(pulse) = &mut self.pulses[k] {
                 pulse.retune(&self.keys[k].modes);
             }
@@ -229,14 +231,36 @@ impl BarEngine {
         self.model.manifest.keys.index(midi)
     }
 
-    /// The modes of key `k` at its tuning.
+    /// The modes of key `k` at a new tuning. While it sounds, the modes that its strike has set in
+    /// motion stay and no other joins them: a mode that crossed the limit would leave with a jump
+    /// and could not come back.
+    fn revoice(&mut self, k: usize) {
+        if !self.keys[k].active {
+            return self.voice(k);
+        }
+        let limit = HELD_LIMIT * self.rate;
+        let ratio = self.keys[k].ratio;
+        for (to, m) in self.keys[k].modes.iter_mut().zip(&self.model.bars[k].modes) {
+            if to.w != 0.0 {
+                *to = Oscillator::new(m.freq_hz * ratio, m.t60_s, m.amp, limit);
+            }
+        }
+    }
+
+    /// The modes of key `k` for a new strike at its tuning. What still moves goes on.
     fn voice(&mut self, k: usize) {
         let mut limit = LIMIT * self.rate;
         if self.quality == Quality::Low {
             limit = limit.min(LOW_LIMIT);
         }
         let ratio = self.keys[k].ratio;
+        let sounds = self.keys[k].active;
         for (to, m) in self.keys[k].modes.iter_mut().zip(&self.model.bars[k].modes) {
+            let limit = if sounds && to.w != 0.0 {
+                HELD_LIMIT * self.rate
+            } else {
+                limit
+            };
             *to = Oscillator::new(m.freq_hz * ratio, m.t60_s, m.amp, limit);
         }
     }
@@ -270,6 +294,8 @@ impl BarEngine {
         }
         let velocity = (f64::from(velocity) * 127.0).min(127.0);
         let (impulse, contact) = self.model.strike(k, velocity);
+        self.voice(k);
+        self.keys[k].damped = f64::NAN; // so that the steps are computed anew
         // The hammer is one body: a strike while it still touches ends the earlier push.
         let dt = 1.0 / self.rate;
         self.pulses[k] = Some(Pulse::new(&self.keys[k].modes, impulse, contact, dt));

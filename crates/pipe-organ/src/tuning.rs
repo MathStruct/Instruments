@@ -5,7 +5,11 @@
 //! own temperament.
 
 use std::fmt::Debug;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicBool, AtomicU64, AtomicUsize,
+    Ordering::{Acquire, Relaxed, Release},
+    fence,
+};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use instruments_instrument::tunings::ScalaView;
@@ -74,14 +78,32 @@ pub fn check(files: &TuningFiles) -> Result<(), String> {
 const UNTUNED: f64 = 0.0;
 const UNMAPPED: f64 = -1.0;
 
-/// The outside tunings of one organ.
+/// One loaded scale, or none.
 #[derive(Debug)]
-pub struct Tuning {
-    view: Mutex<ScalaView>,
+struct Slot {
     loaded: AtomicBool,
     follows_a4: AtomicBool,
     /// f64 bits: Hz, [`UNTUNED`] or [`UNMAPPED`].
     notes: [AtomicU64; NOTES],
+}
+
+impl Default for Slot {
+    fn default() -> Self {
+        Self {
+            loaded: AtomicBool::new(false),
+            follows_a4: AtomicBool::new(false),
+            notes: std::array::from_fn(|_| AtomicU64::new(UNTUNED.to_bits())),
+        }
+    }
+}
+
+/// The outside tunings of one organ.
+#[derive(Debug)]
+pub struct Tuning {
+    view: Mutex<ScalaView>,
+    /// The scale in force is `slots[epoch % 2]`; the next one is written into the other.
+    slots: [Slot; 2],
+    epoch: AtomicUsize,
     master: Arc<dyn Master>,
 }
 
@@ -93,22 +115,41 @@ impl Tuning {
     pub fn new(master: Arc<dyn Master>) -> Self {
         Self {
             view: Mutex::default(),
-            loaded: AtomicBool::new(false),
-            follows_a4: AtomicBool::new(false),
-            notes: std::array::from_fn(|_| AtomicU64::new(UNTUNED.to_bits())),
+            slots: Default::default(),
+            epoch: AtomicUsize::new(0),
             master,
         }
     }
 
+    /// Reads the scale in force as a whole. It never waits for the writer; it reads again only if
+    /// two more scales were parsed and loaded during these few hundred loads.
+    fn read<T>(&self, get: impl Fn(&Slot) -> T) -> T {
+        let mut epoch = self.epoch.load(Acquire);
+        loop {
+            let value = get(&self.slots[epoch % 2]);
+            fence(Acquire);
+            let now = self.epoch.load(Relaxed);
+            if now == epoch {
+                return value;
+            }
+            epoch = self.epoch.load(Acquire);
+        }
+    }
+
     /// Loads `files`, or unloads with `None`. On an error nothing changes. Off the audio thread,
-    /// which may see a mixture of the old and new scales for one block.
+    /// which sees either the old or the new scale.
     pub fn install(&self, files: Option<TuningFiles>) -> Result<(), String> {
         let parsed = files.as_ref().map(parse).transpose()?;
         let mut view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
         let mut description = String::new();
+        let epoch = self.epoch.load(Relaxed).wrapping_add(1);
+        let slot = &self.slots[epoch % 2];
+        // A reader that finds any of the values written below also finds the epoch of this slot
+        // gone (it was `epoch - 2`), and reads again.
+        fence(Release);
         if let Some((notes, follows_a4, text)) = parsed {
             description = text;
-            for (cell, note) in self.notes.iter().zip(notes) {
+            for (cell, note) in slot.notes.iter().zip(notes) {
                 let value = match note {
                     NoteTuning::Hz(hz) => hz,
                     NoteTuning::Untuned => UNTUNED,
@@ -116,9 +157,10 @@ impl Tuning {
                 };
                 cell.store(value.to_bits(), Relaxed);
             }
-            self.follows_a4.store(follows_a4, Relaxed);
+            slot.follows_a4.store(follows_a4, Relaxed);
         }
-        self.loaded.store(files.is_some(), Relaxed);
+        slot.loaded.store(files.is_some(), Relaxed);
+        self.epoch.store(epoch, Release);
         *view = ScalaView {
             has_mapping: files.as_ref().is_some_and(|files| !files.kbm.is_empty()),
             description,
@@ -151,30 +193,38 @@ impl Tuning {
 
     /// Whether a Scala scale is loaded, and whether its mapping sets the reference pitch.
     pub fn scala(&self) -> (bool, bool) {
-        let loaded = self.loaded.load(Relaxed);
-        (loaded, loaded && !self.follows_a4.load(Relaxed))
+        self.read(|slot| {
+            let loaded = slot.loaded.load(Relaxed);
+            (loaded, loaded && !slot.follows_a4.load(Relaxed))
+        })
     }
 
     /// The tuning of the manuals' keys. Real-time safe.
     pub fn ratios(&self, mts: bool, a4: f64) -> KeyRatios {
         let mut ratios = [0.0; MANUAL_KEYS];
-        let mut master = [0.0; NOTES];
-        let from_master = mts && self.master.note_frequencies(&mut master);
-        if !from_master && !self.loaded.load(Relaxed) {
-            return ratios;
+        let mut hz = [0.0; NOTES];
+        let mut reference = 1.0;
+        if !(mts && self.master.note_frequencies(&mut hz)) {
+            let (loaded, follows_a4, notes) = self.read(|slot| {
+                (
+                    slot.loaded.load(Relaxed),
+                    slot.follows_a4.load(Relaxed),
+                    slot.notes
+                        .each_ref()
+                        .map(|bits| f64::from_bits(bits.load(Relaxed))),
+                )
+            });
+            if !loaded {
+                return ratios;
+            }
+            hz = notes;
+            if follows_a4 {
+                reference = a4 / 440.0;
+            }
         }
-        let reference = if !from_master && self.follows_a4.load(Relaxed) {
-            a4 / 440.0
-        } else {
-            1.0
-        };
         for (key, ratio) in ratios.iter_mut().enumerate() {
             let note = usize::from(FIRST_MIDI) + key;
-            let hz = if from_master {
-                master[note]
-            } else {
-                f64::from_bits(self.notes[note].load(Relaxed))
-            };
+            let hz = hz[note];
             // a master may write anything; such a note keeps the organ's own tuning
             if hz.is_finite() && hz > 0.0 {
                 *ratio = hz * reference / equal_hz(note);
@@ -188,8 +238,10 @@ impl Tuning {
         if self.follows_master(mts) {
             return self.master.should_filter_note(note);
         }
-        self.loaded.load(Relaxed)
-            && f64::from_bits(self.notes[usize::from(note & 127)].load(Relaxed)) == UNMAPPED
+        self.read(|slot| {
+            slot.loaded.load(Relaxed)
+                && f64::from_bits(slot.notes[usize::from(note & 127)].load(Relaxed)) == UNMAPPED
+        })
     }
 }
 
@@ -249,6 +301,34 @@ mod tests {
         t.install(None).unwrap();
         assert_eq!(t.ratios(true, 440.0), [0.0; MANUAL_KEYS]);
         assert_eq!(t.scala(), (false, false));
+    }
+
+    #[test]
+    fn a_reader_never_sees_two_scales_mixed() {
+        let t = Tuning::new(Arc::new(MtsClient::with_library(None)));
+        let mapped = files(NINETEEN, "0\n0\n127\n60\n69\n300.0\n0\n");
+        let plain = files("5\n5\n200.\n400.\n700.\n900.\n2/1\n", "");
+        // Three, so that each slot holds every scale in turn.
+        let third = files("3\n3\n300.\n800.\n2/1\n", "");
+        let scales = [&mapped, &plain, &third].map(|files| {
+            t.install(Some(files.clone())).unwrap();
+            t.ratios(false, 415.0)
+        });
+        assert_ne!(scales[0], scales[1]);
+        let done = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for _ in 0..3_000 {
+                    t.install(Some(mapped.clone())).unwrap();
+                    t.install(Some(plain.clone())).unwrap();
+                    t.install(Some(third.clone())).unwrap();
+                }
+                done.store(true, Release);
+            });
+            while !done.load(Acquire) {
+                assert!(scales.contains(&t.ratios(false, 415.0)));
+            }
+        });
     }
 
     #[test]

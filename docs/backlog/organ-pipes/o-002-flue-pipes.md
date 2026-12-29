@@ -3,7 +3,7 @@ title: "O-002 — Flue pipes that sound by themselves"
 ---
 # O-002 — Flue pipes that sound by themselves
 
-**Status:** in progress (built 2026-12-23; independent review by two model families pending) · **Scope:** julia, rust, dsp · **Depends on:** O-001
+**Status:** in progress (built 2026-12-23; reviewed by two other model families 2026-12-29, [[t-133-assemble-the-instruments|T-133]]) · **Scope:** julia, rust, dsp · **Depends on:** O-001
 
 **Read for that:** [[spec-005-pipe-organ|Spec 005]], [[pipe-organ-04-the-flue-jet-and-labium|Pipe organ 04]], [[pipe-organ-05-speech-attack-noise-voicing|05]].
 

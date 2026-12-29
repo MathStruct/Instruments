@@ -1,7 +1,10 @@
 use std::{io, path::Path, sync::Arc, time::Duration};
 
 use instruments_dsp::{Event, Processor, parallel::ExternalPoolHandle, room::RoomTail};
-use instruments_instrument::{Engine, Instrument, InstrumentInfo, presets::ApplyReport};
+use instruments_instrument::{
+    Engine, Instrument, InstrumentInfo, ModelCapabilities, ModelEntry, ModelSource,
+    presets::ApplyReport,
+};
 use instruments_params::{EditLimits, ModelId, ParamStore, ParamTable, Snapshot};
 use instruments_tuning::MtsClient;
 
@@ -83,6 +86,26 @@ impl Instrument for PipeOrgan {
 
     type Engine = PipeOrganEngine;
     type LoadedModel = ();
+
+    fn active_model(&self) -> ModelEntry {
+        let m = &self.model.manifest;
+        let id = self.model_id();
+        ModelEntry {
+            key: format!("builtin:{}:{}", id.name, id.version),
+            id,
+            display_name: "Small Organ".into(),
+            kind: m.format.clone(),
+            kind_label: Self::INFO.name.into(),
+            license: m.license.clone(),
+            sources_summary: model::attribution(&self.model),
+            capabilities: ModelCapabilities {
+                live_capable: true,
+                ..Default::default()
+            },
+            size_bytes: model::TENSORS.len() as u64,
+            source: ModelSource::Embedded,
+        }
+    }
 
     fn set_loaded_model(&self, (): ()) {}
 

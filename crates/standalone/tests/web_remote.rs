@@ -423,6 +423,9 @@ async fn organ_plays_three_keyboards_by_key_code() {
     .await;
     assert!(matches!(reply(&mut ws).await, S::Error { code, .. } if code == "unauthorized"));
     assert!(pair(&mut ws, "123456").await);
+    // A key on the screen plays itself; only MIDI is transposed.
+    send(&mut ws, C::SetTranspose { transpose: 12 }).await;
+    while !matches!(reply(&mut ws).await, S::TransposeChanged { transpose: 12 }) {}
     let mut expected = [0u64; 4];
     for key in codes {
         send(&mut ws, C::NoteOn { key, velocity: 90 }).await;
@@ -1196,4 +1199,26 @@ async fn read_only_remote_can_inspect_the_selected_keys_physical_values() {
         reply(&mut ws).await,
         S::PhysicalValues { note: 0, values } if values.is_null()
     ));
+}
+
+/// After a rescan the remote still describes the model that plays, not what its folder holds now.
+#[test]
+fn a_rescan_keeps_the_entry_of_the_model_that_plays() {
+    use instruments_remote_protocol::ModelsStateWire;
+    let piano = std::sync::Arc::new(ElectricPiano::new().unwrap());
+    let scan = || instruments_instrument::ModelCatalog::scan_only_dirs::<ElectricPiano>(&[]);
+    let manager = instruments_instrument::ModelManager::new(piano, scan());
+    let playing = manager.active_entry();
+    let mut changed = scan();
+    let entry = changed.entries.iter_mut().find(|e| e.key == playing.key);
+    entry.unwrap().capabilities.key_range = Some((60, 1));
+    let count = changed.entries.len();
+    manager.rescan(changed);
+    let wire = ModelsStateWire::read(&manager);
+    let active = wire.active().unwrap();
+    assert_eq!(
+        active.capabilities.key_range,
+        playing.capabilities.key_range
+    );
+    assert_eq!(wire.models.len(), count);
 }

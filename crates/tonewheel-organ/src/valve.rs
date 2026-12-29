@@ -292,17 +292,21 @@ mod tests {
 
     #[test]
     fn aliases_of_the_highest_wheel_stay_low() {
-        // 5.92 kHz, driven hard: every image that folds below 5 kHz is an alias.
-        let sr = 48_000.0;
-        let hz = 5_920.0;
-        let [_, out] = tone(0.6, 0.3, hz, sr);
-        let own = amplitude(&out, hz, sr);
-        for k in 2..60 {
-            let f = (hz * f64::from(k)).rem_euclid(sr);
-            let f = f.min(sr - f);
-            if (100.0..5_000.0).contains(&f) {
-                let db = 20.0 * (amplitude(&out, f, sr) / own).log10();
-                assert!(db < -50.0, "harmonic {k} at {f} Hz: {db} dB");
+        // Every image that folds below 5 kHz is an alias, on both outputs. Spec 004 asks for -50 dB;
+        // at full drive the speaker amplifier misses it at 48 kHz (H-002, open).
+        for sr in [44_100.0, 48_000.0] {
+            for (drive, level, bound) in [(0.6, 0.3, -50.0), (1.0, 0.5, -43.0)] {
+                let hz = 5_920.0;
+                for (out, name) in tone(drive, level, hz, sr).iter().zip(["line", "rotary"]) {
+                    let own = amplitude(out, hz, sr);
+                    let worst = (2..60)
+                        .map(|k| (hz * f64::from(k)).rem_euclid(sr))
+                        .map(|f| f.min(sr - f))
+                        .filter(|f| (100.0..5_000.0).contains(f))
+                        .map(|f| 20.0 * (amplitude(out, f, sr) / own).log10())
+                        .fold(f64::MIN, f64::max);
+                    assert!(worst < bound, "{sr} Hz, drive {drive}, {name}: {worst} dB");
+                }
             }
         }
     }

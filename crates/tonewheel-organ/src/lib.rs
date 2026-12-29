@@ -68,7 +68,9 @@ impl Smooth {
         if gap.abs() < 1e-6 {
             self.now = self.target;
         } else {
-            self.now += gap * self.coef;
+            let next = self.now + gap * self.coef;
+            // At high rates the last steps are too small for f32 to move by.
+            self.now = if next == self.now { self.target } else { next };
         }
         self.now
     }
@@ -104,5 +106,26 @@ impl Rng {
     /// Uniform in `-1.0..1.0`.
     pub fn signed(&mut self) -> f32 {
         2.0 * self.unit() - 1.0
+    }
+}
+
+#[cfg(test)]
+mod smooth_tests {
+    use super::Smooth;
+
+    #[test]
+    fn a_glide_arrives_at_every_rate() {
+        for rate in [44_100.0, 48_000.0, 192_000.0, 384_000.0] {
+            for tau in [0.01, 0.02, 0.05] {
+                for (from, to) in [(0.4, 1.0), (0.0, 1.0), (1.0, 0.0), (15.0, 16.0)] {
+                    let mut x = Smooth::new(from, tau, rate);
+                    x.target = to;
+                    for _ in 0..2 * rate as usize {
+                        x.next();
+                    }
+                    assert_eq!(x.now, to, "{rate} Hz, {tau} s from {from}");
+                }
+            }
+        }
     }
 }

@@ -27,12 +27,63 @@ fn whites(from: u8, to: u8) -> f32 {
     (from..to).filter(|&midi| !is_black(midi)).count() as f32
 }
 
+/// How far a black key reaches over the white key before it, in white keys.
+const OVERHANG: f32 = 0.31;
+
+/// Whether the pointer holds something down in the area of `response`. A browser that cancels a
+/// touch (a call, a system gesture) does not let go of the button; the touch is then over all the
+/// same, until the next press.
+pub fn is_held_down(ui: &Ui, response: &egui::Response) -> bool {
+    use egui::{Event, PointerButton::Primary, TouchPhase};
+    let id = response.id.with("cancelled");
+    let mut cancelled = ui.data(|d| d.get_temp(id).unwrap_or(false));
+    let down = ui.input(|i| {
+        for event in &i.events {
+            match event {
+                Event::Touch {
+                    phase: TouchPhase::Cancel,
+                    ..
+                } => cancelled = true,
+                Event::Touch {
+                    phase: TouchPhase::Start,
+                    ..
+                }
+                | Event::PointerButton {
+                    button: Primary,
+                    pressed: true,
+                    ..
+                } => cancelled = false,
+                _ => {}
+            }
+        }
+        i.pointer.button_down(Primary)
+    });
+    cancelled &= down;
+    ui.data_mut(|d| d.insert_temp(id, cancelled));
+    down && !cancelled && response.is_pointer_button_down_on()
+}
+
 impl Keyboard<'_> {
+    /// Its width in white keys. A black key at either end stands out.
+    fn width(&self) -> f32 {
+        let end = self.first + self.keys;
+        let last = if self.keys > 0 && is_black(end - 1) {
+            OVERHANG
+        } else {
+            0.0
+        };
+        self.lead() + whites(self.first, end) + last
+    }
+
+    fn lead(&self) -> f32 {
+        if is_black(self.first) { OVERHANG } else { 0.0 }
+    }
+
     /// The rectangle of `key`, counted from 0, on a keyboard whose left top corner is `origin`.
     fn rect(&self, origin: Pos2, white: f32, key: u8) -> Rect {
-        let before = whites(self.first, self.first + key);
+        let before = self.lead() + whites(self.first, self.first + key);
         let (x, width, height) = if is_black(self.first + key) {
-            (before - 0.31, 0.62, 0.6)
+            (before - OVERHANG, 2.0 * OVERHANG, 0.6)
         } else {
             (before, 1.0, 1.0)
         };
@@ -73,12 +124,12 @@ pub fn keyboards(
     let area = response.rect;
     let widest = rows
         .iter()
-        .map(|row| whites(row.first, row.first + row.keys))
-        .fold(1.0, f32::max);
+        .map(Keyboard::width)
+        .fold(0.0, f32::max)
+        .max(2.0 * OVERHANG);
     let white = (area.width() - LABEL_WIDTH) / widest;
     let origin = |row: usize| area.min + vec2(LABEL_WIDTH, row as f32 * (KEY_HEIGHT + GAP));
-    let pressed = response.is_pointer_button_down_on()
-        && ui.input(|i| i.pointer.button_down(egui::PointerButton::Primary));
+    let pressed = is_held_down(ui, &response);
     let playing = pressed
         .then(|| response.interact_pointer_pos())
         .flatten()
@@ -120,6 +171,92 @@ pub fn keyboards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// eframe on the web reports a cancelled touch without letting go of the button.
+    #[test]
+    fn a_cancelled_touch_lets_go_until_the_next_press() {
+        use egui::{Event, PointerButton, RawInput, TouchDeviceId, TouchId, TouchPhase};
+        let ctx = egui::Context::default();
+        let row = Keyboard {
+            name: "",
+            first: 60,
+            keys: 12,
+            code: 7,
+        };
+        let pos = Pos2::new(LABEL_WIDTH + 30.0, 30.0);
+        let frame = |events: Vec<Event>| {
+            let mut playing = None;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 200.0))),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ui, |ui| {
+                        let text = UiText {
+                            namespace: "",
+                            key: "",
+                            short: "",
+                            description: "",
+                        };
+                        playing = keyboards(ui, &[row], |_| false, &text, Palette::DARK);
+                    });
+            });
+            output.textures_delta.clear();
+            playing
+        };
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let cancel = Event::Touch {
+            device_id: TouchDeviceId(0),
+            id: TouchId(0),
+            phase: TouchPhase::Cancel,
+            pos,
+            force: None,
+        };
+        frame(vec![Event::PointerMoved(pos)]);
+        let pressed = frame(vec![button(true)]);
+        assert!(pressed.is_some());
+        assert_eq!(frame(vec![]), pressed);
+        assert_eq!(frame(vec![cancel]), None);
+        assert_eq!(frame(vec![]), None);
+        frame(vec![button(false)]);
+        assert_eq!(frame(vec![button(true)]), pressed);
+    }
+
+    #[test]
+    fn a_black_key_at_either_end_lies_inside_the_keyboard() {
+        for (first, keys) in [
+            (61, 1),
+            (61, 3),
+            (60, 2),
+            (126, 2),
+            (125, 3),
+            (36, 61),
+            (0, 128),
+        ] {
+            let row = Keyboard {
+                name: "",
+                first,
+                keys,
+                code: 0,
+            };
+            for key in 0..keys {
+                let rect = row.rect(Pos2::ZERO, 1.0, key);
+                assert!(
+                    rect.left() >= -1e-4 && rect.right() <= row.width() + 1e-4,
+                    "{first} + {key}: {rect:?} of {}",
+                    row.width()
+                );
+            }
+        }
+    }
 
     #[test]
     fn every_key_is_found_where_it_is_drawn() {

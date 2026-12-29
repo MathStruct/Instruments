@@ -3,7 +3,7 @@ title: "O-004 — The organ engine: wind, swell box, room"
 ---
 # O-004 — The organ engine: wind, swell box, room
 
-**Status:** in progress (built 2026-12-23; independent review by two model families pending) · **Scope:** rust, dsp · **Depends on:** O-002, O-003
+**Status:** in progress (built 2026-12-23; reviewed by two other model families 2026-12-29, [[t-133-assemble-the-instruments|T-133]]) · **Scope:** rust, dsp · **Depends on:** O-002, O-003
 
 **Read for that:** [[spec-005-pipe-organ|Spec 005]], [[pipe-organ-13-real-time-implementation|Pipe organ 13]], [[pipe-organ-08-the-wind-system|08]].
 

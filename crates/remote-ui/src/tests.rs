@@ -657,6 +657,7 @@ fn the_electric_piano_shows_the_keys_of_its_model() {
         sostenuto: false,
         soft: 0,
         peaks: [0.; 2],
+        rotor_hz: None,
     };
     a.handle_server_message(telemetry([0, 1 << (100 - 64), 0, 0]));
     assert!(a.view.editor_mut().update(), "the highest key is down");

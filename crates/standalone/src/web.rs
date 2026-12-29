@@ -559,7 +559,7 @@ impl Notes {
         velocity: u8,
     ) -> Result<(), String> {
         if self.input.is_none() {
-            self.input = ports.lock().unwrap_or_else(|p| p.into_inner()).add();
+            self.input = ports.lock().unwrap_or_else(|p| p.into_inner()).add_screen();
         }
         let port = self.input.as_mut().ok_or("No free MIDI input")?;
         port.send(&[0x90 | channel, note, velocity.clamp(1, 127)]);

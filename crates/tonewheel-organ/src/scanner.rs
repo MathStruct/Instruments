@@ -296,7 +296,7 @@ mod tests {
                 for (got, want) in sum.iter().zip(exact(seen, chorus)) {
                     let got = (got.0 * 2.0 / count as f64, got.1 * 2.0 / count as f64);
                     let gap = (got.0 - want.0).hypot(got.1 - want.1);
-                    assert!(gap < 9.04, "{sr} {hz} {chorus}: {gap}");
+                    assert!(gap < 0.04, "{sr} {hz} {chorus}: {gap}");
                 }
             }
         }

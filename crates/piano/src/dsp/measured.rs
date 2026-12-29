@@ -75,6 +75,20 @@ impl Clone for MeasuredEngine {
     }
 }
 
+/// A strike's amplitude, at most 300 dB. A model file may ask for as much as an `f32` holds, and
+/// variation, voicing and further strikes come on top; below this limit sums and squares fit too.
+fn amplitude(db: f64) -> f32 {
+    10f64.powf(db.min(300.0) / 20.0) as f32
+}
+
+#[test]
+fn the_variation_of_a_strike_never_overflows() {
+    let loudest = 20.0 * f64::from(f32::MAX).log10();
+    let twice = 2.0 * amplitude(loudest + 6.0);
+    assert!((twice * twice).is_finite());
+    assert_eq!(amplitude(-20.0), 0.1);
+}
+
 impl MeasuredEngine {
     /// Needs [`PianoCore::prepare`] before it sounds.
     pub(super) fn new(model: PianoModel) -> Self {
@@ -107,7 +121,7 @@ impl MeasuredEngine {
             let e = set.excite(j, w, below, b) + draw.partial_db(set.partial[b]);
             // the strike goes to the pending state; a re-strike adds to what is still pending
             // (it follows the new contact) and the mode keeps what it holds
-            self.state.ur[b] += 10f64.powf(e / 20.0) as f32;
+            self.state.ur[b] += amplitude(e);
         }
         // T-047: the instrument's and the note's factor on the contact time
         let factor = set.contact.get(k).copied().unwrap_or(1.0);

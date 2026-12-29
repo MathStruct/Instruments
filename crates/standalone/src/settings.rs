@@ -1,5 +1,5 @@
 use instruments_dsp::room::RoomTail;
-use instruments_instrument::{InstrumentInfo, presets::factory_key};
+use instruments_instrument::{Instrument, InstrumentInfo, presets::factory_key};
 
 use crate::InstrumentChoice;
 use serde::Deserialize;
@@ -137,6 +137,19 @@ impl Room {
         self.tail
             .filter(|&tail| tail != RoomTail::Ssm)
             .unwrap_or_else(default_room_tail)
+    }
+
+    /// Sets the convolution's tail. An instrument whose room has no such tail refuses it: an error
+    /// only if the user asked for one, since the default follows the platform.
+    pub fn set_tail<I: Instrument>(&self, instrument: &I) -> Result<(), String> {
+        self.set_tail_or(self.convolution_tail(), instrument)
+    }
+
+    fn set_tail_or<I: Instrument>(&self, tail: RoomTail, instrument: &I) -> Result<(), String> {
+        match instrument.set_room_tail(tail) {
+            Err(_) if self.tail.is_none_or(|tail| tail == RoomTail::Ssm) => Ok(()),
+            result => result,
+        }
     }
 }
 
@@ -615,5 +628,30 @@ impl Cli {
         }
         self.apply(&mut s, cwd)?;
         Ok(s)
+    }
+}
+
+#[cfg(test)]
+mod room_tests {
+    use super::*;
+    use instruments_piano::Piano;
+    use instruments_pipe_organ::PipeOrgan;
+
+    /// The Raspberry Pi's default is a shorter tail, which the organ's room does not have.
+    #[test]
+    fn a_default_tail_the_instrument_lacks_does_not_stop_the_app() {
+        let organ = PipeOrgan::new().unwrap();
+        let ask = |tail| Room {
+            enabled: None,
+            tail,
+        };
+        for tail in [None, Some(RoomTail::Ssm)] {
+            assert_eq!(ask(tail).set_tail_or(RoomTail::Cut40, &organ), Ok(()));
+        }
+        assert!(ask(Some(RoomTail::Cut40)).set_tail(&organ).is_err());
+        assert_eq!(
+            ask(None).set_tail_or(RoomTail::Cut40, &Piano::new().unwrap()),
+            Ok(())
+        );
     }
 }

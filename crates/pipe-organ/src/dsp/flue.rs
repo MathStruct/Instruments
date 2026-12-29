@@ -151,6 +151,19 @@ impl FlueGroup {
         self.valves.clear(l);
     }
 
+    pub(super) fn subnormals(&self) -> usize {
+        let states = [
+            &self.foot,
+            &self.low,
+            &self.jet_low[0],
+            &self.jet_low[1],
+            &self.flow,
+            &self.ear,
+        ];
+        let all = states.into_iter().chain(self.up.iter()).flatten();
+        all.filter(|x| x.is_subnormal()).count()
+    }
+
     pub fn valve(&mut self, l: usize, open: bool, samples: f32) {
         self.valves.move_to(l, open, samples);
     }

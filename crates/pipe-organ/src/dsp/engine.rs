@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use instruments_dsp::resample::{self, Decimator, Upsampler};
-use instruments_dsp::{Event, Processor};
+use instruments_dsp::{DenormalGuard, Event, Processor};
 
 use super::flue::FlueGroup;
 use super::lanes::{BUSES, Bus, CHUNK, LANES, Mix, V};
@@ -100,8 +100,6 @@ struct Pipe {
 struct Roster {
     pipes: Vec<[Option<u16>; LANES]>,
     quiet: Vec<[u8; LANES]>,
-    /// Lanes cut off in full sound: their state must be emptied before the next use.
-    dirty: Vec<[bool; LANES]>,
 }
 
 impl Roster {
@@ -109,17 +107,16 @@ impl Roster {
         Self {
             pipes: vec![[None; LANES]; groups],
             quiet: vec![[0; LANES]; groups],
-            dirty: vec![[true; LANES]; groups],
         }
     }
 
     /// The first free lane, so that sounding pipes stay packed in few groups.
-    fn claim(&mut self, pipe: u16) -> Option<(usize, usize, bool)> {
+    fn claim(&mut self, pipe: u16) -> Option<(usize, usize)> {
         for (g, lanes) in self.pipes.iter_mut().enumerate() {
             if let Some(l) = lanes.iter().position(Option::is_none) {
                 lanes[l] = Some(pipe);
                 self.quiet[g][l] = 0;
-                return Some((g, l, std::mem::take(&mut self.dirty[g][l])));
+                return Some((g, l));
             }
         }
         None
@@ -327,8 +324,7 @@ impl PipeOrganEngine {
         self.swell = SwellBox::new(rate, self.settings.expression);
         self.gain_step = 1.0 - (-1.0 / (rate * GAIN_S)).exp();
         self.room = Some(Room::new(
-            self.rate_index,
-            self.calibrated,
+            self.rate,
             self.settings.room,
             self.settings.room_level,
         )?);
@@ -359,6 +355,15 @@ impl PipeOrganEngine {
         self.chests[division as usize].step(0.0, 0.0, 0.0)
     }
 
+    /// How many of the pipes' states are too small for a normal `f32`.
+    #[doc(hidden)]
+    pub fn subnormals(&self) -> usize {
+        let flues = self.flues.iter().map(FlueGroup::subnormals);
+        flues
+            .chain(self.reeds.iter().map(ReedGroup::subnormals))
+            .sum()
+    }
+
     /// Applies what changed. Drawing a stop under held keys lets its pipes speak.
     pub fn set(&mut self, settings: &Settings) {
         let old = self.settings;
@@ -375,9 +380,12 @@ impl PipeOrganEngine {
             for i in 0..self.pipes.len() {
                 let pipe = &self.pipes[i];
                 let moved = (self.ratio(pipe) / pipe.ratio - 1.0).abs() > RETUNE;
-                if pipe.lane.is_some() && (moved || old.breath != settings.breath) {
-                    self.voice(i);
+                if pipe.lane.is_some() && (moved || old.breath != settings.breath) && !self.voice(i)
+                {
+                    self.hush(i, RELEASE_S);
                 }
+                // A held key whose pipe could not speak in the old tuning may do so now.
+                self.decide(i);
             }
         }
         if old.stops != settings.stops || old.couplers != settings.couplers {
@@ -394,16 +402,20 @@ impl PipeOrganEngine {
 
     /// Whether a key's action is pulled, by the player or through a coupler.
     fn is_pulled(&self, division: Division, key: usize) -> bool {
+        Division::ALL
+            .into_iter()
+            .any(|by| self.held[by as usize][key] && self.pulls(by, division))
+    }
+
+    /// Whether the keys of `by` act on the pipes of `division`: their own, or through a coupler.
+    fn pulls(&self, by: Division, division: Division) -> bool {
         let [swell_great, great_pedal, swell_pedal] = self.settings.couplers;
-        let held = |d: Division| self.held[d as usize][key];
-        held(division)
-            || match division {
-                Division::Great => great_pedal && held(Division::Pedal),
-                Division::Swell => {
-                    (swell_great && held(Division::Great)) || (swell_pedal && held(Division::Pedal))
-                }
-                Division::Pedal => false,
-            }
+        match (by, division) {
+            (Division::Great, Division::Swell) => swell_great,
+            (Division::Pedal, Division::Great) => great_pedal,
+            (Division::Pedal, Division::Swell) => swell_pedal,
+            _ => by == division,
+        }
     }
 
     /// Opens or closes a pipe's valve if the keys, stops and couplers say so.
@@ -432,22 +444,28 @@ impl PipeOrganEngine {
         }
     }
 
+    /// Opens a pipe's valve, on a new lane or on the one where it still rings. Silent if the tuning
+    /// asks for a pipe that cannot be computed.
     fn speak(&mut self, i: usize, seconds: f64) {
-        if self.pipes[i].lane.is_none() {
+        if self.pipes[i].lane.is_some() {
+            // The tuning may have moved since the last strike: the pipe is chosen anew.
+            if !self.build(i) || !self.voice(i) {
+                return;
+            }
+        } else {
             let kind = self.pipes[i].kind;
             let roster = match kind {
                 PipeKind::Flue => &mut self.flue_roster,
                 PipeKind::Reed => &mut self.reed_roster,
             };
             // There are as many lanes as pipes, so one is always free.
-            let Some((g, l, dirty)) = roster.claim(i as u16) else {
+            let Some((g, l)) = roster.claim(i as u16) else {
                 return;
             };
-            if dirty {
-                match kind {
-                    PipeKind::Flue => self.flues[g].clear(l, i as u32 + 1),
-                    PipeKind::Reed => self.reeds[g].clear(l),
-                }
+            // What another pipe has left there would be heard in the attack.
+            match kind {
+                PipeKind::Flue => self.flues[g].clear(l, i as u32 + 1),
+                PipeKind::Reed => self.reeds[g].clear(l),
             }
             self.pipes[i].lane = Some((g, l));
             self.sounding += 1;
@@ -620,7 +638,7 @@ impl PipeOrganEngine {
         if let Some((division, key)) = decode(code) {
             for i in 0..self.pipes.len() {
                 let pipe = &self.pipes[i];
-                if pipe.key == key && pipe.division == division && !pipe.speaking {
+                if pipe.key == key && self.pulls(division, pipe.division) && !pipe.speaking {
                     self.valve(i, false, CHOKE_S);
                 }
             }
@@ -632,9 +650,6 @@ impl PipeOrganEngine {
         self.held = [[false; MANUAL_KEYS]; 3];
         for i in 0..self.pipes.len() {
             self.free(i);
-        }
-        for roster in [&mut self.flue_roster, &mut self.reed_roster] {
-            roster.dirty.fill([true; LANES]);
         }
         for chest in &mut self.chests {
             chest.reset();
@@ -843,6 +858,7 @@ impl Processor for PipeOrganEngine {
     }
 
     fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+        let _guard = DenormalGuard::new();
         let n = left.len().min(right.len());
         let mut done = 0;
         while done < n {

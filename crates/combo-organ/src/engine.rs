@@ -314,6 +314,7 @@ impl ComboOrgan {
         }
         self.lfo = [0.0, 1.0];
         self.quiet = u64::MAX;
+        self.hushed = true;
     }
 
     fn hush(&mut self) {
@@ -373,6 +374,10 @@ impl ComboOrgan {
             Event::Reverb(on) => {
                 if on && !self.reverb.on {
                     self.hush_reverb();
+                }
+                if self.reverb.on && !on && !self.hushed {
+                    // The tail is shorter from here on; what still rings may fade out in it.
+                    self.quiet = 0;
                 }
                 self.reverb.on = on;
                 self.set_reverb();
@@ -438,6 +443,9 @@ impl ComboOrgan {
     }
 
     fn set_springs(&mut self, [ring, speed]: [f32; 2]) {
+        if self.reverb.on && !self.hushed && self.spring != [ring, speed] {
+            self.quiet = 0;
+        }
         self.spring = [ring, speed];
         self.tank.set(speed.into(), ring.into());
     }
@@ -566,7 +574,13 @@ impl ComboOrgan {
 
     /// Whether there is sound now, or the filters still ring.
     pub fn is_active(&self) -> bool {
-        self.quiet < self.tail() || self.holds()
+        !self.hushed || self.holds()
+    }
+
+    /// Whether filters, springs and amplifier have been emptied since the last sound.
+    #[doc(hidden)]
+    pub fn hushed(&self) -> bool {
+        self.hushed
     }
 
     /// Renders the next samples, overwriting both buffers (equal lengths) with the same signal: the
@@ -677,7 +691,8 @@ impl ComboOrgan {
                 let dry = pedal * pedal * y;
                 // The larger models have the reverberation at their output.
                 let share = self.wet_level.next();
-                if share > 0.0 {
+                // The springs swing on while the depth is at 0.
+                if share > 0.0 || self.reverb.on {
                     self.wet = TANK[0] * self.tank.process(dry);
                 }
                 self.finish(dry + share * self.wet)
