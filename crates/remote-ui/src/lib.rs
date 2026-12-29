@@ -286,6 +286,7 @@ impl RemoteApp {
                 sostenuto,
                 soft,
                 peaks,
+                rotor_hz,
             } => {
                 self.telemetry = TelemetryView {
                     active_voices,
@@ -301,6 +302,7 @@ impl RemoteApp {
                     sostenuto,
                     soft,
                     active_voices,
+                    rotor_hz,
                 });
                 for (peak, v) in self.latest_peaks.iter_mut().zip(peaks) {
                     *peak = peak.max(v);

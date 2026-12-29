@@ -21,4 +21,5 @@ title: "O-008 — The organ in the standalone's window and the web remote"
 **Left:**
 
 - A real phone, and listening through it.
-- On a page 390 points wide the first slider and the right meter run past the edge. The piano's page does the same, and did before; the slider is shared code (`control_with_detail` in `crates/gui`).
+
+**Phone width, for every instrument (2026-12-24):** sliders, lists and meters ran past the edge below 412 points. The cause was the wrapped row in `control_with_detail` (`crates/gui`), which grew past the width it was given and widened everything after it. It is now two plain rows. `every_page_fits_a_phone` in `crates/remote-ui` checks Play and Edit of all instruments at 360, 390, 430 and 500 points.

@@ -3,7 +3,7 @@ title: "O-011 — Scala and MTS-ESP tuning for the organ"
 ---
 # O-011 — Scala and MTS-ESP tuning for the organ
 
-**Status:** built, review pending; loading a file in the editor is missing · **Scope:** rust · **Depends on:** O-006
+**Status:** built, review pending · **Scope:** rust · **Depends on:** O-006
 
 **What:** the organ has A4 and five temperaments. The piano also reads Scala files and follows an MTS-ESP master ([[t-049-mts-esp-and-scala|T-049]]). Use `crates/tuning` for the organ too. Pipes are retuned by scaling their coefficients; measure how far that stays in tune beyond the 415–466 Hz tested so far.
 
@@ -20,7 +20,9 @@ title: "O-011 — Scala and MTS-ESP tuning for the organ"
 
 **Limits:** a mutation or mixture stop is transposed with its key, so its ranks do not take their notes from the scale. No pipe is stretched by more than a fourth: keys whose pitch lies farther outside the rank are silent, and a held pipe whose tuning moves farther stops there until its next strike. At that limit pipes up to 3 kHz are within 12 cents and about 6 dB of their design; higher ones are off by up to about 30 cents.
 
-**Missing:** the editor cannot load a file yet. The piano's list of tuning files (`crates/piano/src/editor/tunings.rs`, `crates/piano/src/tuning.rs`) should move to a shared crate first; that is a request to the integrating session.
+**Files in the editor (2026-12-24):** *Edit* → *Tuning* lists the scales and mappings of the shared `Tunings` folder, as on the piano. The chooser moved out of the piano: `crates/gui/src/tunings.rs` draws it for any instrument that implements `TuningBackend`, and `crates/instrument/src/tunings.rs` lists and reads the files. The mapping list is narrower where a column has no room for it beside *Rescan*. Tested by clicking through a good and a faulty file at 480, 720 and 1200 points.
+
+**Missing:** a phone does not show which scale the organ plays; the protocol carries that for the piano only.
 
 **Found while attacking it with absurd tunings (2026-12-24), fixed and tested:**
 

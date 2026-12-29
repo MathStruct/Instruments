@@ -8,6 +8,7 @@ use std::fmt::Debug;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use instruments_instrument::tunings::ScalaView;
 use instruments_params::TuningFiles;
 use instruments_tuning::scala::NOTES;
 use instruments_tuning::{KeyboardMap, MtsClient, NoteTuning, Scale, note_tunings};
@@ -26,6 +27,10 @@ pub trait Master: Send + Sync + Debug {
     /// Whether the master leaves a note unplayed.
     fn should_filter_note(&self, note: u8) -> bool;
     fn is_connected(&self) -> bool;
+    /// The scale's name, for the editor. Allocates.
+    fn scale_name(&self) -> Option<String> {
+        None
+    }
 }
 
 impl Master for MtsClient {
@@ -40,11 +45,15 @@ impl Master for MtsClient {
     fn is_connected(&self) -> bool {
         self.has_master()
     }
+
+    fn scale_name(&self) -> Option<String> {
+        MtsClient::scale_name(self)
+    }
 }
 
 /// The tuning of every note, and whether it is for A4 = 440 Hz and follows the *A4* parameter
 /// (a scale without a keyboard mapping).
-fn parse(files: &TuningFiles) -> Result<([NoteTuning; NOTES], bool), String> {
+fn parse(files: &TuningFiles) -> Result<([NoteTuning; NOTES], bool, String), String> {
     let scale = Scale::parse(&files.scl).map_err(|e| format!("{}: {e}", files.scl_name))?;
     let follows_a4 = files.kbm.is_empty();
     let map = if follows_a4 {
@@ -53,7 +62,7 @@ fn parse(files: &TuningFiles) -> Result<([NoteTuning; NOTES], bool), String> {
         KeyboardMap::parse(&files.kbm).map_err(|e| format!("{}: {e}", files.kbm_name))?
     };
     let notes = note_tunings(&scale, &map).map_err(|e| e.to_string())?;
-    Ok((notes, follows_a4))
+    Ok((notes, follows_a4, scale.description))
 }
 
 /// Refuses files the organ cannot play from.
@@ -68,7 +77,7 @@ const UNMAPPED: f64 = -1.0;
 /// The outside tunings of one organ.
 #[derive(Debug)]
 pub struct Tuning {
-    files: Mutex<Option<TuningFiles>>,
+    view: Mutex<ScalaView>,
     loaded: AtomicBool,
     follows_a4: AtomicBool,
     /// f64 bits: Hz, [`UNTUNED`] or [`UNMAPPED`].
@@ -83,7 +92,7 @@ fn equal_hz(note: usize) -> f64 {
 impl Tuning {
     pub fn new(master: Arc<dyn Master>) -> Self {
         Self {
-            files: Mutex::default(),
+            view: Mutex::default(),
             loaded: AtomicBool::new(false),
             follows_a4: AtomicBool::new(false),
             notes: std::array::from_fn(|_| AtomicU64::new(UNTUNED.to_bits())),
@@ -95,8 +104,10 @@ impl Tuning {
     /// which may see a mixture of the old and new scales for one block.
     pub fn install(&self, files: Option<TuningFiles>) -> Result<(), String> {
         let parsed = files.as_ref().map(parse).transpose()?;
-        let mut slot = self.files.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((notes, follows_a4)) = parsed {
+        let mut view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut description = String::new();
+        if let Some((notes, follows_a4, text)) = parsed {
+            description = text;
             for (cell, note) in self.notes.iter().zip(notes) {
                 let value = match note {
                     NoteTuning::Hz(hz) => hz,
@@ -108,15 +119,29 @@ impl Tuning {
             self.follows_a4.store(follows_a4, Relaxed);
         }
         self.loaded.store(files.is_some(), Relaxed);
-        *slot = files;
+        *view = ScalaView {
+            has_mapping: files.as_ref().is_some_and(|files| !files.kbm.is_empty()),
+            description,
+            files,
+        };
         Ok(())
     }
 
     pub fn files(&self) -> Option<TuningFiles> {
-        self.files
+        self.view().files
+    }
+
+    /// What the editor shows about the loaded scale.
+    pub fn view(&self) -> ScalaView {
+        self.view
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// The master's scale name while one is connected. Off the audio thread.
+    pub fn master_name(&self) -> Option<Option<String>> {
+        self.master.is_connected().then(|| self.master.scale_name())
     }
 
     /// Whether a master supplies the pitches, given the *MTS-ESP* parameter.

@@ -138,7 +138,7 @@ pub fn control_with_detail(
                 .labelled_by(id);
             describe_control(field)
         };
-        let draw_row = |ui: &mut Ui| {
+        let draw_label = |ui: &mut Ui| {
             let label = ui
                 .allocate_ui_with_layout(
                     egui::vec2(106.0, 18.0),
@@ -156,7 +156,24 @@ pub fn control_with_detail(
                     palette.ink,
                 );
             }
-            let label = describe_control(label);
+            describe_control(label)
+        };
+        // Stacked: label and number share the first line, the slider or list has the second to
+        // itself. Two plain rows, since a wrapped row grows past the width it is given.
+        let draw_row = |ui: &mut Ui| {
+            let mut field = None;
+            let label = if stacked && desc.labels.is_empty() {
+                ui.horizontal(|ui| {
+                    let label = draw_label(ui);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        field = Some(draw_field(ui, &mut value, label.id));
+                    });
+                    label
+                })
+                .inner
+            } else {
+                draw_label(ui)
+            };
             if !desc.labels.is_empty() {
                 let mut selected = original as usize;
                 let selected_text = value_label("param", desc, selected);
@@ -179,15 +196,10 @@ pub fn control_with_detail(
                 value = selected as f32;
                 return false;
             }
-            let field = stacked.then(|| {
-                ui.add_space((ui.available_width() - VALUE_WIDTH).max(0.));
-                let field = draw_field(ui, &mut value, label.id);
-                ui.end_row();
+            if stacked {
                 ui.spacing_mut().slider_width = ui.available_width();
                 ui.spacing_mut().interact_size.y = 34.;
-                field
-            });
-
+            }
             let rail = slider::show(
                 ui,
                 &mut value,
@@ -214,7 +226,7 @@ pub fn control_with_detail(
             rail.is_pointer_button_down_on() || field.dragged()
         };
         let row = if stacked {
-            ui.horizontal_wrapped(draw_row)
+            ui.vertical(draw_row)
         } else {
             ui.horizontal(draw_row)
         };

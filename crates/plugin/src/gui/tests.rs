@@ -1210,9 +1210,9 @@ fn check_control_descriptions() {
         h.editor.instrument.store().cells()[params::QUALITY_LEVEL].value(),
         4.0
     );
-    click_label(&mut h, label("ui.piano.no_scale.short", "None"));
+    click_label(&mut h, label("ui.gui.no_scale.short", "None"));
     h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
-    click_label(&mut h, label("ui.piano.default_mapping.short", "Default"));
+    click_label(&mut h, label("ui.gui.default_mapping.short", "Default"));
     h.frame(vec![key_event(egui::Key::Escape, egui::Modifiers::NONE)]);
 
     let changes = &h.editor.instrument.params().recompute;
@@ -1287,9 +1287,9 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
     let description_fields = [
         ("ui.piano.string_pick.description", "{name}"),
         ("ui.piano.note_row.description", "{name}"),
-        ("ui.piano.scale_file.description", "{name}"),
-        ("ui.piano.mapping_file.description", "{name}"),
-        ("ui.piano.rescan.description", "{name}"),
+        ("ui.gui.scale_file.description", "{name}"),
+        ("ui.gui.mapping_file.description", "{name}"),
+        ("ui.gui.rescan.description", "{name}"),
         ("ui.plugin.preset_creator.description", "{name}"),
         ("ui.plugin.preset_details.description", "{name}"),
         ("ui.plugin.preset_full.description", "{name}"),
@@ -1371,14 +1371,7 @@ fn editor_catalogues_have_unique_keys_and_valid_text() {
 
     for language in [Language::German, Language::SimplifiedChinese] {
         let translated = i18n::catalogue(language).unwrap();
-        let mut expected = catalogue.clone();
-        if language == Language::SimplifiedChinese {
-            // The electric organs have no Chinese texts yet and show English.
-            for (key, _) in electric_organ_texts() {
-                expected.remove(&key);
-            }
-        }
-        check_catalogue(&expected, translated).unwrap_or_else(|error| {
+        check_catalogue(&catalogue, translated).unwrap_or_else(|error| {
             panic!("{}: {error}", language.tag());
         });
         if language == Language::German {

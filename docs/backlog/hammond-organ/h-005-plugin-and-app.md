@@ -3,7 +3,7 @@ title: "H-005 — The organ in the plugin and the app"
 ---
 # H-005 — The organ in the plugin and the app
 
-**Status:** in progress (the crate side is built, review pending) · **Scope:** rust, plugin, standalone · **Depends on:** [[t-122-engine-structure-before-new-kinds|T-122]], [[t-123-events-for-the-next-instruments|T-123]], H-003
+**Status:** in progress (built and registered, review pending) · **Scope:** rust, plugin, standalone · **Depends on:** [[t-122-engine-structure-before-new-kinds|T-122]], [[t-123-events-for-the-next-instruments|T-123]], H-003
 
 **What:** Implement `Instrument` and `Engine` for the organ, with parameters, state, presets and an editor. What it needs from T-123: the manual (or MIDI channel) of a note; expression (CC 11); drawbars, tablets and Leslie speed as automatable parameters; a note's velocity as contact speed only. `Engine`'s sustain methods have no meaning here; the sustain pedal could switch the Leslie.
 
@@ -19,15 +19,15 @@ The [[h-008-settings-to-experiment|settings]] become parameters too, most of the
 - **Automation:** everything on the console may be automated. Of the settings only those that glide or act on the next key. A test moves each such parameter under held notes and allows no step above a hundredth of the peak.
 - **State and presets:** seven factory presets, written for this purpose. No Scala tunings: the gears fix the scale.
 - **Hum and hiss** sound without a key, as in the original, so a host cannot put the plugin to sleep unless *Noise* is 0.
-- **Editor** (cargo feature `editor`): drawbars that are pulled down with the pointer, the switches and the speaker on *Play*, the settings on *Edit*, three keyboards below. English and German; Chinese shows English until [[o-009-chinese-texts|O-009]]. The drawbars, the keyboards and the page layout are shared widgets in `crates/gui` (`drawbars`, `keyboards`, `panels`); the pipe organ could use the last two, too.
+- **Editor** (cargo feature `editor`): drawbars that are pulled down with the pointer, the switches and the speaker on *Play*, the settings on *Edit*, three keyboards below. English, German and Chinese (2026-12-24; a reader of Chinese who knows organs should check the terms, which were chosen without a published source: above all 音轮 tonewheel, 拉杆 drawbar, 打击音 percussion, 颤音 vibrato, 转鼓 drum, and the preset names). The web remote shows the speeds of horn and drum, too (`rotor_hz` in the telemetry). The drawbars, the keyboards and the page layout are shared widgets in `crates/gui` (`drawbars`, `keyboards`, `panels`); the pipe organ could use the last two, too.
 - **Checked in a window** with a registration that is not committed: both pages draw in the plugin's editor under X11.
 
 **Sample rates:** 1 kHz to 1.5 MHz, because the validators try 1 kHz to 1.23 MHz. Below 22.05 kHz the engine runs at a multiple and the mean goes out (`instruments_dsp::low_rate`).
 
 **Validators:** with the uncommitted registration of the three organs, `clap-validator` passed 162 checks and skipped 30, `vst3-validator` passed 235; none failed (2026-12-24). Of the tests of plugin and app only `factory_preset_loads_through_clap_and_matches_state_load` failed: it expects two plugins in the bundle, there are five.
 
-**To register it:** `EditorState::default()`, `EditorState::publish(engine)` and `TonewheelEditor::new(state, notes, host)`. The plugin crate has the two organ crates as dev-dependencies already, because its catalogue test checks their texts; they become dependencies. The X11 test for the pipe organ expects silence before the first key, which this organ only gives with *Noise* at 0.
+**Registered** in plugin, VST3, app and web remote by [[t-133-assemble-the-instruments|T-133]] (2026-12-24). With the Chinese texts all gates passed again: `clap-validator` 162 passed, none failed, `vst3-validator` 235 passed, and the editors draw under X11.
 
-**Open:** the registration in plugin and app ([[t-133-assemble-the-instruments|T-133]]), the plugin gates, the review.
+**Open:** the review.
 
 **Done when:** The organ plays from `Instruments.clap`, the VST3 and the standalone app, and all plugin gates pass.

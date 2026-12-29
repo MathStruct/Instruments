@@ -13,12 +13,13 @@
 # points) to resize the open editor before the capture.
 # GUI_SMOKE_ORGAN_PPM captures the organ's editor.
 # Override the editor language with GUI_SMOKE_LANGUAGE=en|de|zh-Hans.
+# -noreset: otherwise the server resets when an editor's last client leaves, and refuses the next one.
 set -euo pipefail
 if [[ -n ${GUI_SMOKE_LANGUAGE:-} ]]; then
     export INSTRUMENTS_LANGUAGE="$GUI_SMOKE_LANGUAGE"
 fi
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-xvfb-run -a -s "-screen 0 2560x1600x24 +extension GLX" \
+xvfb-run -a -s "-screen 0 2560x1600x24 +extension GLX -noreset" \
   cargo test -p instruments-plugin --test gui_x11 -- --ignored --nocapture --test-threads=1 "$@"
-exec xvfb-run -a -s "-screen 0 1920x1200x24 +extension GLX" \
+exec xvfb-run -a -s "-screen 0 1920x1200x24 +extension GLX -noreset" \
   cargo test -p instruments-standalone --test window_x11 -- --ignored --nocapture

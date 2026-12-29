@@ -457,6 +457,7 @@ async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
         sostenuto: false,
         soft: 0,
         peaks: [0.; 2],
+        rotor_hz: None,
     };
     let mut previous = idle.clone();
     let mut clients = 0;
@@ -530,6 +531,7 @@ async fn poll<I: RemoteInstrument>(s: Arc<Shared<I>>) {
             sustain: t.sustain.load(Relaxed),
             sostenuto: t.sostenuto.load(Relaxed),
             soft: t.soft.load(Relaxed),
+            rotor_hz: t.rotor_hz(),
         };
         if held != [0; 4] || sounding != [0; 4] || peaks != [0.; 2] || previous != frame {
             previous = frame.clone();

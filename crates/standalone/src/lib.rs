@@ -44,8 +44,24 @@ pub struct RemoteTelemetry {
     pub soft: AtomicU8,
     pub peak_left: AtomicU32,
     pub peak_right: AtomicU32,
+    /// Whether the instrument has a rotary speaker; `rotor_hz` counts only then.
+    has_rotors: AtomicBool,
+    rotor_hz: [AtomicU32; 2],
 }
 impl RemoteTelemetry {
+    /// Rounded to 0.01 Hz, so that rotors at a steady speed send no messages.
+    pub fn publish_rotors(&self, hz: [f32; 2]) {
+        for (stored, hz) in self.rotor_hz.iter().zip(hz) {
+            stored.store(((hz * 100.0).round() / 100.0).to_bits(), Relaxed);
+        }
+        self.has_rotors.store(true, Relaxed);
+    }
+    pub fn rotor_hz(&self) -> Option<[f32; 2]> {
+        let hz = self.rotor_hz.each_ref();
+        self.has_rotors
+            .load(Relaxed)
+            .then(|| hz.map(|hz| f32::from_bits(hz.load(Relaxed))))
+    }
     pub fn publish_keys(&self, held: KeySet, sounding: KeySet) {
         for (stored, keys) in [(&self.held, held), (&self.sounding, sounding)] {
             for (word, bits) in stored.iter().zip(keys) {

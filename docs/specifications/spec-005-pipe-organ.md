@@ -49,7 +49,8 @@ No parameter was fitted to a recording.
 
 ## Known weaknesses
 
-- **Slow bass speech.** Computed time to 70 % of the final amplitude: Principal 8′ 0.36 s at C2, Subbass 16′ 0.79 s at its lowest key. In periods, principals and strings agree with published averages; the open flutes and the lowest Subbass pipe look 1.5 to 2 times too slow ([[o007-pipe-speech|speech time]]).
+- **Slow bass speech.** Computed time to 70 % of the final amplitude: Principal 8′ 0.36 s at C2, Subbass 16′ 0.79 s at its lowest key. In periods, principals and strings agree with published averages; the open flutes and the lowest Subbass pipe are 1.5 to 2 times slower than the mean for flutes ([[o007-pipe-speech|comparison]]).
+- **Principals and Salicional too hollow in the bass:** their even harmonics are far weaker than the odd ones, which published descriptions exclude for principals, and the Principals' upper harmonics are stronger than in the one measured spectrum found ([[o007-pipe-speech|comparison]]). Not judged by ear yet.
 - **Treble pitch follows the wind strongly:** 10 % more pressure raises the highest principals by up to 12 cents.
 - At rates that are no multiple of 44.1 or 48 kHz (32, 64, 384 kHz), pipes sounding above about 3 kHz are up to 5 cents off; the others stay within about 0.5 cent.
 - Pipes do not influence each other except through the wind ([[pipe-organ-09-coupled-pipes|Pipe organ 09]]), and there is no action noise.

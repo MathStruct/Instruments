@@ -105,6 +105,7 @@ fn round_trip() {
         sostenuto: false,
         soft: 12,
         peaks: [0.5, 0.2],
+        rotor_hz: None,
     });
     assert_eq!(a.latest_peaks, [0.5, 0.2]);
     a.set_connection_status(ConnectionStatus::Disconnected { retry_in_secs: 1 });
@@ -276,6 +277,7 @@ fn model_change_replaces_piano_metadata_reasons_and_telemetry() {
         sostenuto: false,
         soft: 0,
         peaks: [0.; 2],
+        rotor_hz: None,
     });
     assert_eq!(a.telemetry.active_partials, 270);
     assert_eq!(a.telemetry.cpu_load_percent, 12.5);
@@ -514,6 +516,7 @@ fn hello_shows_the_editor_of_the_instrument_that_plays() {
         sostenuto: false,
         soft: 0,
         peaks: [0.; 2],
+        rotor_hz: None,
     });
     assert!(a.view.editor_mut().update(), "a key is down");
 
@@ -593,6 +596,7 @@ fn electric_organs_draw_and_play() {
             sostenuto: false,
             soft: 0,
             peaks: [0.; 2],
+            rotor_hz: Some([6.6, 5.7]),
         };
         a.handle_server_message(telemetry(held));
         assert!(a.view.editor_mut().update(), "{id}: a key is down");
@@ -681,4 +685,44 @@ fn every_view_opens() {
             known.params.entries().len()
         );
     }
+}
+
+/// Nothing a finger can touch lies past the edge of a phone's page, on any instrument.
+#[test]
+fn every_page_fits_a_phone() {
+    let mut outside = Vec::new();
+    for known in KNOWN {
+        for width in [360., 390., 430., 500.] {
+            let mut a = RemoteApp::new();
+            a.handle_server_message(hello(known.id, known.id));
+            a.pair(true);
+            let ctx = egui::Context::default();
+            instruments_gui::configure(&ctx);
+            for tab in [Tab::Play, Tab::Edit] {
+                a.tab = tab;
+                for _ in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 3000.),
+                        )),
+                        ..Default::default()
+                    };
+                    ctx.run_ui(input, |ui| a.draw(ui)).textures_delta.clear();
+                }
+                let widest = ctx.viewport(|viewport| {
+                    let layers = viewport.prev_pass.widgets.layers();
+                    layers
+                        .flat_map(|(_, widgets)| widgets)
+                        .filter(|widget| widget.sense.interactive())
+                        .map(|widget| widget.rect.right())
+                        .fold(0f32, f32::max)
+                });
+                if widest > width {
+                    outside.push(format!("{} {tab:?} {width}: {widest}", known.id));
+                }
+            }
+        }
+    }
+    assert!(outside.is_empty(), "{outside:#?}");
 }

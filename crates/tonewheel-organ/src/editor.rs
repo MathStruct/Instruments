@@ -106,14 +106,14 @@ impl EditorState {
         }
     }
 
-    /// The held keys of each [`Keyboard`] from a remote's telemetry, which has no rotor speeds:
-    /// the editor then leaves them out.
-    pub fn publish_remote(&self, held: [u64; 3]) {
+    /// The held keys of each [`Keyboard`] and the rotor speeds from a remote's telemetry. Without
+    /// speeds the editor leaves them out.
+    pub fn publish_remote(&self, held: [u64; 3], speeds: Option<[f32; 2]>) {
         for (stored, held) in self.held.iter().zip(held) {
             stored.store(held, Relaxed);
         }
-        for shown in &self.speeds {
-            shown.store(f32::NAN.to_bits(), Relaxed);
+        for (shown, speed) in self.speeds.iter().zip(speeds.unwrap_or([f32::NAN; 2])) {
+            shown.store(speed.to_bits(), Relaxed);
         }
     }
 }

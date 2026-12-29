@@ -2,6 +2,9 @@
 //!
 //!     cargo run --release -p instruments-pipe-organ --example listen -- OUT.wav
 //!
+//! With `single DIR` it writes the stops O-007 asks about, one file each and without the room:
+//! single notes from C2 to C4, then a detached line.
+//!
 //! The music is a plain chorale phrase written for this file.
 
 use instruments_dsp::{Event, Processor, db_to_gain};
@@ -30,8 +33,77 @@ fn stops(names: &[&str]) -> [bool; STOPS.len()] {
     std::array::from_fn(|i| names.contains(&STOPS[i].rank))
 }
 
+/// One stop alone and dry, its lowest two octaves in fifths and fourths, then quick short notes.
+fn single(dir: &std::path::Path) {
+    const LONG: [u8; 7] = [36, 43, 48, 52, 55, 60, 48];
+    const SHORT: [u8; 13] = [36, 40, 43, 48, 43, 40, 36, 48, 52, 55, 60, 55, 48];
+    let stops_asked = [
+        ("principal-8", "great_principal_8", Division::Great),
+        ("salicional-8", "swell_salicional_8", Division::Swell),
+        ("flute-8", "swell_flute_8", Division::Swell),
+        ("subbass-16", "pedal_subbass_16", Division::Pedal),
+    ];
+    std::fs::create_dir_all(dir).unwrap();
+    for (name, stop, division) in stops_asked {
+        let settings = Settings {
+            stops: stops(&[stop]),
+            room: false,
+            ..Settings::default()
+        };
+        let mut engine = PipeOrganEngine::new(model().unwrap(), settings);
+        engine.activate(RATE).unwrap();
+        engine.reset();
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        let long = LONG.map(|note| (note, 1.6, 0.4));
+        let short = SHORT.map(|note| (note, 0.22, 0.08));
+        for (note, sounding, silent) in long.into_iter().chain(short) {
+            let key = division.code(usize::from(note - 36)).unwrap();
+            for (event, seconds) in [
+                (Event::NoteOn { key, velocity: 0.7 }, sounding),
+                (Event::NoteOff { key }, silent),
+            ] {
+                engine.event(event);
+                let start = left.len();
+                let end = start + (seconds * RATE) as usize;
+                left.resize(end, 0.0f32);
+                right.resize(end, 0.0f32);
+                engine.render(&mut left[start..], &mut right[start..]);
+            }
+        }
+        // Every file equally loud at its peak; only the tone is compared.
+        let peak = left
+            .iter()
+            .chain(&right)
+            .fold(0.0f32, |m, x| m.max(x.abs()));
+        for x in left.iter_mut().chain(&mut right) {
+            *x *= 0.5 / peak;
+        }
+        write_wav(&dir.join(format!("{name}.wav")), &left, &right);
+    }
+}
+
+fn write_wav(out: &std::path::Path, left: &[f32], right: &[f32]) {
+    let mut wav = Vec::new();
+    let bytes = left.len() as u32 * 4;
+    wav.extend(b"RIFF");
+    wav.extend((bytes + 36).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    wav.extend((RATE as u32).to_le_bytes());
+    wav.extend((RATE as u32 * 4).to_le_bytes());
+    wav.extend(b"\x04\0\x10\0data");
+    wav.extend(bytes.to_le_bytes());
+    for x in left.iter().zip(right).flat_map(|(l, r)| [l, r]) {
+        wav.extend(((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
+    }
+    std::fs::write(out, wav).unwrap();
+}
+
 fn main() {
-    let out = std::env::args().nth(1).expect("usage: listen OUT.wav");
+    let mut args = std::env::args().skip(1);
+    let out = args.next().expect("usage: listen OUT.wav | single DIR");
+    if out == "single" {
+        return single(args.next().expect("usage: listen single DIR").as_ref());
+    }
     let default = Settings::default();
     let great = Division::Great;
     let swell = Division::Swell;
@@ -144,17 +216,5 @@ fn main() {
         .chain(&right)
         .fold(0.0f32, |m, x| m.max(x.abs()));
     println!("peak {:.1} dBFS at -6 dB gain", 20.0 * peak.log10());
-    let mut wav = Vec::new();
-    let bytes = left.len() as u32 * 4;
-    wav.extend(b"RIFF");
-    wav.extend((bytes + 36).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend((RATE as u32).to_le_bytes());
-    wav.extend((RATE as u32 * 4).to_le_bytes());
-    wav.extend(b"\x04\0\x10\0data");
-    wav.extend(bytes.to_le_bytes());
-    for x in left.iter().zip(&right).flat_map(|(l, r)| [l, r]) {
-        wav.extend(((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
-    }
-    std::fs::write(out, wav).unwrap();
+    write_wav(out.as_ref(), &left, &right);
 }
