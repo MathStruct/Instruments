@@ -29,6 +29,8 @@ thread_local! {
     /// The mode the host's thread last set, and whether the instrument says its worker died.
     static OFFLINE: Cell<bool> = const { Cell::new(false) };
     static WORKER_FAILED: Cell<bool> = const { Cell::new(false) };
+    /// How often the engine was told of a change of its first parameter.
+    static TOUCHED: Cell<u32> = const { Cell::new(0) };
 }
 
 impl Instrument for Sine {
@@ -236,7 +238,11 @@ impl Engine for SineEngine {
     }
     fn initialize_params(&mut self, _instrument: &Sine) {}
     fn apply_params(&mut self, _instrument: &Sine) {}
-    fn param_changed(&mut self, _instrument: &Sine, _index: usize) {}
+    fn param_changed(&mut self, _instrument: &Sine, index: usize) {
+        if index == 0 {
+            TOUCHED.set(TOUCHED.get() + 1);
+        }
+    }
 }
 
 struct TestEntry(Factories);
@@ -378,6 +384,7 @@ fn second_instrument_renders_and_keeps_its_own_state() {
         Pckn::new(0_u16, 0_u16, 69_u16, Match::All),
         0.9,
     ));
+    TOUCHED.set(0);
     let status = processor
         .process(
             &InputAudioBuffers::empty(),
@@ -391,4 +398,7 @@ fn second_instrument_renders_and_keeps_its_own_state() {
     assert_eq!(status, ProcessStatus::Continue);
     assert!(out[0].iter().any(|sample| sample.abs() > 0.001));
     assert_eq!(out[0], out[1]);
+    // The loaded state holds the value the engine had, but it is a command all the same: a pedal
+    // may have moved in the meantime what the parameter sets.
+    assert_eq!(TOUCHED.get(), 1);
 }

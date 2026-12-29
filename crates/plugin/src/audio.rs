@@ -255,6 +255,9 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
             let (changed, since) = cell.take_host_change();
             if changed && index == I::GAIN {
                 self.apply_gain(cell.applied_value());
+            } else if changed {
+                // Also with the old value: a loaded state is a command to a switch.
+                self.slot.engine_mut().param_changed(instrument, index);
             }
             self.epochs[index] = since;
         }

@@ -597,3 +597,46 @@ fn a_silent_organ_has_already_forgotten_the_last_note() {
         assert!(o.hushed(), "{model:?}");
     }
 }
+
+/// Turning the springs' controls neither cuts their tail short nor keeps the organ awake.
+#[test]
+fn an_organ_with_springs_falls_silent_while_its_controls_move() {
+    type Move = fn(bool) -> Event;
+    let moves: [Move; 3] = [
+        |up| Event::Set(Setting::SpringSpeed, if up { 1.1 } else { 0.9 }),
+        |up| Event::Set(Setting::SpringRing, if up { 1.1 } else { 0.9 }),
+        Event::Reverb,
+    ];
+    for model in BOTH {
+        for (which, to) in moves.iter().enumerate() {
+            let mut o = reverb(model);
+            o.event(down(24));
+            play(&mut o, 0.2);
+            o.event(Event::KeyUp { key: 24 });
+            for turn in 0..60 {
+                o.event(to(turn % 2 == 1));
+                play(&mut o, 0.1);
+            }
+            assert!(!o.is_active() && o.hushed(), "{model:?} {which}");
+            // Nor do they wake it.
+            o.event(Event::Reverb(true));
+            play(&mut o, 0.1);
+            assert!(!o.is_active(), "{model:?} {which}");
+        }
+    }
+}
+
+/// A shorter ring lets what still sounds fade out instead of cutting it.
+#[test]
+fn shortening_the_ring_does_not_cut_the_tail() {
+    let mut o = reverb(Model::Drawbars);
+    o.event(Event::Set(Setting::SpringRing, 2.0));
+    o.event(down(24));
+    play(&mut o, 0.5);
+    o.event(Event::KeyUp { key: 24 });
+    play(&mut o, 3.0);
+    let before = peak(&play(&mut o, 0.05));
+    o.event(Event::Set(Setting::SpringRing, 0.5));
+    let after = peak(&play(&mut o, 0.05));
+    assert!(after > 0.3 * before && before > 0.0, "{before} {after}");
+}

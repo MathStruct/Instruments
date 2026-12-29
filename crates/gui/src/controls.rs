@@ -96,6 +96,9 @@ pub fn control_with_detail(
         let desc = &params.table().entries()[index];
         let original = params.value(index);
         let mut value = original;
+        // An entry taken from a list counts even if it is the one shown: a pedal may have moved
+        // what the parameter sets.
+        let mut chosen = false;
         let midi = host.midi();
         let mapping = midi.and_then(|midi| midi.mapping(desc.id));
         let detail = midi.and_then(|midi| crate::midi::detail(midi, desc.id, mapping));
@@ -184,11 +187,9 @@ pub fn control_with_detail(
                 let combo = texts::show_combo(ui, combo, |ui| {
                     for index in 0..desc.labels.len() {
                         let option = value_label("param", desc, index);
-                        describe_param(
-                            ui.selectable_value(&mut selected, index, option),
-                            "param",
-                            desc,
-                        );
+                        let entry = ui.selectable_value(&mut selected, index, option);
+                        chosen |= entry.clicked();
+                        describe_param(entry, "param", desc);
                     }
                 });
                 highlight(ui, &combo.response);
@@ -235,13 +236,13 @@ pub fn control_with_detail(
         }
         let dragging = row.inner;
         let mut gesture_changed = dragging && params.set_gesture(index, true);
-        if value != original {
+        if chosen || value != original {
             params.set(index, value);
         }
         if !dragging {
             gesture_changed = params.set_gesture(index, false);
         }
-        if value != original || gesture_changed {
+        if chosen || value != original || gesture_changed {
             host.request_flush();
         }
     });

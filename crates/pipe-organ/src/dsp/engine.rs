@@ -449,7 +449,10 @@ impl PipeOrganEngine {
     fn speak(&mut self, i: usize, seconds: f64) {
         if self.pipes[i].lane.is_some() {
             // The tuning may have moved since the last strike: the pipe is chosen anew.
+            let dying = self.pipes[i];
             if !self.build(i) || !self.voice(i) {
+                // No pipe to change to: its lane still holds the old one.
+                self.pipes[i] = dying;
                 return;
             }
         } else {

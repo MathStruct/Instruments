@@ -308,4 +308,29 @@ mod tests {
         assert_eq!(decode(down.key).unwrap().0, Keyboard::Pedals);
         assert_eq!(down.key, up.key);
     }
+
+    /// The pedal may have turned the rotors away from what the list shows.
+    #[test]
+    fn choosing_the_speed_that_is_shown_is_a_command_too() {
+        let store = instruments_params::ParamStore::new(params::PARAMETERS);
+        let host = Arc::new(instruments_gui::testing::SilentHost);
+        let mut editor = TonewheelEditor::new(Arc::default(), Arc::default(), host);
+        let ctx = egui::Context::default();
+        instruments_gui::configure(&ctx);
+        let cell = &store.cells()[params::ROTARY_SPEED];
+        for chosen in [false, true] {
+            // Opens the list, then takes the entry in it.
+            assert!(!cell.needs_gui_flush());
+            instruments_gui::testing::click(
+                &ctx,
+                &mut editor,
+                &store,
+                instruments_gui::Tab::Play,
+                1200.0,
+                "Slow",
+            );
+            assert_eq!(cell.needs_gui_flush(), chosen);
+        }
+        assert_eq!(cell.value(), 0.0);
+    }
 }

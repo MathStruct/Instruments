@@ -554,6 +554,32 @@ fn a_new_strike_chooses_its_pipe_anew_while_the_old_one_dies_away() {
     assert!(error.abs() < 3.0, "{error:.2} cents");
 }
 
+/// The rank has no pipe for the new tuning: the old one dies away as if nothing had been pressed.
+#[test]
+fn a_strike_that_finds_no_pipe_leaves_the_one_that_dies_away() {
+    let start = dry(&["great_superoctave_2", "great_principal_8"]);
+    let tail = |strike: bool| {
+        let mut e = engine(start, 48_000.0);
+        on(&mut e, Great, 60);
+        render(&mut e, 24_000);
+        off(&mut e, Great, 60);
+        render(&mut e, 64);
+        let far = Settings {
+            notes: moved(48.0),
+            ..start
+        };
+        e.set(&far);
+        if strike {
+            on(&mut e, Great, 60);
+        }
+        e.set(&Settings { breath: 0.5, ..far });
+        mono(&mut e, 4_800)
+    };
+    let (alone, struck) = (tail(false), tail(true));
+    assert!(alone.iter().any(|x| x.abs() > 1e-4));
+    assert!(alone == struck);
+}
+
 #[test]
 fn a_pipe_too_short_for_the_rate_falls_silent_and_speaks_again() {
     // The top note of the 2' at 32 kHz, five semitones up, has less than the four samples of bore

@@ -432,12 +432,29 @@ mod tests {
         r.set_spread(0.0);
         r.set_radius(1.2);
         r.reset();
+        r.set_balance(-1.0);
+        r.reset();
         r.set_spread(1.0);
-        for _ in 0..48_000 {
-            r.process(0.0, 0.0);
-            let near = r.mic[0].now.hypot(r.mic[1].now) - r.drum.model.radius;
-            assert!((r.nearest(&r.drum.model) - near.max(0.0)).abs() < 1e-6);
+        let mut drum = RotorState::new(DRUM, 48_000.0);
+        drum.model.radius = 1.2 * DRUM.radius;
+        let mut crossover = Svf::new(CROSSOVER_HZ, 0.5, 48_000.0);
+        let mut boxed = Svf::new(110.0, 1.2, 48_000.0);
+        let mut loudest = 0f32;
+        for i in 0..48_000 {
+            let x = (i as f32 * 0.03).sin();
+            let out = r.process(0.0, x);
+            let [low, ..] = crossover.process(x);
+            let bass = low + 0.5 * boxed.process(low)[1];
+            let [x, y] = r.mic.map(|m| m.now);
+            let near = x.hypot(y) - drum.model.radius;
+            let wanted = drum.process(bass, &[[-x, y], [x, y]], near.max(0.0));
+            for (out, wanted) in out.iter().zip(wanted) {
+                let wanted = r.distance.now * db(2.0) * wanted;
+                assert!((out - wanted).abs() < 1e-4, "{i}: {out}, not {wanted}");
+                loudest = loudest.max(wanted.abs());
+            }
         }
+        assert!(loudest > 0.1, "{loudest}");
     }
 
     /// All paths of both rotors at full speed, against Julia, which solves for the moment at which

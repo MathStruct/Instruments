@@ -375,11 +375,9 @@ impl ComboOrgan {
                 if on && !self.reverb.on {
                     self.hush_reverb();
                 }
-                if self.reverb.on && !on && !self.hushed {
-                    // The tail is shorter from here on; what still rings may fade out in it.
-                    self.quiet = 0;
-                }
+                let tail = self.tail();
                 self.reverb.on = on;
+                self.keep_fading(tail);
                 self.set_reverb();
             }
             Event::ReverbLong(long) => {
@@ -443,11 +441,19 @@ impl ComboOrgan {
     }
 
     fn set_springs(&mut self, [ring, speed]: [f32; 2]) {
-        if self.reverb.on && !self.hushed && self.spring != [ring, speed] {
-            self.quiet = 0;
-        }
+        let tail = self.tail();
         self.spring = [ring, speed];
         self.tank.set(speed.into(), ring.into());
+        self.keep_fading(tail);
+    }
+
+    /// The tail was `before` samples long until now. What has faded so far stays faded, and the
+    /// rest takes the same part of the new tail.
+    fn keep_fading(&mut self, before: u64) {
+        let tail = self.tail();
+        if !self.hushed && tail != before {
+            self.quiet = (self.quiet as f64 * tail as f64 / before as f64).round() as u64;
+        }
     }
 
     fn set_reverb(&mut self) {
@@ -648,6 +654,8 @@ impl ComboOrgan {
             } else {
                 if !self.hushed {
                     self.hushed = true;
+                    // A longer tail does not wake it: there is nothing left to ring.
+                    self.quiet = u64::MAX;
                     self.hush();
                 }
                 0.0

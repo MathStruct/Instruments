@@ -66,7 +66,7 @@ fn draw(
     output.shapes
 }
 
-/// Clicks the text `label` on a page of `width` points and lets a list it opens appear. The
+/// Clicks the topmost text `label` on a page of `width` points and lets a list it opens appear. The
 /// caller keeps `ctx` between clicks.
 pub fn click(
     ctx: &egui::Context,
@@ -77,7 +77,7 @@ pub fn click(
     label: &str,
 ) {
     let texts = texts(&draw(ctx, editor, params, tab, width, vec![]));
-    let Some((_, rect)) = texts.iter().find(|(text, _)| text == label) else {
+    let Some((_, rect)) = texts.iter().rfind(|(text, _)| text == label) else {
         panic!("no {label:?} among {texts:?}");
     };
     let pos = rect.center();
