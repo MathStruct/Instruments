@@ -24,6 +24,8 @@ pub struct ModelCapabilities {
     pub live_latency_samples: u32,
     pub offline_latency_samples: u32,
     pub live_capable: bool,
+    /// Lowest MIDI key and number of keys, where the models of one instrument differ in them.
+    pub key_range: Option<(u8, u8)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelEntry {
@@ -74,6 +76,7 @@ pub struct ModelCatalog {
     pub entries: Vec<ModelEntry>,
     pub warnings: Vec<ModelScanWarning>,
 }
+
 impl ModelCatalog {
     pub fn user_models_dir(id: &str) -> Option<PathBuf> {
         if let Some(dir) = env::var_os("INSTRUMENTS_MODELS_DIR").filter(|s| !s.is_empty()) {
@@ -200,14 +203,9 @@ impl ModelCatalog {
                 ),
             });
         }
-        catalog.entries.sort_by(|a, b| {
-            let order = |e: &ModelEntry| !matches!(e.source, ModelSource::Embedded);
-            (order(a), &a.id.name, &a.id.version, &a.key).cmp(&(
-                order(b),
-                &b.id.name,
-                &b.id.version,
-                &b.key,
-            ))
+        // The embedded ones stay first and in the instrument's order: its default leads.
+        catalog.entries[embedded..].sort_by(|a, b| {
+            (&a.id.name, &a.id.version, &a.key).cmp(&(&b.id.name, &b.id.version, &b.key))
         });
         catalog.warnings.sort_by(|a, b| a.path.cmp(&b.path));
         catalog

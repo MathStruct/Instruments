@@ -33,7 +33,7 @@ The twelve ratios as given in the literature (and to be checked against the serv
 | C♯ | 71/82 | 0.86585 | 277.07 | 277.18 | −0.68 |
 | D | 67/73 | 0.91781 | 293.70 | 293.66 | +0.20 |
 | D♯ | 105/108 | 0.97222 | 311.11 | 311.13 | −0.09 |
-| E | 103/100 | 1.03000 | 329.60 | 329.63 | −0.14 |
+| E | 69/67 | 1.02985 | 329.55 | 329.63 | −0.40 |
 | F | 84/77 | 1.09091 | 349.09 | 349.23 | −0.68 |
 | F♯ | 74/64 | 1.15625 | 370.00 | 369.99 | +0.03 |
 | G | 98/80 | 1.22500 | 392.00 | 392.00 | +0.02 |
@@ -41,6 +41,8 @@ The twelve ratios as given in the literature (and to be checked against the serv
 | A | 88/64 | 1.37500 | 440.00 | 440.00 | 0.00 |
 | A♯ | 67/46 | 1.45652 | 466.09 | 466.16 | −0.29 |
 | B | 108/70 | 1.54286 | 493.71 | 493.88 | −0.59 |
+
+Two recorded M-100 organs confirm C, C♯, D, F♯, G, G♯, A, A♯ and B to a few millionths ([[hammond-organ-12-fitting-to-recordings|page 12]]). E is also quoted as 103/100, on this page too until 2026-12-23; both organs have 69/67, 145 millionths lower. F and D♯ were hardly or not played in them.
 
 So every note is within **one cent** of equal temperament, and every octave is **exact** (teeth double). Small as they are, these errors are the instrument's: they make two wheels a "fifth" apart beat at a fixed, reproducible rate, the same on every Hammond.
 

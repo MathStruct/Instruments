@@ -12,12 +12,35 @@ use std::{
 #[test]
 #[ignore = "needs an X server; run scripts/gui-smoke-test.sh"]
 fn window_opens_and_a_signal_closes_it() {
+    open_and_interrupt("piano");
+}
+
+#[test]
+#[ignore = "needs an X server; run scripts/gui-smoke-test.sh"]
+fn the_other_instruments_have_a_window_too() {
+    for instrument in [
+        "pipe-organ",
+        "tonewheel-organ",
+        "drawbar-combo-organ",
+        "tab-combo-organ",
+        "electric-piano",
+    ] {
+        open_and_interrupt(instrument);
+    }
+}
+
+fn open_and_interrupt(instrument: &str) {
     assert!(std::env::var_os("DISPLAY").is_some(), "no DISPLAY");
-    let config = std::env::temp_dir().join(format!("instruments-t112-{}", std::process::id()));
+    let config = std::env::temp_dir().join(format!(
+        "instruments-t112-{instrument}-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&config).unwrap();
     let mut app = Command::new(env!("CARGO_BIN_EXE_instruments-standalone"))
         // ALSA's null device: plays nowhere, needs no sound card or server.
         .args([
+            "--instrument",
+            instrument,
             "--audio-system",
             "alsa",
             "--device",

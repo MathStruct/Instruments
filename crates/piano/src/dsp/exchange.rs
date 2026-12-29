@@ -1,14 +1,20 @@
-//! Coefficient requests and exchange between the piano engine and its worker.
+//! The requests the piano's coefficients are built from. The exchange with the worker is shared
+//! ([`instruments_instrument::exchange`]).
 
 use std::fmt::Debug;
 use std::io;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::thread::{self, JoinHandle};
+#[cfg(test)]
+use std::thread;
 use std::time::Duration;
 
-use rtrb::{Consumer, Producer, PushError, RingBuffer};
+pub(super) use instruments_instrument::exchange::AudioExchange;
+#[cfg(test)]
+pub(super) use instruments_instrument::exchange::INCOMING_CAPACITY;
+pub(super) use instruments_instrument::exchange::Registration;
+use instruments_instrument::exchange::{self, Signal};
 
 use super::coeffs::Settings;
 use super::edits::{NoteEdits, StringEdits};
@@ -17,7 +23,6 @@ use super::tuning::KeyTargets;
 use instruments_tuning::MtsClient;
 use instruments_tuning::mts::NOTES;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
 /// A key whose external target moved by less than this keeps its coefficients (T-049 D3).
 const RETUNE_CENTS: f64 = 0.01;
 
@@ -57,8 +62,7 @@ impl ExternalTuning for MtsClient {
 #[derive(Debug)]
 pub struct SettingsRequests {
     offline: AtomicBool,
-    worker_progress: Mutex<Vec<Option<usize>>>,
-    wake: std::sync::Condvar,
+    signal: Arc<Signal>,
     quality_level: AtomicUsize,
     partial_fmax_hz: AtomicU32,
     cull_db: AtomicU32,
@@ -80,7 +84,6 @@ pub struct SettingsRequests {
     brightness: AtomicU32,
     release: AtomicU32,
     contact: AtomicU32,
-    generation: AtomicUsize,
     /// Set once, by the plugin, before activation.
     external: OnceLock<Arc<dyn ExternalTuning>>,
     /// The loaded Scala tuning. Main thread and worker only.
@@ -95,8 +98,7 @@ impl Default for SettingsRequests {
         let settings = Settings::default();
         Self {
             offline: AtomicBool::new(false),
-            worker_progress: Mutex::new(Vec::new()),
-            wake: Default::default(),
+            signal: Arc::default(),
             quality_level: AtomicUsize::new(settings.quality.level as usize),
             partial_fmax_hz: AtomicU32::new(settings.quality.custom.partial_fmax_hz.to_bits()),
             cull_db: AtomicU32::new(settings.quality.custom.cull_db.to_bits()),
@@ -126,7 +128,6 @@ impl Default for SettingsRequests {
             brightness: AtomicU32::new(settings.brightness.to_bits()),
             release: AtomicU32::new(settings.release.to_bits()),
             contact: AtomicU32::new(settings.contact.to_bits()),
-            generation: AtomicUsize::new(0),
             external: OnceLock::new(),
             scala: Mutex::new(None),
             edits: Mutex::new(NoteEdits::default()),
@@ -294,34 +295,22 @@ impl SettingsRequests {
         self.publish();
     }
     pub fn set_offline_sync(&self, offline: bool, timeout: Duration) -> bool {
-        self.publish_sync(timeout, || self.set_offline(offline))
+        self.set_offline(offline);
+        self.signal.wait_delivered(timeout)
+    }
+    pub fn worker_failed(&self) -> bool {
+        self.signal.failed()
     }
     /// Makes every worker look at the requests (and an external tuning) again and waits until
     /// their builds are handed over: the next block takes them. `false` after `timeout`. For
     /// the control thread; tests use it instead of a guessed sleep.
     pub fn refresh_sync(&self, timeout: Duration) -> bool {
-        self.publish_sync(timeout, || self.publish())
+        self.publish();
+        self.signal.wait_delivered(timeout)
     }
-    fn publish_sync(&self, timeout: Duration, publish: impl FnOnce()) -> bool {
-        let progress = self
-            .worker_progress
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        publish();
-        let generation = self.generation();
-        self.wake.notify_all();
-        let (progress, _) = self
-            .wake
-            .wait_timeout_while(progress, timeout, |p| {
-                p.iter()
-                    .flatten()
-                    .any(|&g| !generation_reached(g, generation))
-            })
-            .unwrap_or_else(PoisonError::into_inner);
-        progress
-            .iter()
-            .flatten()
-            .all(|&g| generation_reached(g, generation))
+    /// To be taken before an engine reads the settings it is prepared with.
+    pub(super) fn register(&self) -> Registration {
+        Registration::new(Arc::clone(&self.signal))
     }
     pub(super) fn build_settings(&self) -> Settings {
         self.build_settings_for(self.is_offline())
@@ -529,131 +518,21 @@ impl SettingsRequests {
     }
 
     fn publish(&self) {
-        self.generation.fetch_add(1, Ordering::Release);
+        self.signal.publish();
     }
 
+    #[cfg(test)]
     pub(super) fn generation(&self) -> usize {
-        self.generation.load(Ordering::Acquire)
+        self.signal.generation()
     }
 }
 
-/// Builds the worker can hand over before the audio thread takes one (review M1). Both rings are
-/// wait-free SPSC (`rtrb`); the worker never replaces an item in the ring, it keeps a build the
-/// ring has no room for and retries at its next poll, and the audio thread drains the ring so
-/// the newest build wins.
-pub(super) const INCOMING_CAPACITY: usize = 4;
-/// Retired sets waiting for the worker to free them.
-const RETIRED_CAPACITY: usize = 4;
-
-/// The only part of the exchange touched by rendering, generic over the coefficient set it
-/// carries (the measured engine's [`CoeffSet`], the physical engine's
-/// [`PhysicalCoeffSet`](super::physical::PhysicalCoeffSet)).
-#[derive(Debug)]
-pub(super) struct AudioExchange<T> {
-    incoming: Consumer<Arc<T>>,
-    pending: Option<Arc<T>>,
-    retired: Producer<Arc<T>>,
-}
-
-impl<T> AudioExchange<T> {
-    pub fn new() -> (Self, Producer<Arc<T>>, Consumer<Arc<T>>) {
-        let (incoming, receive) = RingBuffer::new(INCOMING_CAPACITY);
-        let (retired, receive_retired) = RingBuffer::new(RETIRED_CAPACITY);
-        (
-            Self {
-                incoming: receive,
-                pending: None,
-                retired,
-            },
-            incoming,
-            receive_retired,
-        )
-    }
-
-    /// Retain the newest published build throughout the fade. Every set taken from the ring
-    /// reserves a retire slot first (one for the later swap, one more for each superseded
-    /// pending set), so a superseded set is destroyed only by the worker. Wait-free: at most
-    /// [`INCOMING_CAPACITY`] pops, never a spin.
-    pub fn pending(&mut self) -> Option<&T> {
-        if self.retired.is_full() {
-            return None;
-        }
-        loop {
-            let need = if self.pending.is_some() { 2 } else { 1 };
-            if self.retired.slots() < need {
-                break;
-            }
-            match self.incoming.pop() {
-                Ok(next) => {
-                    if let Some(old) = self.pending.replace(next) {
-                        self.retired.push(old).expect("reserved retire slot");
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-        self.pending.as_deref()
-    }
-
-    pub fn swap(&mut self, current: &mut Arc<T>, transfer: impl FnOnce(&mut T, &mut T)) -> bool {
-        let Some(mut next) = self.pending.take() else {
-            return false;
-        };
-        transfer(
-            Arc::get_mut(current).expect("all render tasks finished"),
-            Arc::get_mut(&mut next).expect("unpublished set"),
-        );
-        let old = std::mem::replace(current, next);
-        self.retired.push(old).expect("retire slot reserved");
-        true
-    }
-}
-
-// Active and prepared engines share requests. Offline mode must wait for
-// every registered builder, even while the previous engine is retiring.
-struct Registration {
-    requests: Arc<SettingsRequests>,
-    index: usize,
-}
-impl Registration {
-    fn new(requests: Arc<SettingsRequests>, seen: usize) -> Self {
-        let mut slots = requests.worker_progress.lock().unwrap();
-        let index = slots
-            .iter()
-            .position(Option::is_none)
-            .unwrap_or(slots.len());
-        if index == slots.len() {
-            slots.push(None)
-        }
-        slots[index] = Some(seen);
-        drop(slots);
-        Self { requests, index }
-    }
-    fn publish(&self, progress: Option<usize>) {
-        self.requests.worker_progress.lock().unwrap()[self.index] = progress;
-        self.requests.wake.notify_all();
-    }
-}
-impl Drop for Registration {
-    fn drop(&mut self) {
-        self.publish(None)
-    }
-}
-
+/// The piano's coefficient worker: the shared one, with the piano's requests.
 #[derive(Debug)]
 pub(super) struct Worker<T> {
-    mailbox: Arc<SettingsRequests>,
-    shutdown: Sender<Shutdown<T>>,
-    thread: JoinHandle<()>,
+    worker: exchange::Worker<T>,
     #[cfg(test)]
     pub stats: Arc<WorkerStats>,
-}
-
-/// Transferred only after rendering ends. Giving the worker both audio endpoints lets it reclaim
-/// the current set, any waiting set, and retired sets, including a set sent just before shutdown.
-struct Shutdown<T> {
-    exchange: AudioExchange<T>,
-    current: Arc<T>,
 }
 
 /// What the worker hands the coefficient builder.
@@ -670,132 +549,109 @@ pub(super) struct BuildRequest<'a> {
     pub stats: &'a Arc<WorkerStats>,
 }
 
+/// The last requests a set was built for, and the function that builds one.
+struct Requested<T, F> {
+    requests: Arc<SettingsRequests>,
+    settings: Settings,
+    /// Beside the settings, so that a transition to or from offline always emits a build with
+    /// the matching `offline` flag derived from the same snapshot (Codex recheck M1).
+    offline: bool,
+    targets: Option<KeyTargets>,
+    edits: NoteEdits,
+    string_edits: StringEdits,
+    watch_strings: bool,
+    build: F,
+    #[cfg(test)]
+    stats: Arc<WorkerStats>,
+    set: PhantomData<fn() -> T>,
+}
+
+impl<T, F> exchange::Builder for Requested<T, F>
+where
+    T: Send + Sync + 'static,
+    F: FnMut(&BuildRequest<'_>) -> T + Send + 'static,
+{
+    type Set = T;
+
+    fn polls(&self) -> bool {
+        self.requests.polls_external()
+    }
+
+    fn rebuild(&mut self) -> Option<T> {
+        let offline = self.requests.is_offline();
+        let latest = self.requests.build_settings_for(offline);
+        let targets = self.requests.targets(&latest);
+        let moved = match (&targets, &self.targets) {
+            (Some(a), Some(b)) => a.differs(b, RETUNE_CENTS),
+            (None, None) => false,
+            _ => true,
+        };
+        let edits = self.requests.note_edits();
+        let string_edits = if self.watch_strings {
+            self.requests.string_edits()
+        } else {
+            self.string_edits.clone()
+        };
+        if latest == self.settings
+            && offline == self.offline
+            && !moved
+            && edits == self.edits
+            && (!self.watch_strings || string_edits == self.string_edits)
+        {
+            return None;
+        }
+        let next = (self.build)(&BuildRequest {
+            settings: &latest,
+            targets: targets.as_ref(),
+            edits: &edits,
+            string_edits: &string_edits,
+            offline,
+            #[cfg(test)]
+            stats: &self.stats,
+        });
+        self.settings = latest;
+        self.offline = offline;
+        self.targets = targets;
+        self.edits = edits;
+        self.string_edits = string_edits;
+        Some(next)
+    }
+}
+
 impl<T: Send + Sync + 'static> Worker<T> {
     /// Starts the background thread that polls `requests` every 5 ms and builds the latest
     /// settings' coefficient set with `build`. The engine keeps the returned exchange.
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         requests: Arc<SettingsRequests>,
-        mut seen: usize,
-        mut applied: Settings,
-        mut applied_targets: Option<KeyTargets>,
-        mut applied_edits: NoteEdits,
-        mut applied_string_edits: StringEdits,
+        registration: Registration,
+        settings: Settings,
+        targets: Option<KeyTargets>,
+        edits: NoteEdits,
+        string_edits: StringEdits,
         watch_strings: bool,
-        mut build: impl FnMut(&BuildRequest<'_>) -> Arc<T> + Send + 'static,
+        build: impl FnMut(&BuildRequest<'_>) -> T + Send + 'static,
     ) -> io::Result<(Self, AudioExchange<T>)> {
-        let (exchange, mut incoming, mut retired) = AudioExchange::new();
-        let (shutdown, quit) = mpsc::channel::<Shutdown<T>>();
         #[cfg(test)]
         let stats = Arc::new(WorkerStats::default());
-        #[cfg(test)]
-        let thread_stats = Arc::clone(&stats);
-        let mailbox = Arc::clone(&requests);
-        let registration = Registration::new(requests.clone(), seen);
-        // Track the offline flag of the applied build alongside `applied` settings so a
-        // transition to/from offline always emits a build with the matching `offline` flag
-        // derived from the same snapshot (Codex recheck M1).
-        let mut applied_offline = requests.is_offline();
-        // A finished build the incoming ring had no room for (the audio thread is not taking
-        // sets, e.g. the host paused callbacks), paired with the generation it satisfies; a
-        // newer build replaces it here, on the worker, and progress is published only once the
-        // build actually enters `incoming` (review M1).
-        let mut unsent: Option<(usize, Arc<T>)> = None;
-        let thread = thread::Builder::new()
-            .name("piano-coefficients".into())
-            .spawn(move || {
-                loop {
-                    let progress = requests.worker_progress.lock().unwrap();
-                    let _wait = requests
-                        .wake
-                        .wait_timeout_while(progress, POLL_INTERVAL, |_| {
-                            requests.generation() == seen
-                        })
-                        .unwrap();
-                    drop(_wait);
-                    match quit.try_recv() {
-                        Ok(Shutdown {
-                            mut exchange,
-                            current,
-                        }) => {
-                            drop(current);
-                            drop(exchange.pending.take());
-                            while let Ok(waiting) = exchange.incoming.pop() {
-                                drop(waiting);
-                            }
-                            drop(unsent.take());
-                            while let Ok(old) = retired.pop() {
-                                drop(old);
-                            }
-                            return;
-                        }
-                        Err(TryRecvError::Disconnected) => return,
-                        Err(TryRecvError::Empty) => {}
-                    }
-                    while let Ok(old) = retired.pop() {
-                        drop(old);
-                    }
-                    if let Some(delivered) = send(&mut incoming, &mut unsent) {
-                        registration.publish(Some(delivered));
-                    }
-                    let generation = requests.generation();
-                    if generation == seen && !requests.polls_external() {
-                        continue;
-                    }
-                    seen = generation;
-                    let offline = requests.is_offline();
-                    let latest = requests.build_settings_for(offline);
-                    let targets = requests.targets(&latest);
-                    let moved = match (&targets, &applied_targets) {
-                        (Some(a), Some(b)) => a.differs(b, RETUNE_CENTS),
-                        (None, None) => false,
-                        _ => true,
-                    };
-                    let edits = requests.note_edits();
-                    let string_edits = if watch_strings {
-                        requests.string_edits()
-                    } else {
-                        applied_string_edits.clone()
-                    };
-                    if latest == applied
-                        && offline == applied_offline
-                        && !moved
-                        && edits == applied_edits
-                        && (!watch_strings || string_edits == applied_string_edits)
-                    {
-                        if let Some((pending_gen, _)) = &mut unsent {
-                            *pending_gen = seen;
-                        } else {
-                            registration.publish(Some(seen));
-                        }
-                        continue;
-                    }
-                    let next = build(&BuildRequest {
-                        settings: &latest,
-                        targets: targets.as_ref(),
-                        edits: &edits,
-                        string_edits: &string_edits,
-                        offline,
-                        #[cfg(test)]
-                        stats: &thread_stats,
-                    });
-                    // A superseded unsent build is freed here, on the worker.
-                    drop(unsent.replace((seen, next)));
-                    if let Some(delivered) = send(&mut incoming, &mut unsent) {
-                        registration.publish(Some(delivered));
-                    }
-                    applied = latest;
-                    applied_offline = offline;
-                    applied_targets = targets;
-                    applied_edits = edits;
-                    applied_string_edits = string_edits;
-                }
-            })?;
+        let requested = Requested {
+            offline: requests.is_offline(),
+            requests,
+            settings,
+            targets,
+            edits,
+            string_edits,
+            watch_strings,
+            build,
+            #[cfg(test)]
+            stats: Arc::clone(&stats),
+            set: PhantomData,
+        };
+        let (worker, exchange) =
+            exchange::Worker::start("piano-coefficients", registration, requested)?;
         Ok((
             Self {
-                mailbox,
-                shutdown,
-                thread,
+                worker,
                 #[cfg(test)]
                 stats,
             },
@@ -804,28 +660,10 @@ impl<T: Send + Sync + 'static> Worker<T> {
     }
 
     pub fn stop(self, exchange: AudioExchange<T>, current: Arc<T>) {
-        let _ = self.shutdown.send(Shutdown { exchange, current });
-        self.mailbox.wake.notify_all();
-        let _ = self.thread.join();
-    }
-}
-
-/// Wrap-aware modular comparison: `true` if `progress` is at or ahead of `target`
-/// (assuming fewer than `isize::MAX` generations are in flight at once).
-fn generation_reached(progress: usize, target: usize) -> bool {
-    (progress.wrapping_sub(target) as isize) >= 0
-}
-
-/// Hands the worker's newest build to the audio thread if the ring has room; otherwise keeps it
-/// for the next poll. Returns the delivered generation when the push succeeds. Never blocks.
-fn send<T>(incoming: &mut Producer<Arc<T>>, unsent: &mut Option<(usize, Arc<T>)>) -> Option<usize> {
-    if let Some((generation, next)) = unsent.take() {
-        match incoming.push(next) {
-            Ok(()) => return Some(generation),
-            Err(PushError::Full(next)) => *unsent = Some((generation, next)),
+        if !self.worker.stop(exchange, current) {
+            eprintln!("Instruments Piano: the coefficient worker had failed; settings stood still");
         }
     }
-    None
 }
 
 #[cfg(test)]
@@ -871,17 +709,6 @@ mod string_tests {
     use crate::dsp::StringField;
 
     #[test]
-    fn retiring_one_builder_keeps_the_offline_barrier_for_the_other() {
-        let requests = Arc::new(SettingsRequests::default());
-        let old = Registration::new(requests.clone(), requests.generation());
-        let next = Registration::new(requests.clone(), requests.generation());
-        drop(old);
-        assert!(!requests.set_offline_sync(true, Duration::ZERO));
-        drop(next);
-        assert!(requests.set_offline_sync(false, Duration::ZERO));
-    }
-
-    #[test]
     fn only_a_changed_string_override_publishes_a_generation() {
         let requests = SettingsRequests::default();
         let initial = requests.generation();
@@ -902,13 +729,13 @@ mod string_tests {
         let initial = requests.build_settings();
         let (worker, mut exchange) = Worker::start(
             Arc::clone(&requests),
-            requests.generation(),
+            requests.register(),
             initial,
             None,
             NoteEdits::default(),
             StringEdits::default(),
             false,
-            |req| Arc::new(*req.settings),
+            |req| *req.settings,
         )
         .unwrap();
 
@@ -946,36 +773,18 @@ mod string_tests {
     }
 
     #[test]
-    fn publish_sync_handles_generation_wraparound() {
-        let requests = Arc::new(SettingsRequests::default());
-        requests.generation.store(usize::MAX, Ordering::Release);
-        let reg = Registration::new(Arc::clone(&requests), usize::MAX);
-        // Publishing wraps generation from usize::MAX to 0; a worker still at usize::MAX is
-        // behind generation 0, so publish_sync must NOT treat usize::MAX >= 0 as complete.
-        assert!(
-            !requests.refresh_sync(Duration::ZERO),
-            "wrapped generation 0 was falsely satisfied by stale worker progress usize::MAX"
-        );
-        reg.publish(Some(0));
-        assert!(!requests.refresh_sync(Duration::ZERO));
-        // After a second refresh (gen = 1), publishing 1 satisfies it.
-        reg.publish(Some(requests.generation()));
-        assert!(requests.publish_sync(Duration::ZERO, || {}));
-    }
-
-    #[test]
     fn offline_flag_and_settings_come_from_one_snapshot() {
         let requests = Arc::new(SettingsRequests::default());
         let initial = requests.build_settings();
         let (worker, mut exchange) = Worker::start(
             Arc::clone(&requests),
-            requests.generation(),
+            requests.register(),
             initial,
             None,
             NoteEdits::default(),
             StringEdits::default(),
             false,
-            |req| Arc::new((req.offline, *req.settings)),
+            |req| (req.offline, *req.settings),
         )
         .unwrap();
 

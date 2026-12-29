@@ -1,5 +1,6 @@
 use axum::extract::ConnectInfo;
 use futures_util::{SinkExt, StreamExt};
+use instruments_electric_piano::ElectricPiano;
 use instruments_instrument::Instrument;
 use instruments_params::midi_map::{Mapping, MidiMap, Source};
 use instruments_piano::{Piano, params::*};
@@ -47,18 +48,20 @@ enum Transport {
     Tcp(web::WebServer),
     Memory(mpsc::Sender<DuplexStream>),
 }
-struct Rig {
-    player: Player<Piano>,
+struct Rig<I: RemoteInstrument = Piano> {
+    player: Player<I>,
     ports: Arc<Mutex<Ports>>,
     transport: Transport,
 }
 impl Rig {
     fn new(dir: Option<PathBuf>) -> Self {
-        Self::with_piano(dir, Piano::new().unwrap())
+        Self::with_instrument(dir, Piano::new().unwrap())
     }
-    fn with_piano(dir: Option<PathBuf>, piano: Piano) -> Self {
+}
+impl<I: RemoteInstrument> Rig<I> {
+    fn with_instrument(dir: Option<PathBuf>, instrument: I) -> Self {
         let map = MidiMap::from([(GAIN_ID, Mapping::new(Source::Cc(11), 2))]);
-        let (player, ports) = Player::with_midi_map(piano, 48000, 64, 1, 0, &map).unwrap();
+        let (player, ports) = Player::with_midi_map(instrument, 48000, 64, 1, 0, &map).unwrap();
         let ports = Arc::new(Mutex::new(ports));
         let web = Web {
             bind: "127.0.0.1:0".into(),
@@ -365,7 +368,7 @@ async fn remote_note_on_sounds_and_disconnect_releases_note() {
     .await;
     assert!(pair(&mut ws, "123456").await);
     assert!(r.render());
-    let mask = 1 << (60 - FIRST_KEY);
+    let mask = 1 << 60;
     timeout(Duration::from_secs(3), async {
         loop {
             if matches!(read(&mut ws).await,S::Telemetry{held,..} if held[0]&mask!=0) {
@@ -388,7 +391,119 @@ async fn remote_note_on_sounds_and_disconnect_releases_note() {
     .await
     .unwrap();
 }
-const FIRST_KEY: u8 = instruments_piano::model_file::FIRST_MIDI;
+/// O-008: a paired client plays all three keyboards of the organ by key code, and sees their
+/// held keys. Codes no key has are refused.
+#[tokio::test]
+async fn organ_plays_three_keyboards_by_key_code() {
+    use instruments_pipe_organ::{PipeOrgan, keys::Division};
+    let mut r = Rig::with_instrument(None, PipeOrgan::new().unwrap());
+    let (mut ws, hello) = r.connect().await;
+    let S::Hello {
+        instrument_id,
+        title,
+        params,
+        piano,
+        ..
+    } = hello
+    else {
+        panic!()
+    };
+    assert_eq!(instrument_id, "pipe-organ");
+    assert!(title.starts_with("Pipe Organ · "), "{title}");
+    assert_eq!(params.len(), PipeOrgan::PARAMETERS.entries().len());
+    assert!(piano.is_none());
+    let codes = Division::ALL.map(|division| division.code(division.keys() - 1).unwrap());
+    send(
+        &mut ws,
+        C::NoteOn {
+            key: codes[1],
+            velocity: 90,
+        },
+    )
+    .await;
+    assert!(matches!(reply(&mut ws).await, S::Error { code, .. } if code == "unauthorized"));
+    assert!(pair(&mut ws, "123456").await);
+    // A key on the screen plays itself; only MIDI is transposed.
+    send(&mut ws, C::SetTranspose { transpose: 12 }).await;
+    while !matches!(reply(&mut ws).await, S::TransposeChanged { transpose: 12 }) {}
+    let mut expected = [0u64; 4];
+    for key in codes {
+        send(&mut ws, C::NoteOn { key, velocity: 90 }).await;
+        expected[usize::from(key / 64)] |= 1 << (key % 64);
+    }
+    for key in [35, 127, 191, 255] {
+        send(&mut ws, C::NoteOn { key, velocity: 90 }).await;
+        assert!(matches!(reply(&mut ws).await, S::Error { code, .. } if code == "invalid"));
+    }
+    assert!(r.render());
+    let voices = timeout(Duration::from_secs(3), async {
+        loop {
+            if let S::Telemetry {
+                held,
+                active_voices,
+                ..
+            } = read(&mut ws).await
+                && held == expected
+            {
+                break active_voices;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(voices > 0, "the pipes that sound are counted");
+    send(&mut ws, C::NoteOff { key: codes[2] }).await;
+    // A reply shows the release has been handled.
+    assert!(pair(&mut ws, "123456").await);
+    r.render();
+    let held = |r: &Rig<PipeOrgan>, key: u8| {
+        r.player.telemetry().held[usize::from(key / 64)].load(Relaxed) >> (key % 64) & 1 != 0
+    };
+    assert_eq!(codes.map(|key| held(&r, key)), [true, true, false]);
+    drop(ws);
+    timeout(Duration::from_secs(3), async {
+        while codes.iter().any(|&key| held(&r, key)) {
+            sleep(Duration::from_millis(5)).await;
+            r.render();
+        }
+    })
+    .await
+    .unwrap();
+}
+/// H-005: the remote sees how fast horn and drum turn; an instrument without them sends none.
+#[tokio::test]
+async fn rotor_speeds_reach_the_client() {
+    let mut r = Rig::with_instrument(None, instruments_tonewheel_organ::Tonewheel::new().unwrap());
+    let (mut ws, _) = r.connect().await;
+    r.render();
+    let [horn, drum] = timeout(Duration::from_secs(3), async {
+        loop {
+            if let S::Telemetry {
+                rotor_hz: Some(hz), ..
+            } = read(&mut ws).await
+            {
+                break hz;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(horn > 0.0 && drum > 0.0 && horn != drum, "{horn} {drum}");
+    assert_eq!(horn, (horn * 100.0).round() / 100.0, "in steps of 0.01 Hz");
+    let mut piano = Rig::with_instrument(None, Piano::new().unwrap());
+    piano.render();
+    assert_eq!(piano.player.telemetry().rotor_hz(), None);
+}
+/// Whatever the standalone can play, the remote has an editor for.
+#[test]
+#[cfg(feature = "window")]
+fn every_instrument_has_a_view() {
+    use instruments_standalone::InstrumentChoice;
+    for choice in InstrumentChoice::KNOWN {
+        let id = choice.info().id;
+        assert!(instruments_remote_ui::has_editor(id), "{id}");
+    }
+}
 #[tokio::test]
 async fn security_guards_and_asset_caching() {
     for ip in [
@@ -504,7 +619,7 @@ async fn paired_edits_are_validated_atomically_and_broadcast_clamped() {
         .unwrap()
     });
     assert_eq!(string_counts(model).unwrap()[0], 1);
-    let r = Rig::with_piano(None, Piano::from_model(model, Default::default()));
+    let r = Rig::with_instrument(None, Piano::from_model(model, Default::default()));
     let (mut ws, _) = r.connect().await;
     assert!(pair(&mut ws, "123456").await);
     let desc = &NOTE_FIELDS.entries()[0];
@@ -632,7 +747,7 @@ async fn zero_velocity_releases_key() {
         assert!(pair(&mut ws, "123456").await);
         r.render();
         assert_eq!(
-            r.player.telemetry().held[0].load(Relaxed) & (1 << (60 - FIRST_KEY)) != 0,
+            r.player.telemetry().held[0].load(Relaxed) & (1 << 60) != 0,
             velocity != 0
         );
     }
@@ -854,6 +969,71 @@ async fn paired_model_switch_and_ab_broadcast_to_other_clients() {
     ));
 }
 
+/// E-013: a key held on the remote is let go though the model that came lacks it.
+#[tokio::test]
+async fn a_key_the_new_model_lacks_is_still_released() {
+    const LOWEST_TINE: u8 = 28;
+    let mut r = Rig::with_instrument(None, ElectricPiano::new().unwrap());
+    let (mut ws, _) = r.connect().await;
+    assert!(pair(&mut ws, "123456").await);
+    let manager = r.player.model_manager.clone();
+    let entries = ElectricPiano::embedded_models();
+    let reeds = entries
+        .iter()
+        .position(|e| e.id.name == "reed-piano-published")
+        .unwrap();
+    let held = |r: &Rig<ElectricPiano>| r.player.telemetry().held[0].load(Relaxed);
+    let on = C::NoteOn {
+        key: LOWEST_TINE,
+        velocity: 90,
+    };
+    send(&mut ws, on.clone()).await;
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while held(&r) == 0 {
+        assert!(std::time::Instant::now() < until, "the key goes down");
+        r.render();
+        sleep(Duration::from_millis(2)).await;
+    }
+    for (target, message) in [(reeds, Some(C::NoteOff { key: LOWEST_TINE })), (0, None)] {
+        manager.request_switch(&entries[target].key).unwrap();
+        while manager.active_entry().key != entries[target].key {
+            assert!(std::time::Instant::now() < until, "{:?}", manager.status());
+            r.render();
+            sleep(Duration::from_millis(2)).await;
+        }
+        if let Some(message) = message {
+            send(&mut ws, message).await;
+            // Answered after the release; the reeds refuse the key itself.
+            send(&mut ws, on.clone()).await;
+            loop {
+                match reply(&mut ws).await {
+                    S::Error { code, .. } => break assert_eq!(code, "invalid"),
+                    S::ModelsChanged { .. } => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+            send(&mut ws, C::SetTranspose { transpose: 1 }).await;
+            loop {
+                match reply(&mut ws).await {
+                    S::TransposeChanged { .. } => break,
+                    S::ModelsChanged { .. } => {}
+                    other => panic!("only one refusal: {other:?}"),
+                }
+            }
+            send(&mut ws, C::SetTranspose { transpose: 0 }).await;
+        }
+    }
+    while !matches!(reply(&mut ws).await, S::TransposeChanged { transpose: 0 }) {}
+    // Nothing holds the key any more: a keyboard's release ends it.
+    let mut keyboard = r.ports.lock().unwrap().add().unwrap();
+    keyboard.send(&[0x90, LOWEST_TINE, 90]);
+    r.render();
+    assert_eq!(held(&r), 1 << LOWEST_TINE);
+    keyboard.send(&[0x80, LOWEST_TINE, 0]);
+    r.render();
+    assert_eq!(held(&r), 0);
+}
+
 /// The window's in-process client (T-112 B): no web server needed, paired from the start,
 /// and its changes reach the engine like a paired phone's.
 #[test]
@@ -1019,4 +1199,26 @@ async fn read_only_remote_can_inspect_the_selected_keys_physical_values() {
         reply(&mut ws).await,
         S::PhysicalValues { note: 0, values } if values.is_null()
     ));
+}
+
+/// After a rescan the remote still describes the model that plays, not what its folder holds now.
+#[test]
+fn a_rescan_keeps_the_entry_of_the_model_that_plays() {
+    use instruments_remote_protocol::ModelsStateWire;
+    let piano = std::sync::Arc::new(ElectricPiano::new().unwrap());
+    let scan = || instruments_instrument::ModelCatalog::scan_only_dirs::<ElectricPiano>(&[]);
+    let manager = instruments_instrument::ModelManager::new(piano, scan());
+    let playing = manager.active_entry();
+    let mut changed = scan();
+    let entry = changed.entries.iter_mut().find(|e| e.key == playing.key);
+    entry.unwrap().capabilities.key_range = Some((60, 1));
+    let count = changed.entries.len();
+    manager.rescan(changed);
+    let wire = ModelsStateWire::read(&manager);
+    let active = wire.active().unwrap();
+    assert_eq!(
+        active.capabilities.key_range,
+        playing.capabilities.key_range
+    );
+    assert_eq!(wire.models.len(), count);
 }

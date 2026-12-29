@@ -10,6 +10,9 @@ pub struct ModelCapabilitiesWire {
     pub live_latency_samples: u32,
     pub offline_latency_samples: u32,
     pub live_capable: bool,
+    /// Lowest MIDI key and number of keys, where the models of one instrument differ in them.
+    #[serde(default)]
+    pub key_range: Option<(u8, u8)>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelEntryWire {
@@ -84,8 +87,10 @@ mod native {
             let mut catalog = manager.catalog();
             let active = manager.active_entry();
             let active_key = active.key.clone();
-            if catalog.find_by_key(&active_key).is_none() {
-                catalog.entries.push(active)
+            // The model that plays, also when its folder holds another one by now.
+            match catalog.entries.iter_mut().find(|e| e.key == active_key) {
+                Some(entry) => *entry = active,
+                None => catalog.entries.push(active),
             }
             let (slot_a, slot_b) = manager.ab_slots();
             Self {
@@ -144,6 +149,7 @@ mod native {
                                 live_latency_samples: c.live_latency_samples,
                                 offline_latency_samples: c.offline_latency_samples,
                                 live_capable: c.live_capable,
+                                key_range: c.key_range,
                             },
                         }
                     })

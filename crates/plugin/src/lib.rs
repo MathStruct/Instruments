@@ -32,7 +32,10 @@ use clack_extensions::thread_pool::{PluginThreadPool, PluginThreadPoolImpl};
 use clack_plugin::entry::DefaultPluginFactory;
 use clack_plugin::prelude::*;
 use instruments_dsp::parallel::{ExternalPoolHandle, MAX_THREADS};
-use instruments_instrument::{Instrument, presets::ApplyReport};
+use instruments_instrument::{
+    Instrument,
+    presets::{ApplyReport, settle_factory_model},
+};
 use instruments_instrument::{ModelCatalog, ModelManager, swap::TelemetryMeters};
 use instruments_params::{Snapshot, Theme};
 
@@ -96,16 +99,24 @@ impl<I: Editor> PluginRenderImpl for InstrumentMainThread<'_, I> {
     fn set(&self, mode: RenderMode) -> Result<(), PluginError> {
         // The mode is committed (and the worker woken) whether or not the worker finishes the
         // build within the wait; reporting a timeout as an error would leave the host believing
-        // the old mode while the plugin already follows the new one (review L1).
-        self.shared
-            .offline
-            .store(mode == RenderMode::Offline, Ordering::Release);
-        self.shared.instrument.set_offline(
-            mode == RenderMode::Offline,
-            std::time::Duration::from_millis(250),
-        );
+        // the old mode while the plugin already follows the new one (review L1). A bounce waits
+        // longer than a return to real time: its first blocks are in the file.
+        let offline = mode == RenderMode::Offline;
+        let wait = std::time::Duration::from_millis(if offline { 2_000 } else { 250 });
+        let before = self.shared.offline.swap(offline, Ordering::AcqRel);
+        self.shared.instrument.set_offline(offline, wait);
+        // Without its worker the engine cannot change the mode at all.
+        if self.shared.instrument.worker_failed() {
+            self.shared.offline.store(before, Ordering::Release);
+            self.shared
+                .instrument
+                .set_offline(before, std::time::Duration::ZERO);
+            return Err(PluginError::Message(
+                "The render mode cannot change before the plugin is activated again",
+            ));
+        }
         // A bounce starts on the chosen model, if it can be prepared in time.
-        if mode == RenderMode::Offline {
+        if offline {
             self.shared
                 .model_manager
                 .wait_pending(std::time::Duration::from_millis(250));
@@ -274,9 +285,8 @@ impl<'a, I: Editor> PluginMainThread<'a, InstrumentShared<I>> for InstrumentMain
         // dropped before `apply_snapshot`, so host callbacks during it can queue imports.
         let pending = self.shared.pending_import.lock().unwrap().take();
         if let Some(mut pending) = pending {
-            // A factory preset changes settings, not the player's choice of model.
             if matches!(pending.origin, Some(PresetOrigin::Factory(_))) {
-                pending.snapshot.model = None;
+                settle_factory_model::<I>(&mut pending.snapshot);
             }
             let result = self.apply_snapshot(&pending.snapshot, false);
             if result.is_ok() {

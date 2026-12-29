@@ -1,0 +1,87 @@
+format = "electric-piano"
+format_version = 1
+hammer = "half-sine"
+license = "MIT"
+max_modes = 3
+model = "bar-pickup"
+model_version = "synthetic"
+name = "synthetic-bars"
+pickup = "bell-3/2"
+units = "SI"
+
+[fit]
+commit = "none"
+julia_manifest_sha256 = "none"
+tasks = ["E-008"]
+
+[golden]
+block_sizes = [64]
+max_abs_error_rel_peak = 0.001
+rate_hz = 48000
+seconds = 0.05
+
+[keys]
+count = 3
+first_midi = 60
+
+[[sources]]
+license = "MIT"
+name = "made up for tests"
+
+[[stages]]
+corner_hz = 1052.089020438882
+kind = "one-pole-lowpass"
+
+[tensors."bar.amp"]
+dtype = "F64"
+shape = [3, 3]
+
+[tensors."bar.freq_hz"]
+dtype = "F64"
+shape = [3, 3]
+
+[tensors."bar.n_modes"]
+dtype = "U8"
+shape = [3]
+
+[tensors."bar.t60_s"]
+dtype = "F64"
+shape = [3, 3]
+
+[tensors."damper.rate"]
+dtype = "F64"
+shape = [3]
+
+[tensors."hammer.contact_s"]
+dtype = "F64"
+shape = [3]
+
+[tensors."hammer.impulse"]
+dtype = "F64"
+shape = [3]
+
+[tensors."pickup.gain"]
+dtype = "F64"
+shape = [3]
+
+[tensors."pickup.rest"]
+dtype = "F64"
+shape = [3]
+
+[tensors."pickup.width"]
+dtype = "F64"
+shape = [3]
+
+[tensors."pickup.width_far"]
+dtype = "F64"
+shape = [3]
+
+[[values]]
+name = "all"
+source = "test"
+status = "estimate"
+value = "made up"
+
+[velocity]
+contact_exponent = 0.2
+exponent = 1.6

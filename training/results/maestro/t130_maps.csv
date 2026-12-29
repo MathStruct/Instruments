@@ -1,0 +1,41 @@
+recording,selection,band,files,strikes,pairs,common_db,common_lo,common_hi,own_db,own_lo,own_hi
+ENSTDkAm,"gap over 0.3 s, ringing below -20 dB",all,25,142,2619,0.55,0.44,0.66,0.72,0.59,0.81
+ENSTDkAm,"gap over 0.3 s, ringing below -20 dB",<1k,15,88,815,0.70,0.59,0.79,0.74,0.48,0.91
+ENSTDkAm,"gap over 0.3 s, ringing below -20 dB",1-2k,23,120,686,0.43,0.26,0.62,0.73,0.47,0.95
+ENSTDkAm,"gap over 0.3 s, ringing below -20 dB",2-4k,21,119,694,0.70,0.31,0.92,0.62,0.27,0.80
+ENSTDkAm,"gap over 0.3 s, ringing below -20 dB",4-9k,15,75,424,0.63,0.51,0.67,0.46,0.17,0.64
+ENSTDkAm,"the same without first strikes",all,23,117,1694,0.55,0.37,0.68,0.70,0.55,0.80
+ENSTDkAm,"the same without first strikes",<1k,15,73,517,0.67,0.50,0.80,0.68,0.37,0.90
+ENSTDkAm,"the same without first strikes",1-2k,21,97,438,0.43,0.25,0.58,0.82,0.50,1.00
+ENSTDkAm,"the same without first strikes",2-4k,19,98,453,0.71,0.19,0.92,0.42,0.00,0.72
+ENSTDkAm,"the same without first strikes",4-9k,14,62,286,0.66,0.49,0.70,0.46,0.06,0.70
+ENSTDkAm,"any gap, ringing below -20 dB",all,25,164,3277,0.73,0.52,0.89,0.72,0.58,0.86
+ENSTDkAm,"any gap, ringing below -20 dB",<1k,15,103,1031,0.82,0.63,0.93,0.70,0.31,0.93
+ENSTDkAm,"any gap, ringing below -20 dB",1-2k,23,134,819,0.61,0.47,0.84,0.71,0.29,0.96
+ENSTDkAm,"any gap, ringing below -20 dB",2-4k,21,134,885,1.04,0.67,1.28,0.23,0.00,0.78
+ENSTDkAm,"any gap, ringing below -20 dB",4-9k,15,85,542,0.58,0.48,0.64,0.71,0.44,0.93
+ENSTDkAm,"any eligible gap, ringing below 0 dB",all,26,192,6236,0.89,0.76,1.04,1.10,0.94,1.28
+ENSTDkAm,"any eligible gap, ringing below 0 dB",<1k,15,109,1834,1.15,0.81,1.27,0.47,0.32,0.76
+ENSTDkAm,"any eligible gap, ringing below 0 dB",1-2k,24,168,1428,0.67,0.43,0.82,0.95,0.74,1.07
+ENSTDkAm,"any eligible gap, ringing below 0 dB",2-4k,22,155,1458,0.89,0.66,1.16,1.12,0.95,1.27
+ENSTDkAm,"any eligible gap, ringing below 0 dB",4-9k,18,135,1516,1.13,0.91,1.31,1.52,1.22,1.72
+ENSTDkCl,"gap over 0.3 s, ringing below -20 dB",all,30,161,3013,0.83,0.50,0.99,0.69,0.55,0.86
+ENSTDkCl,"gap over 0.3 s, ringing below -20 dB",<1k,18,99,748,1.08,0.72,1.37,0.58,0.22,0.76
+ENSTDkCl,"gap over 0.3 s, ringing below -20 dB",1-2k,23,112,727,1.33,0.77,1.65,0.41,0.00,0.81
+ENSTDkCl,"gap over 0.3 s, ringing below -20 dB",2-4k,25,125,809,0.65,0.43,0.79,0.56,0.21,0.73
+ENSTDkCl,"gap over 0.3 s, ringing below -20 dB",4-9k,18,93,729,0.53,0.44,0.60,0.52,0.29,0.63
+ENSTDkCl,"the same without first strikes",all,27,131,1970,0.87,0.54,1.12,0.69,0.55,0.85
+ENSTDkCl,"the same without first strikes",<1k,18,81,466,1.44,1.09,1.70,0.00,0.00,0.59
+ENSTDkCl,"the same without first strikes",1-2k,21,91,479,1.37,0.71,1.73,0.11,0.00,0.66
+ENSTDkCl,"the same without first strikes",2-4k,22,100,534,0.48,0.26,0.67,0.60,0.37,0.78
+ENSTDkCl,"the same without first strikes",4-9k,16,76,491,0.56,0.45,0.67,0.52,0.30,0.67
+ENSTDkCl,"any gap, ringing below -20 dB",all,30,201,4111,1.09,0.87,1.24,0.65,0.45,0.77
+ENSTDkCl,"any gap, ringing below -20 dB",<1k,18,115,930,1.12,0.81,1.35,0.73,0.49,0.92
+ENSTDkCl,"any gap, ringing below -20 dB",1-2k,23,131,965,1.60,0.91,1.82,0.42,0.00,0.88
+ENSTDkCl,"any gap, ringing below -20 dB",2-4k,25,146,1120,1.05,0.95,1.16,0.49,0.00,0.83
+ENSTDkCl,"any gap, ringing below -20 dB",4-9k,18,120,1096,0.68,0.59,0.77,0.39,0.00,0.62
+ENSTDkCl,"any eligible gap, ringing below 0 dB",all,31,240,8012,1.33,1.05,1.53,0.90,0.76,1.01
+ENSTDkCl,"any eligible gap, ringing below 0 dB",<1k,18,136,2373,1.03,0.72,1.21,1.01,0.76,1.15
+ENSTDkCl,"any eligible gap, ringing below 0 dB",1-2k,23,172,1888,1.71,1.02,2.10,0.35,0.00,0.94
+ENSTDkCl,"any eligible gap, ringing below 0 dB",2-4k,26,199,1889,1.22,1.03,1.48,1.15,0.89,1.28
+ENSTDkCl,"any eligible gap, ringing below 0 dB",4-9k,20,156,1862,1.45,1.17,1.67,0.73,0.53,0.92

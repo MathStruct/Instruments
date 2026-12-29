@@ -28,6 +28,8 @@ $$
 
 with $\mathcal N(i)$ the handful of wheels that leak into $i$ (compartment partner, neighbouring compartments, wheels on the same terminal strip) and $\lambda_{ij}$ a small gain. Because $e_j$ is periodic at a fixed frequency, the delay $\tau_{ij}$ and any filtering reduce to a **gain and phase per leak**: no filter runs at audio rate. The matrix $\Lambda = (\lambda_{ij})$ is sparse and fixed per instrument; its pattern follows the generator's layout, its values come from measurement ([[hammond-organ-12-fitting-to-recordings|page 12]]).
 
+**Which wheels.** In a public-domain recording of one M-100 note (wheels 49, 68 and 77, line output), the leaks are the nearest wheels **a fifth up and down**: ten of the twelve expected ones sound, the median 53 dB below the wheel they accompany, while semitone neighbours are at −70 dB or missing. The likely reason is that the generator's compartments follow each other in fifths; the service manual's text does not give their order. Chords on a second M-100 mostly agree. The engine uses the compartment partner and these four neighbours.
+
 Leakage happens **before** the keys: when two keys use the same wheel, they share its leakage too. That is why it is modelled per wheel, not per note, and it costs the same whether one key or twenty are held ([[hammond-organ-14-computational-cost|page 14]]).
 
 ## Noise and hum

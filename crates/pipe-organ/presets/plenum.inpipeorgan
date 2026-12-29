@@ -1,0 +1,24 @@
+format = "instruments-pipe-organ-preset"
+format_version = 1
+
+[preset]
+name = "Plenum"
+creator = "Instruments"
+description = "The principals of the Great with the mixture."
+
+[model]
+name = "small-organ"
+version = "2026-12-23"
+
+[params]
+"10" = 1.0 # Great Principal 8'
+"12" = 1.0 # Great Octave 4'
+"13" = 1.0 # Great Quint 2 2/3'
+"14" = 1.0 # Great Superoctave 2'
+"15" = 1.0 # Great Mixture III
+"17" = 1.0 # Swell Flute 8'
+"20" = 1.0 # Swell Flute 4'
+"22" = 1.0 # Pedal Subbass 16'
+"23" = 1.0 # Pedal Octave bass 8'
+"24" = 1.0 # Pedal Posaune 16'
+"31" = 1.0 # Great to Pedal

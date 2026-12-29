@@ -10,9 +10,9 @@ An electric piano's pickup signal is never heard directly. It passes through at 
 
 ## Three typical chains
 
-1. **Rhodes Stage piano: passive.** The harp's pickup network feeds a volume control and a passive **bass-boost tone control**, then the instrument cable. There is no amplifier inside. The player chooses one, classically a valve guitar or keyboard amplifier, or a DI box into a mixing console. The pickups' inductance, the tone control, the cable's capacitance and the amplifier's input impedance together set the resonance of [[electric-piano-04-the-rhodes-pickup|page 04]].
-2. **Rhodes Suitcase piano: built in.** The same harp feeds a built-in **preamp**, the **stereo vibrato** ([[electric-piano-09-tremolo-and-stereo-vibrato|page 09]]), a stereo **power amplifier** and a cabinet with four 12-inch speakers, on which the piano stands.
-3. **Wurlitzer 200A: built in.** The pickup plate feeds a transistor **preamp** right at the reed bar, then the **tremolo**, a small **power amplifier** and **two small speakers** in the case facing the player; a line and headphone output bypasses the speakers. At high volume the built-in power amplifier and speakers distort audibly, and that is part of the Wurlitzer sound on many records.
+1. **Rhodes Stage piano: passive.** The harp's pickup network feeds a volume control and a passive tone control, then the instrument cable. The later control, labelled **Bass Boost**, is really a bass cut that is turned down (47 nF against a 10 kΩ volume control); early instruments had a treble cut instead ([[electric-piano-15-parameters-and-sources|page 15]]). There is no amplifier inside. The player chooses one, classically a valve guitar or keyboard amplifier, or a DI box into a mixing console. The pickups' inductance, the tone control, the cable's capacitance and the amplifier's input impedance together set the resonance of [[electric-piano-04-the-rhodes-pickup|page 04]].
+2. **Rhodes Suitcase piano: built in.** The same harp feeds a built-in **preamp**, the **stereo vibrato** ([[electric-piano-09-tremolo-and-stereo-vibrato|page 09]]), a stereo **power amplifier** (80 W, later 2 × 50 W; the first, 50 W design was mono) and a cabinet, by common account with four 12-inch speakers, on which the piano stands.
+3. **Wurlitzer 200A: built in.** The pickup plate feeds a two-transistor **preamp** right on the reed bar, whose gain the **tremolo** modulates, then a small **power amplifier** and **two small speakers** in the case facing the player; the auxiliary output is taken before the power amplifier, while the earphone jack comes after it, so a recording from the earphone jack contains the power amplifier. At high volume the built-in power amplifier and speakers distort audibly, and that is part of the Wurlitzer sound on many records.
 
 ## Modelling the stages
 
@@ -24,7 +24,7 @@ The methods are those of the Hammond's preamp ([[hammond-organ-08-preamp-express
 
 ## Speakers and cabinets
 
-A loudspeaker in its cabinet is, to a first approximation, a **linear filter**: a measured impulse response or a fitted low-order model, different for every microphone position. Small speakers driven hard, like the Wurlitzer's, add their own distortion and compression. That is a small static nonlinearity before the impulse response, to be included only if measurements show it. The Suitcase's cabinet is stereo, with two speakers per side, and the vibrato pans between the sides, so its model has two outputs ([[electric-piano-10-di-microphones-and-the-acoustic-sound|page 10]]).
+A loudspeaker in its cabinet is, to a first approximation, a **linear filter**: a measured impulse response or a fitted low-order model, different for every microphone position. Small speakers driven hard, like the Wurlitzer's, add their own distortion and compression. That is a small static nonlinearity before the impulse response, to be included only if measurements show it. The Suitcase's cabinet is stereo, and the vibrato pans between the sides, so its model has two outputs ([[electric-piano-10-di-microphones-and-the-acoustic-sound|page 10]]).
 
 ## Which chains to include
 

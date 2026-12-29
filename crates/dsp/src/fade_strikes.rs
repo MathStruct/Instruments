@@ -9,7 +9,8 @@
 
 use crate::Event;
 
-const KEYS: usize = 128;
+/// Every key code: MIDI keys, and those of further keyboards above 127 (O-005).
+const KEYS: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Strike {
@@ -19,7 +20,7 @@ struct Strike {
     released: bool,
 }
 
-/// The latest strike per MIDI key during a fade-out. Never allocates.
+/// The latest strike per key during a fade-out. Never allocates.
 #[derive(Debug, Clone)]
 pub struct FadeStrikes {
     strikes: [Option<Strike>; KEYS],
@@ -87,7 +88,7 @@ impl FadeStrikes {
     ) {
         // The sostenuto catches the keys that are down when it goes down.
         for before_sostenuto in [true, false] {
-            for (key, strike) in (0u8..).zip(&self.strikes) {
+            for (key, strike) in (0..=u8::MAX).zip(&self.strikes) {
                 if let Some(strike) = strike
                     && (sostenuto && caught(key)) == before_sostenuto
                 {
@@ -103,7 +104,7 @@ impl FadeStrikes {
             }
         }
         send(Event::Soft(soft));
-        for (key, strike) in (0u8..).zip(&mut self.strikes) {
+        for (key, strike) in (0..=u8::MAX).zip(&mut self.strikes) {
             if strike.take().is_some_and(|strike| strike.released) {
                 send(Event::NoteOff { key });
             }
@@ -127,7 +128,7 @@ mod tests {
         s.strike(50, 0.6, 0.0); // struck after the sostenuto went down, held
         s.strike(70, 0.7, 0.0); // damped at its release
         s.release(70, false);
-        s.strike(200, 0.7, 0.0); // no MIDI key
+        s.strike(200, 0.7, 0.0); // a further keyboard's key (O-005)
         let mut events = vec![];
         s.replay(0.25, true, |key| key == 60, |e| events.push(e));
         assert_eq!(
@@ -138,6 +139,8 @@ mod tests {
                 Event::Sostenuto(true),
                 Event::Soft(0.0),
                 on(50, 0.6),
+                Event::Soft(0.0),
+                on(200, 0.7),
                 Event::Soft(0.25),
                 Event::NoteOff { key: 60 },
             ]

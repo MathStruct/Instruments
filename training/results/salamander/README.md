@@ -413,3 +413,18 @@ error 10–300 ms without and with a fast component, its rate, whether T-062 has
 rms error before and after.
 **t109_top_check.csv** (`check`) — per sample of the fitted keys: partial 1's band and the whole note, model less recording
 (dB), `2026-12-17` and `2026-12-18`, per time span.
+
+## T-131 — pitch glide and undamped lines (t131_glide.csv, t131_lines.csv)
+
+```bash
+julia --project=training -t 4 training/scripts/t131_glide_duplex.jl glide
+julia --project=training -t 4 training/scripts/t131_glide_duplex.jl duplex
+```
+
+**t131_glide.csv** — per sampled note A0–A4, velocity layer and microphone: how far the partials
+start sharp (cents, 0.135 s after the strike, proportional to the note's energy), the median
+absolute deviation over the partials, their number.
+
+**t131_lines.csv** — spectral lines 0.6 to 1.4 s after the damper in `harmL` C5–D#6: frequency,
+level relative to the note's strongest line before the release (dB), and whether it belongs to the
+struck string, to an undamped top string or to neither.

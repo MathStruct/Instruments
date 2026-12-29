@@ -1,11 +1,14 @@
 #![deny(unsafe_code)]
 mod inputs;
 mod output;
+use instruments_combo_organ::instrument::{DrawbarCombo, TabCombo};
+use instruments_electric_piano::ElectricPiano;
 use instruments_instrument::{
     Instrument,
-    presets::{factory_key, read_factory_preset, read_preset_file},
+    presets::{factory_key, read_factory_preset, read_preset_file, settle_factory_model},
 };
 use instruments_piano::Piano;
+use instruments_pipe_organ::PipeOrgan;
 #[cfg(target_os = "linux")]
 use instruments_standalone::ble_bluez;
 use instruments_standalone::{
@@ -14,6 +17,7 @@ use instruments_standalone::{
     setup::{self, SetupHandle},
     stats::Stats,
 };
+use instruments_tonewheel_organ::Tonewheel;
 use std::{
     env,
     process::ExitCode,
@@ -23,13 +27,16 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str =
-    "Usage: instruments-standalone [--instrument piano] [--config FILE]
+    "Usage: instruments-standalone [--instrument ID] [--config FILE]
        [--audio-system auto|pipewire|pulseaudio|jack|alsa] [--device TEXT] [--rate HZ] [--buffer FRAMES]
        [--threads N] [--rt-priority N] [--midi TEXT] [--ble-midi on|off] [--ble-name TEXT]
        [--gui auto|on|off] [--web auto|on|off] [--port N] [--web-bind ADDR:PORT] [--web-dir DIR] [--pairing-code CODE]
        [--preset KEY|FILE] [--model DIR] [--models-dir DIR]
        [--quality ultra|high|medium|low] [--room off|on|full|60db|40db|ssm] [--stats SECONDS]
        [--list] [--help] [--version]
+
+Instruments: piano, pipe-organ, tonewheel-organ, drawbar-combo-organ, tab-combo-organ,
+             electric-piano
 
 \
 The web remote (--web auto) starts when there is no screen or over SSH, or when --port,
@@ -80,6 +87,11 @@ fn run(cli: &Cli) -> Result<()> {
     };
     match InstrumentChoice::from_id(&settings.instrument)? {
         InstrumentChoice::Piano => play::<Piano>(&settings, cli.stats, saved),
+        InstrumentChoice::PipeOrgan => play::<PipeOrgan>(&settings, cli.stats, saved),
+        InstrumentChoice::Tonewheel => play::<Tonewheel>(&settings, cli.stats, saved),
+        InstrumentChoice::DrawbarCombo => play::<DrawbarCombo>(&settings, cli.stats, saved),
+        InstrumentChoice::TabCombo => play::<TabCombo>(&settings, cli.stats, saved),
+        InstrumentChoice::ElectricPiano => play::<ElectricPiano>(&settings, cli.stats, saved),
     }
 }
 
@@ -856,8 +868,7 @@ fn parameters_with_models<I: Instrument>(
         let snapshot = if let Some(key) = factory_key(&I::INFO, preset) {
             let (mut snapshot, _) =
                 read_factory_preset::<I>(key).map_err(|error| error.to_string())?;
-            // A factory preset changes settings, not the player's choice of model.
-            snapshot.model = None;
+            settle_factory_model::<I>(&mut snapshot);
             snapshot
         } else {
             read_preset_file::<I>(preset.as_ref())
@@ -909,7 +920,7 @@ fn parameters_with_models<I: Instrument>(
             }
         });
         cell.set_from_host(f32::from(u8::from(enabled)));
-        instrument.set_room_tail(settings.room.convolution_tail())?;
+        settings.room.set_tail(instrument)?;
         // An explicit tail also selects the engine, over the preset's.
         if let Some(tail) = settings.room.tail {
             let ssm = tail == instruments_dsp::room::RoomTail::Ssm;

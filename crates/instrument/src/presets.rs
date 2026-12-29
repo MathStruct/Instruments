@@ -423,6 +423,14 @@ pub fn read_factory_preset<I: Instrument>(
     parse::<I>(text).map_err(PresetFileError::Preset)
 }
 
+/// Forgets the model of a factory preset where these only change settings
+/// ([`Instrument::FACTORY_PRESETS_CHOOSE_MODEL`]). Every way to load a factory preset calls this.
+pub fn settle_factory_model<I: Instrument>(snapshot: &mut Snapshot) {
+    if !I::FACTORY_PRESETS_CHOOSE_MODEL {
+        snapshot.model = None;
+    }
+}
+
 pub fn parse<I: Instrument>(text: &str) -> Result<(Snapshot, PresetMetadata), PresetError> {
     Snapshot::from_preset(
         I::INFO.preset_format(),

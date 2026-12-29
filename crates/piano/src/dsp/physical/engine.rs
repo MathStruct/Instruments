@@ -64,6 +64,8 @@ struct HammerState {
     uc_w: [f64; 3],
     /// Their total.
     uc_total: f64,
+    /// The strike's shift of the strike position (T-130), as a part of the string.
+    shift: f64,
 }
 
 /// One key's playing state, besides its modes' `(u, p)` in the bank.
@@ -525,7 +527,7 @@ impl PhysicalEngine {
     /// and starts the attack's voice (the knock) at the strike's velocity and level. The
     /// strings keep whatever they hold; the hammer restarts without force, so a re-strike is
     /// continuous (`PhysicalPiano.apply_event!`, `PHYS_ON`).
-    pub(crate) fn note_on(&mut self, k: usize, midi_vel: f64, soft: f32) {
+    pub(crate) fn note_on(&mut self, k: usize, midi_vel: f64, soft: f32, shift: f64) {
         let law = self.model.velocity;
         let level_scale = self.coeff.level_scale[k];
         let n_strings = self.coeff.n_strings[k];
@@ -558,6 +560,7 @@ impl PhysicalEngine {
                 latched_soft: soft,
                 uc_w,
                 uc_total,
+                shift,
                 ..HammerState::default()
             },
         };
@@ -610,7 +613,13 @@ impl PhysicalEngine {
             } else {
                 hammer.uc_w[usize::from(coeff.string_idx[i])]
             };
-            let gv = coeff.base_g[i] * weight / hammer.uc_total;
+            // without a shift the shape stays exact, also in its last bit
+            let shape = if hammer.shift == 0.0 {
+                coeff.base_g[i]
+            } else {
+                coeff.base_g[i] + hammer.shift * coeff.base_dg[i]
+            };
+            let gv = shape * weight / hammer.uc_total;
             self.g[i] = gv as f32;
             self.gdisp[i] = (gv * self.h / (2.0 * coeff.theta[i])) as f32;
             pos += f64::from(self.gdisp[i]) * f64::from(self.u[i]);
@@ -1574,7 +1583,7 @@ mod tests {
         );
 
         let k = 27; // C3
-        e.note_on(k, 90.0, 0.0);
+        e.note_on(k, 90.0, 0.0, 0.0);
         let (mut l, mut r) = ([0.0; 64], [0.0; 64]);
         e.render_chunk(
             &mut l,
@@ -1599,7 +1608,7 @@ mod tests {
     fn feed_forward_phantoms_skip_the_formerly_coupled_modes() {
         let render = |phantom_amount| {
             let mut e = physical_engine_with_board(Board::FeedForward);
-            e.note_on(0, 115.0, 0.0); // A0
+            e.note_on(0, 115.0, 0.0, 0.0); // A0
             let (mut l, mut r) = ([0.0; 64], [0.0; 64]);
             for _ in 0..32 {
                 e.render_chunk(
@@ -1650,7 +1659,7 @@ mod tests {
         let ps = PedalSettings::default();
         let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
         // First settle `last_w[k] = 1.0` on a released sounding note.
-        e.note_on(k, 80.0, 0.0);
+        e.note_on(k, 80.0, 0.0, 0.0);
         e.render_chunk(
             &mut l,
             &mut r,
@@ -1676,7 +1685,7 @@ mod tests {
         );
         assert_eq!(e.last_w[k], 1.0);
         // Now strike and immediately release before any chunk renders.
-        e.note_on(k, 80.0, 0.0);
+        e.note_on(k, 80.0, 0.0, 0.0);
         e.note_off(k, 0.0);
         let free_cross = e.keys[k].hammer.cross;
         e.prepare_chunk(1.0, false);
@@ -1779,7 +1788,7 @@ mod tests {
         );
         // culling far harsher than any level, so it reaches the prefix quickly
         e.cull_db = -40.0;
-        e.note_on(c2, 110.0, 0.0);
+        e.note_on(c2, 110.0, 0.0, 0.0);
         e.note_off(c2, 0.0);
         run(&mut e, 1.5, 1.0, true); // sustain down: the bridge runs
         assert!(e.keys[c2].struck, "fixture: C2 still sounds");
@@ -1794,7 +1803,7 @@ mod tests {
         e.p[s..s + e.active_len[c2]].fill(0.0);
         e.set_active_len(c2, 0);
         let mut quiet = e.clone();
-        e.note_on(c3, 110.0, 0.0);
+        e.note_on(c3, 110.0, 0.0, 0.0);
         run(&mut e, 0.2, 1.0, true);
         run(&mut quiet, 0.2, 1.0, true);
         assert_eq!(e.active_len[c2], symp);
@@ -1823,7 +1832,7 @@ mod tests {
         };
         e.prepare(48_000.0, &settings, None, None, None);
         let k = 39;
-        e.note_on(k, 100.0, 1.0);
+        e.note_on(k, 100.0, 1.0, 0.0);
         let n = usize::from(e.coeff.n_strings[k]);
         let (w, total) = hammer::una_corda_weights(n, 1.0);
         assert!(
@@ -1904,7 +1913,7 @@ mod tests {
                 );
             }
             e.cull_db = -60.0;
-            e.note_on(key, 120.0, 0.0);
+            e.note_on(key, 120.0, 0.0, 0.0);
             run(&mut e, 0.05, 0.0, false);
             assert!(!e.keys[key].hammer.in_contact, "key {key}: fixture");
             e.note_off(key, 0.0);

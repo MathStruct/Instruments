@@ -57,7 +57,11 @@ pub fn render_control(
          \x20instruments-standalone desktop and headless application.\n\
          \x20.\n\
          \x20The first instrument is a modal grand piano fitted to the Salamander\n\
-         \x20Grand Piano with presets, microtuning and an interactive editor.\n"
+         \x20Grand Piano with presets, microtuning and an interactive editor. The\n\
+         \x20second is a small pipe organ of physically modelled pipes. Two electric\n\
+         \x20organs follow: a tonewheel organ with a rotary speaker, and combo organs\n\
+         \x20with drawbars or tabs, computed from their circuits. An electric piano\n\
+         \x20has struck tines or reeds, computed from published values and recordings.\n"
     )
 }
 
@@ -184,10 +188,11 @@ pub fn render_copyright(root: &Path, has_third_party: bool) -> Result<String, St
          Comment: The CLAP plugin, VST3 plugin and standalone binaries compile in\n\
          \x20the Salamander-derived piano model parameters (CC-BY-4.0, fitted from\n\
          \x20\"Salamander Grand Piano V3\" by Alexander Holm, CC-BY-3.0, no recordings\n\
-         \x20included) and the editor fonts (OFL-1.1, Expat, Bitstream-Vera).\n\
+         \x20included), those of the Warm Tine Piano (CC-BY-4.0, fitted from \"jRhodes3d\"\n\
+         \x20by Jeff Learman, CC-BY-4.0, no recordings included) and the editor fonts (OFL-1.1, Expat, Bitstream-Vera).\n\
          \x20{third_party_note}\n\
          \n\
-         Files: models/piano/*\n\
+         Files: models/piano/* models/electric-piano/tine-piano-fitted/*\n\
          Copyright: 2026 Daniel Boigk\n\
          License: CC-BY-4.0\n\
          \n\
@@ -216,7 +221,9 @@ pub fn render_copyright(root: &Path, has_third_party: bool) -> Result<String, St
          \x20The compiled-in piano model was fitted from \"Salamander Grand Piano V3\"\n\
          \x20by Alexander Holm (CC BY 3.0, https://sfzinstruments.github.io/pianos/salamander).\n\
          \x20Fitting changed the source material into model parameters; no recordings\n\
-         \x20are included. Full licence text: https://creativecommons.org/licenses/by/4.0/\n\
+         \x20are included. The Warm Tine Piano was fitted in the same way from \"jRhodes3d\"\n\
+         \x20by Jeff Learman (CC BY 4.0,\n\
+         \x20https://github.com/sfzinstruments/jlearman.jRhodes3d). Full licence text: https://creativecommons.org/licenses/by/4.0/\n\
          \n\
          License: OFL-1.1\n\
          {}\n\
@@ -395,12 +402,12 @@ pub fn build_deb(
         copy_with_mode(&third_party, &doc.join("THIRD-PARTY-LICENSES.txt"), 0o644)?;
     }
 
-    for file in ["LICENSE", "ATTRIBUTION.md"] {
-        copy_with_mode(
-            &archive_stage.join("licenses/piano-model").join(file),
-            &doc.join("licenses/piano-model").join(file),
-            0o644,
-        )?;
+    for (folder, _) in crate::package::LICENSED_MODELS {
+        let folder = Path::new("licenses").join(folder);
+        for file in ["LICENSE", "ATTRIBUTION.md"] {
+            let file = folder.join(file);
+            copy_with_mode(&archive_stage.join(&file), &doc.join(&file), 0o644)?;
+        }
     }
     let fonts_src = archive_stage.join("licenses/fonts");
     let mut font_entries: Vec<_> = fs::read_dir(&fonts_src)?.collect::<io::Result<Vec<_>>>()?;
@@ -541,6 +548,7 @@ mod tests {
         assert!(copyright.contains("\nLicense: OFL-1.1\n"));
         assert!(copyright.contains("\nLicense: Bitstream-Vera\n"));
         assert!(copyright.contains("Salamander Grand Piano"));
+        assert!(copyright.contains("jRhodes3d") && copyright.contains("Jeff Learman"));
         assert!(copyright.contains("Liberation Serif"));
         assert!(copyright.contains("LXGW"));
         assert!(copyright.contains("THIRD-PARTY-LICENSES.txt"));
@@ -559,7 +567,6 @@ mod tests {
         let archive_stage = dir.path().join("stage");
         let out_dir = dir.path().join("out");
         fs::create_dir_all(archive_stage.join("Instruments.vst3/Contents/x86_64-linux")).unwrap();
-        fs::create_dir_all(archive_stage.join("licenses/piano-model")).unwrap();
         fs::create_dir_all(archive_stage.join("licenses/fonts")).unwrap();
         fs::create_dir_all(&out_dir).unwrap();
 
@@ -586,12 +593,12 @@ mod tests {
         }
         fs::write(archive_stage.join("NOTICE"), b"notice").unwrap();
         fs::write(archive_stage.join("THIRD-PARTY-LICENSES.txt"), b"third").unwrap();
-        fs::write(archive_stage.join("licenses/piano-model/LICENSE"), b"ccby").unwrap();
-        fs::write(
-            archive_stage.join("licenses/piano-model/ATTRIBUTION.md"),
-            b"attr",
-        )
-        .unwrap();
+        for (folder, _) in crate::package::LICENSED_MODELS {
+            let folder = archive_stage.join("licenses").join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("LICENSE"), b"ccby").unwrap();
+            fs::write(folder.join("ATTRIBUTION.md"), b"attr").unwrap();
+        }
         fs::write(
             archive_stage.join("licenses/fonts/OFL-NotoMusic.txt"),
             b"ofl",
@@ -634,6 +641,7 @@ mod tests {
             "./usr/share/doc/mathstruct-instruments/NOTICE",
             "./usr/share/doc/mathstruct-instruments/THIRD-PARTY-LICENSES.txt",
             "./usr/share/doc/mathstruct-instruments/licenses/piano-model/LICENSE",
+            "./usr/share/doc/mathstruct-instruments/licenses/warm-tine-piano-model/ATTRIBUTION.md",
             "./usr/share/doc/mathstruct-instruments/licenses/fonts/OFL-NotoMusic.txt",
         ] {
             assert!(

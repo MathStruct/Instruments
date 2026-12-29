@@ -1,0 +1,32 @@
+format = "instruments-tab-combo-organ-preset"
+format_version = 1
+
+[preset]
+name = "Surf"
+creator = "Instruments"
+description = "Bright tabs with a fast vibrato, long springs and the guitar amplifier."
+
+[params]
+"30" = 1.0 # Vibrato
+"31" = 1.0 # Vibrato speed
+"32" = 0.0 # Vibrato depth
+"40" = 1.0 # Spring reverb
+"41" = 60.0 # Reverb depth
+"42" = 1.0 # Reverb length
+"50" = 1.0 # Guitar amplifier
+"51" = 30.0 # Amplifier normal
+"52" = 45.0 # Amplifier brilliant
+"60" = 0.0 # Bass 16'
+"61" = 0.0 # Strings 16'
+"62" = 0.0 # Flute 8'
+"63" = 0.0 # Oboe 8'
+"64" = 1.0 # Trumpet 8'
+"65" = 1.0 # Strings 8'
+"66" = 0.0 # Flute 4'
+"67" = 0.0 # Piccolo 4'
+"68" = 1.0 # Strings 4'
+"69" = 0.0 # Booster
+"70" = 0.0 # Booster 16'
+"71" = 0.0 # Booster 8'
+"72" = 0.0 # Booster 4'
+"73" = 0.0 # All booster

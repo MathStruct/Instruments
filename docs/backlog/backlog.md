@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-133**.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-142**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -15,10 +15,11 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 
 - [[t-120-standalone-midi-timing|T-120]] Standalone MIDI at its time within the block (proposed)
 - [[t-121-reverb-crate|T-121]] A reverb crate of its own: true stereo, adjustable, after the instrument (proposed)
-- [[t-122-engine-structure-before-new-kinds|T-122]] Engine structure before the next model kind or instrument (proposed)
+- [[t-122-engine-structure-before-new-kinds|T-122]] Engine structure before the next model kind or instrument (in progress)
 - [[t-123-events-for-the-next-instruments|T-123]] Performance events the next instruments need (proposed)
 - [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
 - [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
+- [[t-133-assemble-the-instruments|T-133]] Assemble the instruments built on separate branches into one plugin and app (in progress)
 
 ## [[backlog-piano|Piano]]
 
@@ -36,29 +37,82 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-106-neural-latent-codec-piano|T-106]] Plan: real-time neural latent / codec piano — RAVE-style multiband autoencoder (proposed)
 - [[t-115-literature-pianos-listening-and-scores|T-115]] Literature pianos (T-096): listening acceptance per design and the hybrid's T-022/T-066 scores (clips and scores in place after T-116; awaiting maintainer listening verdict)
 - [[t-126-bridge-and-radiation-per-key|T-126]] The bridge and the radiation of each key: a place on the soundboard (proposed)
-- [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (proposed)
+- [[t-127-damper-motion-and-release-velocity|T-127]] Dampers that move: release speed, position and felt (measured in part)
 - [[t-128-lid-and-microphone-position|T-128]] Lid and microphone position (Spec 001's missing controls) (proposed)
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
-- [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (proposed)
-- [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (proposed)
+- [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, reviewed; listening pending)
+- [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (measured, review pending)
+- *Electric grand (Yamaha CP-70/80), a variant of the piano*
+  - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
+  - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: a free CP80 set, its limits and licence (in progress)
+  - [[t-136-electric-grand-reference-model|T-136]] Electric grand: reference model in Julia (proposed)
+  - [[t-137-pickup-output-in-the-piano-engine|T-137]] A pickup output in the physical piano engine and its model file (proposed)
+  - [[t-138-electric-grand-preamp-and-tremolo|T-138]] Electric grand: preamp, tone controls, tremolo and stereo output (proposed)
+  - [[t-139-electric-grand-in-the-plugin|T-139]] The electric grand in the plugin: model choice, controls and editor (proposed)
+  - [[t-140-fit-the-electric-grand|T-140]] Fit the electric grand to recordings (proposed)
+  - [[t-141-ship-the-electric-grand|T-141]] Electric grand: validate, listen and ship (proposed)
 
 ## [[backlog-electric-piano|Electric piano]]
 
-- **T-031** Electric piano: spec, fitting, model, engine, plugin (series done: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
+- **T-031** Electric piano: Rhodes, Wurlitzer and Clavinet, as E-001 to E-028 (series done for the first two: [[electric-piano-00-overview|Electric piano 00]]–14, T-073) — after all piano tasks
+- *Groundwork*
+  - [[e-005-values-from-published-sources|E-005]] Missing values from published sources, instead of own measurements (proposed)
+- *Reference models*
+  - [[e-009-bar-pickup-reference-model|E-009]] Julia reference model of the Rhodes and the Wurlitzer, with models from published values (in progress)
+  - [[e-010-clavinet-reference-model|E-010]] Julia reference model of the Clavinet, with a model from published values (in progress)
+- *Engine and product*
+  - [[e-011-bar-pickup-engine|E-011]] Rust engine stage 1: a playable Tine Piano and Reed Piano through a DI (in progress: built)
+  - [[e-012-clavinet-engine|E-012]] Rust engine stage 1: a playable Electric Clavichord (proposed)
+  - [[e-013-choose-the-instrument|E-013]] The Electric Piano in the plugin, the standalone app and the web remote (in progress: built)
+  - [[e-014-parameters-editor-and-presets|E-014]] Parameters, editor and presets for the electric pianos (proposed)
+- *Fitting*
+  - [[e-015-note-analysis-bars-and-pickups|E-015]] Note analysis that tells bar modes from pickup harmonics (in progress)
+  - [[e-016-fit-the-rhodes|E-016]] Fit the Rhodes (in progress: fitted and built in; listening open)
+  - [[e-017-fit-the-wurlitzer|E-017]] Fit the Wurlitzer (proposed)
+  - [[e-018-fit-the-clavinet|E-018]] Fit the Clavinet (proposed)
+- *Amplifiers and effects*
+  - [[e-019-circuit-stages-and-wurlitzer-amplifier|E-019]] Shared circuit stages, and the Wurlitzer's preamp, tremolo, amplifier and speakers (proposed)
+  - [[e-020-rhodes-suitcase-chain|E-020]] The Rhodes Suitcase: preamp, stereo vibrato, amplifier and cabinet (proposed)
+  - [[e-021-external-valve-amplifier|E-021]] An external valve amplifier for the Rhodes and the Clavinet: decide, then build (proposed)
+  - [[e-022-clavinet-preamp|E-022]] The Clavinet's preamp and tone switches (proposed)
+- *Details*
+  - [[e-023-releases-and-mechanical-noises|E-023]] Releases and mechanical noises (proposed)
+  - [[e-024-voicing-setup-and-age|E-024]] Voicing, setup and age as controls (proposed)
+  - [[e-025-coupled-hammer|E-025]] A coupled hammer for repeated notes (proposed)
+  - [[e-026-quality-levels-and-cost|E-026]] Quality levels and measured cost (proposed)
+- *Validate and ship*
+  - [[e-027-evaluation-and-listening|E-027]] Evaluation against recordings, and listening tests (proposed)
+  - [[e-028-ship-the-electric-pianos|E-028]] Ship: default models, demos, documentation, release (proposed)
 
 ## [[backlog-hammond-organ|Hammond organ]]
 
-- **T-032** Hammond organ: spec, fitting, model, engine, plugin (series done: [[hammond-organ-00-overview|Hammond organ 00]]–14, T-072) — after all piano tasks
+- Tasks **H-001** to **H-009** (they replace T-032), started before the piano is finished at the maintainer's request (2026-12-23): engine stage 1 built and reviewed. See [[backlog-hammond-organ|the category page]].
+
+## [[backlog-combo-organ|Combo organ]]
+
+- Tasks **C-001** to **C-004**, started at the maintainer's request (2026-12-23): two transistor organs from their circuit diagrams, with spring reverberation and a guitar amplifier, built and reviewed. See [[backlog-combo-organ|the category page]].
 
 ## [[backlog-organ-pipes|Organ pipes (pipe organ)]]
 
-- **T-033** Pipe organ: spec, fitting, model, engine, plugin (series done: [[pipe-organ-00-overview|Pipe organ 00]]–14, T-069) — after all piano tasks
+- [[o-002-flue-pipes|O-002]] Flue pipes that sound by themselves (built, reviewed)
+- [[o-003-reed-pipes|O-003]] Reed pipes with a beating tongue (built, reviewed)
+- [[o-004-organ-engine|O-004]] The organ engine: wind, swell box, room (built, reviewed)
+- [[o-005-keyboards-by-midi-channel|O-005]] Three keyboards on three MIDI channels (built, reviewed)
+- [[o-006-organ-in-plugin-and-standalone|O-006]] The organ in the plugin and the standalone app (built, reviewed)
+- [[o-007-compare-with-real-pipes|O-007]] Compare the pipes with recordings of real ones (in progress: published figures compared; recordings and listening open)
+- [[o-008-organ-in-the-window-and-web-remote|O-008]] The organ in the standalone's window and the web remote (built, reviewed)
+- [[o-009-chinese-texts|O-009]] Chinese texts for the organ (built, needs a reader of Chinese who knows organs)
+- [[o-010-timing-on-the-raspberry-pi-3|O-010]] Timing on the Raspberry Pi 3 (open)
+- [[o-011-microtuning|O-011]] Scala and MTS-ESP tuning for the organ (built, reviewed)
+- [[o-012-even-out-the-room|O-012]] Spread the room's work over the buffers (waits for a measurement on the Pi 3)
 
 ## [[backlog-synthesizer|Synthesizer]]
 
-- **T-034** Synthesizer variant of each instrument (Spec 002) — after T-031, T-032, T-033
+- **T-034** Synthesizer variant of each instrument (Spec 002) — after T-031, T-032 and the organ (O-001 to O-011)
 
 ## Left over from done tasks
+
+- Maintainer: listen to the pipe organ and note what sounds wrong per stop ([[o-007-compare-with-real-pipes|O-007]]): `cargo run --release -p instruments-pipe-organ --example listen -- organ.wav` renders a tour of the registrations. Then play it in a DAW with a MIDI keyboard on channels 1 to 3 ([[o-006-organ-in-plugin-and-standalone|O-006]]).
 
 - Maintainer: perform the first AUR upload of `mathstruct-instruments-bin`, and start the app from an installed package on a real desktop (the package checks in `release.yml` pass) ([[t-113-distribution-packages|T-113]]).
 - Maintainer: inspect the physical units, read-only *Physical values* groups, and absolute physical Note controls (*Hammer mass*, *Felt stiffness*, *Felt exponent*, *Strike position*, *Hammer width*) across a physical, measured, T-096, and v11 pulse model in the editor and standalone window ([[t-095-physical-units-in-editor-and-model|T-095]]).

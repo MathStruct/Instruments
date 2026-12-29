@@ -7,7 +7,7 @@ title: "Electric piano 00 — How a Rhodes and a Wurlitzer make sound, and the o
 > The second physical instrument, after the piano ([[roadmap|Roadmap]], T-031), is an **electromechanical piano of the Rhodes and Wurlitzer kind**, explained the way the [[piano-00-overview|piano series]] explains the piano: each page one mechanism, its physics, what it does to the sound, and how to compute it, starting with the simplest model that makes a tone. Read the pages in order. The electric piano shares much with the piano — keys, hammers, dampers, modal resonators, 88 key states instead of voices — and these pages link to the piano pages for all of that instead of repeating it. Circuits and amplifiers are shared with the [[hammond-organ-00-overview|Hammond series]].
 
 > [!warning] Planning material, not decisions
-> The electric piano has **no spec yet** (T-031 starts when the piano is finished). Where a page weighs options (which instruments, amplifiers, data), it names the choice the spec has to make; nothing here is decided. Figures are from the literature and service documentation as far as they are known, marked *about* where they vary between instruments or where the source is uncertain; a measurement replaces them. The open questions are collected at the end of this page.
+> What is to be built is decided in [[spec-006-electric-pianos|Spec 006]] (accepted 2026-12-24). These pages came before it: where one weighs options, the spec has the answer. Figures were checked against service manuals and papers in [[e-001-check-the-series-figures|E-001]]; [[electric-piano-15-parameters-and-sources|page 15]] lists each with its source, its range or the note that it is unknown. The open questions are collected at the end of this page.
 
 ## How the electric piano differs from the piano
 
@@ -17,8 +17,8 @@ A piano's strings are nearly silent on their own; the **soundboard** radiates th
 | --- | --- | --- | --- |
 | Vibrating part | 1–3 strings per key | a **tine** (thin steel rod) coupled to a **tonebar**: a lopsided tuning fork | a flat steel **reed** with a lump of solder at its tip |
 | Restoring force | string tension (stiffness a correction) | bending stiffness only | bending stiffness only |
-| Struck by | felt hammer | neoprene hammer tip (early instruments: felt) | felt hammer, a miniature piano action |
-| Modes of the vibrator | nearly harmonic, slightly stretched | **far from harmonic**: the second at ≈ 6–7 × the first | the same, the second even higher |
+| Struck by | felt hammer | neoprene hammer tip (felt before 1971) | felt hammer, a miniature piano action |
+| Modes of the vibrator | nearly harmonic, slightly stretched | **far from harmonic**: the second at 7.1 × the first on one measured key | the same; ratios unknown |
 | Heard through | soundboard, air, room | **electromagnetic pickup** per tine → passive tone control → an external amplifier | **electrostatic pickup** (one charged comb for all reeds) → built-in preamp, amplifier, speakers |
 | Where the harmonics come from | the string's own partials | mostly the **pickup's nonlinearity** | mostly the **pickup's nonlinearity** |
 | Main nonlinearity | the hammer felt | the pickup: magnetic flux against tine position | the pickup: capacitance against reed position; the amplifier |
@@ -68,7 +68,7 @@ dampers and the sustain pedal act on the bars
 | [[electric-piano-02-the-rhodes-tine-and-tonebar\|02 The Rhodes tine and tonebar]] | two coupled oscillators, tuning spring, sustain | the Rhodes' long, clean tone |
 | [[electric-piano-03-the-hammer-and-the-strike\|03 The hammer and the strike]] | rubber and felt tips, contact time, velocity | the attack, and what velocity really changes |
 | [[electric-piano-04-the-rhodes-pickup\|04 The Rhodes pickup]] | flux against position, voicing, bark | where the Rhodes' timbre comes from |
-| [[electric-piano-05-the-wurlitzer-reed\|05 The Wurlitzer reed]] | flat reed, solder tuning, shorter decay | the Wurlitzer's vibrator |
+| [[electric-piano-05-the-wurlitzer-reed\|05 The Wurlitzer reed]] | flat reed, solder tuning, no resonator | the Wurlitzer's vibrator |
 | [[electric-piano-06-the-wurlitzer-pickup\|06 The Wurlitzer pickup]] | capacitance against position, the shared plate | where the Wurlitzer's timbre comes from |
 | [[electric-piano-07-dampers-pedal-and-noises\|07 Dampers, pedal and noises]] | damper felts, sustain pedal, thumps | note-off and the instrument's mechanics |
 | [[electric-piano-08-preamp-amplifier-and-speaker\|08 Preamp, amplifier and speaker]] | passive tone circuits, built-in and external amplifiers, overdrive, cabinets | the half of the sound that is electronics |
@@ -78,43 +78,56 @@ dampers and the sustain pedal act on the bars
 | [[electric-piano-12-fitting-to-recordings\|12 Fitting to recordings]] | data, measuring an instrument, fitting bar, pickup and circuit | turning recordings into parameters |
 | [[electric-piano-13-real-time-implementation\|13 Real-time implementation]] | key states, the pickup per key, circuits, golden vectors | from equations to the plugin |
 | [[electric-piano-14-computational-cost\|14 Computational cost]] | where the effort lies, savings, quality levels | the instrument on a desktop and on a Raspberry Pi |
+| [[electric-piano-15-parameters-and-sources\|15 Parameters and their sources]] | every figure with its source, and the gaps | the first models' starting values |
+| [[electric-piano-16-the-clavinet-string-tangent-and-anvil\|16 The Clavinet: string, tangent, anvil]] | a moving termination, stiff string, key pressure | an instrument of its own, sharing pickup and circuit ideas |
+| [[electric-piano-17-the-clavinet-release-and-yarn\|17 The Clavinet: release and yarn]] | the string grows at key-up, the mute | the drop and snap at the end of each note |
+| [[electric-piano-18-the-clavinet-pickups-and-preamp\|18 The Clavinet: pickups and preamp]] | two combs, four settings, four tone tabs, sources | most of its range of tone |
+| [[electric-piano-19-the-clavinet-fitting-real-time-and-cost\|19 The Clavinet: fitting, real time, cost]] | what differs from pages 12–14 | choices for its spec |
+| [[electric-piano-20-circuits-and-component-values\|20 Circuits and component values]] | every part of the preamps, tremolos and amplifiers | building them without the scans |
+| [[electric-piano-21-what-the-sources-contain\|21 The sources in short]] | what each paper and manual holds, tine lengths, tuning, Clavinet figures, what is unread | not reading them again |
 
 ## Units and symbols used throughout
 
 | Symbol | Meaning | Typical value |
 | --- | --- | --- |
-| $x_k$ | displacement of key $k$'s bar tip from its rest position | up to about a millimetre or two at forte (*about*) |
+| $x_k$ | displacement of key $k$'s bar tip from its rest position | Rhodes: under 1 mm in the treble, perhaps centimetres in the bass ([[electric-piano-15-parameters-and-sources\|page 15]]); Wurlitzer: unknown |
 | $f_1$ | fundamental of the bar | Rhodes E1: 41.2 Hz; Wurlitzer A1: 55 Hz |
 | $\beta_n L$ | eigenvalue of bending mode $n$ of a clamped–free bar | 1.875, 4.694, 7.855 |
-| $\mu$ | tip mass over the bar's own mass | 0 (bare bar) to ~0.3 (*about*) |
+| $\mu$ | tip mass over the bar's own mass | 0 (bare bar) to ~0.3; roughly 0.2 for one measured Rhodes key |
 | $\Phi(x)$ | magnetic flux through a Rhodes pickup coil against tine position | bell-shaped, page 04 |
 | $C(x)$ | capacitance between a Wurlitzer reed and the pickup plate | bell-shaped, page 06 |
 | $x_0$ | rest position of the tip relative to the pickup's centre: the **voicing** | set per key by the technician |
-| $V_b$ | DC voltage on the Wurlitzer pickup plate | over 100 V (*about*; check the schematic) |
+| $V_b$ | DC voltage on the Wurlitzer pickup plate | 150 V (200A), 160–170 V (200) |
 | $f_s$ | sample rate | 48 kHz |
 
 ## Questions for the electric piano spec
 
+> [!info] Answered
+> By [[spec-006-electric-pianos|Spec 006]], accepted on 2026-12-24. The questions stay here for their reasons.
+
 1. **Which instruments?** A Rhodes Mark I Stage 73 and a Wurlitzer 200A are the references most players mean. They share one structure (modal bar, hammer, nonlinear pickup per key, circuits), so **one engine with two models** is natural. Suitcase, Mark II, 88-key and 140B are variants ([[electric-piano-11-models-relatives-and-ageing|page 11]]).
 2. **Where does the CP-70/80 belong?** As argued above: probably a **piano variant** (Spec 001's engine with a pickup output), not this spec.
 3. **Is the amplifier part of the instrument?** The Wurlitzer has its own, and a Rhodes Stage has none: its players choose an amplifier, a DI, or both. The likely answer is: the DI signal always, and built-in amplifier and speaker models that can be bypassed ([[electric-piano-08-preamp-amplifier-and-speaker|page 08]]).
-4. **Which data?** No electric-piano dataset has been checked against [[adr-0007-licences-of-data-and-fitted-parameters|ADR-0007]]. With access to an instrument, much can be measured directly; recordings alone leave ambiguities ([[electric-piano-12-fitting-to-recordings|page 12]]).
+4. **Which data?** One free set can be fitted, for the Rhodes; none for the Wurlitzer or the Clavinet ([[electric-piano-12-fitting-to-recordings|page 12]]). Nothing can be recorded or measured for this project, and recordings alone leave ambiguities ([[electric-piano-12-fitting-to-recordings|page 12]]).
 5. **Voicing as a control?** Technicians set each pickup's position and the hammer tips. Exposing *voicing* per key and globally is a natural editor feature, like the piano's note edits ([[t-047-editor-inspector|T-047]]).
 6. **How much circuit?** Behavioural first, circuit-level where a comparison shows a difference, as for the Hammond ([[electric-piano-13-real-time-implementation|page 13]], *Stages*).
 7. **Clean or old?** A restored instrument and a worn one differ in hammer tips, damper felts, voicing and noise; an *age* setting could cover both ([[electric-piano-11-models-relatives-and-ageing|page 11]]).
 8. **What runs on the Raspberry Pi?** Probably the whole instrument at a high level ([[electric-piano-14-computational-cost|page 14]]).
+9. **The Clavinet's own questions** are at the end of [[electric-piano-19-the-clavinet-fitting-real-time-and-cost|page 19]].
 
 ## Literature
 
-- Rhodes service manuals (CBS Musical Instruments, 1970s; the *Rhodes Service Manual* and the *Fender Rhodes Piano Service Manual*); Wurlitzer service manuals and schematics for the 140B, 200 and 200A.
+- *Rhodes Service Manual*, CBS Musical Instruments (1979); *Wurlitzer 200/200A service manual* with schematics, The Wurlitzer Company. (A 140B schematic exists but was not checked.)
 - N. H. Fletcher, T. D. Rossing, *The Physics of Musical Instruments*, 2nd ed., Springer (1998) — bars and their modes.
 - A. Chaigne, J. Kergomard, *Acoustics of Musical Instruments*, Springer (2016) — beams, contact, damping.
-- A. Falaize, T. Hélie, "Passive simulation of the nonlinear port-Hamiltonian modeling of a Rhodes piano", *Journal of Sound and Vibration* 390 (2017) — hammer, tine and pickup as one energy-consistent model.
-- F. Pfeifle, M. Münster, "Tone production of the Wurlitzer and Rhodes e-pianos", in A. Schneider (ed.), *Studies in Musical Acoustics and Psychoacoustics*, Springer (2017) — measurements of both instruments, pickup nonlinearity.
-- F. Pfeifle, "Real-time physical model of a Wurlitzer and Rhodes electric piano", Proc. DAFx-17 (2017).
-- L. Gabrielli, V. Välimäki, H. Penttinen, S. Squartini, S. Bilbao, "A digital waveguide-based approach for Clavinet modeling and synthesis", *EURASIP Journal on Advances in Signal Processing* (2013).
-- B. Bank, S. Zambon, F. Fontana, "A modal-based real-time piano synthesizer", *IEEE Trans. Audio, Speech, Lang. Process.* 18(4) (2010) — the modal engine this series reuses.
+- A. Falaize, T. Hélie, "Passive simulation of the nonlinear port-Hamiltonian modeling of a Rhodes piano", *Journal of Sound and Vibration* 390, 289–309 (2017) — hammer, tine and pickup as one energy-consistent model.
+- L. Gabrielli, M. Cantarini, P. Castellini, S. Squartini, "The Rhodes electric piano: Analysis and simulation of the inharmonic overtones", *J. Acoust. Soc. Am.* 148(5), 3052–3064 (2020) — vibrometer measurements of tine and tonebar, overtones over the whole keyboard.
+- G. Shear, M. Wright, "The electromagnetically sustained Rhodes piano", Proc. NIME (2011), and Shear's master's thesis (UC Santa Barbara, 2011) — tine dimensions, $Q$ values, voicing.
+- F. Pfeifle, M. Münster, "Tone production of the Wurlitzer and Rhodes e-pianos", in A. Schneider (ed.), *Studies in Musical Acoustics and Psychoacoustics*, Springer (2017), pp. 75–107, with a short open version in Proc. DAGA 2017, 556–559 — high-speed camera measurements of a Rhodes Mark II and a Wurlitzer EP300, pickup nonlinearity.
+- F. Pfeifle, "Real-time Physical Model of a Wurlitzer and Rhodes Electronic Piano" (title as in the DAFx archive), Proc. DAFx-17 (2017).
+- L. Gabrielli, V. Välimäki, H. Penttinen, S. Squartini, S. Bilbao, "A digital waveguide-based approach for Clavinet modeling and synthesis", *EURASIP Journal on Advances in Signal Processing* 2013:103.
+- B. Bank, S. Zambon, F. Fontana, "A modal-based real-time piano synthesizer", *IEEE Trans. Audio, Speech, Lang. Process.* 18(4), 809–821 (2010) — the modal engine this series reuses.
 - For circuits, amplifiers and anti-aliasing: the literature on [[hammond-organ-00-overview|Hammond organ 00]] (Yeh et al.; Pakarinen & Yeh; Parker et al.; Werner).
 
-> [!warning] Check the figures and references
-> Several numbers in this series vary between instruments, years and sources, or could not be checked against a primary source when the pages were written. They include hammer-tip hardness, decay times, pickup geometry and voltages, tremolo rates, and some model years. The literature entries for the e-piano papers also still need checking. The first step of T-031 is to check them against the service manuals, the papers and a measured instrument ([[electric-piano-12-fitting-to-recordings|page 12]]).
+> [!info] Checked on 2026-12-23
+> The figures and the literature entries for the electric piano were checked in [[e-001-check-the-series-figures|E-001]]; the results, the values still unknown and the papers not read yet are on [[electric-piano-15-parameters-and-sources|page 15]]. The books by Fletcher & Rossing and Chaigne & Kergomard were checked as references only, not for single figures.

@@ -51,6 +51,8 @@ input ─┼─▶ direct path:     fractional delay τ_0(θ)  ─▶ directivit
 
 **The measured alternative** (Herrera, Hanson and Abel, page 00): measure the cabinet's **impulse response at many rotor angles** with the rotors stepped and stopped, and play the rotor as a **time-varying FIR** that interpolates between the responses of neighbouring angles, plus a modulated delay for the Doppler that the stationary measurements cannot contain. It captures the real horn, scoop and cabinet in one, at the price of the measurement and of a longer filter per output.
 
+**Measured directivity.** Figure 13 of Smith, Serafin, Abel and Berners, "Doppler simulation and the Leslie" (DAFx-02), shows one horn of a Leslie 600 in the free field. Behind, it is only 4 dB quieter below 1 kHz and about 6.5 dB above; the upper band falls quickly, by 3 dB at 30° and 6 dB at 45°. The engine uses these values; the cabinet adds its own reflections. The horn's average response in the same paper is not used: it includes another driver than a 122 or 147 has.
+
 ## What we have now
 
 One rotor turning at a given speed, heard from one point: delays for Doppler, rotating directivity for amplitude and timbre, a few reflections. Next: two rotors in a cabinet, how their speed changes, and where the microphones are.

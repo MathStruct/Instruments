@@ -4,7 +4,7 @@ use clack_extensions::preset_discovery::prelude::*;
 use clack_plugin::prelude::*;
 use instruments_instrument::{
     Instrument,
-    presets::{factory_text, parse, read_text, user_preset_directory},
+    presets::{factory_text, parse, read_text, settle_factory_model, user_preset_directory},
 };
 use instruments_params::{PresetMetadata, Snapshot};
 use std::ffi::{CStr, CString};
@@ -159,9 +159,8 @@ impl<I: Editor> PluginPresetLoadImpl for InstrumentMainThread<'_, I> {
         let host_preset_load = self.host.get_extension::<HostPresetLoad>();
         match read_preset::<I>(location, load_key) {
             Ok((mut snapshot, _)) => {
-                // A factory preset changes settings, not the player's choice of model.
                 if matches!(location, Location::Plugin) {
-                    snapshot.model = None;
+                    settle_factory_model::<I>(&mut snapshot);
                 }
                 if let Err(error) = self.apply_snapshot(&snapshot, false) {
                     let error = io::Error::new(io::ErrorKind::InvalidData, error);

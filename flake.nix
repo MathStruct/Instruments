@@ -199,6 +199,8 @@
                     ./crates
                     ./spikes
                     ./models
+                    ./LICENSE
+                    ./NOTICE
                     ./release/linux
                     ./release/icon
                   ];
@@ -235,6 +237,15 @@
                     install -Dm644 "release/icon/icon-''${size}.png" \
                       "$out/share/icons/hicolor/''${size}x''${size}/apps/instruments.png"
                   done
+                  # The built-in models under CC BY need their licence and credit beside them; the
+                  # list is that of crates/xtask/src/package.rs.
+                  licenses=$out/share/doc/mathstruct-instruments/licenses
+                  install -Dm644 LICENSE NOTICE -t $licenses/..
+                  install -Dm644 crates/gui/assets/fonts/*.txt -t $licenses/fonts
+                  install -Dm644 models/piano/salamander-c5/2026-12-18/{LICENSE,ATTRIBUTION.md} \
+                    -t $licenses/piano-model
+                  install -Dm644 models/electric-piano/tine-piano-fitted/2026-12-27/{LICENSE,ATTRIBUTION.md} \
+                    -t $licenses/warm-tine-piano-model
                 '';
                 postFixup = ''
                   patchelf --add-rpath ${
@@ -250,7 +261,10 @@
                 '';
                 meta = {
                   description = "The Instruments CLAP and VST3 plugins and standalone app";
-                  license = lib.licenses.mit;
+                  license = [
+                    lib.licenses.mit
+                    lib.licenses.cc-by-40
+                  ];
                   mainProgram = "instruments-standalone";
                 };
               };

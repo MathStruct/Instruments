@@ -35,6 +35,30 @@ A single sine through a waveshaper gains harmonics; a Hammond chord through it g
 
 The nonlinearity creates harmonics above Nyquist that fold back as inharmonic tones. Remedies, to be compared on the real signal: **oversampling** (2–4×, with good half-band filters) or **antiderivative anti-aliasing** (ADAA; Parker, Zavalishin and Le Bivic, page 00) for the static curve, at 1× or 2×. Whatever is chosen, the stages are parametrised in physical units (seconds, volts, hertz) so that a different host sample rate gives the same instrument ([[problem-log|Problem log]], P-001).
 
+## The documented circuit
+
+The service manual ([[hammond-organ-06-percussion|page 06]]) prints the AO-28 with all parts and stage gains. Solved for small signals, the channel without vibrato falls by 2.5 dB at 500 Hz, 6 dB at 1 kHz, 10 dB at 2 kHz and 13 dB at 4 kHz against 130 Hz. Two checks:
+
+- One source resistance (227 kΩ ± 3 %) explains both printed gains, 27 and 30 at 130 Hz.
+- The manual's Table V lists the output voltage of all 91 wheels, 9.8 V at the bottom and 0.25 V at the top. Divided by this response, wheels 1–43 lie on a nearly level line with 1.1 dB rms around it: much of the organ's soft treble is the preamplifier. (From wheel 44 up the table does not show the wheels as the keys hear them, see [[hammond-organ-04-drawbars-busbars-and-the-mix|page 04]].)
+
+**A contradiction, resolved 2026-12-23.** Moro et al. ([[hammond-organ-05-key-contacts-and-key-click|page 05]], figure 3) swept the preamplifier of a C-3 and found it much brighter: −3 dB at 1 kHz, −5 at 4 kHz, −11 at 10 kHz. Two things that the paper does not state explain it: how the sweep was fed in, and where the **tone control** stood. The first stage's feedback works against the resistance of its source, so a generator of low resistance loses hardly any treble there, while the matching transformer does. The tone control (R40 300 kΩ, R41 100 kΩ, C25 1 nF) does nothing at full brightness and is a shelf of −4 dB in the middle, −12 dB at the end.
+
+| Measurement | Fed from | Against the circuit |
+| --- | --- | --- |
+| C-3, Moro et al. | not stated | 600 Ω and tone control in the middle: 0.9 dB rms from 250 Hz to 8 kHz, best of five positions; 227 kΩ: more than 5 dB at any position |
+| AO-28, C. Meyer, two sweeps | low resistance, directly into the preamplifier | the same kind of curve, a shelf of −5 to −6 dB; 600 Ω, tone control in the middle: 1.0 and 1.9 dB rms |
+| four consoles, each wheel's voltage at the generator and at the output, K. Zissis | the generator, by a busbar | 0.9 to 5 kHz: −7.1 to −7.8 dB in three C-3s with sound capacitors, −6.9 dB in an RT-3 with aged capacitors; the circuit at 227 kΩ −8.4 dB, at 600 Ω −1 dB |
+| the same tables, tone control in the middle against full | drawbars | the tone circuit within 0.3 and 0.4 dB rms in two organs; a third loses up to 9 dB, more than the circuit can at that position |
+| AO-28 of a B-3, B. Baker | not stated | flat to 500 Hz, −4.4 dB at 2 kHz, −9.4 at 4 kHz, −18 at 10 kHz: 3 dB rms from the circuit at 227 kΩ, another shape |
+| M-3 with an AO-29, C. Meyer | a drawbar | −5.6 dB at 1 kHz, −10.3 at 2 kHz, −16 at 4 kHz: like the circuit up to 2 kHz, darker above; another preamplifier |
+
+So the circuit at 227 kΩ stays the default. That Moro et al. fed the sweep that way is an inference from the curve's shape. The generator's filters add their own resistance above wheel 43, which the third row neglects. One more source reports that AO-28s differ by up to 12 dB at both ends through ageing and tolerances. Both values are settings ([[h-008-settings-to-experiment|H-008]]): `tone` and `preamp-source`.
+
+Sources: [C. Meyer, technical information](https://meyer-musik.de/hammond/techinfo.html) (`Pegel_AO-28.xls`; K. Zissis' `Kons_TG_Tapering_data.XLS`), [HammondWiki, AO-28 frequency response](https://www.dairiki.org/HammondWiki/AO-28FrequencyResponse), [orgel.org](https://orgel.org/technik/).
+
+With the pedal closed only the network R30–R34, C18–C21 passes: −19 dB at 130 Hz, −32 dB at 1 kHz, −13 dB at 8 kHz.
+
 ## What we have now
 
 A console that sounds like an organ through a clean amplifier at low expression, and growls when pushed. Everything after this point belongs to the speaker.

@@ -84,9 +84,9 @@ fn a_pedal_jump_settles_within_one_block() {
 #[test]
 fn keys_without_dampers_ignore_the_sustain_pedal() {
     let mut engine = partial(C4);
-    let mut model = (*engine.model).clone();
+    let mut model = (*engine.core.measured().model).clone();
     model.keys[39].has_damper = false;
-    engine.model = Arc::new(model);
+    engine.core.measured_mut().model = Arc::new(model);
     engine.event(STRIKE);
     block(&mut engine);
     engine.event(Event::NoteOff { key: 60 });
@@ -198,7 +198,8 @@ fn soft_strike_is_the_softer_strike_of_the_level_table() {
         soft.event(Event::Soft(1.0));
         let v = soft.soft_velocity(39, f64::from(vel));
         // the table inverts: the level at the softer velocity is 3 dB lower
-        let drop = soft.set.level_at(39, f64::from(vel)) - soft.set.level_at(39, v);
+        let drop = soft.core.measured().set.level_at(39, f64::from(vel))
+            - soft.core.measured().set.level_at(39, v);
         assert!((drop - 3.0).abs() < 1e-9, "{vel}: {drop}");
         assert!(v < f64::from(vel));
         // the soft strike sounds exactly like a strike at that velocity: level and tilt
@@ -235,7 +236,8 @@ fn soft_depth_and_amount_scale_the_drop() {
         ..PedalSettings::default()
     });
     let v = engine.soft_velocity(39, 90.0);
-    let drop = engine.set.level_at(39, 90.0) - engine.set.level_at(39, v);
+    let drop =
+        engine.core.measured().set.level_at(39, 90.0) - engine.core.measured().set.level_at(39, v);
     assert!((drop - 3.0).abs() < 1e-9, "{drop}");
     // deeper than the table reaches: velocity 0
     engine.set_pedal_settings(PedalSettings {

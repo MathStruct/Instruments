@@ -96,6 +96,9 @@ pub fn control_with_detail(
         let desc = &params.table().entries()[index];
         let original = params.value(index);
         let mut value = original;
+        // An entry taken from a list counts even if it is the one shown: a pedal may have moved
+        // what the parameter sets.
+        let mut chosen = false;
         let midi = host.midi();
         let mapping = midi.and_then(|midi| midi.mapping(desc.id));
         let detail = midi.and_then(|midi| crate::midi::detail(midi, desc.id, mapping));
@@ -138,7 +141,7 @@ pub fn control_with_detail(
                 .labelled_by(id);
             describe_control(field)
         };
-        let draw_row = |ui: &mut Ui| {
+        let draw_label = |ui: &mut Ui| {
             let label = ui
                 .allocate_ui_with_layout(
                     egui::vec2(106.0, 18.0),
@@ -156,7 +159,24 @@ pub fn control_with_detail(
                     palette.ink,
                 );
             }
-            let label = describe_control(label);
+            describe_control(label)
+        };
+        // Stacked: label and number share the first line, the slider or list has the second to
+        // itself. Two plain rows, since a wrapped row grows past the width it is given.
+        let draw_row = |ui: &mut Ui| {
+            let mut field = None;
+            let label = if stacked && desc.labels.is_empty() {
+                ui.horizontal(|ui| {
+                    let label = draw_label(ui);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        field = Some(draw_field(ui, &mut value, label.id));
+                    });
+                    label
+                })
+                .inner
+            } else {
+                draw_label(ui)
+            };
             if !desc.labels.is_empty() {
                 let mut selected = original as usize;
                 let selected_text = value_label("param", desc, selected);
@@ -167,11 +187,9 @@ pub fn control_with_detail(
                 let combo = texts::show_combo(ui, combo, |ui| {
                     for index in 0..desc.labels.len() {
                         let option = value_label("param", desc, index);
-                        describe_param(
-                            ui.selectable_value(&mut selected, index, option),
-                            "param",
-                            desc,
-                        );
+                        let entry = ui.selectable_value(&mut selected, index, option);
+                        chosen |= entry.clicked();
+                        describe_param(entry, "param", desc);
                     }
                 });
                 highlight(ui, &combo.response);
@@ -179,15 +197,10 @@ pub fn control_with_detail(
                 value = selected as f32;
                 return false;
             }
-            let field = stacked.then(|| {
-                ui.add_space((ui.available_width() - VALUE_WIDTH).max(0.));
-                let field = draw_field(ui, &mut value, label.id);
-                ui.end_row();
+            if stacked {
                 ui.spacing_mut().slider_width = ui.available_width();
                 ui.spacing_mut().interact_size.y = 34.;
-                field
-            });
-
+            }
             let rail = slider::show(
                 ui,
                 &mut value,
@@ -214,7 +227,7 @@ pub fn control_with_detail(
             rail.is_pointer_button_down_on() || field.dragged()
         };
         let row = if stacked {
-            ui.horizontal_wrapped(draw_row)
+            ui.vertical(draw_row)
         } else {
             ui.horizontal(draw_row)
         };
@@ -223,13 +236,13 @@ pub fn control_with_detail(
         }
         let dragging = row.inner;
         let mut gesture_changed = dragging && params.set_gesture(index, true);
-        if value != original {
+        if chosen || value != original {
             params.set(index, value);
         }
         if !dragging {
             gesture_changed = params.set_gesture(index, false);
         }
-        if value != original || gesture_changed {
+        if chosen || value != original || gesture_changed {
             host.request_flush();
         }
     });
@@ -265,6 +278,39 @@ pub fn pill(ui: &mut Ui, label: &str, selected: bool, palette: Palette) -> egui:
             )),
     )
     .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// An on/off parameter as a pill, solid while on, with the MIDI menu of the other controls.
+pub fn switch_pill(
+    ui: &mut Ui,
+    params: &dyn ParamAccess,
+    index: usize,
+    host: &dyn EditorHost,
+    palette: Palette,
+) -> egui::Response {
+    let desc = &params.table().entries()[index];
+    let on = params.value(index) >= 0.5;
+    let midi = host.midi();
+    let mapping = midi.and_then(|midi| midi.mapping(desc.id));
+    let detail = midi.and_then(|midi| crate::midi::detail(midi, desc.id, mapping));
+    let mut response = pill(ui, param_short("param", desc), on, palette);
+    if response.clicked() {
+        params.set(index, if on { 0.0 } else { 1.0 });
+        host.request_flush();
+        response.mark_changed();
+    }
+    if mapping.is_some() || midi.is_some_and(|midi| midi.learning() == Some(desc.id)) {
+        ui.painter().rect_stroke(
+            response.rect.expand(2.0),
+            PILL,
+            egui::Stroke::new(1.0, palette.secondary),
+            egui::StrokeKind::Outside,
+        );
+    }
+    if let Some(midi) = midi {
+        crate::midi::menu(&response, desc, midi, mapping);
+    }
+    texts::describe_param_detail(response, "param", desc, detail.as_deref())
 }
 
 /// The website's theme switch: a round button with a sun (light) or a moon (dark).

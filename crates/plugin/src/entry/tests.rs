@@ -1,7 +1,10 @@
-use std::{path::Path, time::Duration};
+use std::{cell::Cell, path::Path, time::Duration};
 
 use clack_extensions::{
-    gui::PluginGui, params::PluginParams, preset_discovery::prelude::PresetDiscoveryFactory,
+    gui::PluginGui,
+    params::PluginParams,
+    preset_discovery::prelude::PresetDiscoveryFactory,
+    render::{PluginRender, RenderMode},
     state::PluginState,
 };
 use clack_host::{
@@ -21,6 +24,14 @@ use clack_plugin::entry::prelude::{Entry, EntryFactories, EntryLoadError};
 use std::ffi::CStr;
 
 pub(crate) struct Sine(ParamStore);
+
+thread_local! {
+    /// The mode the host's thread last set, and whether the instrument says its worker died.
+    static OFFLINE: Cell<bool> = const { Cell::new(false) };
+    static WORKER_FAILED: Cell<bool> = const { Cell::new(false) };
+    /// How often the engine was told of a change of its first parameter.
+    static TOUCHED: Cell<u32> = const { Cell::new(0) };
+}
 
 impl Instrument for Sine {
     const INFO: InstrumentInfo = InstrumentInfo {
@@ -99,7 +110,12 @@ impl Instrument for Sine {
         self.store().apply_snapshot(snapshot);
         Ok((ApplyReport::default(), Vec::new()))
     }
-    fn set_offline(&self, _offline: bool, _wait: Duration) {}
+    fn set_offline(&self, offline: bool, _wait: Duration) {
+        OFFLINE.set(offline);
+    }
+    fn worker_failed(&self) -> bool {
+        WORKER_FAILED.get()
+    }
     fn validate_preset(_snapshot: &Snapshot) -> Result<(), String> {
         Ok(())
     }
@@ -222,7 +238,11 @@ impl Engine for SineEngine {
     }
     fn initialize_params(&mut self, _instrument: &Sine) {}
     fn apply_params(&mut self, _instrument: &Sine) {}
-    fn param_changed(&mut self, _instrument: &Sine, _index: usize) {}
+    fn param_changed(&mut self, _instrument: &Sine, index: usize) {
+        if index == 0 {
+            TOUCHED.set(TOUCHED.get() + 1);
+        }
+    }
 }
 
 struct TestEntry(Factories);
@@ -246,6 +266,33 @@ impl HostHandlers for Host {
     type Shared<'a> = ();
     type MainThread<'a> = ();
     type AudioProcessor<'a> = ();
+}
+
+/// A bounce must not run on live settings unnoticed.
+#[test]
+fn a_dead_worker_refuses_the_bounce_and_keeps_the_mode() {
+    let entry = PluginEntry::load_from_clack::<TestEntry>(c"").unwrap();
+    let host = HostInfo::new("instruments-test", "", "", "").unwrap();
+    let id = c"org.mathstruct.instruments.sine";
+    let mut plugin =
+        clack_host::plugin::PluginInstance::<Host>::new(|_| (), |_| (), &entry, id, &host).unwrap();
+    let handle = plugin.plugin_handle();
+    let render = handle.get_extension::<PluginRender>().unwrap();
+    render.set(&handle, RenderMode::Offline).unwrap();
+    assert!(OFFLINE.get());
+    render.set(&handle, RenderMode::Realtime).unwrap();
+    WORKER_FAILED.set(true);
+    assert!(render.set(&handle, RenderMode::Offline).is_err());
+    assert!(!OFFLINE.get());
+    WORKER_FAILED.set(false);
+    render.set(&handle, RenderMode::Offline).unwrap();
+    assert!(OFFLINE.get());
+    WORKER_FAILED.set(true);
+    for mode in [RenderMode::Realtime, RenderMode::Offline] {
+        assert!(render.set(&handle, mode).is_err());
+        assert!(OFFLINE.get());
+    }
+    WORKER_FAILED.set(false);
 }
 
 #[test]
@@ -337,6 +384,7 @@ fn second_instrument_renders_and_keeps_its_own_state() {
         Pckn::new(0_u16, 0_u16, 69_u16, Match::All),
         0.9,
     ));
+    TOUCHED.set(0);
     let status = processor
         .process(
             &InputAudioBuffers::empty(),
@@ -350,4 +398,7 @@ fn second_instrument_renders_and_keeps_its_own_state() {
     assert_eq!(status, ProcessStatus::Continue);
     assert!(out[0].iter().any(|sample| sample.abs() > 0.001));
     assert_eq!(out[0], out[1]);
+    // The loaded state holds the value the engine had, but it is a command all the same: a pedal
+    // may have moved in the meantime what the parameter sets.
+    assert_eq!(TOUCHED.get(), 1);
 }

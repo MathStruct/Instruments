@@ -1,0 +1,15 @@
+format = "instruments-drawbar-combo-organ-preset"
+format_version = 1
+
+[preset]
+name = "Default"
+creator = "Instruments"
+description = "All drawbars out, straight from the organ."
+
+[params]
+"10" = 8.0 # Drawbar 16'
+"11" = 8.0 # Drawbar 8'
+"12" = 8.0 # Drawbar 4'
+"13" = 8.0 # Drawbar Mixture
+"14" = 8.0 # Drawbar Flute
+"15" = 8.0 # Drawbar Reed

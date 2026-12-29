@@ -1,0 +1,23 @@
+format = "instruments-tab-combo-organ-preset"
+format_version = 1
+
+[preset]
+name = "Full organ"
+creator = "Instruments"
+description = "All voices at 16, 8 and 4 foot."
+
+[params]
+"60" = 1.0 # Bass 16'
+"61" = 1.0 # Strings 16'
+"62" = 1.0 # Flute 8'
+"63" = 1.0 # Oboe 8'
+"64" = 1.0 # Trumpet 8'
+"65" = 1.0 # Strings 8'
+"66" = 1.0 # Flute 4'
+"67" = 1.0 # Piccolo 4'
+"68" = 1.0 # Strings 4'
+"69" = 0.0 # Booster
+"70" = 0.0 # Booster 16'
+"71" = 0.0 # Booster 8'
+"72" = 0.0 # Booster 4'
+"73" = 0.0 # All booster

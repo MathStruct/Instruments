@@ -28,7 +28,10 @@ mod instruments;
 pub use instruments::{InstrumentChoice, RemoteInstrument};
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, AtomicI8, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
+    atomic::{
+        AtomicBool, AtomicI8, AtomicU8, AtomicU32, AtomicU64,
+        Ordering::{Acquire, Relaxed, Release},
+    },
 };
 pub mod web;
 #[cfg(feature = "window")]
@@ -36,15 +39,39 @@ pub mod window;
 #[derive(Default)]
 pub struct RemoteTelemetry {
     pub engine: TelemetryMeters,
-    pub held: [AtomicU64; 2],
-    pub sounding: [AtomicU64; 2],
+    /// Bits by key code ([`instruments_remote_protocol::KeySet`]).
+    pub held: [AtomicU64; 4],
+    pub sounding: [AtomicU64; 4],
     pub sustain: AtomicU8,
     pub sostenuto: AtomicBool,
     pub soft: AtomicU8,
     pub peak_left: AtomicU32,
     pub peak_right: AtomicU32,
+    /// Whether the instrument has a rotary speaker; `rotor_hz` counts only then.
+    has_rotors: AtomicBool,
+    /// Horn and drum as the two halves of one word, so that they belong together.
+    rotor_hz: AtomicU64,
 }
 impl RemoteTelemetry {
+    /// Rounded to 0.01 Hz, so that rotors at a steady speed send no messages.
+    pub fn publish_rotors(&self, hz: [f32; 2]) {
+        let [horn, drum] = hz.map(|hz| u64::from(((hz * 100.0).round() / 100.0).to_bits()));
+        self.rotor_hz.store(horn << 32 | drum, Relaxed);
+        self.has_rotors.store(true, Release);
+    }
+    pub fn rotor_hz(&self) -> Option<[f32; 2]> {
+        self.has_rotors.load(Acquire).then(|| {
+            let both = self.rotor_hz.load(Relaxed);
+            [both >> 32, both].map(|hz| f32::from_bits(hz as u32))
+        })
+    }
+    pub fn publish_keys(&self, held: KeySet, sounding: KeySet) {
+        for (stored, keys) in [(&self.held, held), (&self.sounding, sounding)] {
+            for (word, bits) in stored.iter().zip(keys) {
+                word.store(bits, Relaxed);
+            }
+        }
+    }
     pub fn take_peaks(&self) -> [f32; 2] {
         [&self.peak_left, &self.peak_right].map(|p| f32::from_bits(p.swap(0, Relaxed)))
     }
@@ -52,6 +79,7 @@ impl RemoteTelemetry {
 use instruments_instrument::midi_map_file;
 use instruments_instrument::{Engine, Instrument};
 use instruments_params::midi_map::MidiMap;
+use instruments_remote_protocol::KeySet;
 pub use midi::{Input, MAX_PORTS, Ports};
 
 pub struct Player<I: Instrument> {
@@ -179,6 +207,9 @@ impl<I: RemoteInstrument> Player<I> {
         let mut engine = instrument.engine()?;
         instrument.sync_params();
         engine.activate(instrument, f64::from(rate), scratch)?;
+        // As in the plugin: the engine stands where the parameters are, without gliding there.
+        engine.initialize_params(instrument);
+        engine.apply_params(instrument);
         let policy = (cfg!(target_os = "linux") && priority > 0)
             .then(|| priority::Policy::raise(priority))
             .flatten();
@@ -336,6 +367,8 @@ impl<I: RemoteInstrument> Player<I> {
                 }
             }
         }
+        // A strike meets the tuning of now, as in the plugin; controllers may move more.
+        self.slot.engine_mut().apply_params(&self.instrument);
         self.midi.drain(self.instrument.as_ref(), &mut self.slot);
 
         self.slot.engine_mut().apply_params(&self.instrument);

@@ -26,6 +26,8 @@ Helpers work in isolated sibling worktrees and return changes without committing
 
 For DSP changes state units, sample rates and stability assumptions. Separate measurements, fitted parameters and estimates. Validate against independent observations and Julia/Rust golden vectors where applicable. Never choose a physical parameter solely to meet a test bound. For timing claims measure on target hardware and report buffer size, sample rate, workload and missed deadlines. Mark unavailable hardware explicitly.
 
+Listening: a file that exists only on the session's computer does not reach the maintainer. Send short, compressed audio in the chat, or publish it where a browser can play it (demo renders: branch `listening`). Ask for a verdict only when something may sound wrong. Two plausible versions, such as one from published values or measurements and one fitted to a recording, can both stay: make a preset of each, named for how it sounds, and record where each comes from. Where only one can stay, decide by sources and measurements and record the choice. No task waits for a listening verdict alone.
+
 <!-- graphicle:start (added by graphicle setup; graphicle disconnect removes it) -->
 ## Graphicle
 Use the `graphicle` MCP server for where or how something works, for questions across files or history, and before changing unfamiliar code: `recall_project` or `query_graph` with the question, then `get_node` and `get_neighbors` for one symbol; answers cite file and lines. For an exact identifier you already know, grep is enough.

@@ -33,10 +33,10 @@ fn choke(engine: &mut PianoEngine, midi: u8) {
 
 fn install(engine: &mut PianoEngine, settings: Settings) {
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    engine.exchange = Some(audio);
+    engine.core.measured_mut().exchange = Some(audio);
     incoming.push(set(engine, settings)).unwrap();
     engine.begin_block();
-    engine.exchange = None;
+    engine.core.measured_mut().exchange = None;
 }
 
 fn settings_with(sustain: f32, a4_hz: f32) -> Settings {
@@ -396,7 +396,7 @@ fn silent_hold(amount: f32) -> (f64, f64, bool, PianoEngine) {
     e.set_sympathetic_amount(amount);
     // Hold B silently (no initial strike, mimicking a silently depressed key) so A's bridge
     // excitation is measured without phase-cancelling an identical-gain t=0 strike on B.
-    e.keys[KB].held = true;
+    e.core.measured_mut().keys[KB].held = true;
     send(&mut e, strike(A, 1.0));
     let early = rendered(&mut e, 8);
     send(&mut e, off(A));
@@ -456,7 +456,7 @@ fn sostenuto_caught_key_resonates() {
     let run = |amount: f32, sostenuto: bool| {
         let mut e = standard_pair();
         e.set_sympathetic_amount(amount);
-        e.keys[KB].held = true;
+        e.core.measured_mut().keys[KB].held = true;
         if sostenuto {
             send(&mut e, Event::Sostenuto(true));
         }
@@ -793,8 +793,8 @@ fn quiet_strike_builds_sympathetic_resonance_independent_of_block_size() {
             e.render(&mut l[pos..end], &mut r[pos..end]);
             pos = end;
         }
-        let b_idx = e.set.symp_ranges[KB].start;
-        let b_amp = e.state.zr[b_idx].hypot(e.state.zi[b_idx]);
+        let b_idx = e.core.measured().set.symp_ranges[KB].start;
+        let b_amp = e.core.measured().state.zr[b_idx].hypot(e.core.measured().state.zi[b_idx]);
         (l, r, b_amp)
     };
     let (l1, r1, b1) = run(1);
@@ -843,11 +843,11 @@ fn damped_only_ringing_does_not_wake_silent_undamped_keys() {
     let (mut l, mut r) = ([0.0; 32], [0.0; 32]);
     e.render(&mut l, &mut r);
     assert!(
-        !e.keys[KB].symp_active,
+        !e.core.measured().keys[KB].symp_active,
         "silent undamped key B was spuriously woken"
     );
     assert!(
-        !e.keys[KB + 1].symp_active,
+        !e.core.measured().keys[KB + 1].symp_active,
         "silent undamped key B+1 was spuriously woken"
     );
 }
@@ -866,7 +866,7 @@ fn coupled_contact_with_zero_alpha_matches_uncoupled_attack() {
         let mut e = engine_for(model);
         e.set_sympathetic_amount(amount);
         if zero_alpha {
-            std::sync::Arc::get_mut(&mut e.set)
+            std::sync::Arc::get_mut(&mut e.core.measured_mut().set)
                 .unwrap()
                 .alpha_base
                 .fill(0.0);
@@ -891,10 +891,10 @@ fn coupled_contact_with_zero_alpha_matches_uncoupled_attack() {
 fn non_identity_swaps_preserve_exact_layout_dimensions() {
     let mut e = standard_pair();
     let before = (
-        e.set.bank.len(),
-        e.set.symp_total,
-        e.set.symp_ranges.clone(),
-        e.set.rest_spans.clone(),
+        e.core.measured().set.bank.len(),
+        e.core.measured().set.symp_total,
+        e.core.measured().set.symp_ranges.clone(),
+        e.core.measured().set.rest_spans.clone(),
     );
     send(&mut e, Event::Sustain(1.0));
     send(&mut e, strike(A, 1.0));
@@ -903,20 +903,20 @@ fn non_identity_swaps_preserve_exact_layout_dimensions() {
     edits.set(A, NoteField::Tune, 50.0);
     edits.set(B, NoteField::Sustain, 2.0);
     let swapped = std::sync::Arc::new(CoeffSet::build(
-        &e.model,
+        &e.core.measured().model,
         RATE,
         &settings_with(2.0, 446.0),
         None,
         Some(&edits),
     ));
     let (audio, mut incoming, _retired) = AudioExchange::new();
-    e.exchange = Some(audio);
+    e.core.measured_mut().exchange = Some(audio);
     incoming.push(swapped).unwrap();
     e.begin_block();
-    assert_eq!(e.set.bank.len(), before.0);
-    assert_eq!(e.set.symp_total, before.1);
-    assert_eq!(e.set.symp_ranges, before.2);
-    assert_eq!(e.set.rest_spans, before.3);
+    assert_eq!(e.core.measured().set.bank.len(), before.0);
+    assert_eq!(e.core.measured().set.symp_total, before.1);
+    assert_eq!(e.core.measured().set.symp_ranges, before.2);
+    assert_eq!(e.core.measured().set.rest_spans, before.3);
     let out = rendered(&mut e, 10);
     assert!(all_finite(&out) && peak_of(&out) > 0.0);
 }
