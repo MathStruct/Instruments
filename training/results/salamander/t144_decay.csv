@@ -1,0 +1,16 @@
+design,band_khz,channels_partials,keys,measured_prompt,measured_slow,intrinsic,unison_total,bensa_total
+german-classical-piano-1,1-2,36,4,0.6251,0.3878,1.3941,2.4604,0.5069
+german-classical-piano-1,2-4,39,5,1.4380,0.6362,1.9055,4.0083,0.8739
+german-classical-piano-1,4-8,11,4,10.0300,2.2740,3.6923,8.3140,9.4240
+japanese-jazz-piano-1,1-2,36,4,0.6251,0.3878,1.4517,2.6781,0.5097
+japanese-jazz-piano-1,2-4,39,5,1.4380,0.6362,1.9802,4.4272,0.8789
+japanese-jazz-piano-1,4-8,11,4,10.0300,2.2740,3.8652,9.6355,9.5091
+parlour-grand-piano-1,1-2,36,4,0.6251,0.3878,2.1453,3.8341,0.5849
+parlour-grand-piano-1,2-4,39,5,1.4380,0.6362,2.6597,5.9689,1.0019
+parlour-grand-piano-1,4-8,11,4,10.0300,2.2740,4.1185,10.1870,9.9800
+studio-upright-piano-1,1-2,36,4,0.6251,0.3878,2.8234,4.8245,0.6618
+studio-upright-piano-1,2-4,39,5,1.4380,0.6362,3.9330,7.8792,1.1191
+studio-upright-piano-1,4-8,11,4,10.0300,2.2740,5.1408,13.2519,10.5586
+salamander-c5-literature,1-2,36,4,0.6251,0.3878,2.0733,3.5592,0.5525
+salamander-c5-literature,2-4,39,5,1.4380,0.6362,2.7168,5.7456,0.9292
+salamander-c5-literature,4-8,11,4,10.0300,2.2740,4.1400,10.8666,9.8470

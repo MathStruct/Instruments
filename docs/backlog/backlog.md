@@ -44,7 +44,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
 - [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, reviewed; listening pending)
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (measured, review pending)
-- [[t-144-dull-literature-pianos|T-144]] The literature pianos sound dull: string-to-bridge coupling flat over the partials (proposed)
+- [[t-144-dull-literature-pianos|T-144]] The literature pianos sound dull: string-to-bridge coupling flat over the partials (in progress)
 - *Electric grand (Yamaha CP-70/80), a variant of the piano*
   - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
   - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: a free CP80 set, its limits and licence (in progress)

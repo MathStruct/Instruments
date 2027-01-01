@@ -428,3 +428,13 @@ absolute deviation over the partials, their number.
 **t131_lines.csv** — spectral lines 0.6 to 1.4 s after the damper in `harmL` C5–D#6: frequency,
 level relative to the note's strongest line before the release (dB), and whether it belongs to the
 struck string, to an undamped top string or to neither.
+
+## T-144 literature piano diagnostics
+
+Both tables are validation measurements under this directory's CC BY 4.0 terms.
+See the T-144 task page for windows, swap definitions, assumptions and limitations.
+
+- `t144_development.csv` gives the rendered minus recorded band energy shares in dB and amplitude decay differences in s⁻¹ by MIDI key and diagnostic swap.
+- `t144_decay.csv` gives medians of amplitude decay rates (s⁻¹) over matched channel/partial observations. Reproduce from `partials.csv` and the Julia designs with `julia --project=training training/scripts/t144_decay.jl`. Columns count observations and distinct keys, then report measured prompt and slow rates, intrinsic model loss, estimated total loss for an in-phase unison and Bensa's equivalent total loss evaluated on each design's geometry.
+
+For the development table, build `cargo build --release -p instruments-demos` and install the Salamander samples as above. Run `julia --project=training training/scripts/t144_bands.jl` for CSV or `julia --project=training training/test/t144_bands.jl` for the optional reproduction test. Scratch swaps are temporary and do not update any model.
