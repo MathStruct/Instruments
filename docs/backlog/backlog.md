@@ -3,7 +3,7 @@ title: "Backlog — the open tasks, and the flow per task"
 ---
 # Backlog — the open tasks, and the flow per task
 
-The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-142**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
+The tasks still to do, by category. Read only your category's page (linked in each heading) for the full row; finished tasks are in [[done|Done]]. The next free number is **T-145**; the instruments built in parallel have numbers of their own (E, H, C, O), the next free one is on their category pages.
 
 **Session rule:** one task per session, the one [[status|Status]] names. If the task has no page yet, the first step is to write it (template: [[t-nnn|task template]]) in its category folder and stop for the maintainer's review if anything in it is a real decision.
 
@@ -20,6 +20,8 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-124-standalone-recorder-and-player|T-124]] Record and play back in the standalone app (proposed)
 - [[t-125-sound-and-speed-regression-check|T-125]] A regression check for sound and speed (proposed)
 - [[t-133-assemble-the-instruments|T-133]] Assemble the instruments built on separate branches into one plugin and app (in progress)
+- [[t-142-standalone-crackle-under-load|T-142]] Standalone crackles under many keys: RealtimeKit priority, two threads by default (implemented, reviewed, Ultra crackle open)
+- [[t-143-midi-assignment-in-the-standalone|T-143]] MIDI assignment in the standalone, and pedals that can be inverted (A: inverting implemented, reviewed; B, C proposed)
 
 ## [[backlog-piano|Piano]]
 
@@ -42,6 +44,7 @@ The tasks still to do, by category. Read only your category's page (linked in ea
 - [[t-129-exact-block-wise-bridge|T-129]] Solve the bridge per block instead of per sample (proposed)
 - [[t-130-strike-to-strike-variation|T-130]] No two strikes alike (built, reviewed; listening pending)
 - [[t-131-duplex-scale-and-pitch-glide|T-131]] Duplex scale and pitch glide: measure, then decide (measured, review pending)
+- [[t-144-dull-literature-pianos|T-144]] The literature pianos sound dull: string-to-bridge coupling flat over the partials (proposed)
 - *Electric grand (Yamaha CP-70/80), a variant of the piano*
   - [[t-134-electric-grand-sources-and-decisions|T-134]] The electric grand (Yamaha CP-70/80): sources, an explanatory page and the decisions (proposed)
   - [[t-135-electric-grand-data-and-measurements|T-135]] Electric grand: a free CP80 set, its limits and licence (in progress)

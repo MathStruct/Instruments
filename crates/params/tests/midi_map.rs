@@ -348,3 +348,51 @@ fn midi_pick_up_catches_outside_targets_at_the_nearer_endpoint() {
         );
     }
 }
+
+/// T-143: an inverted pedal mirrors its travel, and D1: silence or a reset means up.
+#[test]
+fn inverted_pedals_mirror_the_travel_and_are_up_until_they_move() {
+    use instruments_params::midi_map::{Pedal, PedalInputs};
+
+    let mut plain = PedalInputs::<2>::new([false; 3]);
+    let mut inverted = PedalInputs::<2>::new([true, false, false]);
+    assert_eq!(inverted.position(Pedal::Sustain), 0);
+    for value in 0..=127 {
+        assert_eq!(plain.set(Pedal::Sustain, 0, value), value);
+        assert_eq!(inverted.set(Pedal::Sustain, 0, value), 127 - value);
+        assert_eq!(inverted.set(Pedal::Soft, 0, value), value);
+    }
+    // Port 1 presses halfway: the furthest down counts, and leaving gives it back.
+    assert_eq!(inverted.set(Pedal::Sustain, 1, 63), 64);
+    assert_eq!(inverted.release(Pedal::Sustain, 0), None);
+    assert_eq!(inverted.release(Pedal::Sustain, 1), Some(0));
+    // The user turns a pedal round while it rests at 127.
+    plain.clear();
+    assert_eq!(plain.set_inverted(Pedal::Sustain, true), None);
+    assert_eq!(plain.set_inverted(Pedal::Sustain, false), None);
+    assert_eq!(plain.set(Pedal::Sustain, 0, 127), 127);
+    assert_eq!(plain.set_inverted(Pedal::Sustain, true), Some(0));
+    assert_eq!(plain.set_inverted(Pedal::Sustain, true), None);
+    plain.set(Pedal::Sustain, 0, 0);
+    plain.clear();
+    assert_eq!(plain.position(Pedal::Sustain), 0);
+}
+
+#[test]
+fn pedal_polarity_keeps_each_pedal_apart() {
+    use instruments_params::midi_map::{Pedal, PedalPolarity};
+
+    for bits in 0..8 {
+        let inverted = [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0];
+        let polarity = PedalPolarity::new(inverted);
+        assert_eq!(polarity.load(), inverted);
+        for pedal in Pedal::ALL {
+            let mut expected = inverted;
+            for value in [true, false, inverted[pedal as usize]] {
+                expected[pedal as usize] = value;
+                polarity.set(pedal, value);
+                assert_eq!(polarity.load(), expected);
+            }
+        }
+    }
+}

@@ -408,6 +408,7 @@ impl InstrumentEditor for PianoEditor {
             frame.palette,
             frame.tab,
             frame.class.is_narrow(),
+            frame.host,
         );
         if let Some((note, key)) = self.dock.popup {
             let frame = inspector::Frame {

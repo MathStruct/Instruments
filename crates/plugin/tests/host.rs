@@ -1865,3 +1865,60 @@ fn midi_project_override_round_trips_and_ignores_unknown_ids() {
         .unwrap();
     assert_eq!(save().midi, None);
 }
+
+/// T-143: with *Invert*, CC 64 = 0 is down and 127 up, a pedal that has not moved is up, and
+/// turning a resting pedal round takes effect in the next block.
+#[test]
+fn inverted_sustain_pedal() {
+    use instruments_params::midi_map::Pedal;
+    use instruments_plugin::testing::MidiControls;
+
+    let tail = |inverted: bool, before: Option<u8>, turn: Option<bool>| {
+        let (_entry, mut plugin) = load();
+        let controls = MidiControls::of_last_instance();
+        controls.set_pedal_inverted(Pedal::Sustain, inverted);
+        let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+        let mut processor = processor.start_processing().unwrap();
+        run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
+        if let Some(value) = before {
+            run(&mut processor, &midi([0xB0, 64, value]), 1);
+        }
+        if let Some(inverted) = turn {
+            controls.set_pedal_inverted(Pedal::Sustain, inverted);
+        }
+        run(&mut processor, &note_on(60, 0.8), blocks(0.2));
+        let (left, _, _) = run(&mut processor, &note_off(60), blocks(1.2));
+        plugin.deactivate(processor.stop_processing());
+        rms(&left[blocks(1.0) * BLOCK..])
+    };
+    let up = tail(false, None, None);
+    let down = tail(false, Some(127), None);
+    assert!(down > 10.0 * up, "{down} vs {up}");
+    assert_eq!(tail(true, None, None), up);
+    assert_eq!(tail(true, Some(127), None), up);
+    assert_eq!(tail(true, Some(0), None), down);
+    assert_eq!(tail(true, Some(27), None), tail(false, Some(100), None));
+    let turned = tail(false, Some(127), Some(true));
+    assert!((turned / up - 1.0).abs() < 1e-2, "{turned} vs {up}");
+}
+
+#[test]
+fn reset_lifts_an_inverted_pedal() {
+    use instruments_params::midi_map::Pedal;
+    use instruments_plugin::testing::MidiControls;
+
+    for cc in [120, 121] {
+        let (_entry, mut plugin) = load();
+        MidiControls::of_last_instance().set_pedal_inverted(Pedal::Sustain, true);
+        let processor = plugin.activate(|_, _| HostAudio, config(48_000.0)).unwrap();
+        let mut processor = processor.start_processing().unwrap();
+        run(&mut processor, &parameter(PARAM_PEDAL_NOISE, 0.0), 1);
+        run(&mut processor, &midi([0xB0, 64, 0]), 1);
+        run(&mut processor, &midi([0xB0, cc, 0]), 1);
+        run(&mut processor, &note_on(60, 0.8), blocks(0.2));
+        let (left, _, _) = run(&mut processor, &note_off(60), blocks(2.5));
+        let released = rms(&left[blocks(2.3) * BLOCK..]);
+        plugin.deactivate(processor.stop_processing());
+        assert!(released < 1e-5, "CC {cc}: {released}");
+    }
+}

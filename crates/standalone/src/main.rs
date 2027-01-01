@@ -287,6 +287,8 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
     let mut scanned = None;
     let mut printed = Instant::now();
     let mut setup_error: Option<String> = None;
+    #[cfg(target_os = "linux")]
+    let mut keeper: Option<instruments_standalone::rtkit::Keeper> = None;
     let result = 'main: loop {
         if priority::STOP.load(Relaxed) {
             break Ok(());
@@ -325,6 +327,26 @@ fn run_audio<I: instruments_standalone::RemoteInstrument>(
             }
         } else if notices & output::REALTIME_DENIED != 0 {
             eprintln!("Audio backend reported realtime scheduling denied");
+        }
+        // Where SCHED_FIFO is not ours to take, RealtimeKit grants it (T-142): to the
+        // callback's thread and the DSP workers, also those of a new stream or model.
+        #[cfg(target_os = "linux")]
+        {
+            let wanted = if audio.allows_realtime() {
+                current.audio.rt_priority
+            } else {
+                0
+            };
+            if keeper.is_none() && wanted > 0 {
+                match instruments_standalone::rtkit::Keeper::start() {
+                    Ok(started) => keeper = Some(started),
+                    Err(error) => break Err(error.into()),
+                }
+            }
+            if let Some(keeper) = &keeper {
+                let thread = running.as_ref().map_or(0, |r| r.thread.load(Relaxed));
+                keeper.watch(thread, wanted);
+            }
         }
         // *Setup* (T-112 C): changes happen here, off the audio thread.
         while let Ok(request) = setup_requests.try_recv() {

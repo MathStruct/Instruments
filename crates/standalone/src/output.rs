@@ -8,7 +8,7 @@ use cpal::{
 use instruments_standalone::RemoteInstrument;
 use instruments_standalone::{
     Player,
-    priority::{self, Policy},
+    priority::{self, Policy, current_tid},
     settings::{Audio, AudioSystem, audio_systems},
     stats::Stats,
 };
@@ -16,7 +16,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -458,6 +458,8 @@ impl Output {
         let played = Arc::new(AtomicBool::new(false));
         let callback_played = played.clone();
         let mut reported = false;
+        let thread = Arc::new(AtomicI32::new(0));
+        let callback_thread = thread.clone();
         let stream = self.device.build_output_stream(
             self.config,
             move |out: &mut [T], _| {
@@ -480,6 +482,7 @@ impl Output {
                 }
                 if !reported {
                     callback_played.store(true, Relaxed);
+                    callback_thread.store(current_tid(), Relaxed);
                     reported = true;
                 }
             },
@@ -515,6 +518,7 @@ impl Output {
             players,
             notices,
             failure,
+            thread,
         };
         let started = running.stream.play().map_err(Into::into).and_then(|()| {
             wait_for_start(
@@ -570,6 +574,8 @@ pub struct Running<I: RemoteInstrument> {
     players: Consumer<Player<I>>,
     pub notices: Arc<AtomicU8>,
     pub failure: Consumer<ErrorKind>,
+    /// The callback's thread id once it has run (0 before, and off Linux).
+    pub thread: Arc<AtomicI32>,
 }
 impl<I: RemoteInstrument> Running<I> {
     pub fn stop(mut self) -> Result<Player<I>> {

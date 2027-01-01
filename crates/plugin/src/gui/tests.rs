@@ -1698,3 +1698,60 @@ fn models_and_details_follow_measured_and_physical_models() {
         assert!(texts.iter().any(|(s, _)| s.starts_with(kind)));
     }
 }
+
+/// T-143: a right click on a pedal in the dock offers *Invert*.
+#[test]
+fn pedal_context_menu_inverts_the_polarity() {
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+
+    for width in [360.0, 1100.0] {
+        let mut editor = test_editor::<Piano>(Tab::Play);
+        let midi = Arc::clone(&editor.midi);
+        let ctx = egui::Context::default();
+        configure(&ctx);
+        let mut time = 0.0;
+        let mut frame = |events: Vec<Event>| {
+            time += 0.03;
+            let mut output = ctx.run_ui(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 700.0))),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| editor.draw(ui),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let find = |output: &egui::FullOutput, label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text() == label => {
+                        Some(text.visual_bounding_rect().center())
+                    }
+                    _ => None,
+                })
+        };
+        let mut click = |label: &str, button| {
+            let pos = find(&frame(vec![]), label).unwrap_or_else(|| panic!("{label} at {width}"));
+            let pointer = |pressed| Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            frame(vec![Event::PointerMoved(pos), pointer(true)]);
+            frame(vec![pointer(false)]);
+            frame(vec![]);
+        };
+        click("Sostenuto", PointerButton::Secondary);
+        click("Invert", PointerButton::Primary);
+        assert_eq!(midi.pedals.load(), [false, true, false]);
+        click("Sostenuto", PointerButton::Secondary);
+        click("Invert", PointerButton::Primary);
+        assert_eq!(midi.pedals.load(), [false; 3]);
+    }
+}

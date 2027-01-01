@@ -15,7 +15,8 @@ use instruments_instrument::editor_notes::EditorNotes;
 
 use super::{Palette, texts};
 use instruments_gui::texts::describe_scrollbars;
-use instruments_gui::{EditorHost, Tab, UiText, describe, pill};
+use instruments_gui::{EditorHost, Tab, UiText, describe, pedal_menu, pill};
+use instruments_params::midi_map;
 
 const KEY_HEIGHT: f32 = 66.0;
 /// The dock's height with its margins: pedals, keys, labels, the row of note controls.
@@ -71,6 +72,14 @@ impl PedalKind {
             Self::Soft => texts::PEDAL_SOFT.text(),
         }
     }
+
+    fn input(self) -> midi_map::Pedal {
+        match self {
+            Self::Sustain => midi_map::Pedal::Sustain,
+            Self::Sostenuto => midi_map::Pedal::Sostenuto,
+            Self::Soft => midi_map::Pedal::Soft,
+        }
+    }
 }
 
 pub(super) fn pedal_slots(keys: &KeySnapshot) -> [(PedalKind, Pedal); 3] {
@@ -85,7 +94,7 @@ pub(super) fn pedal_slots(keys: &KeySnapshot) -> [(PedalKind, Pedal); 3] {
     ]
 }
 
-fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
+fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette, host: &dyn EditorHost) {
     let phone = instruments_gui::size::WidthClass::of(ui.ctx().content_rect().width()).is_phone();
     let slot_width = (ui.available_width() - 2. * 8.) / 3. - 24.;
     ui.horizontal(|ui| {
@@ -110,7 +119,7 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
             }
             painter.rect_stroke(mark, 0, stroke, StrokeKind::Inside);
             if phone {
-                ui.allocate_ui_with_layout(
+                let words = ui.allocate_ui_with_layout(
                     vec2(slot_width, 28.),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
@@ -123,9 +132,11 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
                         );
                     },
                 );
+                let slot = response.rect.union(words.response.rect);
+                pedal_menu(ui, slot, kind.input(), kind.label(), host);
                 continue;
             }
-            ui.label(kind.label());
+            let name = ui.label(kind.label());
             // The state word sits in a box as wide as the widest word this pedal can show, so
             // a change of state does not move the slots after it.
             let font = FontId::proportional(12.0);
@@ -137,7 +148,7 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
                         .x
                 })
                 .fold(0.0, f32::max);
-            ui.allocate_ui_with_layout(
+            let word = ui.allocate_ui_with_layout(
                 vec2(width, 14.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
@@ -149,6 +160,8 @@ fn show_pedals(ui: &mut Ui, keys: &KeySnapshot, palette: Palette) {
                     );
                 },
             );
+            let slot = response.rect.union(name.rect).union(word.response.rect);
+            pedal_menu(ui, slot, kind.input(), kind.label(), host);
         }
     });
 }
@@ -472,6 +485,7 @@ impl Dock {
         palette: Palette,
         tab: Tab,
         narrow: bool,
+        host: &dyn EditorHost,
     ) {
         if self.last_tab.replace(tab).is_some_and(|last| last != tab) {
             self.popup = None;
@@ -484,7 +498,7 @@ impl Dock {
         if let Some(left) = self.player.tick(now) {
             ui.ctx().request_repaint_after(left);
         }
-        show_pedals(ui, keys, palette);
+        show_pedals(ui, keys, palette, host);
         let zoom = self.zoom;
         let follow = std::mem::take(&mut self.follow);
         let selected = self.selected();

@@ -59,7 +59,7 @@ system = "pipewire"               # pipewire, pulseaudio, jack, alsa; default: P
 device = "pipewire"               # part of a name or id in --list; default: the system's output
 rate = 48000
 buffer = 128                      # default: 192 on aarch64 (4 ms, USB-URB & block aligned), 128 elsewhere
-threads = 1                       # default: 3 on aarch64 (leaves 1 Pi 3 core for USB/OS), 1 elsewhere
+threads = 1                       # default: 3 on aarch64 (leaves 1 Pi 3 core for USB/OS), else 2 from 4 CPUs, 1 below (T-142)
 rt_priority = 70                  # 0 = off (use 40 on Pi 3 PREEMPT_RT to avoid USB IRQ starvation)
 [midi]
 input = "keys"                    # part of a port's name; default: every input

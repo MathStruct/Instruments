@@ -27,6 +27,7 @@ fn hello(id: &str, name: &str) -> S {
             value: -3.,
         }],
         transpose: 0,
+        inverted_pedals: [true, false, false],
         piano: Some(PianoInit::default()),
         cjk_font_url: Some("/font".into()),
     }
@@ -78,6 +79,21 @@ fn round_trip() {
     assert_eq!(a.params.value(GAIN), -2.);
     a.handle_server_message(S::TransposeChanged { transpose: 12 });
     assert_eq!(a.transpose, 12);
+    // T-143: the server's word counts, a click only asks for it
+    assert_eq!(a.host.inverted_pedals(), Some([true, false, false]));
+    a.host.set_pedal_inverted(Pedal::Soft, true);
+    assert_eq!(a.host.inverted_pedals(), Some([true, false, false]));
+    assert_eq!(
+        a.take_outgoing(),
+        [C::SetPedalInverted {
+            pedal: Pedal::Soft.into(),
+            inverted: true
+        }]
+    );
+    a.handle_server_message(S::InvertedPedalsChanged {
+        inverted_pedals: [true, false, true],
+    });
+    assert_eq!(a.host.inverted_pedals(), Some([true, false, true]));
     a.notes.press(60, 100);
     a.notes.release(60);
     a.drain_notes();
@@ -479,6 +495,23 @@ fn remote_physical_values_refresh_immediately_and_ignore_stale_replies() {
     a.set_connection_status(ConnectionStatus::Disconnected { retry_in_secs: 1 });
     assert!(backend(&a).physical_values(60).is_none());
     assert!(a.take_outgoing().is_empty());
+}
+
+/// T-143: the page tells that a protocol 4 server is another version, instead of dropping its
+/// greeting and waiting forever.
+#[test]
+fn older_servers_greeting_is_understood_as_incompatible() {
+    let mut json = serde_json::to_value(hello("piano", "Piano")).unwrap();
+    let hello = json.as_object_mut().unwrap();
+    let hello = match hello.get_mut("data") {
+        Some(data) => data.as_object_mut().unwrap(),
+        None => hello,
+    };
+    hello.insert("protocol_version".into(), 4.into());
+    assert!(hello.remove("inverted_pedals").is_some());
+    let mut a = RemoteApp::new();
+    a.handle_server_message(serde_json::from_value(json).unwrap());
+    assert!(a.pairing_error.as_deref().unwrap().contains("Incompatible"));
 }
 
 /// O-008: the server's `Hello` picks the editor, with its parameters and its keyboards.

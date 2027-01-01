@@ -8,8 +8,8 @@ use clack_plugin::events::{Event as _, EventFlags, Match};
 use clack_plugin::prelude::*;
 use instruments_dsp::parallel::ExternalPoolHandle;
 use instruments_dsp::{Event, Processor, db_to_gain};
-use instruments_instrument::{Engine, VelocityPrefix, travel};
-use instruments_params::midi_map::Message;
+use instruments_instrument::{Engine, VelocityPrefix, pedal_event};
+use instruments_params::midi_map::{Message, Pedal, PedalInputs};
 use std::sync::atomic::Ordering;
 
 use crate::gui::Editor;
@@ -30,6 +30,7 @@ pub(crate) struct InstrumentAudioProcessor<'a, I: Editor> {
     cpu: f32,
     midi: AudioMidi,
     velocity_prefix: VelocityPrefix,
+    pedals: PedalInputs<1>,
     transpose: i8,
     epochs: Box<[u32]>,
     /// The gain the processor currently uses, in dB (to detect changes from other threads).
@@ -92,6 +93,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
             transpose: 0,
             midi: shared.midi.activate(),
             velocity_prefix: VelocityPrefix::default(),
+            pedals: PedalInputs::new(shared.midi.pedals.load()),
             epochs: vec![0; instrument.store().cells().len()].into_boxed_slice(),
             gain_db,
             notes: Box::default(),
@@ -134,6 +136,14 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         self.slot.begin_block();
         self.sync_params(events.output);
         self.slot.engine_mut().apply_params(&self.shared.instrument);
+
+        // A polarity the player changed (T-143) moves a pedal that has reported its state.
+        let inverted = self.shared.midi.pedals.load();
+        for pedal in Pedal::ALL {
+            if let Some(position) = self.pedals.set_inverted(pedal, inverted[pedal as usize]) {
+                self.slot.event(pedal_event(pedal, position));
+            }
+        }
 
         // The editor's notes start the block (T-046 D1).
         let shared = self.shared;
@@ -219,6 +229,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         self.slot.event(Event::AllNotesOff);
         self.notes.clear();
         self.velocity_prefix.clear();
+        self.pedals.clear();
         I::publish_editor_state(&self.shared.editor_state, self.slot.engine());
     }
 
@@ -226,6 +237,7 @@ impl<'a, I: Editor> PluginAudioProcessor<'a, InstrumentShared<I>, InstrumentMain
         self.slot.reset();
         self.notes.clear();
         self.velocity_prefix.clear();
+        self.pedals.clear();
         I::publish_editor_state(&self.shared.editor_state, self.slot.engine());
     }
 }
@@ -406,24 +418,22 @@ impl<I: Editor> InstrumentAudioProcessor<'_, I> {
                         }
                     }
                     0xB0 if data1 == 88 => self.velocity_prefix.set(status & 0x0f, data2),
-                    // the pedals (T-010): sustain and soft by travel, sostenuto on/off
-                    0xB0 if data1 == 64 => self.slot.event(Event::Sustain(travel(data2))),
-                    0xB0 if data1 == 66 => self.slot.event(Event::Sostenuto(data2 >= 64)),
-                    0xB0 if data1 == 67 => self.slot.event(Event::Soft(travel(data2))),
+                    0xB0 if let Some(pedal) = Pedal::from_cc(data1) => {
+                        let position = self.pedals.set(pedal, 0, data2);
+                        self.slot.event(pedal_event(pedal, position));
+                    }
                     // reset all controllers: the pedals up and velocity prefix cleared (CA-031)
                     0xB0 if data1 == 121 => {
                         self.velocity_prefix.clear();
-                        for e in [
-                            Event::Sustain(0.0),
-                            Event::Sostenuto(false),
-                            Event::Soft(0.0),
-                        ] {
-                            self.slot.event(e);
+                        self.pedals.clear();
+                        for pedal in Pedal::ALL {
+                            self.slot.event(pedal_event(pedal, 0));
                         }
                     }
                     // all sound off: silence at once, the pedals up and velocity prefix cleared
                     0xB0 if data1 == 120 => {
                         self.velocity_prefix.clear();
+                        self.pedals.clear();
                         self.slot.event(Event::AllNotesOff);
                         self.notes.clear();
                     }

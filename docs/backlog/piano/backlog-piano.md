@@ -32,6 +32,7 @@ Done tasks: [[done|Done]]. The rules: [[backlog|Backlog]].
 | [[t-129-exact-block-wise-bridge\|T-129]] | Solve the bridge per block instead of per sample | rust, dsp, piano | T-091, T-092 (done) | open (proposed) |
 | [[t-130-strike-to-strike-variation\|T-130]] | No two strikes alike | rust, julia, piano | — | in progress (built and reviewed; listening pending) |
 | [[t-131-duplex-scale-and-pitch-glide\|T-131]] | Duplex scale and pitch glide: measure, then decide | julia, piano, docs | — | measured, review pending (proposal: model neither) |
+| [[t-144-dull-literature-pianos\|T-144]] | The literature pianos sound dull: string-to-bridge coupling flat over the partials | julia, piano | T-116 (done) | open (proposed) |
 
 ## Electric grand (Yamaha CP-70/80)
 

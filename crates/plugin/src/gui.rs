@@ -34,6 +34,7 @@ use instruments_gui::{
 };
 use instruments_instrument::{Instrument, editor_notes::EditorNotes};
 use instruments_params::Theme;
+use instruments_params::midi_map::{InvertedPedals, Pedal};
 
 pub(crate) use instruments_gui::size::EditorSize;
 
@@ -249,6 +250,16 @@ impl instruments_gui::MidiMapping for ClapEditorHost {
 impl EditorHost for ClapEditorHost {
     fn midi(&self) -> Option<&dyn instruments_gui::MidiMapping> {
         Some(self)
+    }
+
+    fn inverted_pedals(&self) -> Option<InvertedPedals> {
+        Some(self.midi.pedals.load())
+    }
+
+    fn set_pedal_inverted(&self, pedal: Pedal, inverted: bool) {
+        self.midi.set_pedal_inverted(pedal, inverted);
+        self.request_process();
+        self.request_callback();
     }
 
     fn request_flush(&self) {

@@ -1,8 +1,10 @@
 use instruments_dsp::{Event, db_to_gain};
-use instruments_instrument::{AudioEngineSlot, Engine, Instrument, VelocityPrefix, travel};
+use instruments_instrument::{
+    AudioEngineSlot, Engine, Instrument, VelocityPrefix, midi_map_file::UserPedals, pedal_event,
+};
 use instruments_params::{
     ParamTable,
-    midi_map::{CcTable, Mapper, Message as Controller, MidiMap},
+    midi_map::{CcTable, Mapper, Message as Controller, MidiMap, Pedal, PedalInputs},
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::{
@@ -97,14 +99,14 @@ pub(crate) struct Midi {
     sounding: [[[u8; 128]; 16]; MAX_PORTS],
     // A bit per channel, indexed by sounding key and port.
     held: [[u16; MAX_PORTS]; 256],
-    // The travel of each pedal, by port. The furthest down counts.
-    pedals: [[u8; MAX_PORTS]; 3],
+    pedals: PedalInputs<MAX_PORTS>,
+    polarity: Arc<UserPedals>,
     velocity_prefix: [VelocityPrefix; MAX_PORTS],
     table: CcTable,
     mapper: Mapper,
 }
 impl Midi {
-    pub fn new(map: &MidiMap, params: ParamTable) -> (Self, Ports) {
+    pub fn new(map: &MidiMap, params: ParamTable, polarity: Arc<UserPedals>) -> (Self, Ports) {
         let (added, pending) = RingBuffer::new(MAX_PORTS);
         let (retired, removed) = RingBuffer::new(MAX_PORTS);
         (
@@ -115,7 +117,8 @@ impl Midi {
                 transpose: 0,
                 sounding: [[[NO_KEY; 128]; 16]; MAX_PORTS],
                 held: [[0; MAX_PORTS]; 256],
-                pedals: [[0; MAX_PORTS]; 3],
+                pedals: PedalInputs::new(polarity.polarity.load()),
+                polarity,
                 velocity_prefix: Default::default(),
                 table: CcTable::new(map, params),
                 mapper: Mapper::new(params),
@@ -132,18 +135,27 @@ impl Midi {
             let i = port.slot;
             self.ports[i] = Some(port);
         }
+        // The ports that went away first: a changed polarity must not move their pedals.
         for slot in 0..MAX_PORTS {
-            let Some(mut port) = self.ports[slot].take() else {
-                continue;
-            };
-            if port.messages.is_abandoned() {
+            if let Some(port) = self.ports[slot].take_if(|port| port.messages.is_abandoned()) {
                 self.release_port(slot, engine);
                 // Each reserved slot has exactly one consumer in flight.
                 self.retired
                     .push(port)
                     .unwrap_or_else(|_| unreachable!("retirement ring full"));
-                continue;
             }
+        }
+        // A polarity the player changed (T-143) moves a pedal that has reported its state.
+        let inverted = self.polarity.polarity.load();
+        for pedal in Pedal::ALL {
+            if let Some(position) = self.pedals.set_inverted(pedal, inverted[pedal as usize]) {
+                engine.event(pedal_event(pedal, position));
+            }
+        }
+        for slot in 0..MAX_PORTS {
+            let Some(mut port) = self.ports[slot].take() else {
+                continue;
+            };
             let overflow = port.overflow.swap(false, Ordering::AcqRel);
             for _ in 0..port.messages.slots() {
                 let Ok(msg) = port.messages.pop() else { break };
@@ -166,26 +178,11 @@ impl Midi {
                 engine.event(Event::NoteOff { key: key as u8 });
             }
         }
-        for i in 0..3 {
-            if self.pedals[i][slot] != 0 {
-                self.pedal(slot, i, 0, engine);
+        for pedal in Pedal::ALL {
+            if let Some(position) = self.pedals.release(pedal, slot) {
+                engine.event(pedal_event(pedal, position));
             }
         }
-    }
-    fn pedal(
-        &mut self,
-        slot: usize,
-        i: usize,
-        value: u8,
-        engine: &mut AudioEngineSlot<impl Instrument>,
-    ) {
-        self.pedals[i][slot] = value;
-        let value = self.pedals[i].into_iter().max().unwrap_or(0);
-        engine.event(match i {
-            0 => Event::Sustain(travel(value)),
-            1 => Event::Sostenuto(value >= 64),
-            _ => Event::Soft(travel(value)),
-        });
     }
     fn release(
         &mut self,
@@ -240,16 +237,18 @@ impl Midi {
             }
             0xb0 => match key {
                 88 => self.velocity_prefix[slot].set(status & 15, value),
-                64 => self.pedal(slot, 0, value, engine),
-                66 => self.pedal(slot, 1, value, engine),
-                67 => self.pedal(slot, 2, value, engine),
+                64 | 66 | 67 => {
+                    let pedal = Pedal::from_cc(key).expect("a pedal controller");
+                    let position = self.pedals.set(pedal, slot, value);
+                    engine.event(pedal_event(pedal, position));
+                }
                 121 => {
                     for vp in &mut self.velocity_prefix {
                         vp.clear();
                     }
-                    for i in 0..3 {
-                        self.pedals[i].fill(0);
-                        self.pedal(slot, i, 0, engine);
+                    self.pedals.clear();
+                    for pedal in Pedal::ALL {
+                        engine.event(pedal_event(pedal, 0));
                     }
                 }
                 // all sound off: silence at once, the pedals up and velocity prefix cleared
@@ -260,7 +259,7 @@ impl Midi {
                     engine.event(Event::AllNotesOff);
                     self.sounding.fill([[NO_KEY; 128]; 16]);
                     self.held.fill([0; MAX_PORTS]);
-                    self.pedals.fill([0; MAX_PORTS]);
+                    self.pedals.clear();
                 }
                 // all notes off, also implied by the omni and mono/poly modes (T-119): the
                 // keys go up and ring on as the pedals let them
@@ -427,6 +426,109 @@ mod playing_tests {
             a.send(&[0xb0, 120, 0]);
             player.render(&mut [], 2);
         }
+    }
+    /// T-143: the pedals the player holds stay down in the engine of a new audio setup.
+    #[test]
+    fn held_pedals_survive_a_new_setup() {
+        for inverted in [false, true] {
+            let (mut player, mut ports) = setup();
+            let pedals = player.pedals().clone();
+            for pedal in Pedal::ALL {
+                pedals.set(pedal, inverted).unwrap();
+            }
+            let mut a = ports.add().unwrap();
+            for cc in [64, 66, 67] {
+                a.send(&[0xb0, cc, if inverted { 0 } else { 127 }]);
+            }
+            player.render(&mut [], 2);
+            let mut player = match player.reconfigure(48_000, 128, 1, 0) {
+                Ok(player) => player,
+                Err((error, _)) => panic!("{error}"),
+            };
+            let down = |player: &Player<Piano>| {
+                let p = player.slot.engine().pedals();
+                (p.sustain, p.sostenuto, p.soft)
+            };
+            assert_eq!(down(&player), (1., true, 1.));
+            assert!(player.slot.engine().sustain_engaged());
+            let mut out = [0.; 256];
+            player.render(&mut out, 2);
+            assert!(out.iter().all(|&v| v == 0.), "the switch is silent");
+            for cc in [64, 66, 67] {
+                a.send(&[0xb0, cc, if inverted { 127 } else { 0 }]);
+            }
+            player.render(&mut [], 2);
+            assert_eq!(down(&player), (0., false, 0.));
+        }
+    }
+    /// T-143: turning round the pedal of an input that has just gone does not press it.
+    #[test]
+    fn a_disconnected_pedal_does_not_move_when_turned_round() {
+        let heard = |turn: bool| {
+            let (mut player, mut ports) = setup();
+            let pedals = player.pedals().clone();
+            let mut a = ports.add().unwrap();
+            a.send(&[0xb0, 64, 0]);
+            player.render(&mut [], 2);
+            drop(a);
+            if turn {
+                pedals.set(Pedal::Sustain, true).unwrap();
+            }
+            let mut all = Vec::new();
+            for _ in 0..200 {
+                let mut out = [0.; 128];
+                player.render(&mut out, 2);
+                all.extend(out);
+            }
+            assert_eq!(player.slot.engine().pedals().sustain, 0.);
+            all
+        };
+        assert!(heard(true) == heard(false));
+    }
+    /// T-143: an inverted pedal mirrors its travel and is up until it moves (D1); turning it
+    /// round takes effect at once.
+    #[test]
+    fn inverted_pedals() {
+        use assert_no_alloc::assert_no_alloc;
+
+        let (mut player, mut ports) = setup();
+        let pedals = player.pedals().clone();
+        let mut a = ports.add().unwrap();
+        for pedal in Pedal::ALL {
+            pedals.set(pedal, true).unwrap();
+        }
+        player.render(&mut [], 2);
+        assert_eq!(player.slot.engine().pedals(), Default::default());
+        for (value, travel, down) in [(0, 1., true), (127, 0., false), (27, 100. / 127., true)] {
+            for cc in [64, 66, 67] {
+                a.send(&[0xb0, cc, value]);
+            }
+            assert_no_alloc(|| player.render(&mut [], 2));
+            let p = player.slot.engine().pedals();
+            assert_eq!((p.sustain, p.sostenuto, p.soft), (travel, down, travel));
+        }
+        // CC 121, CC 120 and a port that goes away mean up, not value 0.
+        for cc in [121, 120] {
+            a.send(&[0xb0, 64, 0]);
+            a.send(&[0xb0, cc, 0]);
+            player.render(&mut [], 2);
+            assert_eq!(player.slot.engine().pedals(), Default::default(), "CC {cc}");
+        }
+        let mut b = ports.add().unwrap();
+        b.send(&[0xb0, 64, 0]);
+        player.render(&mut [], 2);
+        assert_eq!(player.slot.engine().pedals().sustain, 1.);
+        drop(b);
+        player.render(&mut [], 2);
+        assert_eq!(player.slot.engine().pedals().sustain, 0.);
+        // A pedal that rests at 127 lifts the dampers until its polarity is put right.
+        pedals.set(Pedal::Sustain, false).unwrap();
+        a.send(&[0xb0, 64, 127]);
+        player.render(&mut [], 2);
+        assert_eq!(player.slot.engine().pedals().sustain, 1.);
+        pedals.set(Pedal::Sustain, true).unwrap();
+        assert_no_alloc(|| player.render(&mut [], 2));
+        assert_eq!(player.slot.engine().pedals().sustain, 0.);
     }
     /// T-119: after an All Notes Off the key can be struck and released again as usual.
     #[test]

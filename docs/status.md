@@ -8,6 +8,8 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Last done
 
+**2027-01-01:** Integrated [[t-142-standalone-crackle-under-load|T-142]] and [[t-143-midi-assignment-in-the-standalone|T-143]] step A with all six instruments. RealtimeKit priority, two desktop threads by default and pedal inversion are in place. Scheduling guard fixes and validation are recorded on T-142. [[t-144-dull-literature-pianos|T-144]] records the literature piano measurements and remains proposed.
+
 **Six instruments in one plugin and app** ([[t-133-assemble-the-instruments|T-133]]), on `main` since 2026-12-29: piano, pipe organ, tonewheel organ, drawbar and tab combo organ, and since 2026-12-26 the *Electric Piano* ([[e-013-choose-the-instrument|E-013]]), each with its editor in the plugin, the window and the web remote, in English, German and Chinese. All branches came to `main` with pull request #34; continue from `main`. Channels choose keyboards, controllers 11 and 1 move a parameter the instrument names: [[adr-0011-keyboards-as-key-codes-controls-as-parameters|ADR-0011]], proposed. Each instrument's own handover is on its category page: [[backlog-organ-pipes|pipe organ]], [[backlog-hammond-organ|Hammond]], [[backlog-combo-organ|combo organs]], [[backlog-electric-piano|electric piano]].
 
 **Engine structure:** one core per kind of piano behind one engine (step 1); the coefficient worker, load controller and noise bands left the piano for shared crates, sound bit-identical ([[t-122-engine-structure-before-new-kinds|T-122]], steps 1, 2 and 4: also one reader per kind of piano model).
@@ -20,6 +22,8 @@ title: "Status — handover: what was last done and what comes next"
 
 ## Next task
 
+**Next:** Recheck the remaining Ultra crackle under load. Medium was clean in the previous listening session. **Read for that** — [[t-142-standalone-crackle-under-load|T-142]], [[standalone-and-remote-control|Standalone and remote control]]. Decide separately on MIDI learn and additional targets in T-143 B and C.
+
 **Assembly:** merge what the instrument sessions push next. **Piano:** the damper decision below, then T-122 step 3 with [[t-121-reverb-crate|T-121]]. **Read for that** — T-133, T-127 (*What follows*), T-122.
 
 **Maintainer:**
@@ -29,6 +33,7 @@ title: "Status — handover: what was last done and what comes next"
 4. Live DAW checks for T-118 (swap under pedal), T-119 (CLAP/VST3 bounce tail) and the *Electric Piano* ([[e-013-choose-the-instrument|E-013]]).
 5. Decide on the dampers: listen to `data/t127/listening/` (`t127_dampers.jl listen`), choose an option in T-127. Accept or change ADR-0011. Listen to T-130 (`python3 scripts/listening-test.py data/t130/listening`, made as its page says).
 6. Get two papers for the electric piano if possible: Gabrielli et al. 2020 and Pfeifle & Münster 2017 ([[electric-piano-15-parameters-and-sources|Electric piano 15]], *Sources*).
+7. Decide [[t-144-dull-literature-pianos|T-144]] (the literature pianos sound dull; cause measured). Switching models while notes ring works in the standalone (maintainer, 2026-12-23).
 
 **Electric piano** (branch `claude/electric-piano`, which contains the piano branch): Tine Piano and Reed Piano play in plugin, app and web remote ([[e-013-choose-the-instrument|E-013]]); there are two Tine Pianos, *Bright* from published values and *Warm* fitted to recordings, each with a preset ([[e-016-fit-the-rhodes|E-016]]). What can come next is on [[backlog-electric-piano|its category page]]; the sources need not be read again.
 

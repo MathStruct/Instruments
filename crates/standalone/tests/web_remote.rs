@@ -62,6 +62,9 @@ impl<I: RemoteInstrument> Rig<I> {
     fn with_instrument(dir: Option<PathBuf>, instrument: I) -> Self {
         let map = MidiMap::from([(GAIN_ID, Mapping::new(Source::Cc(11), 2))]);
         let (player, ports) = Player::with_midi_map(instrument, 48000, 64, 1, 0, &map).unwrap();
+        Self::with_player(dir, player, ports)
+    }
+    fn with_player(dir: Option<PathBuf>, player: Player<I>, ports: Ports) -> Self {
         let ports = Arc::new(Mutex::new(ports));
         let web = Web {
             bind: "127.0.0.1:0".into(),
@@ -869,6 +872,12 @@ async fn lagged_client_resyncs_and_stays_connected() {
         }
     }
     assert_eq!(reply(&mut slow).await, S::TransposeChanged { transpose: 0 });
+    assert_eq!(
+        reply(&mut slow).await,
+        S::InvertedPedalsChanged {
+            inverted_pedals: [false; 3]
+        }
+    );
     assert!(pair(&mut slow, "123456").await);
 }
 
@@ -1221,4 +1230,50 @@ fn a_rescan_keeps_the_entry_of_the_model_that_plays() {
         playing.capabilities.key_range
     );
     assert_eq!(wire.models.len(), count);
+}
+
+/// T-143: a paired client turns a pedal round, every client hears of it, the file keeps it.
+#[tokio::test]
+async fn pedal_polarity_is_shared_and_saved() {
+    use instruments_instrument::midi_map_file::{UserPedals, load_pedals};
+    use instruments_params::midi_map::Pedal;
+
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("MIDI map.toml");
+    let pedals = Arc::new(UserPedals::open(file.clone(), PARAMETERS));
+    pedals.set(Pedal::Soft, true).unwrap();
+    let (player, ports) = Player::with_user_midi(
+        Arc::new(Piano::new().unwrap()),
+        48000,
+        64,
+        1,
+        0,
+        &MidiMap::new(),
+        pedals.clone(),
+    )
+    .unwrap();
+    let r = Rig::with_player(None, player, ports);
+    let set = |inverted| C::SetPedalInverted {
+        pedal: Pedal::Sustain.into(),
+        inverted,
+    };
+    let (mut a, hello) = r.connect().await;
+    let (mut b, _) = r.connect().await;
+    assert!(
+        matches!(hello, S::Hello { inverted_pedals, .. } if inverted_pedals == [false, false, true])
+    );
+    send(&mut a, set(true)).await;
+    assert!(matches!(reply(&mut a).await, S::Error { code, .. } if code == "unauthorized"));
+    assert_eq!(load_pedals(&file), [false, false, true]);
+    assert!(pair(&mut a, "123456").await);
+    send(&mut a, set(true)).await;
+    let changed = S::InvertedPedalsChanged {
+        inverted_pedals: [true, false, true],
+    };
+    assert_eq!(reply(&mut a).await, changed);
+    assert_eq!(reply(&mut b).await, changed);
+    // The broadcast may come before the file is written: a second round trip follows it.
+    send(&mut a, C::GetPhysicalValues { note: 0 }).await;
+    assert!(matches!(reply(&mut a).await, S::PhysicalValues { .. }));
+    assert_eq!(load_pedals(&file), [true, false, true]);
 }

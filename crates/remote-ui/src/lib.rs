@@ -20,6 +20,7 @@ use instruments_gui::{
 };
 use instruments_instrument::editor_notes::{EditorCursor, EditorNotes};
 use instruments_params::Theme;
+use instruments_params::midi_map::{InvertedPedals, Pedal, PedalPolarity};
 
 // std's Instant::now panics in the browser (T-027); web-time is std's Instant on native.
 use web_time::Instant;
@@ -32,13 +33,26 @@ pub fn has_editor(instrument_id: &str) -> bool {
     KNOWN.iter().any(|known| known.id == instrument_id)
 }
 
-struct LocalHost;
+struct RemoteHost {
+    outgoing: mirror::Queue,
+    /// As the server last reported it: a click takes effect when the server confirms it.
+    pedals: PedalPolarity,
+}
 
-impl EditorHost for LocalHost {
+impl EditorHost for RemoteHost {
     fn request_flush(&self) {}
     fn request_process(&self) {}
     fn request_callback(&self) {}
     fn mark_dirty(&self) {}
+    fn inverted_pedals(&self) -> Option<InvertedPedals> {
+        Some(self.pedals.load())
+    }
+    fn set_pedal_inverted(&self, pedal: Pedal, inverted: bool) {
+        self.outgoing.lock().unwrap().push(C::SetPedalInverted {
+            pedal: pedal.into(),
+            inverted,
+        });
+    }
 }
 
 mod mirror;
@@ -65,7 +79,7 @@ pub struct RemoteApp {
     models: ToolboxStateView,
     telemetry: TelemetryView,
     models_open: bool,
-    host: Arc<dyn EditorHost>,
+    host: Arc<RemoteHost>,
     params: RemoteParamStore,
     /// The instrument the view is for, by its id in [`KNOWN`].
     instrument: &'static str,
@@ -105,7 +119,10 @@ impl RemoteApp {
         let first = &KNOWN[0];
         let params = RemoteParamStore::new(first.params, mirror::Queue::default());
         let notes = Arc::new(EditorNotes::default());
-        let host: Arc<dyn EditorHost> = Arc::new(LocalHost);
+        let host = Arc::new(RemoteHost {
+            outgoing: params.outgoing.clone(),
+            pedals: PedalPolarity::default(),
+        });
         let view = (first.open)(views::Context {
             outgoing: params.outgoing.clone(),
             notes: notes.clone(),
@@ -227,6 +244,7 @@ impl RemoteApp {
                 values,
                 piano,
                 transpose,
+                inverted_pedals,
                 cjk_font_url,
                 ..
             } => {
@@ -247,6 +265,7 @@ impl RemoteApp {
                 self.status = ConnectionStatus::Connected;
                 self.pair(paired);
                 self.transpose = transpose;
+                self.host.pedals.store(inverted_pedals);
                 self.cjk_font_url = cjk_font_url;
                 for v in values {
                     self.params.apply_server_value(v.id, v.value);
@@ -274,6 +293,7 @@ impl RemoteApp {
                 self.view.params_changed(&ids);
             }
             S::TransposeChanged { transpose } => self.transpose = transpose,
+            S::InvertedPedalsChanged { inverted_pedals } => self.host.pedals.store(inverted_pedals),
             S::Telemetry {
                 active_voices,
                 active_partials,

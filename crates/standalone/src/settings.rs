@@ -291,8 +291,20 @@ fn default_buffer() -> u32 {
 }
 
 fn default_threads() -> usize {
+    threads_for(std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+/// The default worker count on a machine with `cpus` logical CPUs.
+pub fn threads_for(cpus: usize) -> usize {
     // Leave one of the Pi 3's four Cortex-A53 cores free for USB/OS (T-055 part B).
-    if cfg!(target_arch = "aarch64") { 3 } else { 1 }
+    if cfg!(target_arch = "aarch64") {
+        3
+    // One core cannot hold a physical piano with many keys; on four, three threads had a
+    // worse tail than two (T-142).
+    } else if cpus >= 4 {
+        2
+    } else {
+        1
+    }
 }
 
 impl Default for Audio {

@@ -151,6 +151,8 @@ To play all five designs live in the standalone app: `nix develop -c cargo run -
 
 ### Listening acceptance
 
+**Maintainer, 2026-12-23, playing the standalone:** the newer pianos all sound somewhat dull, `salamander-c5` most like a piano. Not accepted as they are; measured in [[t-144-dull-literature-pianos|T-144]]. No verdict per design yet.
+
 | Design | Clips (`data/t115/<name>/`) | Verdict |
 | --- | --- | --- |
 | `german-classical-piano-1` | `notes.wav`, `chord.wav`, `phrase.wav`, `noises.wav` | pending maintainer listening (`2026-12-21-r2`) |
