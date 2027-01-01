@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<rss version="2.0">
+    <channel>
+      <title>Instruments</title>
+      <link>https://mathstruct.github.io/Instruments</link>
+      <description>Last 10 notes on Instruments</description>
+      <generator>Quartz -- quartz.jzhao.xyz</generator>
+      <item>
+    <title>Backlog — the open tasks, and the flow per task</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/backlog</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/backlog</guid>
+    <description><![CDATA[ Backlog — the open tasks, and the flow per task The tasks still to do, by category. ]]></description>
+    <pubDate>Fri, 01 Jan 2027 18:43:27 GMT</pubDate>
+  </item><item>
+    <title>Piano — open tasks</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/piano/backlog-piano</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/piano/backlog-piano</guid>
+    <description><![CDATA[ Piano — open tasks The physical-model piano. ]]></description>
+    <pubDate>Fri, 01 Jan 2027 18:43:27 GMT</pubDate>
+  </item><item>
+    <title>T-144 — The literature pianos sound dull: string-to-bridge coupling flat over the partials</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/piano/t-144-dull-literature-pianos</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/piano/t-144-dull-literature-pianos</guid>
+    <description><![CDATA[ T-144 — The literature pianos sound dull: string-to-bridge coupling flat over the partials Status: in progress (2027-01-01, stiffness-only candidate rejected) · Scope: julia, piano · Depends on: T-116 (done) Read for that: T-096 evaluation, T-061 validation, T-126, training/src/piano/LiteraturePiano... ]]></description>
+    <pubDate>Fri, 01 Jan 2027 18:43:27 GMT</pubDate>
+  </item><item>
+    <title>Status — handover: what was last done and what comes next</title>
+    <link>https://mathstruct.github.io/Instruments/status</link>
+    <guid>https://mathstruct.github.io/Instruments/status</guid>
+    <description><![CDATA[ Status — handover: what was last done and what comes next What this page is for The handover from one session to the next. ]]></description>
+    <pubDate>Fri, 01 Jan 2027 18:43:27 GMT</pubDate>
+  </item><item>
+    <title>T-133 — Assemble the instruments built on separate branches into one plugin and app</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/core-engine/t-133-assemble-the-instruments</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/core-engine/t-133-assemble-the-instruments</guid>
+    <description><![CDATA[ T-133 — Assemble the instruments built on separate branches into one plugin and app Status: in progress (since 2026-12-23) · Scope: rust, architecture, docs · Depends on: the instrument branches Read for that: ADR-0009, Overview, T-122, T-123. ]]></description>
+    <pubDate>Tue, 29 Dec 2026 04:55:48 GMT</pubDate>
+  </item><item>
+    <title>Combo organ — open tasks</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/combo-organ/backlog-combo-organ</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/combo-organ/backlog-combo-organ</guid>
+    <description><![CDATA[ Combo organ — open tasks Two transistor combo organs of the 1960s, after the Vox Continental (Drawbars) and the Farfisa Compact (Tabs). ]]></description>
+    <pubDate>Tue, 29 Dec 2026 01:09:18 GMT</pubDate>
+  </item><item>
+    <title>C-001 — Two combo organs, computed from their circuit diagrams</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/combo-organ/c-001-two-organs-from-their-circuits</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/combo-organ/c-001-two-organs-from-their-circuits</guid>
+    <description><![CDATA[ C-001 — Two combo organs, computed from their circuit diagrams Status: in progress: built and tested (2026-12-23), reviewed (C-002) · Scope: rust, dsp · Depends on: — What: crates/combo-organ (instruments-combo-organ), framework-free, uses only instruments-dsp; in neither the plugin nor the app yet. ]]></description>
+    <pubDate>Tue, 29 Dec 2026 01:09:18 GMT</pubDate>
+  </item><item>
+    <title>C-002 — Review, listening, and the values still estimated</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/combo-organ/c-002-check-against-real-organs</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/combo-organ/c-002-check-against-real-organs</guid>
+    <description><![CDATA[ C-002 — Review, listening, and the values still estimated Status: open · Scope: review, data · Depends on: C-001 What: Two reviewing families other than the author’s check crates/combo-organ (AGENTS.md); the maintainer listens; estimates are replaced where a source turns up. ]]></description>
+    <pubDate>Tue, 29 Dec 2026 01:09:18 GMT</pubDate>
+  </item><item>
+    <title>C-004 — Guitar amplifier and spring reverberation</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/combo-organ/c-004-guitar-amplifier-and-spring-reverb</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/combo-organ/c-004-guitar-amplifier-and-spring-reverb</guid>
+    <description><![CDATA[ C-004 — Guitar amplifier and spring reverberation Status: in progress: built and tested (2026-12-23), reviewed (C-002) · Scope: rust, dsp · Depends on: C-001 What: Two additions to crates/combo-organ, for both organs, both off in a new organ: Spring reverberation inside the organ: on/off, medium/lon... ]]></description>
+    <pubDate>Tue, 29 Dec 2026 01:09:18 GMT</pubDate>
+  </item><item>
+    <title>T-122 — Engine structure before the next model kind or instrument</title>
+    <link>https://mathstruct.github.io/Instruments/backlog/core-engine/t-122-engine-structure-before-new-kinds</link>
+    <guid>https://mathstruct.github.io/Instruments/backlog/core-engine/t-122-engine-structure-before-new-kinds</guid>
+    <description><![CDATA[ T-122 — Engine structure before the next model kind or instrument Status: in progress (since 2026-12-24) · Scope: rust, architecture · Depends on: — Read for that: Audit 2026-12-22 (Refactoring), ADR-0010, ADR-0009, Overview. ]]></description>
+    <pubDate>Tue, 29 Dec 2026 01:09:18 GMT</pubDate>
+  </item>
+    </channel>
+  </rss>
